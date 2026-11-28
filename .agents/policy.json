@@ -21,7 +21,11 @@
       ".kimi/config.toml.example",
       ".agents/iterm/phone/**",
       ".agents/iterm/install.sh",
-      ".agents/iterm/server/**"
+      ".agents/iterm/server/**",
+      ".agents/check-all.sh",
+      ".agents/suite.sh",
+      ".agents/run-checks.py",
+      ".agents/check-schedule.json"
     ],
     "suite": ".agents/check-all.sh"
   }
