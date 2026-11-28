@@ -57,7 +57,22 @@ stop_checks() {
   kill -KILL -- "-$group" 2>/dev/null
   return 0
 }
-trap 'stop_checks; rm -rf "$scratch"' EXIT
+
+# A suite command that writes the timing table named by COLLOID_CHECK_TABLE
+# (run-checks.py does) has it kept in the checkout, newest 50, after a passing,
+# a failing or an interrupted run; the runner writes it after stop_checks' TERM.
+table="$scratch/check-times.tsv"
+keep_table() {
+  [[ -s "$table" ]] || return 0
+  local folder="$repo/.agents/.readout/suite-times"
+  if mkdir -p "$folder" && mv "$table" "$folder/$(date -u +%Y%m%dT%H%M%SZ)-$$.tsv"; then
+    # shellcheck disable=SC2012  # the names are timestamps this script and the runner write
+    ls -1t "$folder"/*.tsv | tail -n +51 | while IFS= read -r old; do rm -f -- "$old"; done
+  else
+    echo "suite.sh: cannot keep the timing table in $folder" >&2
+  fi
+}
+trap 'stop_checks; keep_table; rm -rf "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -143,6 +158,7 @@ SH
       *) export "$setting" ;;
     esac
   done <<<"$environment"
+  export COLLOID_CHECK_TABLE="$table"
   # bash starts a background command with interrupts ignored, and a check
   # inherits that through exec; the leader restores the default first.
   exec python3 -c 'import os, signal, sys

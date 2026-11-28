@@ -441,6 +441,7 @@ while kill -0 "\$runner_pid" 2>/dev/null; do wait "\$runner_pid"; status=\$?; do
 echo "\$status" > "$scratch/runner-status"
 SH
 rm -f "$scratch/copy-records" "$scratch/runner-status" "$scratch/hold-pid"
+rm -rf "$fx/.agents/.readout/suite-times"
 start_suite "$scratch/run-int.log"
 kill -INT "$suite_pid"
 ended "$suite_pid" 300 || { stop_leftovers; fail "an interrupt must end suite.sh running the runner: $(cat "$scratch/run-int.log")"; }
@@ -449,9 +450,10 @@ if running "$child" || running "$(cat "$scratch/hold-pid")"; then stop_leftovers
 [[ "$status" == 130 ]] || fail "suite.sh must exit 130 after an INT, not $status: $(cat "$scratch/run-int.log")"
 [[ "$(cat "$scratch/runner-status")" == 143 ]] || fail "the runner must die of the SIGTERM suite.sh sends, wait status 143, not $(cat "$scratch/runner-status")"
 [[ "$(tail -n 1 "$scratch/copy-records")" == exists ]] || fail "the child's last record must say the copy still existed: $(tail -n 3 "$scratch/copy-records")"
+[[ "$(find "$fx/.agents/.readout/suite-times" -name '*.tsv' | wc -l | tr -d ' ')" == 1 ]] || fail "an interrupted run must keep its table in the checkout: $(ls "$fx/.agents/.readout/suite-times" 2>&1)"
 rm -f "$fx/.agents/run-checks.py" "$fx/.agents/check-all.sh" "$fx/.agents/hold.sh"
 passing_suite
-ok "an INT to suite.sh running the runner exits 130, ends the runner by SIGTERM and every check before the copy goes"
+ok "an INT to suite.sh running the runner exits 130, ends the runner by SIGTERM and every check before the copy goes, and the table is kept"
 
 # rows 5 and 6: signals to check-all.sh as its own job, and to its group
 newfx signals
@@ -708,3 +710,24 @@ for child in trap-child trap-ignorer; do
 done
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
 ok "a check that traps TERM and exits at once is reaped, and the stop finishes with no error"
+
+# row 7, under suite.sh: a passing and a failing run each keep their table in
+# the checkout (the interrupted run's is row 4's).
+newfx kept
+mkcheck quick 'true'
+setlist .agents/quick.sh
+cp "$fxr/.agents/run-checks.py" "$fxr/.agents/check-all.sh" "$fxr/.agents/quick.sh" "$fx/.agents/"
+probe_suite <<'SH'
+#!/usr/bin/env bash
+.agents/check-all.sh -j 2
+SH
+tables() { find "$fx/.agents/.readout/suite-times" -name '*.tsv' 2>/dev/null | wc -l | tr -d ' '; }
+rm -rf "$fx/.agents/.readout/suite-times"
+out="$(suite)" || fail "suite.sh running the runner on a passing check: $out"
+[[ "$(tables)" == 1 && "$out" == *"all checks passed"* ]] || fail "a passing run must keep one table in the checkout: $(tables) in $out"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$fx/.agents/quick.sh"
+status=0; out="$(suite)" || status=$?
+[[ "$status" == 1 && "$(tables)" == 2 && "$out" == *"FAILED: .agents/quick.sh"* ]] || fail "a failing run must keep its table too, tables $(tables), exit $status: $out"
+rm -f "$fx/.agents/run-checks.py" "$fx/.agents/check-all.sh" "$fx/.agents/quick.sh"
+passing_suite
+ok "a passing and a failing run under suite.sh each keep their table in .agents/.readout/suite-times"
