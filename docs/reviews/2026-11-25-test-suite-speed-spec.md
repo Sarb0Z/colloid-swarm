@@ -101,3 +101,31 @@ acceptance that passes today, markers without evidence, timing rows under
 evidence sources, the operator's ruling text edited, decision form, undo, CI,
 the push-only decision, citations) are pending the revision after the
 operator's ruling on the budget.
+
+Operator ruling of 2026-11-28 on the budget: no CPU budget for now; the bar is
+judged by elapsed time and the table reports each check's CPU. The plan was
+revised for round 3's findings under that ruling.
+
+## Round 4
+
+Reviewer: an Opus `reviewer` cell with the reviewer contract, with probes in
+scratch folders. Conformance: no. 5 P1, 16 P2. Round 3: P1 4 and 5 closed, 1,
+2 and 6 moot under the rulings, 3 and 7 open.
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| 1 | P1 | A watchdog in the check's group dies of the TERM it sends, so a TERM-ignoring child survives the runner's death (reproduced) | The process-lifetime class recurred in rounds 2, 3 and 4: the lead drops per-check sessions and the watchdog; every check stays in the runner's process group, which the controller's and `suite.sh`'s group kills already reach, and a timed-out check's tree is stopped by its descendants |
+| 2 | P1 | `suite.sh` can remove its copy while groups drain, and acceptance 4 polls after it exits | Adopted through 1: one group, which `stop_checks` already waits on; acceptance 4 requires no check alive at the moment `suite.sh` exits |
+| 3 | P1 | Stage 1's acceptance is 10 minutes, the ruling about 5 | To the operator |
+| 4 | P1 | The load band includes the suite's own jobs, so a quiet Mac never lands in stage 1's band | To the operator: which load the ruling means |
+| 5 | P1 | The table is deleted with the log directory on every passing run | Adopted: one table per run kept outside the log directory, its path printed |
+
+The 16 P2s (zombie groups, new-session survivors, arithmetic with the serial
+checks and the job rule, the 900 s backstop under load, the timing-row sweep,
+acceptance rows depending on load, seams for the limit and the load, a false
+citation, commit order and undo, the land environment's shared HOME, the 161
+count against named removals, bounded `FAILED:` output, evidence marked
+observed without kept output, SIGINT re-raise, review load of
+`critical_paths`, the schedule file's absent and malformed cases) are adopted
+in the next revision. Open as a ruling: whether the 2026-11-25 job-count rule
+stands without the budget it was derived from.
