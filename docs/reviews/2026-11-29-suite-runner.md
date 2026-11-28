@@ -32,3 +32,17 @@ plan's 308 s (AMBIGUITY settled as the plan's arithmetic set); an absent
 `check-env.sh` in a satellite runs checks in the caller's environment.
 The editor's type checker also reports optional fields typed as `None` and one
 possibly unbound variable in `run-checks.py`; the writer fixes the types.
+
+## QA, round 1
+
+By a `qa-verifier` cell on `38f986d`, running the real `suite.sh`. Passed: INT
+to `suite.sh` mid-run exits 130 within 2 s with no process and no scratch
+folder left and a 72-row table kept; SIGKILL to its group leaves no check
+running (the scratch folder stays, as `suite.sh` says); `check-all.sh -j 1`
+from `.agents/` finds its list, and an INT leaves nothing running and the
+runner dead of SIGINT; the checkout stays clean. Not passed: the full
+`suite.sh` run (695 s measured, 63 minutes of wall clock, so the Mac slept)
+failed `test-keychain-notice.sh` (a hung notifier measured at 905 s, across the
+sleep) and `test-workloop-inbox.sh` (a lane reported where none should be,
+around its 5 s git deadline). Both pass alone at lower load; both hold rows the
+timing-row sweep gives a product seam in stage 1. No runner defect.
