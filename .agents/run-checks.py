@@ -9,10 +9,12 @@ Usage: python3 .agents/run-checks.py PATH/TO/check-all.sh [-j JOBS]
 Every check runs in this process's own process group, the group that the
 controller's killpg, suite.sh's stop_checks and its watchdog already kill, so
 the death of the group is every check's death. A single check, or every check
-when the run is interrupted, is stopped by process tree. The runner signals no
-process it did not start: on an interrupt it kills what is left of its group
-only when it leads that group, and then spares what was in the group when it
-started and its own pipeline siblings.
+when the run is interrupted, is stopped by process tree. On an interrupt the
+runner kills what is left of its group only when it leads that group, and then
+spares what was in the group when it started and what descends from its parent
+without passing through itself (its pipeline siblings and their children). The
+residual, which a snapshot cannot tell apart: a member that appeared after the
+start and was already orphaned to init is killed, whoever started it.
 
 A closed standard output (`check-all.sh | head`) counts as an interrupt by
 SIGPIPE: the checks stop, the table is written, and the runner dies of SIGPIPE.
@@ -23,7 +25,6 @@ COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
 rows. None of them reaches a check.
 """
 import argparse
-import errno
 import json
 import math
 import os
@@ -38,6 +39,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+SUMMARY = "Run the checks listed in a check-all.sh, several at a time."
 CONTROL_VARIABLES = (
     "COLLOID_CHECK_TABLE",
     "COLLOID_CHECK_JOBS",
@@ -85,12 +87,11 @@ def output_closed() -> None:
 
 
 def say(text: str = "") -> None:
-    """Print one line; a closed output counts as an interrupt."""
+    """Print one line. A write that fails (EPIPE on a pipe, EIO on a closed terminal, anything else)
+    means nobody reads the output, and counts as an interrupt."""
     try:
         print(text, flush=True)
-    except OSError as error:
-        if error.errno != errno.EPIPE:
-            raise
+    except OSError:
         output_closed()
 
 
@@ -299,14 +300,32 @@ def group_members() -> set[int]:
 
 
 def kill_group_leftovers(spared: set[int], parent: int) -> None:
-    """On an interrupt, a runner that leads its group kills what is left of it, except what was there
-    when it started and its pipeline siblings (the same parent): it signals no process it did not start."""
+    """On an interrupt, a runner that leads its group kills what is left of it, except what was in
+    the group when it started and what descends from its parent without passing through itself
+    (its pipeline siblings and their children). The descent is read from one snapshot at stop time.
+
+    The residual: a member that was not there at the start and whose parent chain ended at init
+    before the stop is killed, whoever started it, because a snapshot cannot tell it from a check's
+    orphan. A runner whose parent is init spares nothing by descent, for every chain ends there."""
     rows = snapshot()
     if rows is None:
         return
     me, group = os.getpid(), os.getpgrp()
-    for pid, ppid, pgid in rows:
-        if pgid == group and pid != me and pid not in spared and ppid != parent:
+    parents = {pid: ppid for pid, ppid, _ in rows}
+
+    def descends_from_parent(pid: int) -> bool:
+        seen: set[int] = set()
+        while pid not in seen and pid > 1:
+            seen.add(pid)
+            pid = parents.get(pid, 0)
+            if pid == me:
+                return False
+            if pid == parent:
+                return parent > 1
+        return False
+
+    for pid, _, pgid in rows:
+        if pgid == group and pid != me and pid not in spared and not descends_from_parent(pid):
             send(pid, signal.SIGKILL)
 
 
@@ -446,12 +465,21 @@ class Run:
             for line in tail(check.log):
                 say(f"   | {line}")
 
-    def poll(self) -> None:
+    def outcome_of(self, check: Check) -> str:
+        """A check reaped after a stop was requested that died of a signal, or exited 128 plus a
+        signal number, was stopped by the interrupt, not failed; one reaped before it keeps its outcome."""
+        if check.returncode == 0:
+            return "passed"
+        if stop_signal is not None and (check.returncode < 0 or check.returncode >= 128):
+            return "stopped"
+        return "failed"
+
+    def poll(self, limits: bool = True) -> None:
         for check in list(self.running):
             if check.reap():
                 self.running.remove(check)
-                self.finish(check, "passed" if check.returncode == 0 else "failed")
-            elif self.now() - check.start > self.limit:
+                self.finish(check, self.outcome_of(check))
+            elif limits and self.now() - check.start > self.limit:
                 stop_trees([check])
                 self.running.remove(check)
                 self.finish(check, "timed out")
@@ -462,8 +490,8 @@ class Run:
             while queue and len(self.running) < width and stop_signal is None:
                 self.launch(queue.pop(0))
             time.sleep(POLL)
-            self.poll()
             watch_output()
+            self.poll()
 
     def absent(self) -> None:
         for check in self.checks:
@@ -491,8 +519,9 @@ class Run:
             self.stop_all()
 
     def stop_all(self) -> None:
-        # A check that already exited keeps its real outcome.
-        self.poll()
+        # A check that already exited keeps its real outcome; no limit check here, so one
+        # stop is one pass of at most 2.5 s.
+        self.poll(limits=False)
         names = [check.line for check in self.running]
         say(f"interrupted by signal {stop_signal}; stopping {len(names)} running check(s)")
         for name in names:
@@ -535,7 +564,7 @@ def die_of(number: int) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="run-checks.py", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="run-checks.py", description=SUMMARY)
     parser.add_argument("script", help="the check-all.sh whose list to run")
     parser.add_argument("-j", "--jobs", help="checks to run at once")
     args = parser.parse_args()
@@ -572,7 +601,6 @@ def main() -> int:
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, run.on_signal)
-    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
     say(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s")
     run.execute()
     table = os.environ.get("COLLOID_CHECK_TABLE")

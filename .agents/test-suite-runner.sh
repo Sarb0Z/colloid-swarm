@@ -521,14 +521,14 @@ cat > "$scratch/led.sh" <<SH
 #!/usr/bin/env bash
 set -m
 cd "$fxr"
-.agents/check-all.sh -j 2 | ( ( trap '' INT; echo "\$BASHPID" > "$scratch/deep"; exec sleep 20 ) & trap '' INT; echo "\$BASHPID" > "$scratch/sibling"; wait )
+.agents/check-all.sh -j 2 | ( ( trap '' INT; echo "\$BASHPID" > "$scratch/deep"; exec sleep 20 ) & trap '' INT; echo "\$BASHPID" > "$scratch/sibling"; sleep 0.5; ( trap '' INT; echo "\$BASHPID" > "$scratch/later"; exec sleep 20 ) & wait )
 echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
 SH
-rm -f "$scratch/sibling" "$scratch/deep" "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/runner-pid"
+rm -f "$scratch/sibling" "$scratch/deep" "$scratch/later" "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/runner-pid"
 set -m; bash "$scratch/led.sh" >"$scratch/led.log" 2>&1 & recorder=$!; set +m
-sibling="" sig_child="" orphan="" deep=""
-appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" && appeared "$scratch/deep" || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the led pipeline never started: $(cat "$scratch/led.log")"; }
-sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"; orphan="$(cat "$scratch/orphan")"; deep="$(cat "$scratch/deep")"
+sibling="" sig_child="" orphan="" deep="" later=""
+appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" && appeared "$scratch/deep" && appeared "$scratch/later" || { kill_pipeline; kill -KILL "$deep" "$(cat "$scratch/later" 2>/dev/null)" 2>/dev/null; fail "the led pipeline never started: $(cat "$scratch/led.log")"; }
+sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"; orphan="$(cat "$scratch/orphan")"; deep="$(cat "$scratch/deep")"; later="$(cat "$scratch/later")"
 led_group="$(cat "$scratch/runner-pid")"
 [[ "$(ps -o pgid= -p "$led_group" | tr -d ' ')" == "$led_group" && "$(ps -o pgid= -p "$deep" | tr -d ' ')" == "$led_group" ]] || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the job-control pipeline must put the runner and its late member in the runner's group"; }
 kill -INT "$led_group"
@@ -538,10 +538,11 @@ if running "$sig_child"; then kill_pipeline; kill -KILL "$deep" 2>/dev/null; fai
 survived=""
 running "$sibling" && survived+=" sibling"
 running "$deep" && survived+=" deep"
+running "$later" && survived+=" later"
 running "$orphan" && survived+=" orphan"
-kill_pipeline; kill -KILL "$deep" 2>/dev/null || true
-[[ "$survived" == " sibling deep" ]] || fail "a runner that leads its group must kill its late orphan and spare its pipeline sibling and the member present at its start; alive afterwards:$survived"
-ok "an INT to a runner that leads a job-control pipeline kills the late orphan and spares the sibling and the member present at its start"
+kill_pipeline; kill -KILL "$deep" "$later" 2>/dev/null || true
+[[ "$survived" == " sibling deep later" ]] || fail "a runner that leads its group must kill its late orphan and spare its pipeline sibling, the sibling's later child and the member present at its start; alive afterwards:$survived"
+ok "an INT to a runner that leads a job-control pipeline kills the late orphan and spares the sibling, its later child and the member present at its start"
 
 sig_job 8
 kill -KILL -- "-$job"; wait "$job" 2>/dev/null || true
@@ -572,6 +573,105 @@ kill -KILL "$(cat "$scratch/orphan")" 2>/dev/null || true
 [[ "$(cat "$scratch/runner-status")" == 141 ]] || fail "the runner must die of SIGPIPE, wait status 141, not $(cat "$scratch/runner-status")"
 grep -q $'^.agents/hold.sh\tstopped' "$scratch/epipe.tsv" || fail "the table must be written, with the stopped check: $(cat "$scratch/epipe.tsv")"
 ok "check-all.sh | head -n 1 stops every check within seconds of the reader closing, writes the table and dies of SIGPIPE"
+
+# A plain `| head -n 1`: the reader is gone while check-env.sh still runs, so
+# the next line fails to write (EPIPE) before the loop's hang-up check runs.
+newfx plain
+mkcheck hold 'sleep 19.3 & wait'
+setlist .agents/hold.sh
+cat > "$scratch/plain.sh" <<SH
+#!/usr/bin/env bash
+cd "$fxr"
+COLLOID_CHECK_TABLE="$scratch/plain.tsv" .agents/check-all.sh -j 2 | head -n 1 > /dev/null
+echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
+SH
+rm -f "$scratch/runner-status" "$scratch/plain.tsv"
+bash "$scratch/plain.sh" >"$scratch/plain.log" 2>&1 & recorder=$!
+ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/plain.log")"; }
+for _ in $(seq 100); do pgrep -f 'sleep 19.3' >/dev/null || break; sleep 0.1; done
+if pgrep -f 'sleep 19.3' >/dev/null; then pkill -f 'sleep 19.3'; fail "check-all.sh | head -n 1 left a check's child alive"; fi
+[[ "$(cat "$scratch/runner-status")" == 141 && -s "$scratch/plain.tsv" ]] || fail "the runner must die of SIGPIPE (141) with its table written, not $(cat "$scratch/runner-status"): $(cat "$scratch/plain.log")"
+ok "a plain check-all.sh | head -n 1 dies of SIGPIPE with its table written and no check alive"
+
+# A terminal that goes away: the group is hung up and the master end closed, so
+# the next write fails with EIO. Two checks hold children that ignore HUP and TERM.
+newfx pty
+for n in 1 2; do
+  mkcheck "hold$n" "( trap '' HUP TERM; echo \"\$BASHPID\" > '$scratch/pty-child-$n'; exec sleep 20 ) &
+wait"
+done
+setlist .agents/hold1.sh .agents/hold2.sh
+rm -f "$scratch/pty-child-1" "$scratch/pty-child-2" "$scratch/pty.tsv"
+python3 -I - "$fxr" "$scratch" <<'PY' || fail "a closed terminal must stop every check and end the runner by SIGHUP (see above)"
+import os, pty, signal, subprocess, sys, time
+fxr, scratch = sys.argv[1:3]
+master, slave = pty.openpty()
+env = dict(os.environ, COLLOID_CHECK_TABLE=scratch + "/pty.tsv")
+runner = subprocess.Popen([".agents/check-all.sh", "-j", "2"], cwd=fxr, env=env, stdin=subprocess.DEVNULL,
+                          stdout=slave, stderr=slave, start_new_session=True)
+os.close(slave)
+
+def wait_for(path):
+    for _ in range(300):
+        if os.path.exists(path) and os.path.getsize(path):
+            return int(open(path).read())
+        time.sleep(0.1)
+    runner.kill()
+    raise SystemExit("never started: " + path)
+
+children = [wait_for(f"{scratch}/pty-child-{n}") for n in (1, 2)]
+os.killpg(runner.pid, signal.SIGHUP)  # the terminal hangs up its group
+os.close(master)                      # and its master end goes away
+try:
+    status = runner.wait(timeout=30)
+except subprocess.TimeoutExpired:
+    runner.kill()
+    raise SystemExit("the runner did not end")
+assert status == -signal.SIGHUP, f"the runner must die of SIGHUP, not {status}"
+for _ in range(100):
+    alive = []
+    for pid in children:
+        try:
+            os.kill(pid, 0)
+            alive.append(pid)
+        except ProcessLookupError:
+            pass
+    if not alive:
+        break
+    time.sleep(0.1)
+for pid in alive:
+    os.kill(pid, signal.SIGKILL)
+assert not alive, f"children still alive: {alive}"
+table = open(scratch + "/pty.tsv").read()
+assert table.count("\tstopped\t") == 2, table
+
+# The terminal is gone before the runner's first line: the write itself fails with EIO.
+os.unlink(scratch + "/pty.tsv")
+master, slave = pty.openpty()
+runner = subprocess.Popen([".agents/check-all.sh", "-j", "2"], cwd=fxr, env=env, stdin=subprocess.DEVNULL,
+                          stdout=slave, stderr=slave, start_new_session=True)
+os.close(slave)
+os.close(master)
+status = runner.wait(timeout=30)
+assert status == -signal.SIGPIPE, f"a failed write must end the runner by SIGPIPE, not {status}"
+assert os.path.exists(scratch + "/pty.tsv"), "the table must be written"
+PY
+ok "a closed terminal and a hung-up group stop every check, children that ignore HUP and TERM too, write the table and end the runner by SIGHUP; a terminal gone before the first line ends it by SIGPIPE"
+
+# An interrupt of the whole group, as Ctrl-C sends it, stops the checks: no
+# phantom FAILED lines.
+newfx stopped
+for n in 1 2 3; do mkcheck "nap$n" 'sleep 20'; done
+setlist .agents/nap1.sh .agents/nap2.sh .agents/nap3.sh
+rm -f "$scratch/stopped.tsv"
+set -m; (cd "$fxr" && COLLOID_CHECK_TABLE="$scratch/stopped.tsv" exec .agents/check-all.sh -j 3) >"$scratch/stopped.log" 2>&1 & job=$!; set +m
+for _ in $(seq 100); do [[ "$(grep -c '^== ' "$scratch/stopped.log")" == 3 ]] && break; sleep 0.1; done
+sleep 0.3
+kill -INT -- "-$job"
+ended "$job" 100 || { kill -KILL -- "-$job" 2>/dev/null; fail "an INT to the group must end the runner: $(cat "$scratch/stopped.log")"; }
+status=0; wait "$job" 2>/dev/null || status=$?
+[[ "$status" == 130 && "$(grep -c '^FAILED' "$scratch/stopped.log")" == 0 && "$(grep -c $'\tstopped\t' "$scratch/stopped.tsv")" == 3 ]] || fail "three sleeping checks interrupted with their group must be stopped, none failed (exit $status): $(cat "$scratch/stopped.log") $(cat "$scratch/stopped.tsv")"
+ok "an INT to the group of three sleeping checks records them stopped and prints no FAILED line"
 
 # A signal ignored when the runner starts (nohup, `&` from a script) stays
 # ignored, and the checks still start with INT at its default.
