@@ -68,3 +68,28 @@ positive for a file, `/dev/null`, a live pipe, socket or terminal.
 
 QA of round 1 is stale (`38f986d`); it reruns on the next tip, with a closing
 terminal added.
+
+## Round 3
+
+On `169402c`, by an Opus `reviewer` cell with the reviewer contract, with
+probes in scratch folders. Verdict: `CONFORMANCE: no`, 1 `P1` and 7 `P2`.
+Result: reopen. Round 2: findings 1 to 6 closed; 7 closed only in `stop_all`.
+
+The class "an error escapes before the checks stop" has now had three triggers
+(EPIPE in round 1, EIO in round 2, a `UnicodeEncodeError` here). Instead of a
+fourth trigger fix, the lead adopts the invariant that closes the class: after
+the first check starts, every way out of the runner stops the checks and writes
+the table.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | P1 | A `print` that raises `UnicodeEncodeError` (a non-UTF-8 stdout and a failing tail with a non-ASCII character) escapes `say()`: the runner crashes, a child runs on, no table (reproduced); `execute` has no guard, so a fork failure or a missing file takes the same path | adopted: stdout reconfigured with `errors="backslashreplace"` at start, and `execute` wrapped so any exception requests a stop, runs `stop_all`, writes the table and re-raises; a row with `PYTHONIOENCODING=ascii`, a non-ASCII failing tail and a held child |
+| 2 | P2 | An unwritable table path raises before the `FAILED:` lines and the signal exit | adopted: a table write failure is one stderr line, then the `FAILED:` lines and the real exit |
+| 3 | P2 | `drain`'s poll still applies the limit after a stop request, so timed-out checks get one 2.4 s stop each | adopted: no limit check once a stop is requested; timed-out checks share one stop pass |
+| 4 | P2 | The plain `\| head -n 1` row's "no check alive" claim is never exercised: EPIPE fires before any check starts | adopted: the row asserts the check stayed queued |
+| 5 | P2 | The pty row's first scenario comment claims EIO; it pins the HUP stop | adopted: comment and `ok` text corrected |
+| 6 | P2 | The `parent > 1` guard has no row | adopted: a row with the runner re-parented to init |
+| 7 | P2 | A closed-output stop can mark a check that really failed as stopped | adopted: only INT, TERM and HUP reclassify |
+| 8 | P2 | `send` lets `PermissionError` escape `stop_all` | adopted: caught as `alive()` does |
+
+This is the lane's third reopen; a fourth needs the operator's ruling.
