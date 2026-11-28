@@ -148,3 +148,31 @@ moot, 2, 3 and 5 closed, 4 closed by the ruling; most P2s closed.
 | 1 | P1 | Acceptance 4 cannot pass: `suite.sh` turns INT into its own exit and sends the runner TERM, and removes its copy before it exits (reproduced) | Adopted: the row expects exit 130, a runner dead of SIGTERM, no check alive when `suite.sh` exits, and a fixture child recording that the copy existed; a new row tests INT to `check-all.sh` as its own job |
 | 2 | P1 | The five-minute arithmetic counts four serial checks; the design runs eleven, and seven have no exit from `serial`, so stage 1's bar is out of reach | Adopted: every kind of timing row has a stated exit (seam, run in parallel, or lengthened), landed in stage 1; only `test-mods.sh` stays serial; the bound is recomputed with the design's set |
 | 3-15 | P2 | Control variables leaking into nested runs; the table's location, hand-off and interrupted runs; the tree stop missing orphans and late children; the stop's failure modes and HUP; `revert-check.sh`'s job groups; acceptance rows without observables or that depend on load; a silent schedule typo; unvalidated variables; wording left from the old design; how the list reaches the runner and `all checks passed`; seam slack under load; an unsupported figure; fixture lifetimes | Adopted in the revision |
+
+## Round 6
+
+Reviewer: an Opus `reviewer` cell with the reviewer contract, with probes in
+scratch folders. Conformance: yes. No `P0` or `P1`; 13 `P2`. Round 5's two P1s
+closed, as were most P2s. The stop condition is met; the plan goes to the
+operator for the OK before code.
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| 1 | P2 | The `exec` line passes no arguments, so `-j` is lost, and `$0` breaks from a subfolder | Adopted: absolute paths after the `cd`, `"$@"` passed on; acceptance 2 checks one check at a time and a run from a subfolder |
+| 2 | P2 | The interrupt's group KILL reaches processes the runner does not own when it does not lead its group | Adopted: the group KILL only when the runner leads its group; a row with a sibling that survives |
+| 3 | P2 | Nested runners lose the check-env marker and the fixture lacks `check-env.sh`; the temporary HOME has no owner | Adopted: `check-env.sh` beside the runner, failing in the carrier when absent; the folders live in the log folder; the fixture copies it |
+| 4 | P2 | A seamed inbox row no longer tells a per-call deadline from a shared one | Adopted: fake delays scale below the seam; each seamed row names the mutant it kills |
+| 5 | P2 | `test-provision.sh:193` is no product bound; `:178` is already seamed | Adopted: `:193` is a test's own window, lengthened; `:178` gains only the production-default row |
+| 6 | P2 | 71 checks share one temporary HOME on an inferred isolation claim | Adopted: each check gets its own HOME and config folders |
+| 7 | P2 | The table hand-off's place in the EXIT trap, naming, atomic write and pruning are unstated | Adopted: `stop_checks; keep_table; rm -rf`; stamped names; temporary file and rename; pruned to 50 |
+| 8 | P2 | The runner's death under `suite.sh` cannot be observed; one fixture child has no bound | Adopted: a recorder `owed.suite` writes the wait status; the child ends after 20 s |
+| 9 | P2 | The lower-bound row measures after its own setup, so load can shorten it; the seam slack is unproven | Adopted: the stamp moves before setup; the slack is marked inferred until stage 2 |
+| 10 | P2 | 431 s is the wrong figure | Adopted: about 506 s, with the uncounted terms named |
+| 11 | P2 | `suite.sh`'s watchdog polls its own pid, not the suite command's | Adopted: finding 9 corrected |
+| 12 | P2 | Variable validation too broad and too loose; no rows at the job rule's edge | Adopted: integer counts, positive loads and limits, the table path excluded; loads 8 and 9 tested; `-j` wins |
+| 13 | P2 | Every commit that changes `check-all.sh` leaves the showcase stale | Adopted: each such commit regenerates it |
+
+AMBIGUITY (a timed-out check's stop): settled as KILL to every pid of the
+first snapshot still alive plus descendants in the second. AMBIGUITY
+(acceptance 12, "not its caller's"): settled as not the HOME of whoever started
+the run.
