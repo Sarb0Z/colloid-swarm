@@ -46,3 +46,25 @@ failed `test-keychain-notice.sh` (a hung notifier measured at 905 s, across the
 sleep) and `test-workloop-inbox.sh` (a lane reported where none should be,
 around its 5 s git deadline). Both pass alone at lower load; both hold rows the
 timing-row sweep gives a product seam in stage 1. No runner defect.
+
+## Round 2
+
+On `77af6ea` and `c21925c`, by an Opus `reviewer` cell with the reviewer
+contract, with probes in scratch folders. Verdict: `CONFORMANCE: no`, 2 `P1`
+and 6 `P2`. Result: reopen. Round 1: findings 2, 6 and 7 closed; 1 closed for
+pipes only; 3, 4 and 5 partly. The POLLHUP check on fd 1 gives no false
+positive for a file, `/dev/null`, a live pipe, socket or terminal.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | P1 | A closed terminal makes the write fail with EIO, which `say()` re-raises: the runner crashes, checks run on, no table (reproduced 6 of 6) | adopted: any OSError writing stdout counts as output closed; `watch_output` runs before `poll` in the loop; a row with a pty closed and its group sent HUP |
+| 2 | P1 | The pipe row holds the pipe 2 s, so POLLHUP always catches it and `say()`'s EPIPE branch is never run; it passes with the branch deleted | adopted: a second row, a plain `\| head -n 1`, with the mutant rerun |
+| 3 | P2 | Ctrl-C or `stop_checks`' TERM to the group reaps every check as failed, so the interrupt prints phantom `FAILED:` lines | adopted: a check reaped after the stop request that died of a signal records `stopped`; a row |
+| 4 | P2 | The runner forces QUIT back to default even when it was ignored | adopted: the line goes |
+| 5 | P2 | The spare rule kills a pipeline sibling's later children and spares all orphans when the parent is pid 1, against its docstring | adopted: spare a member whose ancestry at stop time reaches the parent without passing through the runner, no same-parent spare when the parent is pid 1, docstrings name the residual |
+| 6 | P2 | `__doc__.splitlines()` fails under `PYTHONOPTIMIZE=2` | adopted: a module constant |
+| 7 | P2 | The limit check inside `stop_all` can add a second 2.4 s pass, past `stop_checks`' 5 s | adopted: `stop_all` only reaps before the group stop |
+| 8 | P2 | Loop work not stated | accepted: about 20 iterations a second over a run, microseconds each; the suite runs a few times a day (each push, and each land whose verify names it) |
+
+QA of round 1 is stale (`38f986d`); it reruns on the next tip, with a closing
+terminal added.
