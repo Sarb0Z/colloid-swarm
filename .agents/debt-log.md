@@ -156,3 +156,9 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Condition** — contabo-hop's apt list for Tailscale trusts only the key shipped in `.agents/iterm/server/tailscale-archive-keyring.asc` (fingerprint 2596A99EAAB33821893C0A79458CA832957F5868), and `setup-server.sh` installs tailscale with `--no-install-recommends`, leaving out the `tailscale-archive-keyring` package that would carry a rotated key. Acceptable: the key has signed Tailscale's packages since 2020 and carries no expiry, and one source owns the trusted key (review of the server step, 2026-11-18, finding 8).
 - **Trigger** — `apt-get update` on contabo-hop reports a signature error for pkgs.tailscale.com, or Tailscale announces a new repository key.
 - **Rework** — fetch the new key, check its fingerprint against Tailscale's announcement, replace the shipped `.asc`, and run `apply`; a few minutes, no code change.
+
+### lego-aside-per-second
+
+- **Condition** — `.agents/iterm/server/signal-proxy/lego.sh:113` names the folder a certificate is put aside in `certificates-<YYYYmmddHHMMSS>`, so two moves in one second collide on `mkdir`. On the server the moves are days apart. `signal-proxy/test.sh` switches back to staging right after a move, so its `--staging --staging-over-production` rows skip off macOS, and on a fast Mac they can still fail now and then (operator's choice of 2026-11-28: skip on Linux, no product change).
+- **Trigger** — that row fails on the Mac with `mkdir: …/certificates-…: File exists`, or a real switch on the server runs within a second of a renewal.
+- **Rework** — add the process id to the folder name (`…-$$`); the tests glob `certificates-*`. One line, then drop the skip.
