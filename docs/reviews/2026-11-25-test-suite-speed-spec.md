@@ -129,3 +129,22 @@ observed without kept output, SIGINT re-raise, review load of
 `critical_paths`, the schedule file's absent and malformed cases) are adopted
 in the next revision. Open as a ruling: whether the 2026-11-25 job-count rule
 stands without the budget it was derived from.
+
+Operator rulings of 2026-11-28 on round 4: stage 1 keeps about five minutes on
+a quiet Mac, so the heaviest cuts and the seams move into stage 1; load is
+ambient, read before the run; the job rule stands.
+
+## Round 5
+
+Reviewer: an Opus `reviewer` cell with the reviewer contract, with a probe of
+`suite.sh` and a fake runner in a scratch folder. Conformance: no. 2 P1, 13
+P2. The one-group design holds against the existing kill paths: under
+`suite.sh` the runner is the session leader, and `stop_checks`, the watchdog
+and the controller's `killpg` reach every process in its group. Round 4: P1 1
+moot, 2, 3 and 5 closed, 4 closed by the ruling; most P2s closed.
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| 1 | P1 | Acceptance 4 cannot pass: `suite.sh` turns INT into its own exit and sends the runner TERM, and removes its copy before it exits (reproduced) | Adopted: the row expects exit 130, a runner dead of SIGTERM, no check alive when `suite.sh` exits, and a fixture child recording that the copy existed; a new row tests INT to `check-all.sh` as its own job |
+| 2 | P1 | The five-minute arithmetic counts four serial checks; the design runs eleven, and seven have no exit from `serial`, so stage 1's bar is out of reach | Adopted: every kind of timing row has a stated exit (seam, run in parallel, or lengthened), landed in stage 1; only `test-mods.sh` stays serial; the bound is recomputed with the design's set |
+| 3-15 | P2 | Control variables leaking into nested runs; the table's location, hand-off and interrupted runs; the tree stop missing orphans and late children; the stop's failure modes and HUP; `revert-check.sh`'s job groups; acceptance rows without observables or that depend on load; a silent schedule typo; unvalidated variables; wording left from the old design; how the list reaches the runner and `all checks passed`; seam slack under load; an unsupported figure; fixture lifetimes | Adopted in the revision |
