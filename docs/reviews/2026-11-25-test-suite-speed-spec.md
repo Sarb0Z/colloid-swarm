@@ -33,3 +33,35 @@ HANDOFF (qa-verifier, measurements): taken as change 0, M1-M4.
 AMBIGUITY (load for the bar): Decision 1.
 
 Round 2 is due on the revised plan once the operator rules on Decisions 1-3.
+
+## Round 2
+
+Reviewer: an Opus `reviewer` cell with the reviewer contract, read-only, on the
+plan after the operator's rulings and the budget rule (2026-11-28).
+Conformance: no. 9 P1, 7 P2. Dispositions are pending the re-measurement at
+HEAD and the plan's revision; the lead confirmed finding 1 with a probe: a
+child in its own process group survived `killpg` of its parent's group on this
+Mac.
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| 1 | P1 | Checks in their own process groups survive the controller's `killpg`, `suite.sh`'s watchdog and `stop_checks` | Confirmed by probe; pending revision |
+| 2 | P1 | A 600 s per-check limit fails seven checks at usual load before stage 2's cuts | Pending revision |
+| 3 | P1 | Budgets defined in CPU measured alone, enforced in CPU measured under load (1.17-1.42x) | Pending revision |
+| 4 | P1 | The total and the per-check cap do not imply the bar: zero margin, no serial or tail term, acceptance band to L=100 | Pending revision |
+| 5 | P1 | The total is fixed at switch-on, against the ruling's "tightens as each cut lands"; 260 and 185 both stated | Pending revision |
+| 6 | P1 | The first cut is lazy imports in the controller, against "the cut is in the tests, not the product" | Pending revision |
+| 7 | P1 | `check-budget.json` ships to satellites: `export-scaffold.py` does not drop it | Pending revision |
+| 8 | P1 | `test-owed.sh` copies only `check-all.sh`, so acceptance 12 cannot pass; missing-script states absent from the runner | Pending revision |
+| 9 | P1 | No findings row shows the checks are independent; `test-codex.sh` rewrites host config others read | Survey of shared writes dispatched |
+| 10 | P2 | The Problem predates decision `full-suite-before-push-only`; runs per day not given | Pending revision |
+| 11 | P2 | `2e4fc06` does not resolve, `times.tsv` is gone, the list is 72 checks, `test-workloop.sh` has 161 `ok` rows | Re-measurement at HEAD dispatched |
+| 12 | P2 | No policy key sets `WORKLOOP_VERIFY_TIMEOUT` | Pending revision |
+| 13 | P2 | Acceptance 11 fits product bounds only, not lower bounds or a test's own poll | Pending revision |
+| 14 | P2 | The ruled job-count rule has no acceptance row, and may re-read the load mid-run | Pending revision |
+| 15 | P2 | A check in its own group stops on a tty read (SIGTTIN) | Pending revision |
+| 16 | P2 | TERM exits 130, not 143; "undo" claim does not hold | Pending revision |
+
+AMBIGUITY (wall-clock limit without `check-budget.json`): open.
+AMBIGUITY ("the cut is in the tests" against bounds read from environment
+variables in hooks): goes to the operator with the revised plan.
