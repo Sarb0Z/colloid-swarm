@@ -9,7 +9,13 @@ Usage: python3 .agents/run-checks.py PATH/TO/check-all.sh [-j JOBS]
 Every check runs in this process's own process group, the group that the
 controller's killpg, suite.sh's stop_checks and its watchdog already kill, so
 the death of the group is every check's death. A single check, or every check
-when the run is interrupted, is stopped by process tree.
+when the run is interrupted, is stopped by process tree. The runner signals no
+process it did not start: on an interrupt it kills what is left of its group
+only when it leads that group, and then spares what was in the group when it
+started and its own pipeline siblings.
+
+A closed standard output (`check-all.sh | head`) counts as an interrupt by
+SIGPIPE: the checks stop, the table is written, and the runner dies of SIGPIPE.
 
 Environment: COLLOID_CHECK_JOBS, COLLOID_CHECK_LIMIT (seconds, default 900),
 COLLOID_CHECK_TABLE (where the table goes), and COLLOID_CHECK_LOADAVG and
@@ -17,10 +23,12 @@ COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
 rows. None of them reaches a check.
 """
 import argparse
+import errno
 import json
 import math
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -45,41 +53,81 @@ TERM_GRACE = 2.0
 REAP_GRACE = 0.4
 POLL = 0.05
 LOG_PREFIX = "colloid-checks."
+FAILED_OUTCOMES = ("failed", "timed out", "missing")
 
 INTEGER = re.compile(r"[0-9]+")
 NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?|\.[0-9]+")
+
+# The signal that ends the run early: an interrupt, or SIGPIPE from a closed output.
+stop_signal: int | None = None
 
 
 class Refusal(Exception):
     """A value or a file the run cannot start from; the message says what to fix."""
 
 
-def refuse(message):
+def refuse(message: str) -> None:
     raise Refusal(message)
 
 
-def positive_int(name, text):
+def request_stop(number: int) -> None:
+    global stop_signal
+    if stop_signal is None:
+        stop_signal = number
+
+
+def output_closed() -> None:
+    """Point fd 1 at /dev/null and ask for a stop by SIGPIPE: nobody reads the output any more."""
+    null = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null, 1)
+    os.close(null)
+    request_stop(signal.SIGPIPE)
+
+
+def say(text: str = "") -> None:
+    """Print one line; a closed output counts as an interrupt."""
+    try:
+        print(text, flush=True)
+    except OSError as error:
+        if error.errno != errno.EPIPE:
+            raise
+        output_closed()
+
+
+def watch_output() -> None:
+    """A reader that went away between two lines (`check-all.sh | head`) shows as a hung-up pipe."""
+    poller = select.poll()
+    try:
+        poller.register(1, select.POLLOUT)
+        events = poller.poll(0)
+    except (OSError, ValueError):
+        return
+    if any(event & (select.POLLHUP | select.POLLERR) for _, event in events):
+        output_closed()
+
+
+def positive_int(name: str, text: str) -> int:
     if not INTEGER.fullmatch(text) or int(text) < 1:
         refuse(f"{name} must be a positive integer, not {text!r}")
     return int(text)
 
 
-def positive_number(name, text):
+def positive_number(name: str, text: str) -> float:
     if not NUMBER.fullmatch(text) or float(text) <= 0:
         refuse(f"{name} must be a positive number, not {text!r}")
     return float(text)
 
 
-def choose_jobs(flag):
-    """The job count and where it came from: -j, COLLOID_CHECK_JOBS, then the load rule."""
+def choose_jobs(flag: str | None) -> tuple[int, str, float]:
+    """The job count, where it came from, and the load: -j, COLLOID_CHECK_JOBS, then the load rule."""
     environment = os.environ
     from_flag = positive_int("-j", flag) if flag is not None else None
-    from_env = environment.get("COLLOID_CHECK_JOBS")
-    from_env = positive_int("COLLOID_CHECK_JOBS", from_env) if from_env is not None else None
-    cpus = environment.get("COLLOID_CHECK_CPUS")
-    cpus = positive_int("COLLOID_CHECK_CPUS", cpus) if cpus is not None else (os.cpu_count() or 1)
-    load = environment.get("COLLOID_CHECK_LOADAVG")
-    load = positive_number("COLLOID_CHECK_LOADAVG", load) if load is not None else os.getloadavg()[0]
+    jobs_text = environment.get("COLLOID_CHECK_JOBS")
+    from_env = positive_int("COLLOID_CHECK_JOBS", jobs_text) if jobs_text is not None else None
+    cpus_text = environment.get("COLLOID_CHECK_CPUS")
+    cpus = positive_int("COLLOID_CHECK_CPUS", cpus_text) if cpus_text is not None else (os.cpu_count() or 1)
+    load_text = environment.get("COLLOID_CHECK_LOADAVG")
+    load = positive_number("COLLOID_CHECK_LOADAVG", load_text) if load_text is not None else os.getloadavg()[0]
     if from_flag is not None:
         return from_flag, "-j", load
     if from_env is not None:
@@ -89,9 +137,9 @@ def choose_jobs(flag):
     return max(MINIMUM_JOBS, math.floor(cpus * cpus / load + 0.5)), f"load rule: load {load:g} over {cpus} cpus", load
 
 
-def read_list(script):
+def read_list(script: Path) -> list[str]:
     inside, checks = False, []
-    for line in Path(script).read_text(encoding="utf-8").splitlines():
+    for line in script.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if stripped == "cat <<'LIST'":
             inside = True
@@ -104,15 +152,16 @@ def read_list(script):
     return checks
 
 
-def script_of(check):
+def script_of(check: str) -> str:
     return check.removeprefix("python3 ").split()[0]
 
 
-def read_serial(path, checks, carrier):
+def read_serial(path: Path, checks: list[str], carrier: bool) -> set[str]:
     """The checks that run alone, from the schedule file beside the list."""
     if not path.exists():
-        print(f"no {path.name}: no check runs alone")
+        say(f"no {path.name}: no check runs alone")
         return set()
+    serial: list[str] = []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         serial = data["serial"]
@@ -126,20 +175,26 @@ def read_serial(path, checks, carrier):
     return {name for name in serial if name in checks}
 
 
-def snapshot():
+def snapshot() -> list[tuple[int, int, int]] | None:
     """(pid, ppid, pgid) of every process, or None when ps fails."""
     try:
         out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid="], capture_output=True, text=True, check=True).stdout
-        return [tuple(int(field) for field in line.split()) for line in out.splitlines() if line.strip()]
+        rows = []
+        for line in out.splitlines():
+            if line.strip():
+                pid, ppid, pgid = (int(field) for field in line.split())
+                rows.append((pid, ppid, pgid))
+        return rows
     except (OSError, subprocess.CalledProcessError, ValueError):
         return None
 
 
-def descendants(rows, roots):
-    children = {}
+def descendants(rows: list[tuple[int, int, int]], roots: set[int] | list[int]) -> set[int]:
+    children: dict[int, list[int]] = {}
     for pid, ppid, _ in rows:
         children.setdefault(ppid, []).append(pid)
-    found, queue = set(), list(roots)
+    found: set[int] = set()
+    queue = list(roots)
     while queue:
         for child in children.get(queue.pop(), []):
             if child not in found:
@@ -148,14 +203,14 @@ def descendants(rows, roots):
     return found
 
 
-def send(pid, number):
+def send(pid: int, number: int) -> None:
     try:
         os.kill(pid, number)
     except ProcessLookupError:
         pass
 
 
-def alive(pid):
+def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -165,35 +220,48 @@ def alive(pid):
     return True
 
 
+def default_interrupts() -> None:
+    """Runs in each check's process before exec: a check starts with INT and QUIT at their defaults."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+
+
 class Check:
-    def __init__(self, index, line):
+    def __init__(self, index: int, line: str, log: Path) -> None:
         self.index = index
         self.line = line
+        self.log = log
         self.outcome = "queued"
-        self.start = self.end = None
-        self.cpu = None
-        self.process = None
-        self.log = None
-        self.home = None
+        self.started = False
+        self.start = 0.0
+        self.end = 0.0
+        self.cpu: float | None = None
+        self.process: subprocess.Popen[bytes] | None = None
+        self.pid = 0
+        self.home: Path | None = None
         self.reaped = False
+        self.returncode = 0
 
-    def reap(self, block=False):
+    def reap(self) -> bool:
         """Collect the exit status and the CPU of the check and its waited-for descendants."""
         if self.reaped:
             return True
-        pid, status, usage = os.wait4(self.process.pid, 0 if block else os.WNOHANG)
+        pid, status, usage = os.wait4(self.pid, os.WNOHANG)
         if pid == 0:
             return False
         self.reaped = True
-        self.process.returncode = os.waitstatus_to_exitcode(status)
+        returncode = os.waitstatus_to_exitcode(status)
+        if self.process is not None:
+            self.process.returncode = returncode
+        self.returncode = returncode
         self.cpu = usage.ru_utime + usage.ru_stime
         return True
 
 
-def stop_trees(checks):
+def stop_trees(checks: list[Check]) -> None:
     """TERM every check and its descendants, give them TERM_GRACE, then KILL what is left."""
     running = [check for check in checks if not check.reaped]
-    roots = [check.process.pid for check in running]
+    roots = [check.pid for check in running]
     rows = snapshot()
     first = set(roots) | (descendants(rows, roots) if rows else set())
     for pid in first:
@@ -209,7 +277,8 @@ def stop_trees(checks):
     for check in running:
         check.reap()
     rows = snapshot()
-    survivors = {pid for pid in first if not any(check.process.pid == pid and check.reaped for check in running)}
+    reaped = {check.pid for check in running if check.reaped}
+    survivors = first - reaped
     kill = {pid for pid in survivors if alive(pid)}
     if rows:
         kill |= descendants(rows, survivors)
@@ -222,20 +291,28 @@ def stop_trees(checks):
         time.sleep(0.02)
 
 
-def kill_group_but_self():
-    """Used on an interrupt by a runner that leads its group: nothing else of that group lives on."""
+def group_members() -> set[int]:
+    """The processes of this runner's group, other than itself."""
+    rows = snapshot() or []
+    me, group = os.getpid(), os.getpgrp()
+    return {pid for pid, _, pgid in rows if pgid == group and pid != me}
+
+
+def kill_group_leftovers(spared: set[int], parent: int) -> None:
+    """On an interrupt, a runner that leads its group kills what is left of it, except what was there
+    when it started and its pipeline siblings (the same parent): it signals no process it did not start."""
     rows = snapshot()
     if rows is None:
         return
     me, group = os.getpid(), os.getpgrp()
-    for pid, _, pgid in rows:
-        if pgid == group and pid != me:
+    for pid, ppid, pgid in rows:
+        if pgid == group and pid != me and pid not in spared and ppid != parent:
             send(pid, signal.SIGKILL)
 
 
-def sweep_logs(parent):
+def sweep_logs(parent: Path) -> None:
     """Remove log folders whose runner is gone; a lookup that fails any other way keeps the folder."""
-    for old in Path(parent).glob(f"{LOG_PREFIX}*"):
+    for old in parent.glob(f"{LOG_PREFIX}*"):
         maker = old.name[len(LOG_PREFIX):].split(".")[0]
         if not maker.isdigit():
             continue
@@ -247,24 +324,17 @@ def sweep_logs(parent):
             pass
 
 
-def check_environment(helper, home):
-    """The environment one check runs in, from check-env.sh, or None when it fails."""
-    environment = {k: v for k, v in os.environ.items() if k not in CONTROL_VARIABLES}
-    if helper is None:
-        return environment, ""
-    done = subprocess.run([str(helper), "print", str(home)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    if done.returncode != 0:
-        return None, done.stderr or done.stdout
-    for setting in done.stdout.splitlines():
+def apply_settings(environment: dict[str, str], settings: str) -> None:
+    """Apply check-env.sh's `unset NAME` and `NAME=VALUE` lines."""
+    for setting in settings.splitlines():
         if setting.startswith("unset "):
             environment.pop(setting[len("unset "):], None)
         elif "=" in setting:
             name, value = setting.split("=", 1)
             environment[name] = value
-    return environment, ""
 
 
-def tail(path):
+def tail(path: Path) -> list[str]:
     with open(path, "rb") as handle:
         handle.seek(0, os.SEEK_END)
         handle.seek(max(0, handle.tell() - 65536))
@@ -272,196 +342,264 @@ def tail(path):
     return lines[-TAIL_LINES:]
 
 
-def write_table(path, rows, load):
+def write_table(path: str | Path, rows: list[Check], load: float) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     scratch = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+
+    def cell(value: float | None) -> str:
+        return "" if value is None else f"{value:.2f}"
+
     lines = ["check\toutcome\tstart_s\tend_s\telapsed_s\tcpu_s\tload"]
     for check in rows:
-        def cell(value):
-            return "" if value is None else f"{value:.2f}"
-        elapsed = None if check.start is None or check.end is None else check.end - check.start
-        lines.append("\t".join([check.line, check.outcome, cell(check.start), cell(check.end), cell(elapsed), cell(check.cpu), f"{load:g}"]))
+        begin = check.start if check.started else None
+        end = check.end if check.started else None
+        elapsed = check.end - check.start if check.started else None
+        lines.append("\t".join([check.line, check.outcome, cell(begin), cell(end), cell(elapsed), cell(check.cpu), f"{load:g}"]))
     scratch.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(scratch, path)
 
 
-def keep_newest(folder):
-    tables = sorted(Path(folder).glob("*.tsv"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+def keep_newest(folder: Path) -> None:
+    tables = sorted(folder.glob("*.tsv"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
     for old in tables[KEPT_TABLES:]:
         old.unlink(missing_ok=True)
 
 
 class Run:
-    def __init__(self, script, jobs, limit, helper, carrier, serial, checks, load):
-        self.root = Path(script).resolve().parent.parent
+    def __init__(self, script: Path, jobs: int, limit: float, helper: Path | None, carrier: bool,
+                 serial: set[str], checks: list[str], load: float, spared: set[int], parent: int) -> None:
+        self.root = script.resolve().parent.parent
         self.jobs, self.limit, self.helper, self.carrier = jobs, limit, helper, carrier
-        self.checks = [Check(i, line) for i, line in enumerate(checks, 1)]
         self.serial = serial
         self.load = load
+        self.spared, self.parent = spared, parent
         self.began = time.monotonic()
-        self.interrupted = None
-        self.running = []
-        self.logs = Path(tempfile.mkdtemp(prefix=f"{LOG_PREFIX}{os.getpid()}."))
+        self.running: list[Check] = []
+        self.logs = Path(tempfile.mkdtemp(prefix=f"{LOG_PREFIX}{os.getpid()}.")).resolve()
+        self.checks = [Check(i, line, self.logs / f"{i:03d}.log") for i, line in enumerate(checks, 1)]
+        self.environment = {k: v for k, v in os.environ.items() if k not in CONTROL_VARIABLES}
+        self.base_home: str | None = None
 
-    def now(self):
+    def prepare(self) -> None:
+        """Run check-env.sh once: the checks' shared settings and one clone of the Playwright browsers."""
+        if self.helper is None:
+            return
+        base = self.logs / "env" / "base"
+        done = subprocess.run([str(self.helper), "print", str(base)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if done.returncode != 0:
+            refuse(f"{self.helper.name} print failed: {(done.stderr or done.stdout).strip()}")
+        apply_settings(self.environment, done.stdout)
+        self.base_home = self.environment["HOME"]
+
+    def check_environment(self, check: Check) -> dict[str, str]:
+        """A check's own small HOME, where each setting that pointed into the shared home points into it,
+        and the Playwright folder is a link to the run's one clone."""
+        if self.base_home is None:
+            return dict(self.environment)
+        base = self.base_home
+        home = self.logs / "env" / f"{check.index:03d}"
+        check.home = home
+        for folder in (".claude", ".codex"):
+            (home / folder).mkdir(parents=True)
+        shutil.copy(Path(base) / ".gitconfig", home / ".gitconfig")
+        environment = {}
+        for name, value in self.environment.items():
+            if value == base or value.startswith(base + "/"):
+                value = str(home) + value[len(base):]
+            environment[name] = value
+        shared = self.environment.get("PLAYWRIGHT_BROWSERS_PATH", "")
+        if shared.startswith(base + "/"):
+            link = Path(environment["PLAYWRIGHT_BROWSERS_PATH"])
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(shared)
+        return environment
+
+    def now(self) -> float:
         return time.monotonic() - self.began
 
-    def on_signal(self, number, _frame):
-        if self.interrupted is None:
-            self.interrupted = number
+    def on_signal(self, number: int, _frame: object) -> None:
+        request_stop(number)
 
-    def launch(self, check):
-        check.start = self.now()
-        print(f"== {check.line}", flush=True)
-        check.log = self.logs / f"{check.index:03d}.log"
-        check.home = self.logs / "env" / f"{check.index:03d}"
-        environment, problem = check_environment(self.helper, check.home)
-        if environment is None:
-            check.log.write_text(f"check-env.sh failed: {problem}", encoding="utf-8")
-            self.finish(check, "failed")
-            return
+    def launch(self, check: Check) -> None:
+        check.started = True
+        check.start = check.end = self.now()
+        say(f"== {check.line}")
+        environment = self.check_environment(check)
         with open(check.log, "wb") as log:
             check.process = subprocess.Popen(
                 ["bash", "-c", check.line], cwd=self.root, env=environment,
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                preexec_fn=default_interrupts,
             )
+        check.pid = check.process.pid
         self.running.append(check)
 
-    def finish(self, check, outcome):
+    def finish(self, check: Check, outcome: str) -> None:
         check.outcome = outcome
         check.end = self.now()
         if check.home is not None:
             shutil.rmtree(check.home, ignore_errors=True)
-        print(f"   {outcome} {check.end - check.start:.1f}s {check.line}", flush=True)
-        if outcome not in ("passed", "stopped"):
-            print(f"   --- last {TAIL_LINES} lines of {check.line}:", flush=True)
+        say(f"   {outcome} {check.end - check.start:.1f}s {check.line}")
+        if outcome in FAILED_OUTCOMES:
+            say(f"   --- last {TAIL_LINES} lines of {check.line}:")
             for line in tail(check.log):
-                print(f"   | {line}", flush=True)
+                say(f"   | {line}")
 
-    def poll(self):
+    def poll(self) -> None:
         for check in list(self.running):
             if check.reap():
                 self.running.remove(check)
-                self.finish(check, "passed" if check.process.returncode == 0 else "failed")
+                self.finish(check, "passed" if check.returncode == 0 else "failed")
             elif self.now() - check.start > self.limit:
                 stop_trees([check])
                 self.running.remove(check)
                 self.finish(check, "timed out")
-                print(f"   {check.line} was stopped after {self.limit:g} s", flush=True)
+                say(f"   {check.line} was stopped after {self.limit:g} s")
 
-    def drain(self, queue, width):
-        while (queue or self.running) and self.interrupted is None:
-            while queue and len(self.running) < width and self.interrupted is None:
+    def drain(self, queue: list[Check], width: int) -> None:
+        while (queue or self.running) and stop_signal is None:
+            while queue and len(self.running) < width and stop_signal is None:
                 self.launch(queue.pop(0))
             time.sleep(POLL)
             self.poll()
+            watch_output()
 
-    def absent(self):
+    def absent(self) -> None:
         for check in self.checks:
             if os.path.exists(self.root / script_of(check.line)):
                 continue
+            check.started = True
             check.start = check.end = self.now()
             if self.carrier:
                 # The carrier lists only what it ships, so a missing script there is a defect;
                 # a repository that pruned a skill or a subsystem skips it.
-                print(f"== {check.line} (listed but missing)", flush=True)
+                say(f"== {check.line} (listed but missing)")
                 check.outcome = "missing"
             else:
-                print(f"== {check.line} (absent here, skipped)", flush=True)
+                say(f"== {check.line} (absent here, skipped)")
                 check.outcome = "skipped"
 
-    def execute(self):
+    def execute(self) -> None:
         self.absent()
         todo = [c for c in self.checks if c.outcome == "queued"]
         parallel = [c for c in todo if c.line not in self.serial]
         alone = [c for c in todo if c.line in self.serial]
         self.drain(parallel, self.jobs)
         self.drain(alone, 1)
-        if self.interrupted is not None:
+        if stop_signal is not None:
             self.stop_all()
 
-    def stop_all(self):
+    def stop_all(self) -> None:
+        # A check that already exited keeps its real outcome.
+        self.poll()
         names = [check.line for check in self.running]
-        print(f"interrupted by signal {self.interrupted}; stopping {len(names)} running check(s)", flush=True)
+        say(f"interrupted by signal {stop_signal}; stopping {len(names)} running check(s)")
         for name in names:
-            print(f"   running: {name}", flush=True)
+            say(f"   running: {name}")
         stop_trees(self.running)
         for check in self.running:
             check.outcome, check.end = "stopped", self.now()
         self.running = []
         if os.getpgrp() == os.getpid():
-            kill_group_but_self()
+            kill_group_leftovers(self.spared, self.parent)
 
-    def report(self):
+    def failed(self) -> list[Check]:
+        return [c for c in self.checks if c.outcome in FAILED_OUTCOMES]
+
+    def report(self) -> None:
         counted = [c for c in self.checks if c.outcome in ("passed", "failed", "timed out")]
-        total = self.now()
-        print("ten slowest:")
+        say("ten slowest:")
         for check in sorted(counted, key=lambda c: c.end - c.start, reverse=True)[:10]:
-            print(f"  {check.end - check.start:7.1f}s  {check.line}")
-        print(f"elapsed total: {total:.1f}s")
-        bad = [c for c in self.checks if c.outcome in ("failed", "timed out", "missing")]
-        if bad:
-            print(f"logs kept in {self.logs}")
-        return bad
+            say(f"  {check.end - check.start:7.1f}s  {check.line}")
+        say(f"elapsed total: {self.now():.1f}s")
+
+    def failed_lines(self) -> None:
+        say(f"logs kept in {self.logs}")
+        for check in self.failed():
+            reason = {"timed out": " (timed out)", "missing": " (listed but missing)"}.get(check.outcome, "")
+            say(f"FAILED: {check.line}{reason}")
+
+    def clean(self, keep_logs: bool) -> None:
+        shutil.rmtree(self.logs / "env", ignore_errors=True)
+        if not keep_logs:
+            shutil.rmtree(self.logs, ignore_errors=True)
 
 
-def main():
+def die_of(number: int) -> int:
+    """End this process by the signal's default action."""
+    signal.signal(number, signal.SIG_DFL)
+    os.kill(os.getpid(), number)
+    time.sleep(5)  # the default action ends this process first
+    return 1
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(prog="run-checks.py", description=__doc__.splitlines()[0])
     parser.add_argument("script", help="the check-all.sh whose list to run")
     parser.add_argument("-j", "--jobs", help="checks to run at once")
     args = parser.parse_args()
     script = Path(args.script).resolve()
     here = Path(__file__).resolve().parent
+    spared, parent = group_members(), os.getppid()
     try:
         jobs, source, load = choose_jobs(args.jobs)
-        limit = os.environ.get("COLLOID_CHECK_LIMIT")
-        limit = positive_number("COLLOID_CHECK_LIMIT", limit) if limit is not None else DEFAULT_LIMIT
+        limit_text = os.environ.get("COLLOID_CHECK_LIMIT")
+        limit = positive_number("COLLOID_CHECK_LIMIT", limit_text) if limit_text is not None else DEFAULT_LIMIT
         checks = read_list(script)
         root = script.parent.parent
         carrier = (root / ".agents" / "export-scaffold.py").exists()
-        helper = here / "check-env.sh"
+        helper: Path | None = here / "check-env.sh"
         if not helper.exists():
             if carrier:
                 refuse(f"{helper} is missing; every check needs its environment")
-            print(f"no {helper.name} beside the runner: checks run in the caller's environment")
+            say(f"no {helper.name} beside the runner: checks run in the caller's environment")
             helper = None
         serial = read_serial(script.parent / "check-schedule.json", checks, carrier)
     except (Refusal, OSError) as error:
         print(f"run-checks.py: {error}", file=sys.stderr)
         return 2
     os.chdir(root)
-    run = Run(script, jobs, limit, helper, carrier, serial, checks, load)
-    sweep_logs(Path(run.logs).parent)
+    run = Run(script, jobs, limit, helper, carrier, serial, checks, load, spared, parent)
+    try:
+        run.prepare()
+    except Refusal as error:
+        run.clean(keep_logs=False)
+        print(f"run-checks.py: {error}", file=sys.stderr)
+        return 2
+    sweep_logs(run.logs.parent)
+    # A signal ignored at start (nohup, `&` from a script) stays ignored.
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, run.on_signal)
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, run.on_signal)
     signal.signal(signal.SIGQUIT, signal.SIG_DFL)
-    print(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s", flush=True)
+    say(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s")
     run.execute()
     table = os.environ.get("COLLOID_CHECK_TABLE")
     default_table = table is None
-    if default_table:
+    if table is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        table = root / ".agents" / ".readout" / "suite-times" / f"{stamp}-{os.getpid()}.tsv"
+        table = str(root / ".agents" / ".readout" / "suite-times" / f"{stamp}-{os.getpid()}.tsv")
     write_table(table, run.checks, run.load)
     if default_table:
         keep_newest(Path(table).parent)
-    print(f"table: {table}", flush=True)
-    if run.interrupted is not None:
-        shutil.rmtree(run.logs, ignore_errors=True)
-        signal.signal(run.interrupted, signal.SIG_DFL)
-        os.kill(os.getpid(), run.interrupted)
-        time.sleep(5)  # the default action ends this process first
-        return 1
-    bad = run.report()
-    if not bad:
-        shutil.rmtree(run.logs, ignore_errors=True)
-        print("all checks passed")
-        return 0
-    for check in bad:
-        reason = {"timed out": " (timed out)", "missing": " (listed but missing)"}.get(check.outcome, "")
-        print(f"FAILED: {check.line}{reason}")
-    return 1
+    say(f"table: {table}")
+    if stop_signal is not None:
+        # An interrupt keeps the logs of checks that had already failed, and names them.
+        if run.failed():
+            run.failed_lines()
+        run.clean(keep_logs=bool(run.failed()))
+        return die_of(stop_signal)
+    run.report()
+    failed = run.failed()
+    if failed:
+        run.failed_lines()
+    else:
+        say("all checks passed")
+    run.clean(keep_logs=bool(failed))
+    if stop_signal is not None:
+        return die_of(stop_signal)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

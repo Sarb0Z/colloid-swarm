@@ -21,6 +21,11 @@
 #   check-env.sh's github mode: catches a CI step left with the runner's home,
 #     git identity, system settings or a token; misses a step placed before
 #     it, which lint-suite.py fails (test-owed.sh).
+#   run-checks.py, in the section at the end: catches a check left running by
+#     an interrupt, a closed output or a SIGKILL, a process it did not start
+#     killed, a table or a log wrong, a job count, limit or serial rule broken,
+#     a HOME shared between checks; misses a descendant that left its session
+#     before the stop and the real checks' own behaviour (check-all.sh runs them).
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
@@ -457,10 +462,14 @@ ok "an INT to suite.sh running the runner exits 130, ends the runner by SIGTERM 
 
 # rows 5 and 6: signals to check-all.sh as its own job, and to its group
 newfx signals
-mkcheck hold 'echo "$$" > "'"$scratch"'/hold-pid"
+# The check records the runner's pid (its parent), a child that ignores TERM,
+# and an orphan that ignores INT and belongs to no one but the group.
+holdbody='echo "$PPID" > "'"$scratch"'/runner-pid"
 ( trap "" TERM; sleep 20 ) &
 echo "$!" > "'"$scratch"'/sig-child"
+( ( trap "" INT; exec sleep 20 ) & echo "$!" > "'"$scratch"'/orphan" )
 wait'
+mkcheck hold "$holdbody"
 setlist .agents/hold.sh
 sig_job() {  # <jobs>: start check-all.sh as its own job, once its check's child runs
   rm -f "$scratch/sig-child"
@@ -480,28 +489,152 @@ for case in "INT 130" "TERM 143"; do
 done
 ok "INT and TERM to check-all.sh started as its own job end the runner by that signal, statuses 130 and 143, and its checks"
 
+kill_pipeline() { kill -KILL -- "-$recorder" 2>/dev/null || true; kill -KILL "$sibling" "$sig_child" "$orphan" 2>/dev/null || true; }
 cat > "$scratch/pipeline.sh" <<SH
 #!/usr/bin/env bash
+trap ':' INT
 ( trap '' INT; exec sleep 20 ) &
 echo "\$!" > "$scratch/sibling"
 cd "$fxr" && .agents/check-all.sh -j 2 | cat
+echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
 SH
-rm -f "$scratch/sibling" "$scratch/sig-child"
+rm -f "$scratch/sibling" "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/runner-pid"
 set -m; bash "$scratch/pipeline.sh" >"$scratch/pipeline.log" 2>&1 & recorder=$!; set +m
-appeared "$scratch/sig-child" && appeared "$scratch/sibling" || { kill -KILL -- "-$recorder" 2>/dev/null; fail "the pipeline never started: $(cat "$scratch/pipeline.log")"; }
-sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"
-kill -INT -- "-$recorder"
-ended "$recorder" 100 || { kill -KILL -- "-$recorder" "$sibling" 2>/dev/null; fail "an INT must end the pipeline: $(cat "$scratch/pipeline.log")"; }
+sibling="" sig_child="" orphan=""
+appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" || { kill_pipeline; fail "the pipeline never started: $(cat "$scratch/pipeline.log")"; }
+sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"; orphan="$(cat "$scratch/orphan")"
+kill -INT "$(cat "$scratch/runner-pid")"
+ended "$recorder" 100 || { kill_pipeline; fail "an INT must end the pipeline: $(cat "$scratch/pipeline.log")"; }
+[[ "$(cat "$scratch/runner-status")" == 130 ]] || { kill_pipeline; fail "the runner must die of SIGINT, wait status 130, not $(cat "$scratch/runner-status")"; }
 for _ in $(seq 40); do running "$sig_child" || break; sleep 0.1; done
-survived=0; running "$sibling" && survived=1
-kill -KILL "$sibling" "$sig_child" 2>/dev/null || true
-[[ "$survived" == 1 ]] || fail "a runner that does not lead its group must signal no process it did not start; its INT-ignoring sibling died"
-ok "an INT to check-all.sh | cat leaves an INT-ignoring sibling of the same group alive"
+if running "$sig_child"; then kill_pipeline; fail "the check's child must be stopped by the interrupt"; fi
+survived=""
+running "$sibling" && survived+=" sibling"
+running "$orphan" && survived+=" orphan"
+kill_pipeline
+[[ "$survived" == " sibling orphan" ]] || fail "a runner that does not lead its group must signal no process it did not start; alive afterwards:$survived"
+ok "an INT to check-all.sh | cat ends the runner by SIGINT and its check's child, and leaves INT-ignoring members of the group, early or late, alive"
+
+# A runner that leads its group, in a job-control pipeline, kills what is left
+# of it but spares what was there when it started and its pipeline siblings.
+cat > "$scratch/led.sh" <<SH
+#!/usr/bin/env bash
+set -m
+cd "$fxr"
+.agents/check-all.sh -j 2 | ( ( trap '' INT; echo "\$BASHPID" > "$scratch/deep"; exec sleep 20 ) & trap '' INT; echo "\$BASHPID" > "$scratch/sibling"; wait )
+echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
+SH
+rm -f "$scratch/sibling" "$scratch/deep" "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/runner-pid"
+set -m; bash "$scratch/led.sh" >"$scratch/led.log" 2>&1 & recorder=$!; set +m
+sibling="" sig_child="" orphan="" deep=""
+appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" && appeared "$scratch/deep" || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the led pipeline never started: $(cat "$scratch/led.log")"; }
+sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"; orphan="$(cat "$scratch/orphan")"; deep="$(cat "$scratch/deep")"
+led_group="$(cat "$scratch/runner-pid")"
+[[ "$(ps -o pgid= -p "$led_group" | tr -d ' ')" == "$led_group" && "$(ps -o pgid= -p "$deep" | tr -d ' ')" == "$led_group" ]] || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the job-control pipeline must put the runner and its late member in the runner's group"; }
+kill -INT "$led_group"
+ended "$led_group" 100 || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "an INT must end the led runner: $(cat "$scratch/led.log")"; }
+for _ in $(seq 40); do running "$sig_child" || break; sleep 0.1; done
+if running "$sig_child"; then kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the led runner's check child must be stopped by the interrupt"; fi
+survived=""
+running "$sibling" && survived+=" sibling"
+running "$deep" && survived+=" deep"
+running "$orphan" && survived+=" orphan"
+kill_pipeline; kill -KILL "$deep" 2>/dev/null || true
+[[ "$survived" == " sibling deep" ]] || fail "a runner that leads its group must kill its late orphan and spare its pipeline sibling and the member present at its start; alive afterwards:$survived"
+ok "an INT to a runner that leads a job-control pipeline kills the late orphan and spares the sibling and the member present at its start"
 
 sig_job 8
 kill -KILL -- "-$job"; wait "$job" 2>/dev/null || true
 ended "$sig_child" 100 || { sig_leftovers; fail "a SIGKILL to the group running check-all.sh must leave no check alive within 10 s"; }
 ok "a SIGKILL to the process group running check-all.sh -j 8 leaves no check process alive, though a child ignores TERM"
+
+# A closed output counts as an interrupt by SIGPIPE: the checks stop, the table
+# is written, the runner dies of SIGPIPE (wait status 141). The reader reads one
+# line, goes on holding the pipe for 2 s, then closes it while a check runs.
+newfx epipe
+mkcheck hold "$holdbody"
+mkcheck shortie 'sleep 1'
+setlist .agents/hold.sh .agents/shortie.sh
+cat > "$scratch/epipe.sh" <<SH
+#!/usr/bin/env bash
+cd "$fxr"
+COLLOID_CHECK_TABLE="$scratch/epipe.tsv" .agents/check-all.sh -j 2 | { head -n 1 > /dev/null; sleep 2; }
+echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
+SH
+rm -f "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/epipe.tsv"
+bash "$scratch/epipe.sh" >"$scratch/epipe.log" 2>&1 & recorder=$!
+appeared "$scratch/sig-child" || { kill -KILL "$recorder" 2>/dev/null; fail "the check never started: $(cat "$scratch/epipe.log")"; }
+sig_child="$(cat "$scratch/sig-child")"
+ended "$recorder" 200 || { kill -KILL "$recorder" "$sig_child" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/epipe.log")"; }
+for _ in $(seq 100); do running "$sig_child" || break; sleep 0.1; done
+if running "$sig_child"; then kill -KILL "$sig_child"; fail "check-all.sh | head -n 1 left a check's child alive"; fi
+kill -KILL "$(cat "$scratch/orphan")" 2>/dev/null || true
+[[ "$(cat "$scratch/runner-status")" == 141 ]] || fail "the runner must die of SIGPIPE, wait status 141, not $(cat "$scratch/runner-status")"
+grep -q $'^.agents/hold.sh\tstopped' "$scratch/epipe.tsv" || fail "the table must be written, with the stopped check: $(cat "$scratch/epipe.tsv")"
+ok "check-all.sh | head -n 1 stops every check within seconds of the reader closing, writes the table and dies of SIGPIPE"
+
+# A signal ignored when the runner starts (nohup, `&` from a script) stays
+# ignored, and the checks still start with INT at its default.
+newfx ignored
+mkcheck probe 'echo "$PPID" > "'"$scratch"'/runner-pid"
+python3 -c "import signal; print(signal.getsignal(signal.SIGINT) is signal.SIG_IGN)" > "'"$scratch"'/check-ignores-int"
+sleep 1.5'
+setlist .agents/probe.sh
+rm -f "$scratch/runner-pid" "$scratch/check-ignores-int" "$scratch/ignored-status"
+bash -c 'cd "$1" && .agents/check-all.sh -j 2 > "$2" 2>&1 & wait $!; echo $? > "$3"' _ "$fxr" "$scratch/ignored.log" "$scratch/ignored-status" &
+recorder=$!
+appeared "$scratch/runner-pid" || { kill -KILL "$recorder" 2>/dev/null; fail "the check never started: $(cat "$scratch/ignored.log")"; }
+kill -INT "$(cat "$scratch/runner-pid")"
+wait "$recorder" || true
+[[ "$(cat "$scratch/ignored-status")" == 0 && "$(tail -n 1 "$scratch/ignored.log")" == "all checks passed" ]] || fail "a runner started with INT ignored must go on after an INT (status $(cat "$scratch/ignored-status")): $(cat "$scratch/ignored.log")"
+[[ "$(cat "$scratch/check-ignores-int")" == False ]] || fail "a check must start with INT at its default, not ignored"
+ok "a runner started with INT ignored ignores it, and its checks start with INT at its default"
+
+# An interrupt keeps the logs of checks that had already failed and names them.
+newfx kept-logs
+mkcheck bad 'echo oops-from-bad; exit 1'
+mkcheck hold "$holdbody"
+setlist .agents/hold.sh .agents/bad.sh
+sig_job 2
+for _ in $(seq 100); do [[ "$(cat "$scratch/sig.log")" == *"failed"* ]] && break; sleep 0.1; done
+kill -INT "$job"
+ended "$job" 100 || { sig_leftovers; fail "INT must end check-all.sh: $(cat "$scratch/sig.log")"; }
+status=0; wait "$job" 2>/dev/null || status=$?
+kept="$(sed -n 's/^logs kept in //p' "$scratch/sig.log")"
+[[ "$status" == 130 && "$(tail -n 1 "$scratch/sig.log")" == "FAILED: .agents/bad.sh" ]] || fail "an interrupted run must end with the FAILED line of a check that had failed (exit $status): $(cat "$scratch/sig.log")"
+[[ -d "$kept" ]] && grep -q oops-from-bad "$kept"/*.log || fail "an interrupted run must keep the failed check's log: '$kept'"
+rm -rf "$kept"
+kill -KILL "$(cat "$scratch/orphan")" 2>/dev/null || true
+ok "an interrupt keeps the logs of checks that had failed and ends with their FAILED lines"
+
+# check-env.sh runs once per run, and each check's HOME links the one clone of
+# the Playwright browsers instead of cloning it again.
+newfx shared
+printf '#!/usr/bin/env bash\necho x >> "%s/env-calls"\nexec bash "%s/.agents/check-env.sh" "$@"\n' "$scratch" "$repo" > "$fxr/.agents/check-env.sh"
+mkdir -p "$scratch/pw/chromium-1"; printf 'bin\n' > "$scratch/pw/chromium-1/chrome"
+for name in one two; do
+  mkcheck "$name" "{ printf '%s\n' \"\$HOME\" \"\$PLAYWRIGHT_BROWSERS_PATH\" \"\$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' \"\$PLAYWRIGHT_BROWSERS_PATH\")\"; cat \"\$PLAYWRIGHT_BROWSERS_PATH/chromium-1/chrome\"; } > '$scratch/pw-$name'; echo \"\$0\" > \"\$PLAYWRIGHT_BROWSERS_PATH/written-$name\"; sleep 0.3; ls \"\$PLAYWRIGHT_BROWSERS_PATH\" > '$scratch/pw-ls-$name'"
+done
+setlist .agents/one.sh .agents/two.sh
+rm -f "$scratch/env-calls" "$scratch/pw-one" "$scratch/pw-two"
+PLAYWRIGHT_BROWSERS_PATH="$scratch/pw" runner -j 2
+[[ "$status" == 0 ]] || fail "the shared-browsers fixture (exit $status): $out"
+[[ "$(wc -l < "$scratch/env-calls" | tr -d ' ')" == 1 ]] || fail "check-env.sh must run once per run, ran $(wc -l < "$scratch/env-calls") times"
+python3 - "$scratch/pw-one" "$scratch/pw-two" "$scratch/pw" <<'PY' || fail "a check's Playwright folder (see above)"
+import os, sys
+one, two = (open(p).read().split("\n") for p in sys.argv[1:3])
+original = os.path.realpath(sys.argv[3])
+for lines in (one, two):
+    home, browsers, real, content = lines[:4]
+    assert browsers.startswith(home + "/"), lines
+    assert content == "bin", lines
+    assert real != original, "the run's clone is not the user's own folder"
+assert one[0] != two[0] and one[2] == two[2], (one, two)
+for name in ("one", "two"):
+    listing = open(sys.argv[3] + "-ls-" + name).read().split()
+    assert "written-one" in listing and "written-two" in listing, (name, listing)
+PY
+ok "check-env.sh runs once per run, and each check's HOME links the run's one clone of the Playwright browsers"
 
 # row 7: the table, the printed lines, and the table's place
 newfx table
