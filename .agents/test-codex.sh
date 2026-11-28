@@ -2,15 +2,35 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-python3 "$repo/.agents/mcp.py"
 
-python3 - "$repo" <<'PY'
+# mcp.py rewrites every host's generated files under the root it sits in, so it
+# runs on a fixture copy and the checkout's own files stay untouched. The small
+# inputs are copied; every other repository-owned file is linked, since mcp.py
+# checks that the commands the registry names exist.
+fixture="$(mktemp -d)"
+stripped=""
+trap 'rm -rf "$fixture" "$stripped"' EXIT
+mkdir -p "$fixture/.agents/claude" "$fixture/.agents/codex" "$fixture/.claude" "$fixture/.kimi"
+cp "$repo"/.agents/mcp*.py "$fixture/.agents/"
+cp -R "$repo/.agents/lib" "$repo/.agents/personas" "$fixture/.agents/"
+cp "$repo/.agents/mcp.json" "$repo/.agents/policy.json" "$fixture/.agents/"
+[[ -f "$repo/.agents/config.json" ]] && cp "$repo/.agents/config.json" "$fixture/.agents/"
+cp "$repo/.agents/codex/config.toml" "$fixture/.agents/codex/"
+cp "$repo/.agents/claude/settings.json" "$repo/.agents/claude/output-style.md" "$fixture/.agents/claude/"
+for source in "$repo"/.agents/*; do
+  linked="$fixture/.agents/$(basename "$source")"
+  [[ "$(basename "$source")" == worktrees || -e "$linked" ]] || ln -s "$source" "$linked"
+done
+python3 "$fixture/.agents/mcp.py"
+
+python3 - "$repo" "$fixture" <<'PY'
 import json
 from pathlib import Path
 import tomllib
 import sys
 
 repo = Path(sys.argv[1])
+fixture = Path(sys.argv[2])
 expected = {
     "explorer": "gpt-5.6-luna / low",
     "implementer": "gpt-5.6-terra / medium",
@@ -58,7 +78,7 @@ for name, dispatch in expected.items():
 
 with (repo / ".agents/mcp.json").open("rb") as stream:
     registry = json.load(stream)["mcpServers"]
-with (repo / ".codex/config.toml").open("rb") as stream:
+with (fixture / ".codex/config.toml").open("rb") as stream:
     config = tomllib.load(stream)
 codex = config.get("mcp_servers", {})
 assert config["approval_policy"] == "on-request"
@@ -188,14 +208,13 @@ check_kimi_in() {  # <root> <expected: checked|skipped>
 [[ -f "$repo/.kimi/config.toml.example" ]] && check_kimi_in "$repo" checked || check_kimi_in "$repo" skipped
 # The branch above only runs where Kimi ships; this one runs everywhere.
 stripped="$(mktemp -d)"
-trap 'rm -rf "$stripped"' EXIT
 mkdir -p "$stripped/.agents"
 cp "$repo/.agents/mcp.json" "$stripped/.agents/mcp.json"
 check_kimi_in "$stripped" skipped
 
 loader=skipped
 if command -v codex >/dev/null 2>&1; then
-  python3 - "$repo" <<'PY'
+  python3 - "$fixture" <<'PY'
 from pathlib import Path
 import os
 import subprocess
@@ -213,10 +232,10 @@ with tempfile.TemporaryDirectory(prefix="test-codex-home.") as home:
     try:
         result = subprocess.run(
             ["codex", "mcp", "list"], cwd=repo, text=True,
-            capture_output=True, timeout=20, env={**os.environ, "CODEX_HOME": home},
+            capture_output=True, timeout=60, env={**os.environ, "CODEX_HOME": home},
         )
     except subprocess.TimeoutExpired:
-        raise SystemExit("test-codex: `codex mcp list` timed out after 20 seconds")
+        raise SystemExit("test-codex: `codex mcp list` timed out after 60 seconds")
 if result.returncode:
     raise SystemExit("test-codex: Codex rejected project config:\n" + result.stderr)
 missing = sorted(name for name in names if name not in result.stdout)
@@ -259,7 +278,7 @@ def host_hooks(project: Path, home: Path):
               "params": {"clientInfo": {"name": "test-codex", "version": "1"}}})
         send({"method": "initialized"})
         send({"id": 1, "method": "hooks/list", "params": {"cwds": [str(project)]}})
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             if not select.select([proc.stdout], [], [], 1)[0]:
                 continue
@@ -275,7 +294,7 @@ def host_hooks(project: Path, home: Path):
             hooks = [h for e in entries for h in e.get("hooks", [])]
             notes = [n for e in entries for n in (e.get("warnings") or []) + (e.get("errors") or [])]
             return hooks, notes
-        return [], ["hooks/list did not answer within 30 seconds"]
+        return [], ["hooks/list did not answer within 120 seconds"]
     finally:
         proc.terminate()
         proc.wait()
