@@ -3,23 +3,37 @@
 # runs this as the repository's `owed.suite`. To run one surface, copy its line
 # out of the list.
 #
-# The list is the heaviest check first, by the 2026-11-28 timing table, within
-# each of the two sections the export keeps apart; the colloid-only section
-# comes first because its two heaviest checks take most of a minute each.
-# run-checks.py reads the list below, starts the checks in that order several at
-# a time, and keeps going after a failure, so a single run names every failure;
-# a check whose script this repository does not carry is skipped and named.
-# `-j N` sets how many run at once; `.agents/check-schedule.json` names the
-# checks that run alone.
+# The list is the heaviest check first, by the 2026-11-28 timing table. The
+# export strips every `# colloid-only` block, so the colloid-only checks sit in
+# blocks placed by weight among the rest. run-checks.py reads the list below,
+# starts the checks in that order several at a time, and keeps going after a
+# failure, so a single run names every failure; a check whose script this
+# repository does not carry is skipped and named. `-j N` sets how many run at
+# once; `.agents/check-schedule.json` names the checks that run alone.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 checks() {
   cat <<'LIST'
+python3 .agents/test-guard-publish.py
+.agents/test-workloop.sh
+.agents/test-session-end.sh
 # colloid-only
 .agents/iterm/server/test.sh
 .agents/iterm/tests/run.sh
+# /colloid-only
+.agents/test-session-start.sh
+.agents/test-scrapling-launcher.sh
+.agents/test-parallel-writers.sh
+.agents/test-session-wrap.sh
+.agents/test-post-edit-check.sh
+.agents/test-provision.sh
+.agents/test-teardown-gate.sh
+.agents/test-suite-runner.sh
+.agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh
+.agents/test-workloop-inbox.sh
+# colloid-only
 .agents/test-export.sh
 python3 scripts/paper-fetch/test-papers.py
 .agents/test-leak-gate.sh
@@ -31,19 +45,6 @@ python3 .agents/lint-suite.py
 python3 demo/check-inventory.py
 python3 .agents/lint-contract.py
 # /colloid-only
-python3 .agents/test-guard-publish.py
-.agents/test-workloop.sh
-.agents/test-session-end.sh
-.agents/test-session-start.sh
-.agents/test-scrapling-launcher.sh
-.agents/test-parallel-writers.sh
-.agents/test-session-wrap.sh
-.agents/test-post-edit-check.sh
-.agents/test-provision.sh
-.agents/test-teardown-gate.sh
-.agents/test-suite-runner.sh
-.agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh
-.agents/test-workloop-inbox.sh
 .agents/test-scrapling-proxy.sh
 .agents/test-owed.sh
 .agents/test-worktree-sessions.sh
