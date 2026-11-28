@@ -386,3 +386,240 @@ fi
 wait "$tty_pid" 2>/dev/null && fail "a check that cannot read the terminal must fail the run: $(cat "$scratch/tty.log")"
 ok "a check that reads the terminal fails the run instead of hanging it"
 passing_suite
+
+# ── run-checks.py: the parallel runner ──────────────────────────────────────
+# Each fixture is a folder with the runner, check-env.sh, a check-all.sh holding
+# the rows' own list, and checks that end within a second; a child that outlives
+# its check ends by itself within 20 s. Playwright's browsers are not cloned
+# into each check's home.
+export PLAYWRIGHT_BROWSERS_PATH=0
+rfx="$(cd "$scratch" && pwd -P)/rfx"
+appeared() {  # <file>: true once the file has content
+  for _ in $(seq 300); do [[ -s "$1" ]] && return 0; sleep 0.1; done
+  return 1
+}
+newfx() {  # <name>: an empty runner fixture in $fxr
+  fxr="$rfx/$1"; rm -rf "$fxr"; mkdir -p "$fxr/.agents"
+  cp "$repo/.agents/run-checks.py" "$repo/.agents/check-env.sh" "$fxr/.agents/"
+}
+setlist() {  # <check line>...: the fixture's list, in a heredoc as check-all.sh keeps it
+  { printf 'checks() {\n  cat <<'"'"'LIST'"'"'\n'; printf '%s\n' "$@"; printf 'LIST\n}\n'; } > "$fxr/.agents/check-all.sh"
+}
+mkcheck() {  # <name> <body>: the check .agents/<name>.sh
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$fxr/.agents/$1.sh"
+  chmod +x "$fxr/.agents/$1.sh"
+}
+runner() {  # <runner args>...: run the fixture's runner, output and status in $out and $status
+  status=0
+  out="$(cd "$fxr" && python3 .agents/run-checks.py .agents/check-all.sh "$@" 2>&1)" || status=$?
+}
+table_of() { sed -n 's/^table: //p' <<<"$1"; }
+last_line() { tail -n 1 <<<"$1"; }
+
+# row 7: the table, the printed lines, and the table's place
+newfx table
+mkcheck spin 'python3 -c "
+import time
+while time.process_time() < 0.6: pass"'
+mkcheck quick 'echo quick'
+setlist .agents/spin.sh .agents/quick.sh
+for number in $(seq 55); do
+  mkdir -p "$fxr/.agents/.readout/suite-times"
+  : > "$fxr/.agents/.readout/suite-times/20200101T0000${number}Z-$number.tsv"
+done
+runner -j 2
+[[ "$status" == 0 && "$(last_line "$out")" == "all checks passed" ]] || fail "a passing fixture run (exit $status): $out"
+table="$(table_of "$out")"
+[[ "$table" == "$fxr/.agents/.readout/suite-times/"*.tsv && -s "$table" ]] || fail "the table must be printed and written under .agents/.readout/suite-times: '$table'"
+[[ "$(find "$fxr/.agents/.readout/suite-times" -name '*.tsv' | wc -l | tr -d ' ')" == 50 ]] || fail "the newest 50 tables must stay"
+python3 - "$table" <<'PY' || fail "the table's spin row (see above)"
+import csv, sys
+rows = {r["check"]: r for r in csv.DictReader(open(sys.argv[1]), delimiter="\t")}
+spin = rows[".agents/spin.sh"]
+assert spin["outcome"] == "passed", spin
+assert float(spin["cpu_s"]) >= 0.4, spin
+assert float(spin["elapsed_s"]) >= 0.4, spin
+assert float(spin["end_s"]) - float(spin["start_s"]) >= 0.4, spin
+assert rows[".agents/quick.sh"]["outcome"] == "passed"
+PY
+for line in "== .agents/spin.sh" "== .agents/quick.sh" "   passed " "ten slowest:" "elapsed total:"; do
+  [[ "$out" == *"$line"* ]] || fail "the run must print '$line': $out"
+done
+runner -j 2
+[[ "$(find "$fxr/.agents/.readout/suite-times" -name '*.tsv' | wc -l | tr -d ' ')" == 50 ]] || fail "a second run must keep the newest 50 tables"
+COLLOID_CHECK_LOADAVG=4 COLLOID_CHECK_TABLE="$scratch/named.tsv" runner -j 2
+[[ "$(table_of "$out")" == "$scratch/named.tsv" && "$(sed 1d "$scratch/named.tsv" | cut -f7 | sort -u)" == 4 ]] || fail "COLLOID_CHECK_TABLE names the table and the load column reads 4: $(cat "$scratch/named.tsv")"
+mkcheck quick 'echo broken; exit 3'
+runner -j 2
+[[ "$status" == 1 && "$(last_line "$out")" == "FAILED: .agents/quick.sh" ]] || fail "a failing run must end with one FAILED line (exit $status): $out"
+[[ "$out" == *"broken"* ]] || fail "a failed check's log tail must be printed: $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "a run writes one table, keeps the newest 50, prints its path, each check's start and end, the ten slowest and the total, and ends with all checks passed or one FAILED line"
+
+# row 8: a check over its limit is stopped with its child
+newfx limit
+mkcheck slow "sleep 20 & echo \$! > '$scratch/limit-child'; wait"
+mkcheck quick 'echo quick'
+setlist .agents/slow.sh .agents/quick.sh
+COLLOID_CHECK_LIMIT=2 runner -j 2
+[[ "$status" == 1 && "$out" == *"timed out"* && "$out" == *"FAILED: .agents/slow.sh (timed out)"* ]] || fail "a check over its limit must be marked timed out and named (exit $status): $out"
+[[ "$out" == *"passed"*".agents/quick.sh"* ]] || fail "the other check must finish: $out"
+if running "$(cat "$scratch/limit-child")"; then fail "the timed out check's child still runs"; fi
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "a check over COLLOID_CHECK_LIMIT is stopped with its child, marked timed out and named, and the others finish"
+
+# row 9: the job count
+newfx jobs
+mkcheck quick 'true'
+setlist .agents/quick.sh
+jobs_of() { sed -n 's/^jobs: \([0-9]*\) .*/\1/p' <<<"$out"; }
+for case in "4 8 8" "8 8 8" "9 8 7" "70 8 4"; do
+  read -r load cpus want <<<"$case"
+  COLLOID_CHECK_LOADAVG=$load COLLOID_CHECK_CPUS=$cpus runner
+  [[ "$(jobs_of)" == "$want" ]] || fail "load $load on $cpus cpus must pick $want jobs: $out"
+done
+COLLOID_CHECK_LOADAVG=70 COLLOID_CHECK_CPUS=8 COLLOID_CHECK_JOBS=6 runner
+[[ "$(jobs_of)" == 6 ]] || fail "COLLOID_CHECK_JOBS must override the rule: $out"
+COLLOID_CHECK_LOADAVG=70 COLLOID_CHECK_CPUS=8 COLLOID_CHECK_JOBS=6 runner -j 2
+[[ "$(jobs_of)" == 2 ]] || fail "-j must override COLLOID_CHECK_JOBS: $out"
+refused() {  # <label> <setting>: a --jobs option or an environment assignment is refused, naming the label, before any check
+  local label="$1" setting="$2"
+  if [[ "$setting" == --jobs=* ]]; then
+    runner "$setting"
+  else
+    export "$setting"; runner; unset "${setting%%=*}"
+  fi
+  [[ "$status" != 0 && "$out" == *"$label"* && "$out" != *"== "* && "$out" != *Traceback* ]] || fail "$setting must be refused naming $label, with no check run (exit $status): $out"
+}
+for bad in 0 -1 2.5 x; do
+  refused -j "--jobs=$bad"
+  refused COLLOID_CHECK_JOBS "COLLOID_CHECK_JOBS=$bad"
+  refused COLLOID_CHECK_CPUS "COLLOID_CHECK_CPUS=$bad"
+done
+for bad in 0 -1 x; do
+  refused COLLOID_CHECK_LOADAVG "COLLOID_CHECK_LOADAVG=$bad"
+  refused COLLOID_CHECK_LIMIT "COLLOID_CHECK_LIMIT=$bad"
+done
+ok "the job rule picks 8, 8, 7 and 4 jobs at loads 4, 8, 9 and 70 on 8 cpus; COLLOID_CHECK_JOBS and -j override it in that order; bad counts, loads and limits are refused"
+
+# row 10: serial checks, the schedule file, a name the list does not carry
+newfx serial
+mkcheck before 'sleep 0.6'
+mkcheck alone 'sleep 0.4'
+mkcheck after 'sleep 0.6'
+setlist .agents/before.sh .agents/alone.sh .agents/after.sh
+printf '{"serial": [".agents/alone.sh"]}\n' > "$fxr/.agents/check-schedule.json"
+runner -j 3
+[[ "$status" == 0 ]] || fail "the serial fixture run (exit $status): $out"
+python3 - "$(table_of "$out")" <<'PY' || fail "the serial check overlapped another (see above)"
+import csv, sys
+rows = {r["check"]: r for r in csv.DictReader(open(sys.argv[1]), delimiter="\t")}
+alone = rows[".agents/alone.sh"]
+for name, row in rows.items():
+    if name == ".agents/alone.sh":
+        continue
+    assert float(row["end_s"]) <= float(alone["start_s"]) + 0.001 or float(row["start_s"]) >= float(alone["end_s"]) - 0.001, (name, row, alone)
+assert float(alone["start_s"]) >= max(float(rows[n]["end_s"]) for n in rows if n != ".agents/alone.sh") - 0.001, "the serial check runs after the rest"
+PY
+rm "$fxr/.agents/check-schedule.json"
+runner -j 3
+[[ "$status" == 0 && "$out" == *"no check-schedule.json: no check runs alone"* ]] || fail "an absent schedule must say so and run nothing alone (exit $status): $out"
+printf '{"serial": ' > "$fxr/.agents/check-schedule.json"
+runner -j 3
+[[ "$status" != 0 && "$out" == *"check-schedule.json"* && "$out" != *"== "* ]] || fail "a schedule that does not parse must fail the run before any check (exit $status): $out"
+printf '{"serial": [".agents/not-listed.sh"]}\n' > "$fxr/.agents/check-schedule.json"
+runner -j 3
+[[ "$status" == 0 && "$out" != *"not-listed"* ]] || fail "a name the list does not carry is ignored in a satellite (exit $status): $out"
+touch "$fxr/.agents/export-scaffold.py"
+runner -j 3
+[[ "$status" != 0 && "$out" == *"not-listed.sh"* && "$out" != *"== "* ]] || fail "a name the list does not carry must fail the run in the carrier (exit $status): $out"
+ok "a serial check runs alone and after the rest; an absent schedule is said so; a schedule that does not parse fails the run; an unlisted name fails the carrier and is ignored in a satellite"
+
+# row 16 (runner half): a listed script that is missing
+newfx missing
+mkcheck quick 'true'
+setlist .agents/quick.sh .agents/gone.sh
+runner -j 2
+[[ "$status" == 0 && "$out" == *"== .agents/gone.sh (absent here, skipped)"* && "$(last_line "$out")" == "all checks passed" ]] || fail "a satellite must skip a missing script and name it (exit $status): $out"
+touch "$fxr/.agents/export-scaffold.py"
+runner -j 2
+[[ "$status" == 1 && "$out" == *"== .agents/gone.sh (listed but missing)"* && "$(last_line "$out")" == "FAILED: .agents/gone.sh (listed but missing)" ]] || fail "the carrier must fail a missing script and name it (exit $status): $out"
+ok "a missing script is skipped as absent in a satellite and failed as missing in the carrier"
+
+# row 11: logs hold only their own check's lines
+newfx logs
+for name in alpha beta; do
+  mkcheck "$name" "for i in \$(seq 200); do echo \"$name line \$i\"; done; exit 1"
+done
+setlist .agents/alpha.sh .agents/beta.sh
+runner -j 2
+kept="$(sed -n 's/^logs kept in //p' <<<"$out")"
+[[ "$status" == 1 && -d "$kept" ]] || fail "two failing checks must keep their logs (exit $status): $out"
+case "$kept" in "$fxr"/*) fail "the logs must be outside the tree being checked: $kept" ;; esac
+[[ -z "$(find "$fxr" -name '*.log')" ]] || fail "a per-check log landed inside the tree: $(find "$fxr" -name '*.log')"
+python3 - "$kept" "$out" <<'PY' || fail "a log or a printed tail held another check's lines (see above)"
+import pathlib, sys
+kept, out = pathlib.Path(sys.argv[1]), sys.argv[2]
+logs = {p.read_text().split()[0]: p.read_text().splitlines() for p in sorted(kept.glob("*.log"))}
+assert set(logs) == {"alpha", "beta"}, logs.keys()
+for name, lines in logs.items():
+    assert len(lines) == 200 and all(l.startswith(name + " line ") for l in lines), name
+blocks = out.split("   --- last 30 lines of ")[1:]
+assert len(blocks) == 2, len(blocks)
+for block in blocks:
+    name = block.split(".sh:")[0].split("/")[-1]
+    tail = [l for l in block.splitlines()[1:] if l.startswith("   | ")]
+    assert len(tail) == 30 and all(l.startswith("   | " + name + " line ") for l in tail), (name, tail[:3])
+PY
+rm -rf "$kept"
+ok "each check's log and printed tail hold only its own 200 lines, and no log lands in the tree"
+
+# row 12: each check's own home, outside and inside suite.sh
+newfx homes
+for name in one two; do
+  mkcheck "$name" "{ printf '%s\n' \"\$HOME\" \"\$CLAUDE_CONFIG_DIR\" \"\$CODEX_HOME\"; env | grep -c '^COLLOID_CHECK_' || true; } > '$scratch/home-$name'; sleep 0.3"
+done
+setlist .agents/one.sh .agents/two.sh
+homes_hold() {  # <starter's HOME> <what ran>
+  python3 - "$scratch/home-one" "$scratch/home-two" "$1" <<'PY' || fail "$2: the checks' homes (see above)"
+import os, sys
+one, two = (open(p).read().split("\n") for p in sys.argv[1:3])
+starter = sys.argv[3]
+for lines in (one, two):
+    home, claude, codex, control = lines[:4]
+    assert home != starter and claude != starter + "/.claude" and claude.startswith(home), lines
+    assert codex.startswith(home) and control == "0", lines
+    assert not os.path.exists(home), ("the folder outlived the run", home)
+assert one[0] != two[0] and one[1] != two[1], (one, two)
+PY
+}
+rm -f "$scratch"/home-one "$scratch"/home-two
+COLLOID_CHECK_JOBS=2 COLLOID_CHECK_LIMIT=100 COLLOID_CHECK_LOADAVG=1 COLLOID_CHECK_CPUS=8 COLLOID_CHECK_TABLE="$scratch/homes.tsv" runner
+[[ "$status" == 0 ]] || fail "the homes fixture outside suite.sh (exit $status): $out"
+homes_hold "$HOME" "outside suite.sh"
+cp "$fxr/.agents/run-checks.py" "$fxr/.agents/check-env.sh" "$fxr/.agents/check-all.sh" "$fxr/.agents/one.sh" "$fxr/.agents/two.sh" "$fx/.agents/"
+probe_suite <<SH
+#!/usr/bin/env bash
+export COLLOID_CHECK_JOBS=2 COLLOID_CHECK_LIMIT=100 COLLOID_CHECK_LOADAVG=1 COLLOID_CHECK_CPUS=8
+printf '%s\n' "\$HOME" > "$scratch/home-starter"
+python3 .agents/run-checks.py .agents/check-all.sh
+SH
+rm -f "$scratch"/home-one "$scratch"/home-two
+out="$(suite)" || fail "the homes fixture inside suite.sh: $out"
+homes_hold "$(cat "$scratch/home-starter")" "inside suite.sh"
+rm -f "$fx/.agents/run-checks.py" "$fx/.agents/check-all.sh" "$fx/.agents/one.sh" "$fx/.agents/two.sh"
+passing_suite
+ok "each check gets its own HOME, CLAUDE_CONFIG_DIR and CODEX_HOME, never the starter's, removed after the run, with none of the runner's control variables, outside suite.sh and inside it"
+
+# row 13: a check that traps TERM and exits at once is reaped
+newfx trap
+# One child dies of the TERM, one ignores it and needs the KILL that follows.
+mkcheck prompt "trap 'exit 0' TERM; sleep 20 & echo \$! > '$scratch/trap-child'; (trap '' TERM; sleep 20) & echo \$! > '$scratch/trap-ignorer'; wait"
+setlist .agents/prompt.sh
+COLLOID_CHECK_LIMIT=1 runner
+[[ "$status" == 1 && "$out" == *"timed out"* && "$out" != *Traceback* && "$out" != *Error* ]] || fail "stopping a check that exits at once on TERM must finish with no error (exit $status): $out"
+for child in trap-child trap-ignorer; do
+  if running "$(cat "$scratch/$child")"; then fail "the stopped check's $child still runs"; fi
+done
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "a check that traps TERM and exits at once is reaped, and the stop finishes with no error"
