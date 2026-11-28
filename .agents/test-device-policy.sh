@@ -13,6 +13,7 @@ device="$here/claude/device"
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 fails=0
+skipped=0
 
 check() {
   if [ "$2" = "0" ]; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi
@@ -129,6 +130,15 @@ account "$staging/h-other/.p" "someone@example.com"
 account "$staging/h-out/.p" "-"
 # Without the guard this email would reach the listed account's payload.
 account "$staging/h-dots/.p" "../accounts/listed@example.com"
+# The helper reads the email with macOS's /usr/bin/plutil, and the kit installs
+# only on macOS. Elsewhere, such as CI's Linux runner, no email can be read, so
+# these cases would fail or pass without testing anything: they are skipped, by
+# name, and the local suite on a Mac runs them. The test keys on the platform,
+# not the tool, so a Mac whose plutil is broken fails here instead of skipping.
+if [ "$(uname -s)" != Darwin ]; then
+  skipped=9
+  echo "skip  the 9 account-limit cases, from \"a listed account's profile gets its denied models\" to \"an email that is a path cannot pick another file\": the helper reads the email with /usr/bin/plutil, which is macOS-only"
+else
 check "a listed account's profile gets its denied models" \
   "$([ "$(denied "$staging/h-listed" "$staging/h-listed/.claude-guest")" = "['fable']" ] && echo 0 || echo 1)"
 check "a profile file shaped like a real one is read" \
@@ -151,6 +161,7 @@ check "a profile with no account file gets the shared policy" \
   "$([ "$(denied "$staging/h-none" "$staging/h-none/.p")" = "None" ] && echo 0 || echo 1)"
 check "an email that is a path cannot pick another file" \
   "$([ "$(denied "$staging/h-dots" "$staging/h-dots/.p")" = "None" ] && echo 0 || echo 1)"
+fi
 env -i HOME="$staging/h-listed" CLAUDE_CONFIG_DIR="$staging/h-listed/.claude-guest" \
   PATH=/usr/bin:/bin:/usr/sbin:/sbin "$limited/policy-helper.sh" >/dev/null 2>"$staging/limited-helper-stderr.txt"
 check "the helper writes nothing to stderr for a limited account" \
@@ -218,4 +229,6 @@ else
 fi
 
 echo
-if [ "$fails" = "0" ]; then echo "ALL PASS"; else echo "$fails FAILURE(S)"; exit 1; fi
+verdict="ALL PASS"
+[ "$skipped" = "0" ] || verdict="ALL PASS ($skipped skipped)"
+if [ "$fails" = "0" ]; then echo "$verdict"; else echo "$fails FAILURE(S)"; exit 1; fi
