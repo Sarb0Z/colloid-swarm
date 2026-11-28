@@ -402,8 +402,11 @@ newfx() {  # <name>: an empty runner fixture in $fxr
   fxr="$rfx/$1"; rm -rf "$fxr"; mkdir -p "$fxr/.agents"
   cp "$repo/.agents/run-checks.py" "$repo/.agents/check-env.sh" "$fxr/.agents/"
 }
-setlist() {  # <check line>...: the fixture's list, in a heredoc as check-all.sh keeps it
-  { printf 'checks() {\n  cat <<'"'"'LIST'"'"'\n'; printf '%s\n' "$@"; printf 'LIST\n}\n'; } > "$fxr/.agents/check-all.sh"
+setlist() {  # <check line>...: check-all.sh's own text with the fixture's list in its heredoc
+  printf '%s\n' "$@" > "$scratch/list"
+  awk -v list="$scratch/list" '/^LIST$/ { skip = 0; while ((getline line < list) > 0) print line } !skip { print } /cat <<.LIST.$/ { skip = 1 }' \
+    "$repo/.agents/check-all.sh" > "$fxr/.agents/check-all.sh"
+  chmod +x "$fxr/.agents/check-all.sh"
 }
 mkcheck() {  # <name> <body>: the check .agents/<name>.sh
   printf '#!/usr/bin/env bash\n%s\n' "$2" > "$fxr/.agents/$1.sh"
@@ -415,6 +418,88 @@ runner() {  # <runner args>...: run the fixture's runner, output and status in $
 }
 table_of() { sed -n 's/^table: //p' <<<"$1"; }
 last_line() { tail -n 1 <<<"$1"; }
+
+# row 4: INT to suite.sh running the real runner. The fixture check's child
+# ignores TERM and records every 0.1 s whether the copy still exists; the
+# suite is a recorder that starts check-all.sh and writes its wait status.
+newfx stop
+mkcheck hold 'copy="$PWD"
+echo "$$" > "'"$scratch"'/hold-pid"
+( trap "" TERM; end=$((SECONDS + 20)); while ((SECONDS < end)); do
+    if [[ -d "$copy/.git" ]]; then echo exists; else echo gone; fi >> "'"$scratch"'/copy-records"; sleep 0.1; done ) &
+echo "$!" > "'"$scratch"'/child"
+wait'
+setlist .agents/hold.sh
+cp "$fxr/.agents/run-checks.py" "$fxr/.agents/check-all.sh" "$fxr/.agents/hold.sh" "$fx/.agents/"
+probe_suite <<SH
+#!/usr/bin/env bash
+trap ':' TERM
+.agents/check-all.sh -j 2 &
+runner_pid=\$!
+wait "\$runner_pid"; status=\$?
+while kill -0 "\$runner_pid" 2>/dev/null; do wait "\$runner_pid"; status=\$?; done
+echo "\$status" > "$scratch/runner-status"
+SH
+rm -f "$scratch/copy-records" "$scratch/runner-status" "$scratch/hold-pid"
+start_suite "$scratch/run-int.log"
+kill -INT "$suite_pid"
+ended "$suite_pid" 300 || { stop_leftovers; fail "an interrupt must end suite.sh running the runner: $(cat "$scratch/run-int.log")"; }
+status=0; wait "$suite_pid" 2>/dev/null || status=$?
+if running "$child" || running "$(cat "$scratch/hold-pid")"; then stop_leftovers; fail "a check was alive when suite.sh exited"; fi
+[[ "$status" == 130 ]] || fail "suite.sh must exit 130 after an INT, not $status: $(cat "$scratch/run-int.log")"
+[[ "$(cat "$scratch/runner-status")" == 143 ]] || fail "the runner must die of the SIGTERM suite.sh sends, wait status 143, not $(cat "$scratch/runner-status")"
+[[ "$(tail -n 1 "$scratch/copy-records")" == exists ]] || fail "the child's last record must say the copy still existed: $(tail -n 3 "$scratch/copy-records")"
+rm -f "$fx/.agents/run-checks.py" "$fx/.agents/check-all.sh" "$fx/.agents/hold.sh"
+passing_suite
+ok "an INT to suite.sh running the runner exits 130, ends the runner by SIGTERM and every check before the copy goes"
+
+# rows 5 and 6: signals to check-all.sh as its own job, and to its group
+newfx signals
+mkcheck hold 'echo "$$" > "'"$scratch"'/hold-pid"
+( trap "" TERM; sleep 20 ) &
+echo "$!" > "'"$scratch"'/sig-child"
+wait'
+setlist .agents/hold.sh
+sig_job() {  # <jobs>: start check-all.sh as its own job, once its check's child runs
+  rm -f "$scratch/sig-child"
+  set -m; (cd "$fxr" && exec .agents/check-all.sh -j "$1") >"$scratch/sig.log" 2>&1 & job=$!; set +m
+  appeared "$scratch/sig-child" || { kill -KILL -- "-$job" 2>/dev/null; fail "the check never started: $(cat "$scratch/sig.log")"; }
+  sig_child="$(cat "$scratch/sig-child")"
+}
+sig_leftovers() { kill -KILL -- "-$job" 2>/dev/null || true; kill -KILL "$sig_child" 2>/dev/null || true; }
+for case in "INT 130" "TERM 143"; do
+  read -r name want <<<"$case"
+  sig_job 2
+  kill -"$name" "$job"
+  ended "$job" 100 || { sig_leftovers; fail "$name must end check-all.sh: $(cat "$scratch/sig.log")"; }
+  status=0; wait "$job" 2>/dev/null || status=$?
+  [[ "$status" == "$want" ]] || { sig_leftovers; fail "check-all.sh must die of $name (status $want), not $status: $(cat "$scratch/sig.log")"; }
+  if running "$sig_child"; then sig_leftovers; fail "the check's child outlived $name"; fi
+done
+ok "INT and TERM to check-all.sh started as its own job end the runner by that signal, statuses 130 and 143, and its checks"
+
+cat > "$scratch/pipeline.sh" <<SH
+#!/usr/bin/env bash
+( trap '' INT; exec sleep 20 ) &
+echo "\$!" > "$scratch/sibling"
+cd "$fxr" && .agents/check-all.sh -j 2 | cat
+SH
+rm -f "$scratch/sibling" "$scratch/sig-child"
+set -m; bash "$scratch/pipeline.sh" >"$scratch/pipeline.log" 2>&1 & recorder=$!; set +m
+appeared "$scratch/sig-child" && appeared "$scratch/sibling" || { kill -KILL -- "-$recorder" 2>/dev/null; fail "the pipeline never started: $(cat "$scratch/pipeline.log")"; }
+sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"
+kill -INT -- "-$recorder"
+ended "$recorder" 100 || { kill -KILL -- "-$recorder" "$sibling" 2>/dev/null; fail "an INT must end the pipeline: $(cat "$scratch/pipeline.log")"; }
+for _ in $(seq 40); do running "$sig_child" || break; sleep 0.1; done
+survived=0; running "$sibling" && survived=1
+kill -KILL "$sibling" "$sig_child" 2>/dev/null || true
+[[ "$survived" == 1 ]] || fail "a runner that does not lead its group must signal no process it did not start; its INT-ignoring sibling died"
+ok "an INT to check-all.sh | cat leaves an INT-ignoring sibling of the same group alive"
+
+sig_job 8
+kill -KILL -- "-$job"; wait "$job" 2>/dev/null || true
+ended "$sig_child" 100 || { sig_leftovers; fail "a SIGKILL to the group running check-all.sh must leave no check alive within 10 s"; }
+ok "a SIGKILL to the process group running check-all.sh -j 8 leaves no check process alive, though a child ignores TERM"
 
 # row 7: the table, the printed lines, and the table's place
 newfx table
