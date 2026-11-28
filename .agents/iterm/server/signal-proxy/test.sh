@@ -370,21 +370,21 @@ eq "--staging over a production certificate: nothing changed" "$before" "$(tree 
 out=$(run --staging-over-production 2>&1); rc=$?
 eq "--staging-over-production without --staging: usage, exit 2" \
   "2 usage: setup-proxy.sh [--check] [--staging [--staging-over-production]]" "$rc $out"
-# Off macOS these rows skip: lego.sh names the folder a certificate is put
-# aside in by the second, and this switch runs right after the last one, which
-# a faster runner can do within the same second.
+# Off macOS this switch skips: lego.sh names the folder a certificate is put
+# aside in by the second, and the switch runs right after the last move, which
+# can land in the same second (debt: lego-aside-per-second).
 if [[ $(uname -s) != Darwin ]]; then
-  echo "skip --staging --staging-over-production and the 50 h case: lego.sh names its put-aside folder by the second, and two moves can land in one"
+  echo "skip --staging --staging-over-production: lego.sh names its put-aside folder by the second, and two moves can land in one"
 else
-out=$(run --staging --staging-over-production 2>&1); rc=$?
-eq "--staging --staging-over-production: exits 0" 0 "$rc"
-eq "--staging --staging-over-production: lego issues from staging" "$(lego_line "$STAGING")" "$(grep '^docker run' "$CALLS")"
-eq "--staging --staging-over-production: the proxy serves the staging certificate" "$(cat "$cert")" "$(cat "$STATE/served")"
+  out=$(run --staging --staging-over-production 2>&1); rc=$?
+  eq "--staging --staging-over-production: exits 0" 0 "$rc"
+  eq "--staging --staging-over-production: lego issues from staging" "$(lego_line "$STAGING")" "$(grep '^docker run' "$CALLS")"
+  eq "--staging --staging-over-production: the proxy serves the staging certificate" "$(cat "$cert")" "$(cat "$STATE/served")"
+fi
 cert_left 50 "$PRODUCTION"
 echo "$PRODUCTION" >"$R/opt/signal-proxy/acme-server"
 out=$(run --staging --check 2>&1); rc=$?
 eq "--staging over a production certificate with 50 h left: allowed" 0 "$rc"
-fi
 
 # --- refusals change nothing ---------------------------------------------------------
 fresh

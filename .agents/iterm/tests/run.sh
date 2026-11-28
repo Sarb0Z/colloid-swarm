@@ -223,14 +223,22 @@ eq "install left the foreign file intact" mine "$(cat "$H/.local/bin/pane-diff")
 suites=(test-dev-server.sh test-pane-run.sh test-pane-run-server.sh test-phone-install.sh test-prompt-catalog.sh test-review-snapshot.sh)
 on_disk=$(cd "$IT/tests" && ls test-*.sh | LC_ALL=C sort | tr '\n' ' ')
 eq "every test file here is run" "$(printf '%s\n' "${suites[@]}" | LC_ALL=C sort | tr '\n' ' ')" "$on_disk"
-# Off macOS (CI's Linux runner) three suites skip, by name: pane-run's tab path
-# and prompt-catalog need macOS's `defaults`, and both pane-run suites stand in
-# for a session with a link to /bin/sleep named `claude`, which a multicall
-# coreutils (uutils) refuses to run under another name.
-macos_only=" test-pane-run.sh test-pane-run-server.sh test-prompt-catalog.sh "
+# Suites skip, by name, where they cannot run. Off macOS, pane-run's tab path
+# and prompt-catalog need macOS's `defaults`. The server suite stands in for a
+# session with a link to /bin/sleep named `claude`, which a multicall coreutils
+# (uutils, on CI's Ubuntu runner) refuses to run under another name; it skips
+# only where that link fails, so it runs on a Linux with GNU coreutils.
+macos_only=" test-pane-run.sh test-prompt-catalog.sh "
+ln -s /bin/sleep "$T/claude-probe"
+sleep_link_runs=yes
+"$T/claude-probe" 0 2>/dev/null || sleep_link_runs=no
 for suite in "${suites[@]}"; do
   if [[ $(uname -s) != Darwin && $macos_only == *" $suite "* ]]; then
-    printf 'skip %s: it needs macOS (`defaults`, or a `claude` stand-in linked to /bin/sleep)\n' "$suite"
+    printf 'skip %s: it needs macOS (`defaults`, and a `claude` stand-in linked to /bin/sleep)\n' "$suite"
+    continue
+  fi
+  if [[ $suite == test-pane-run-server.sh && $sleep_link_runs == no ]]; then
+    printf 'skip %s: this coreutils refuses a link to /bin/sleep named `claude`, its session stand-in\n' "$suite"
     continue
   fi
   "$IT/tests/$suite" || bad "$suite"

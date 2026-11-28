@@ -15675,7 +15675,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 158 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 164 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -15833,6 +15833,12 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — contabo-hop&#x27;s apt list for Tailscale trusts only the key shipped in `.agents/iterm/server/tailscale-archive-keyring.asc` (fingerprint 2596A99EAAB33821893C0A79458CA832957F5868), and `setup-server.sh` installs tailscale with `--no-install-recommends`, leaving out the `tailscale-archive-keyring` package that would carry a rotated key. Acceptable: the key has signed Tailscale&#x27;s packages since 2020 and carries no expiry, and one source owns the trusted key (review of the server step, 2026-11-18, finding 8).
 - **Trigger** — `apt-get update` on contabo-hop reports a signature error for pkgs.tailscale.com, or Tailscale announces a new repository key.
 - **Rework** — fetch the new key, check its fingerprint against Tailscale&#x27;s announcement, replace the shipped `.asc`, and run `apply`; a few minutes, no code change.
+
+### lego-aside-per-second
+
+- **Condition** — `.agents/iterm/server/signal-proxy/lego.sh:113` names the folder a certificate is put aside in `certificates-&lt;YYYYmmddHHMMSS&gt;`, so two moves in one second collide on `mkdir`. On the server the moves are days apart. `signal-proxy/test.sh` switches back to staging right after a move, so its `--staging --staging-over-production` rows skip off macOS, and on a fast Mac they can still fail now and then (operator&#x27;s choice of 2026-11-28: skip on Linux, no product change).
+- **Trigger** — that row fails on the Mac with `mkdir: …/certificates-…: File exists`, or a real switch on the server runs within a second of a renewal.
+- **Rework** — add the process id to the folder name (`…-$$`); the tests glob `certificates-*`. One line, then drop the skip.
 </code></pre></details>
             </article>
         <article class="card">

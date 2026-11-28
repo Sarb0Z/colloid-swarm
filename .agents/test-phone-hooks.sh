@@ -30,6 +30,9 @@ eq() { # name expected actual
 # --- (a) the modules ---------------------------------------------------------
 if python3 -m unittest discover -s "$phone" -p 'test_*.py' 2>"${TMPDIR:-/tmp}/phone-unit.$$"; then
   ok "module tests: $(tail -3 "${TMPDIR:-/tmp}/phone-unit.$$" | head -1)"
+  # A case skipped off macOS is named, not dropped with unittest's last line.
+  skipped=$(grep -oE 'skipped=[0-9]+' "${TMPDIR:-/tmp}/phone-unit.$$" | tail -1)
+  [[ -z $skipped ]] || printf 'skip  module tests: %s (unittest -v names them)\n' "$skipped"
 else
   cat "${TMPDIR:-/tmp}/phone-unit.$$" >&2
   bad "module tests"
