@@ -88,9 +88,11 @@ def standin(accepts):
 
 
 denier, working = standin(False), standin(True)
-with socket.socket() as spare:
-    spare.bind(("127.0.0.1", 0))
-    closed_port = spare.getsockname()[1]
+# Bound but never listening: connections to it are refused, and no other process can take the port
+# until the test ends.
+spare = socket.socket()
+spare.bind(("127.0.0.1", 0))
+closed_port = spare.getsockname()[1]
 denied_port = denier.server_address[1]
 
 URLS = {
@@ -369,6 +371,7 @@ finally:
         stop(proc)
     denier.shutdown()
     working.shutdown()
+    spare.close()
     shutil.rmtree(work, ignore_errors=True)
 
 sys.exit(1 if failures else 0)
