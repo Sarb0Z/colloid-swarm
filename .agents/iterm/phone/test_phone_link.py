@@ -27,6 +27,7 @@ import selectors
 import shutil
 import socket
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -1415,6 +1416,10 @@ class Loop(unittest.TestCase):
         self.assertEqual(json.loads(lines.readline())["type"], "registered")
         self.assertEqual(hook_fds, [old_fd])
 
+    # Linux reports closing a unix socket with unread input as a reset to the
+    # peer, where macOS gives a clean end of file, so the client side's read
+    # below differs; the link only runs on the Mac.
+    @unittest.skipIf(sys.platform != "darwin", "macOS ends a socket closed with unread input cleanly; Linux resets it")
     def test_a_read_error_on_a_hooks_connection_writes_one_error_line_and_closes_it(self):
         class Resetting:
             """A hook's socket whose every read fails as a reset connection does."""
