@@ -65,3 +65,39 @@ Mac.
 AMBIGUITY (wall-clock limit without `check-budget.json`): open.
 AMBIGUITY ("the cut is in the tests" against bounds read from environment
 variables in hooks): goes to the operator with the revised plan.
+
+Round 2 dispositions, after the re-measurement at `7a1c9c1` (all 72 checks
+pass; 1,235 CPU-s; 28 minutes one at a time at load 2.5-35) and a survey of
+every check's shared writes: the plan was revised for all 16 findings; round 3
+graded the revision. Operator rulings of 2026-11-28 from the revised plan:
+Decision 1, the ten minutes hold up to load 35; Decision 2, test seams in
+product code are allowed, one environment variable per bound.
+
+## Round 3
+
+Reviewer: an Opus `reviewer` cell with the reviewer contract, read-only, on the
+revised plan. Conformance: no. 7 P1, 19 P2. Round 2 closed: 5, 6, 7, 8, 10, 12,
+14 and both ambiguities; partly: 1, 2, 4, 9, 11, 13, 15, 16; open: 3.
+
+The CPU budget's unit (defined alone, enforced under load, including the
+runner's own load) has recurred in rounds 1, 2 and 3; by the stop condition it
+goes to the operator rather than another revision. The P1s:
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| 1 | P1 | The runner's own 8 jobs make the load that inflates CPU, so a quiet start does not keep budget and load apart | To the operator with 2 |
+| 2 | P1 | The CPU budget does not enforce on most pushes, and a budget failure passes on a rerun under load | To the operator: the budget's form |
+| 3 | P1 | `suite.sh` deletes its copy once the runner exits while check groups still run | Pending revision: the runner stops and waits for every group before it exits |
+| 4 | P1 | Only `test-workloop.sh`'s `ok` count guards coverage; five reworked suites have no preservation row | Pending revision: named assertions recorded at `7a1c9c1` per reworked file |
+| 5 | P1 | Limits are set before `test-guard-publish.py`'s tenfold swing is explained | Pending revision: three quiet runs and the swing settled first |
+| 6 | P1 | The cost of each load option rests on an inferred fair-share model the table contradicts | Pending a probe at loads 4 and 8 jobs beside a reproducible load |
+| 7 | P1 | Stage 2's acceptance at a load cannot be produced on demand | Pending revision: a load harness and a band on the sampled mean |
+
+The 19 P2s (new-session children escaping the watchdog, leftover processes,
+SIGTTIN, list order instead of a last table, arithmetic with elapsed and serial
+terms, table start and end times, acceptance rows that depend on load, an
+acceptance that passes today, markers without evidence, timing rows under
+`-j 8`, the total unprotected by `critical_paths`, a hung check unnamed,
+evidence sources, the operator's ruling text edited, decision form, undo, CI,
+the push-only decision, citations) are pending the revision after the
+operator's ruling on the budget.
