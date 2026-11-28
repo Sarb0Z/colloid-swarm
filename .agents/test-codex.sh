@@ -5,8 +5,10 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # mcp.py rewrites every host's generated files under the root it sits in, so it
 # runs on a fixture copy and the checkout's own files stay untouched. The small
-# inputs are copied; every other repository-owned file is linked, since mcp.py
-# checks that the commands the registry names exist.
+# inputs are copied; every other entry directly under .agents/ is linked, since
+# mcp.py checks that the commands the registry names exist. Only .agents/* is
+# linked: a registry command or cwd outside .agents/ or under worktrees is
+# missing in the fixture, and mcp.py then fails with "missing repository-owned".
 fixture="$(mktemp -d)"
 stripped=""
 trap 'rm -rf "$fixture" "$stripped"' EXIT
@@ -17,11 +19,13 @@ cp "$repo/.agents/mcp.json" "$repo/.agents/policy.json" "$fixture/.agents/"
 [[ -f "$repo/.agents/config.json" ]] && cp "$repo/.agents/config.json" "$fixture/.agents/"
 cp "$repo/.agents/codex/config.toml" "$fixture/.agents/codex/"
 cp "$repo/.agents/claude/settings.json" "$repo/.agents/claude/output-style.md" "$fixture/.agents/claude/"
+shopt -u dotglob  # keeps .agents/.browser, which holds browser credentials, and other dot entries out of the links
 for source in "$repo"/.agents/*; do
-  linked="$fixture/.agents/$(basename "$source")"
-  [[ "$(basename "$source")" == worktrees || -e "$linked" ]] || ln -s "$source" "$linked"
+  name="$(basename "$source")"
+  linked="$fixture/.agents/$name"
+  [[ "$name" == worktrees || "$name" == __pycache__ || -e "$linked" ]] || ln -s "$source" "$linked"
 done
-python3 "$fixture/.agents/mcp.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$fixture/.agents/mcp.py"
 
 python3 - "$repo" "$fixture" <<'PY'
 import json
