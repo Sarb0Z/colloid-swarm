@@ -19,3 +19,11 @@ aside. Verdict: `CONFORMANCE: no`, 1 `P1` and 3 `P2`. Result: reopen.
 
 Every generated host file kept its inode and mtime, or stayed absent; with
 `.codex/config.toml` moved aside the run did not recreate it.
+
+## Fixes round 2
+
+On `3ce6089` and `6cdb3e3`, the fixups for round 1, checked by the lead: the
+diff carries each adopted fix; `bash .agents/test-codex.sh` passes with the
+inode and mtime of 12 paths unchanged (the generated host files and the real
+`.agents/__pycache__/mcp*.pyc`); `bash .agents/test-scrapling-proxy.sh` passes
+all 51 rows in 27 s; the tree is clean. Result: accept.
