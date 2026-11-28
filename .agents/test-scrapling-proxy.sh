@@ -21,7 +21,7 @@ if ! command -v uvx >/dev/null 2>&1; then
 fi
 
 exec python3 - "$repo" <<'PY'
-import base64, http.server, json, os, select, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time
+import base64, http.server, json, os, select, shutil, signal, socket, stat, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -88,11 +88,26 @@ def standin(accepts):
 
 
 denier, working = standin(False), standin(True)
-# Bound but never listening: connections to it are refused, and no other process can take the port
-# until the test ends.
+# The "closed" port stays held by this test until `finally`, so no other process can take it. macOS drops the
+# SYN of a bound socket that does not listen, which stalls the browser, so the socket listens and a thread
+# resets every connection (SO_LINGER 1, 0 sends RST on close): the client fails fast, as on a closed port.
 spare = socket.socket()
 spare.bind(("127.0.0.1", 0))
+spare.listen(16)
 closed_port = spare.getsockname()[1]
+
+
+def reset_connections():
+    while True:
+        try:
+            connection, _ = spare.accept()
+        except OSError:
+            return
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        connection.close()
+
+
+threading.Thread(target=reset_connections, daemon=True).start()
 denied_port = denier.server_address[1]
 
 URLS = {
@@ -371,6 +386,10 @@ finally:
         stop(proc)
     denier.shutdown()
     working.shutdown()
+    try:
+        spare.shutdown(socket.SHUT_RDWR)  # wakes the accepting thread where the platform allows
+    except OSError:
+        pass
     spare.close()
     shutil.rmtree(work, ignore_errors=True)
 
