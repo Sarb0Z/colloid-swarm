@@ -175,7 +175,9 @@ set -e
 elapsed=$(( $(date +%s) - start ))
 rm -f "$scratch/npm.sleep"
 [[ $rc -eq 1 ]] || fail "deadline run exit code: $rc"
-[[ $elapsed -le 8 ]] || fail "deadline run took ${elapsed}s, expected ~6s"
+# The stand-in sleeps 30 s, so a missing deadline ends at 30 s; the bound is 15 s
+# for a run that takes about 4 s, 11 s of slack for a loaded machine.
+[[ $elapsed -le 15 ]] || fail "deadline run took ${elapsed}s, expected ~4s"
 [[ "$err" == *"did not finish within 3s"* ]] || fail "deadline message missing: $err"
 [[ ! -f "$memo" ]] || fail "memo survived a deadline kill"
 [[ ! -d "$(gitdir "$dir")/colloid-provision.lock" ]] || fail "lock dir survived a deadline kill"
@@ -190,7 +192,9 @@ git -C "$dir" commit -aqm edit11
 start=$(date +%s)
 (cd "$dir" && PROVISION_DEADLINE=20 "$prov" . >/dev/null 2>&1) || fail "a stale lock blocked provisioning"
 elapsed=$(( $(date +%s) - start ))
-[[ $elapsed -le 6 ]] || fail "stale-lock takeover took ${elapsed}s"
+# A takeover that waited out the lock would end at the 20 s deadline; the bound
+# is 15 s for a run that takes about 2 s.
+[[ $elapsed -le 15 ]] || fail "stale-lock takeover took ${elapsed}s"
 [[ ! -d "$lock" ]] || fail "stale lock survived"
 mkdir "$lock"; sleep 30 & sleeper=$!; printf '%s' "$sleeper" > "$lock/pid"
 printf '{"name":"x","lockfileVersion":3,"v":12}\n' > "$dir/package-lock.json"
@@ -201,6 +205,41 @@ set -e
 kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null || true; rm -rf "$lock"
 [[ $rc -eq 1 && "$err" == *"another install has held"* ]] || fail "a live holder's lock was not honoured: rc=$rc $err"
 ok "a dead holder's lock is taken over; a live holder's lock is honoured"
+
+# 10c. with PROVISION_DEADLINE unset the wait for a live holder's lock is 540 s.
+# A stand-in `date +%s` returns a frozen clock plus an offset file, so the row
+# moves the clock to 539 s (still waiting), then to 540 s (gives up, naming 540s)
+# without waiting for it.
+mkdir -p "$scratch/frozen"
+printf '0' > "$scratch/frozen/offset"
+cat > "$scratch/frozen/date" <<EOF
+#!/usr/bin/env bash
+[[ "\$*" == "+%s" ]] || exec /bin/date "\$@"
+echo called >>"$scratch/frozen/calls"
+printf '%s\n' "\$(( $(date +%s) + \$(cat "$scratch/frozen/offset") ))"
+EOF
+chmod +x "$scratch/frozen/date"
+lock="$(gitdir "$dir")/colloid-provision.lock"
+mkdir "$lock"; sleep 120 & sleeper=$!; printf '%s' "$sleeper" > "$lock/pid"
+printf '{"name":"x","lockfileVersion":3,"v":13}\n' > "$dir/package-lock.json"
+git -C "$dir" commit -aqm edit13
+rm -f "$scratch/prov10c.rc"
+( cd "$dir" && unset PROVISION_DEADLINE && PATH="$scratch/frozen:$PATH" "$prov" . >/dev/null 2>"$scratch/prov10c.err" && echo 0 >"$scratch/prov10c.rc" || echo $? >"$scratch/prov10c.rc" ) &
+runner=$!
+# The run reads its start time at offset 0 before the clock moves.
+for _ in $(seq 300); do [[ -s "$scratch/frozen/calls" ]] && break; sleep 0.1; done
+[[ -s "$scratch/frozen/calls" ]] || fail "the run never read the clock"
+printf '539' > "$scratch/frozen/offset"
+for _ in $(seq 40); do [[ -s "$scratch/prov10c.rc" ]] && break; sleep 0.1; done
+still_waiting=1; [[ -s "$scratch/prov10c.rc" ]] && still_waiting=0
+printf '540' > "$scratch/frozen/offset"
+for _ in $(seq 600); do [[ -s "$scratch/prov10c.rc" ]] && break; sleep 0.1; done
+kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null || true
+wait "$runner" 2>/dev/null || true; rm -rf "$lock"
+[[ "$still_waiting" == 1 ]] || fail "the default deadline gave up before 540 s: $(cat "$scratch/prov10c.err")"
+[[ "$(cat "$scratch/prov10c.rc" 2>/dev/null)" == 1 && "$(cat "$scratch/prov10c.err")" == *"held $lock for 540s; giving up"* ]] \
+  || fail "the default deadline did not give up at 540 s: rc=$(cat "$scratch/prov10c.rc" 2>/dev/null) $(cat "$scratch/prov10c.err")"
+ok "with PROVISION_DEADLINE unset a live holder's lock is waited on for 540 s"
 
 # 11. a manager missing from PATH fails by name (prefer a manager absent from
 # both this machine's real PATH root and the restricted PATH below)
