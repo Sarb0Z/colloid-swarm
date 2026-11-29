@@ -1,0 +1,43 @@
+# Review: test-suite speed plan, stage 1 (three-lane wave)
+
+Plan: `docs/notes/2026-11-25-test-suite-speed-spec.md` (local), Design 3 Stage
+1, Acceptance 15 and 17; row exits from `docs/notes/2026-11-28-timing-row-sweep.md`.
+Run `stage1`, base `96ec3ed`.
+
+| Lane | Tip | Scope | Writer's result |
+|---|---|---|---|
+| `workloop` | `807cd74` | `test-workloop.sh` | 287 s quiet (353 s last full run) to 154 s at load 3 to 4; controller launches 1,035 to 7; repositories built 43 to 13; all 161 `ok` lines of `7a1c9c1` unchanged |
+| `session` | `7233cd3` | `test-session-end.sh`, `test-session-start.sh` | 153 to 93 s and 76-89 to 63-84 s at load 6 to 48; every `7a1c9c1` assertion kept; two memory rows that passed vacuously at `7a1c9c1` now check |
+| `timing` | `e108a85` | seams in `statusline.sh`, `workloop_size.py`, `keychain-notice.sh`, `access.py`; reworked and lengthened rows in about 15 tests | `serial` holds `test-mods.sh` only; each changed check passes alone and twice beside 8 CPU burners |
+
+The workloop lane misses its about 90 s: the rest is the controller's own git
+and `provision.sh` work. Whether stage 1's bar still holds is measured by
+acceptance 1 after integration, not computed; a split into parallel files waits
+on that measurement.
+
+## Round 1
+
+By an Opus `reviewer` cell with the reviewer contract, over all three lanes'
+diffs and their seams, with probes and mutants in worktrees of each tip under
+`$TMPDIR`. Verdict: `CONFORMANCE: no`, 1 `P1` and 7 `P2`. Every reworked file
+passed at its tip; an instrumented copy of the workloop lane's in-process
+server logged no traceback over about 1,000 calls; the session lane's in-process
+calls pass the arguments the hooks pass; every seamed fake delay still exceeds
+its seam; each production-default row runs with its seam unset; the lines
+written with `sed -i` pass `bash -n` and shellcheck; no Pyright error is new in
+these diffs.
+
+| # | Lane | Severity | Finding | Disposition |
+|---|---|---|---|---|
+| 1 | timing | P1 | The status line's production-default rows assert only a floor (`slower "$waited" 1.4`): a default of 60 polls (6 s) passes the whole file (reproduced), against acceptance 17 | adopted: the seam-unset rows gain an upper bound with at least 2 s of slack; the mutant rerun |
+| 2 | workloop | P2 | A server that dies before opening its pipes (a compile error in the embedded script) hangs the test on `exec {wl_req}>` until the 900 s limit (reproduced) | adopted: open the request pipe without blocking and check the server is alive first |
+| 3 | workloop | P2 | The shared rebuild budget row (3 s and 3 s against 4 s) left the first rebuild 1 s of margin, the side load can break | adopted: unequal sleeps (1 s and 4.5 s against 5 s) |
+| 4 | workloop | P2 | The `sleep` stand-in shortens every `provision.sh` poll, so its 540 s install deadline becomes about 27 s and the kill grace 0.05 s unstated; a failed match falls back silently | adopted: a row asserting the stand-in fired, and a comment naming the shortened deadline; a seam in `provision.sh` would shorten the same pass-counted deadline, so it buys nothing here |
+| 5 | timing | P2 | The Python seams `float()` their variable at import, so a bad value crashes `access.py` and the digest; the bash seams evaluate it as arithmetic; no "for the tests" note | adopted: a positive-number check falling back to the default with one stderr line, as `WORKLOOP_VERIFY_TIMEOUT` does, and the note |
+| 6 | workloop | P2 | Commits `27e35e3` and `321e9aa` name no mutant (acceptance 15) | adopted, recorded here: with `stray = []` in `workloop_git.rebuild_all` the copied shared-file row fails (reviewer); the `807cd74` and `2ce7089` mutants ran through in-process rows |
+| 7 | timing | P2 | Under load the post-edit lock row and the inbox per-call row may no longer tell the product from their mutants (theoretical; never a false failure) | deferred: filed in `.agents/breadcrumbs.md` |
+| 8 | workloop | P2 | Shellcheck SC1007 at `local ... text= entry`, the one new warning across the wave | adopted: `text=''` |
+
+Result: the timing lane reopens for finding 1, with finding 5 in the same fix;
+the workloop lane's findings 2, 3, 4 and 8 are `P2` fixes, which open no round
+and are checked by the lead; the session lane is accepted.
