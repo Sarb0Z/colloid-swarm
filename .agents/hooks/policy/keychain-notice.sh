@@ -43,9 +43,16 @@ printf '%s  %s  reader: %s\n  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${cwd:-$repo
 # A notifier that hangs, with no window server or a stuck notification daemon,
 # must not hold the agent's command: each gets five seconds (50 polls of 0.1 s;
 # KEYCHAIN_NOTICE_TRIES sets the count, for the tests).
+# Test seam: a value that is not a positive whole number is named on stderr and
+# the default is used.
+limit="${KEYCHAIN_NOTICE_TRIES:-50}"
+if [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
+  echo "keychain-notice: KEYCHAIN_NOTICE_TRIES must be a positive whole number, got '$limit'; using 50" >&2
+  limit=50
+fi
 bounded() {  # <label> <command...>
   "${@:2}" >/dev/null &
-  local pid=$! tries=0 limit="${KEYCHAIN_NOTICE_TRIES:-50}"
+  local pid=$! tries=0
   while kill -0 "$pid" 2>/dev/null; do
     if (( ++tries > limit )); then
       kill "$pid" 2>/dev/null || true

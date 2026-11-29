@@ -158,6 +158,15 @@ KC_OSASCRIPT_HANG=1 claude 'supabase status'
 [[ $rc -eq 0 && "$err" == *"did not finish within 5.0 s"* ]] || fail "a hung notifier must be reported with the 5 s limit (rc=$rc err=$err)"
 ok "a hung notifier is stopped after five seconds and reported when KEYCHAIN_NOTICE_TRIES is unset"
 
+# A count that is not a positive whole number is named on stderr; the notice
+# still posts and the default limit applies.
+reset
+KEYCHAIN_NOTICE_TRIES=x claude 'supabase status'
+[[ $rc -eq 0 && "$err" == *"KEYCHAIN_NOTICE_TRIES must be a positive whole number, got 'x'; using 50"* ]] \
+  || fail "a bad KEYCHAIN_NOTICE_TRIES must be named on stderr (rc=$rc err=$err)"
+[[ -e "$scratch/osascript.args" ]] || fail "a bad KEYCHAIN_NOTICE_TRIES must not stop the notice"
+ok "a bad KEYCHAIN_NOTICE_TRIES is named on stderr and the notice still posts"
+
 reset
 run "$dir/.codex/hooks/adapter.sh" "$(python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "supabase link"}, "cwd": sys.argv[1]}))' "$dir")"
 [[ $rc -eq 0 ]] || fail "the Codex adapter must run the notice (rc=$rc): $err"
