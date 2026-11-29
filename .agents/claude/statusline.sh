@@ -24,8 +24,9 @@
 # installed (.claude/skills/colloid-status-band resolves in this checkout) and
 # no <session>.nomod says it never came, the first run waits for the marker,
 # polling every 0.1 s. Worst case: about 1.6 s added once per session id (15
-# polls of `sleep 0.1`), after which <session>.nomod makes every later run for
-# that id hand over at once; a marker that appears later still wins.
+# polls of `sleep 0.1`; COLLOID_STATUSLINE_POLLS sets the count, for the tests),
+# after which <session>.nomod makes every later run for that id hand over at
+# once; a marker that appears later still wins.
 #
 # Wired as the project statusLine in .agents/claude/settings.json.
 
@@ -64,7 +65,7 @@ if [[ -n ${USER:-} && $session =~ ^[A-Za-z0-9_-]+$ ]]; then
     # TMPDIR) gets no wait: no .nomod could end it, so every refresh would wait.
     [[ -e $folder || -L $folder ]] || (umask 077; mkdir -p "$folder") 2>/dev/null
     if ours; then
-      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      for ((poll = 0; poll < ${COLLOID_STATUSLINE_POLLS:-15}; poll++)); do
         sleep 0.1
         if marked; then
           umask 077

@@ -129,19 +129,27 @@ mkdir -p "$banded/.agents/claude" "$banded/.agents/claude/mods/status-band/.clau
 cp "$repo/.agents/claude/statusline.sh" "$banded/.agents/claude/"
 ln -s ../../.agents/claude/mods/status-band "$banded/.claude/skills/colloid-status-band"
 waited=0
+# polls: COLLOID_STATUSLINE_POLLS for the next banded_run; empty leaves the
+# production count of 15 (about 1.5 s). A row that asserts "did not wait" sets
+# 100 (a 10 s wait), so a relay that wrongly waits takes 10 s and its 5 s bound
+# holds with 3.5 s of slack over the 1.5 s production wait.
+polls=
 banded_run() {  # <session> -> sets out, waited (seconds, to the tenth)
   local start="$EPOCHREALTIME"
-  out="$(printf '{"session_id":"%s"}' "$1" | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED HOME="$scratch" USER=tester \
+  out="$(printf '{"session_id":"%s"}' "$1" | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED -u COLLOID_STATUSLINE_POLLS \
+    ${polls:+COLLOID_STATUSLINE_POLLS="$polls"} HOME="$scratch" USER=tester \
     TMPDIR="${band_tmp:-$tmp}" CLAUDE_CONFIG_DIR="$own" bash "$banded/.agents/claude/statusline.sh")"
   waited="$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]), 1))' "$start" "$EPOCHREALTIME")"
 }
 slower() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2"; }
 
+polls=100
 ( sleep 0.4; touch "$folder/late.on" ) &
 banded_run late
 wait
+polls=
 [[ -z "$out" && -f "$folder/late.json" ]] || fail "a marker that appeared mid-wait did not take the line: out=$out"
-slower "$waited" 0.3 && ! slower "$waited" 1.4 || fail "the run did not end soon after the marker appeared: ${waited}s"
+slower "$waited" 0.3 && ! slower "$waited" 5 || fail "the run did not end soon after the marker appeared, within a 10 s window: ${waited}s"
 ok "a marker that appears while the first run waits takes the line: nothing printed, the JSON written"
 
 banded_run absent
@@ -150,9 +158,10 @@ banded_run absent
 slower "$waited" 1.4 || fail "the person's line came before the wait ran out: ${waited}s"
 ok "with no marker the first run waits about 1.5 s, writes <id>.nomod and draws the person's line"
 
+polls=100
 banded_run absent
 [[ "$out" == "own-line" ]] || fail "a run after .nomod did not draw the person's line: $out"
-! slower "$waited" 0.5 || fail "a run after .nomod waited again: ${waited}s"
+! slower "$waited" 5 || fail "a run after .nomod waited again: ${waited}s"
 ok "a later run for that id sees <id>.nomod and hands over with no wait"
 
 touch "$folder/absent.on"
@@ -163,7 +172,7 @@ ok "a marker that appears after <id>.nomod still wins"
 rm "$banded/.claude/skills/colloid-status-band"
 banded_run nolink
 [[ "$out" == "own-line" && ! -e "$folder/nolink.nomod" ]] || fail "with no band link the relay did not hand over at once: out=$out"
-! slower "$waited" 0.5 || fail "with no band link the relay waited: ${waited}s"
+! slower "$waited" 5 || fail "with no band link the relay waited: ${waited}s"
 ok "a checkout without the band hands over with no wait"
 
 # A folder that is a dangling link, or a TMPDIR that cannot be written, never
@@ -174,9 +183,9 @@ mkdir -p "$band_tmp"
 ln -s "$scratch/nowhere" "$band_tmp/colloid-status-tester"
 banded_run dangling
 [[ "$out" == "own-line" ]] || fail "a dangling-link folder did not hand over to the person's line: $out"
-! slower "$waited" 0.5 || fail "a dangling-link folder made the relay wait: ${waited}s"
+! slower "$waited" 5 || fail "a dangling-link folder made the relay wait: ${waited}s"
 banded_run dangling
-! slower "$waited" 0.5 || fail "a dangling-link folder made the second run wait: ${waited}s"
+! slower "$waited" 5 || fail "a dangling-link folder made the second run wait: ${waited}s"
 ok "a dangling-link relay folder hands over with no wait"
 
 band_tmp="$scratch/tmp-readonly"
@@ -184,9 +193,9 @@ mkdir -p "$band_tmp"
 chmod 500 "$band_tmp"
 banded_run readonly
 [[ "$out" == "own-line" ]] || fail "a read-only TMPDIR did not hand over to the person's line: $out"
-! slower "$waited" 0.5 || fail "a read-only TMPDIR made the relay wait: ${waited}s"
+! slower "$waited" 5 || fail "a read-only TMPDIR made the relay wait: ${waited}s"
 banded_run readonly
-! slower "$waited" 0.5 || fail "a read-only TMPDIR made the second run wait: ${waited}s"
+! slower "$waited" 5 || fail "a read-only TMPDIR made the second run wait: ${waited}s"
 chmod 700 "$band_tmp"
 band_tmp=""
 ok "a read-only TMPDIR hands over with no wait"
@@ -194,6 +203,7 @@ ok "a read-only TMPDIR hands over with no wait"
 # No relay folder yet, under a TMPDIR not yet created: the relay makes both, the
 # folder 0700 whatever the caller's umask, waits, and records .nomod.
 band_tmp="$scratch/tmp-fresh/not-yet"
+polls=
 banded_run fresh
 [[ "$out" == "own-line" && -f "$band_tmp/colloid-status-tester/fresh.nomod" ]] \
   || fail "with no folder the relay did not make it and record .nomod: out=$out"
@@ -212,7 +222,7 @@ ok "the person's own status line command runs under the umask it inherited"
 
 # The person's line running this script again stops before any wait.
 start="$EPOCHREALTIME"
-out="$(printf '{"session_id":"loop"}' | env HOME="$scratch" USER=tester TMPDIR="$tmp" COLLOID_STATUS_DELEGATED=1 bash "$banded/.agents/claude/statusline.sh")"
+out="$(printf '{"session_id":"loop"}' | env HOME="$scratch" USER=tester TMPDIR="$tmp" COLLOID_STATUS_DELEGATED=1 COLLOID_STATUSLINE_POLLS=100 bash "$banded/.agents/claude/statusline.sh")"
 waited="$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]), 1))' "$start" "$EPOCHREALTIME")"
-[[ -z "$out" ]] && ! slower "$waited" 0.5 || fail "the second pass waited or drew: ${waited}s $out"
+[[ -z "$out" ]] && ! slower "$waited" 5 || fail "the second pass waited or drew: ${waited}s $out"
 ok "the second pass of a looping status line stops before any wait"
