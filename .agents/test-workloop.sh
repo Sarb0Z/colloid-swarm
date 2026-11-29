@@ -147,16 +147,21 @@ trap 'kill "$wl_server" 2>/dev/null; rm -rf "$scratch"' EXIT
 # its ends cannot hang the test here; wl checks it is alive instead.
 exec {wl_req}<>"$scratch/wl.req" {wl_res}<>"$scratch/wl.res"
 wl() {
-  local merged=0 status='' text='' entry
+  local merged=0 status='' part='' text='' entry
   local -a names=() environment=()
   [[ /dev/fd/1 -ef /dev/fd/2 ]] && merged=1
   compgen -V names -e 2>/dev/null || mapfile -t names < <(compgen -e)
   for entry in "${names[@]}"; do environment+=("$entry=${!entry}"); done
   kill -0 "$wl_server" 2>/dev/null || fail "the in-process controller (pid $wl_server) is not running"
   printf '%s\0' "$PWD" "$merged" "$scratch/wl.out" "$scratch/wl.err" "$#" "$@" "${#environment[@]}" "${environment[@]}" >&"$wl_req"
-  until IFS= read -r -t 1 status <&"$wl_res"; do
+  # A read that times out keeps what arrived so far in `part`; the status is
+  # whole only once a read ends on its newline.
+  until IFS= read -r -t 1 part <&"$wl_res"; do
+    status+="$part"; part=''
     kill -0 "$wl_server" 2>/dev/null || fail "the in-process controller (pid $wl_server) died before answering: $*"
   done
+  status+="$part"
+  [[ "$status" =~ ^[0-9]+$ ]] || fail "the in-process controller answered '$status', not an exit status: $*"
   IFS= read -r -d '' text < "$scratch/wl.out" || true
   printf '%s' "$text"
   if (( ! merged )); then
