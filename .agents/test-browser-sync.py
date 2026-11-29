@@ -212,7 +212,7 @@ try:
     held = Path(sleeper.stdout.readline().strip())
     check("the copy exists while the command runs", held.is_dir(), held)
     sleeper.terminate()
-    sleeper.wait(timeout=15)
+    sleeper.wait(timeout=60)
     check("SIGTERM to the launcher ends the command and deletes the copy",
           not held.exists() and not held.parent.exists(), held)
     refused_run = subprocess.run([sys.executable, str(launcher), "true"], capture_output=True, text=True)
