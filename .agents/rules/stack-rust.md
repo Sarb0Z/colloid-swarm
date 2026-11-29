@@ -1,5 +1,7 @@
 ---
 applyTo: '**/*.rs'
+trigger: glob
+globs: '**/*.rs'
 paths:
   - '**/*.rs'
 detect:

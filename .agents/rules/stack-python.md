@@ -1,5 +1,7 @@
 ---
 applyTo: '**/*.py,**/*.pyi'
+trigger: glob
+globs: '**/*.py, **/*.pyi'
 paths:
   - '**/*.py'
   - '**/*.pyi'

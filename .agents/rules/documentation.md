@@ -1,5 +1,7 @@
 ---
 applyTo: 'README.md,docs/**/*.md,docs/**/*.mdx,docs/**/*.rst,docs/**/*.txt'
+trigger: glob
+globs: '**/README.md, **/docs/**/*.md, **/docs/**/*.mdx, **/docs/**/*.rst, **/docs/**/*.txt'
 paths:
   - 'README.md'
   - 'docs/**/*.md'

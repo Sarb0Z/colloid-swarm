@@ -1,5 +1,7 @@
 ---
 applyTo: '**/*.dart,**/pubspec.yaml,**/analysis_options.yaml'
+trigger: glob
+globs: '**/*.dart, **/pubspec.yaml, **/analysis_options.yaml'
 paths:
   - '**/*.dart'
   - '**/pubspec.yaml'

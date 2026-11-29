@@ -1,5 +1,7 @@
 ---
 applyTo: '**/app/**/*.rb,**/spec/**/*.rb,**/test/**/*.rb,**/db/**/*.rb,**/config/**/*.rb'
+trigger: glob
+globs: '**/app/**/*.rb, **/spec/**/*.rb, **/test/**/*.rb, **/db/**/*.rb, **/config/**/*.rb'
 paths:
   - '**/app/**/*.rb'
   - '**/spec/**/*.rb'

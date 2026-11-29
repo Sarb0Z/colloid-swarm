@@ -1,5 +1,7 @@
 ---
 applyTo: '**/*.py,**/*.pyi,**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.mjs,**/*.cjs,**/*.go,**/*.rs,**/*.rb,**/*.java,**/*.kt,**/*.swift,**/*.dart,**/*.c,**/*.cc,**/*.cpp,**/*.h,**/*.cs,**/*.php,**/*.sh,**/*.sql,**/*.vue,**/*.svelte'
+trigger: glob
+globs: '**/*.py, **/*.pyi, **/*.ts, **/*.tsx, **/*.js, **/*.jsx, **/*.mjs, **/*.cjs, **/*.go, **/*.rs, **/*.rb, **/*.java, **/*.kt, **/*.swift, **/*.dart, **/*.c, **/*.cc, **/*.cpp, **/*.h, **/*.cs, **/*.php, **/*.sh, **/*.sql, **/*.vue, **/*.svelte'
 paths:
   - '**/*.py'
   - '**/*.pyi'

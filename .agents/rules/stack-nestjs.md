@@ -1,5 +1,7 @@
 ---
 applyTo: '**/src/**/*.module.ts,**/src/**/*.controller.ts,**/src/**/*.service.ts,**/src/**/*.dto.ts,**/src/**/*.guard.ts,**/src/main.ts'
+trigger: glob
+globs: '**/src/**/*.module.ts, **/src/**/*.controller.ts, **/src/**/*.service.ts, **/src/**/*.dto.ts, **/src/**/*.guard.ts, **/src/main.ts'
 paths:
   - '**/src/**/*.module.ts'
   - '**/src/**/*.controller.ts'
