@@ -4580,7 +4580,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">keychain-notice</span><span class="badge trail">trail</span></div>
               <p class="what">Names a shell command that reads the macOS login keychain where the operator will see it. The system dialog names only the program that asks, so with several sessions open nothing says which one ran it; this posts a notification (and a tmux status-line message) with the project folder, the reader and the command, and appends the whole command to a log. macOS only; it never blocks.</p>
               <div class="io"><b>in</b> {command} &nbsp;→&nbsp; <b>out</b> notification + log line, exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 72 lines</span></summary><div class="srcpath">.agents/hooks/policy/keychain-notice.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 80 lines</span></summary><div class="srcpath">.agents/hooks/policy/keychain-notice.sh</div><pre><code>#!/usr/bin/env bash
 # Policy: before a shell command that reads the macOS login keychain runs, name
 # that command where the operator will see it.
 #
@@ -4623,14 +4623,22 @@ printf &#x27;%s  %s  reader: %s\n  %s\n&#x27; &quot;$(date &#x27;+%Y-%m-%d %H:%M
   echo &quot;keychain-notice: could not append to $repo/.agents/.keychain-notices.log&quot; &gt;&amp;2
 
 # A notifier that hangs, with no window server or a stuck notification daemon,
-# must not hold the agent&#x27;s command: each gets five seconds.
+# must not hold the agent&#x27;s command: each gets five seconds (50 polls of 0.1 s;
+# KEYCHAIN_NOTICE_TRIES sets the count, for the tests).
+# Test seam: a value that is not a positive whole number is named on stderr and
+# the default is used.
+limit=&quot;${KEYCHAIN_NOTICE_TRIES:-50}&quot;
+if [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
+  echo &quot;keychain-notice: KEYCHAIN_NOTICE_TRIES must be a positive whole number, got &#x27;$limit&#x27;; using 50&quot; &gt;&amp;2
+  limit=50
+fi
 bounded() {  # &lt;label&gt; &lt;command...&gt;
   &quot;${@:2}&quot; &gt;/dev/null &amp;
   local pid=$! tries=0
   while kill -0 &quot;$pid&quot; 2&gt;/dev/null; do
-    if (( ++tries &gt; 50 )); then
+    if (( ++tries &gt; limit )); then
       kill &quot;$pid&quot; 2&gt;/dev/null || true
-      echo &quot;keychain-notice: $1 did not finish within 5 s and was stopped&quot; &gt;&amp;2
+      echo &quot;keychain-notice: $1 did not finish within $((limit / 10)).$((limit % 10)) s and was stopped&quot; &gt;&amp;2
       return 0
     fi
     sleep 0.1
@@ -13006,7 +13014,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>access.py</h3><p>Declares the systems the product runs on and the read-only commands an agent may run against them, in <code>policy.json</code>. <code>check</code> puts every declared command through the destructive and publish guards and refuses a write declared as a read, by name; <code>probe</code> tests the login; <code>logs</code> reads an environment&#x27;s log for QA.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 334 lines</span></summary><div class="srcpath">.agents/access.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 351 lines</span></summary><div class="srcpath">.agents/access.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Tell an agent which systems it can read, and whether they answer.
 
 `policy.json` (tracked, one per repository) declares the systems the product
@@ -13074,11 +13082,28 @@ EXPANSION = re.compile(r&quot;[$`]&quot;)
 PLACEHOLDERS = (&quot;{since}&quot;, &quot;{minutes}&quot;)
 SAMPLE_SINCE = &quot;2000-01-01T00:00:00Z&quot;
 SAMPLE_NOW = datetime(2000, 1, 1, 0, 5, tzinfo=timezone.utc)
-PROBE_TIMEOUT = 10
 LOG_TIMEOUT = 60
 STALE_AFTER = 86400
 NONE_DECLARED = (&quot;no systems declared in .agents/policy.json; add a top-level `systems` list &quot;
                  &quot;(the Systems step of .agents/export/README.md)&quot;)
+
+
+def probe_timeout():
+    &quot;&quot;&quot;Seconds a probe may run. Test seam: ACCESS_PROBE_TIMEOUT sets it; a value that
+    is not a positive number is named on stderr and the 10 s default is used.&quot;&quot;&quot;
+    raw = os.environ.get(&quot;ACCESS_PROBE_TIMEOUT&quot;, &quot;10&quot;)
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = 0.0
+    if not math.isfinite(seconds) or seconds &lt;= 0:
+        print(f&quot;access: ACCESS_PROBE_TIMEOUT must be a positive number of seconds, got {raw!r}; using 10&quot;,
+              file=sys.stderr)
+        return 10.0
+    return seconds
+
+
+PROBE_TIMEOUT = probe_timeout()
 
 
 def load_systems(repo):
@@ -14067,7 +14092,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>statusline.sh</h3><p>The status line relay for the <code>status-band</code> mod, which draws the status above the prompt: the account, repository, branch and diff on one row, the model, context use and usage limits on the next, a third row only while a unit has written a readout, the owed flags among them, and this task&#x27;s cost, agent time, tests and callers open. While the band runs, the relay hands it Claude Code&#x27;s status JSON and prints nothing; otherwise, or with <code>hooks.status_band.enabled</code> off, the line goes back to the user&#x27;s own.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 94 lines</span></summary><div class="srcpath">.agents/claude/statusline.sh</div><pre><code>#!/bin/bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 102 lines</span></summary><div class="srcpath">.agents/claude/statusline.sh</div><pre><code>#!/bin/bash
 # Claude Code status line: a silent relay for the status band.
 #
 # The band (.agents/claude/mods/status-band) draws the status above the prompt.
@@ -14093,8 +14118,9 @@ if __name__ == &quot;__main__&quot;:
 # installed (.claude/skills/colloid-status-band resolves in this checkout) and
 # no &lt;session&gt;.nomod says it never came, the first run waits for the marker,
 # polling every 0.1 s. Worst case: about 1.6 s added once per session id (15
-# polls of `sleep 0.1`), after which &lt;session&gt;.nomod makes every later run for
-# that id hand over at once; a marker that appears later still wins.
+# polls of `sleep 0.1`; COLLOID_STATUSLINE_POLLS sets the count, for the tests),
+# after which &lt;session&gt;.nomod makes every later run for that id hand over at
+# once; a marker that appears later still wins.
 #
 # Wired as the project statusLine in .agents/claude/settings.json.
 
@@ -14133,7 +14159,14 @@ if [[ -n ${USER:-} &amp;&amp; $session =~ ^[A-Za-z0-9_-]+$ ]]; then
     # TMPDIR) gets no wait: no .nomod could end it, so every refresh would wait.
     [[ -e $folder || -L $folder ]] || (umask 077; mkdir -p &quot;$folder&quot;) 2&gt;/dev/null
     if ours; then
-      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      # Test seam: COLLOID_STATUSLINE_POLLS sets the poll count; a value that is
+      # not a positive whole number is named on stderr and the default is used.
+      polls=&quot;${COLLOID_STATUSLINE_POLLS:-15}&quot;
+      if [[ ! $polls =~ ^[1-9][0-9]*$ ]]; then
+        echo &quot;statusline: COLLOID_STATUSLINE_POLLS must be a positive whole number, got &#x27;$polls&#x27;; using 15&quot; &gt;&amp;2
+        polls=15
+      fi
+      for ((poll = 0; poll &lt; polls; poll++)); do
         sleep 0.1
         if marked; then
           umask 077
