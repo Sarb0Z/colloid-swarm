@@ -41,3 +41,38 @@ these diffs.
 Result: the timing lane reopens for finding 1, with finding 5 in the same fix;
 the workloop lane's findings 2, 3, 4 and 8 are `P2` fixes, which open no round
 and are checked by the lead; the session lane is accepted.
+
+The timing lane's fix (`94303b6`) and the workloop lane's (`44fa3db`) were
+checked by the lead and accepted; a `showcase` lane regenerated the panels the
+seams changed. The composed tree passed `check-all.sh` under `integrate`.
+
+## QA, round 1
+
+By a `qa-verifier` cell on the composed tree, acceptance 1 and 2.
+
+| Run | Start load | Elapsed | Result |
+|---|---|---|---|
+| 1 | 3.81 | 312 s | all checks passed |
+| 2 | 3.15 | 314 s | all checks passed |
+| 3 | 3.92 | 315 s | all checks passed |
+| 4 | 3.23 | 337 s (1,205 s of wall clock) | `FAILED: .agents/test-workloop.sh` at 33.8 s |
+| 5 | 3.96 | 285 s | all checks passed |
+
+Run 4 does not count: `pmset -g log` shows a clamshell sleep at 22:36:12 local,
+34 s after it started, the second the check failed; `caffeinate -i` does not
+hold a closed lid, and the runner's monotonic clock does not advance during
+macOS sleep, so its 337 s excludes the 14 minutes asleep. The check's
+`return: : numeric argument required` shows a fragile read: `read -t 1` saves
+partial input on timeout and the next read overwrites it. A second
+`test-workloop.sh` failure, `FAIL: --also tools/js did not clear the refusal`
+after the sparse pnpm workspace row, came in a parallel run with no sleep near
+it; neither failure reproduced in two runs alone. Acceptance 2 passes: `-j 1`
+in 1,392 s with one check at a time, a check broken on purpose named by both
+modes, the list found from a subfolder. The longest check in every run is
+`test-guard-publish.py`, 275 to 327 s at about 229 CPU-seconds against about
+22 s alone, so the passing runs' margin is 15 to 45 s.
+
+Result: acceptance 1 fails (four passes, one run lost to sleep, and the
+workloop file flakes under parallel load). The workloop lane reopens (`P1`):
+accumulate the controller's reply across read timeouts, and find and fix the
+sparse-workspace row's dependence on load or on the copied fixtures.
