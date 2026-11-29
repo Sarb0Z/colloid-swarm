@@ -671,19 +671,23 @@ printf 'export const a = 1;\n' > "$fx/src/a.ts"
 : > "$fx/tsc.out"
 mkdir -p "$fx/.agents/.readout"
 rm -f "$scratch/held"
+# The stamp comes before the holder starts, so a slow start cannot shorten the
+# wait it measures: the hook ends after the lock is released, at least 3 s after
+# the holder took it, however late the hook itself starts.
+started="$(python3 -c 'import time; print(time.time())')"
 python3 -c '
 import fcntl, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDONLY)
 fcntl.flock(fd, fcntl.LOCK_EX)
 open(sys.argv[2], "w").close()
-time.sleep(2)' "$fx/.agents/.readout" "$scratch/held" &
+time.sleep(3)' "$fx/.agents/.readout" "$scratch/held" &
 holder=$!
-for _ in $(seq 50); do [[ -e "$scratch/held" ]] && break; sleep 0.1; done
-started="$(python3 -c 'import time; print(time.time())')"
+for _ in $(seq 300); do [[ -e "$scratch/held" ]] && break; sleep 0.1; done
+[[ -e "$scratch/held" ]] || fail "the lock holder never took the readout folder's lock"
 fxrun check s1 '["src/a.ts"]'
 elapsed="$(python3 -c 'import sys, time; print(time.time() - float(sys.argv[1]))' "$started")"
 wait "$holder"
-python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= 1.0 else 1)' "$elapsed" \
+python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= 3.0 else 1)' "$elapsed" \
   || fail "the tsc baseline must wait for the readout folder's lock, finished after ${elapsed}s"
 ls -A "$fx/.agents/.readout" | grep -q 'lock' && fail "the lock must not be a file prune can delete: $(ls -A "$fx/.agents/.readout")"
 ok "the tsc baseline is read and replaced under a lock on the readout folder, not on a prunable file"
