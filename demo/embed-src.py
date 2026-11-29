@@ -72,6 +72,7 @@ MANIFEST = {
     "security-scan":                      ".agents/skills/security-scan/SKILL.md",
     "dynamic-security-scan":              ".agents/skills/dynamic-security-scan/SKILL.md",
     "perf-budget":                        ".agents/skills/perf-budget/SKILL.md",
+    "test-harness":                       ".agents/skills/test-harness/SKILL.md",
     "page-load-audit":                    ".agents/skills/page-load-audit/SKILL.md",
     "diagnosing-bugs":                    ".agents/skills/diagnosing-bugs/SKILL.md",    "market-researcher":                  ".agents/skills/market-researcher/SKILL.md",
     "grilling":                           ".agents/skills/grilling/SKILL.md",

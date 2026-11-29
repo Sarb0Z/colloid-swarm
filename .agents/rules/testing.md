@@ -35,3 +35,4 @@ add to it.
 ## Out of Scope
 - Which seams to test and the order of slices are planning decisions; the Build workflow in the root `AGENTS.md` owns them, because this rule loads only once a test file is open.
 - Test runners, commands and framework syntax belong to the stack packs.
+- The harness around the tests (the suite command, isolation, waits and clocks, the runner, suite time, CI parity, flaky tests, the push gate) belongs to the `test-harness` skill.
