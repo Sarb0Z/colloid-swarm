@@ -93,3 +93,34 @@ the table.
 | 8 | P2 | `send` lets `PermissionError` escape `stop_all` | adopted: caught as `alive()` does |
 
 This is the lane's third reopen; a fourth needs the operator's ruling.
+
+## QA, round 2
+
+By a `qa-verifier` cell on `169402c`, at one-minute loads of 5 to 38 from other
+work on the Mac, so acceptance row 2's start at load 4 or less was never met.
+
+| Scenario | Result |
+|---|---|
+| A: `caffeinate -i bash .agents/suite.sh` | exit 1 in 701 s; a 72-row table kept; start and finish lines, ten slowest, total, then `FAILED:` for `test-mods.sh` and `test-statusline.sh` |
+| B: INT to `suite.sh` after 5 start lines | exit 130, nothing left, no `FAILED:` line, table kept with the five checks `stopped`, scratch folder gone; first run took 25.6 s to exit, the rerun 0.8 s |
+| C: `check-all.sh -j 4` in a pty, master closed after 4 start lines | group empty after 0.3 s, nothing left, table written |
+| D: `check-all.sh -j 2 \| head -n 3` | exit 141, nothing left, table written; first run took 26 s to return, the rerun 0.9 s |
+| E: `cd .agents && bash ./check-all.sh -j 1`, INT at 30 s | list found, one check at a time, runner dead of SIGINT, nothing left |
+
+Both failures in A ran alone (both are on the serial list), after the parallel
+phase, so the runner's parallelism is not their cause. `test-statusline.sh`
+failed its "did not wait" row (0.5 s), a timing row that gets its seam in stage
+1, and passed twice alone. `test-mods.sh` failed once more alone with only 10
+of its 92 tests run, then passed twice: a flake in the band tests, filed in
+`.agents/breadcrumbs.md`.
+
+The slow exits in B and D are a runner finding. In both, the checks were gone
+at once and the time went to removing the run's Playwright clone
+(`Run.clean`, an `rmtree` of a `cp -cR` copy of tens of thousands of files)
+before the runner exits; the reruns were interrupted before the clone was
+made or with little to unlink. Under `suite.sh`, `stop_checks` KILLs the
+runner's group after 5 s, so the removal is cut short and the folder is left
+for the next run's sweep anyway. Disposition, added to round 3's fixes:
+measure the stop path's phases first; if the removal dominates, a stopped run
+leaves its log folder (clone included) to the next run's `sweep_logs` and exits
+within the bound; a row times an interrupted run with the clone present.
