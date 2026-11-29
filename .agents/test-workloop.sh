@@ -58,13 +58,17 @@ export DOCKER_LOG="$scratch/docker.log"
 # 540 s install deadline becomes about 27 s (540 polls) and its kill grace
 # 0.05 s; provision.sh's own deadline rows are test-provision.sh's.
 # The controller runs provision.sh by its resolved path, which ps shows after bash.
-# Each shortened sleep appends a line to provision-sleeps, which a row counts.
+# A provision.sh whose install ends before its first poll sleeps not at all, so
+# the rows check that no provision.sh sleep went unshortened, not that one ran:
+# a sleep whose caller names provision.sh but misses the match is logged.
 real_sleep="$(command -v sleep)"
 provision="$(cd "$repo" && pwd -P)/.agents/provision.sh"
 cat > "$scratch/bin/sleep" <<EOF
 #!/usr/bin/env bash
-case "\$(ps -o command= -p "\$PPID")" in
-  "bash $provision "*|*"/bash $provision "*) echo hit >> "$scratch/provision-sleeps"; exec "$real_sleep" 0.05 ;;
+caller="\$(ps -o command= -p "\$PPID")"
+case "\$caller" in
+  "bash $provision "*|*"/bash $provision "*) exec "$real_sleep" 0.05 ;;
+  *provision.sh*) printf '%s\n' "\$caller" >> "$scratch/provision-sleep-misses" ;;
 esac
 exec "$real_sleep" "\$@"
 EOF
@@ -212,9 +216,9 @@ lane="$scratch/lane-impl"
 [[ "$(git -C "$lane" symbolic-ref --short HEAD)" == "demo/implementation" ]] || fail 'lane branch is not <run>/<lane>'
 grep -q 'ci --ignore-scripts' "$NPM_LOG" || fail 'add-lane did not provision the worktree'
 ok "add-lane creates the worktree on its own branch and provisions it"
-hits="$(wc -l < "$scratch/provision-sleeps" 2>/dev/null || echo 0)"
-(( hits > 0 )) || fail "add-lane's provision.sh never reached the shortened sleep, so every provision here waits its full poll"
-ok "the sleep stand-in shortened provision.sh's poll ($(( hits )) hit(s) at the first add-lane)"
+[[ ! -s "$scratch/provision-sleep-misses" ]] \
+  || fail "the sleep stand-in did not match provision.sh, so its polls wait their full second: $(head -3 "$scratch/provision-sleep-misses")"
+ok "the sleep stand-in matches provision.sh, so no provision poll here waits its full second"
 
 "${tool[@]}" claim demo implementation --agent worker-1
 printf 'change\n' >> "$lane/src/app.txt"
@@ -2555,4 +2559,6 @@ ok "#15: the controller takes no abbreviated option, so --rul is not --ruling"
 
 rm "$state.lock"
 if "${tool[@]}" status supervised 2>/dev/null; then fail 'read-only status recreated a missing lock'; fi
+[[ ! -s "$scratch/provision-sleep-misses" ]] \
+  || fail "a provision.sh poll missed the sleep stand-in: $(head -3 "$scratch/provision-sleep-misses")"
 printf 'PASS: workloop controller\n'
