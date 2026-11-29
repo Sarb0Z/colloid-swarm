@@ -1012,6 +1012,30 @@ grep -q $'^.agents/hold.sh\tstopped' "$scratch/boom.tsv" || fail "the table must
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
 ok "an exception that escapes the run stops every check and writes the table before it reaches the caller"
 
+# A check that exited unpolled when the exception came keeps its real outcome.
+# A copy of the runner sleeps 0.5 s at the top of poll() so both checks have
+# exited, then raises in finish() after boom's first line; bad is still running.
+newfx abort
+python3 -I - "$fxr/.agents/run-checks.py" <<'PY'
+import sys
+path = sys.argv[1]
+source = open(path).read()
+anchor = "        say(f\"   {outcome} {check.end - check.start:.1f}s {check.line}\")\n"
+poll = "    def poll(self, limits: bool = True) -> None:\n"
+assert anchor in source and poll in source
+source = source.replace(anchor, anchor + '        if "boom" in check.line:\n            raise RuntimeError("probe")\n', 1)
+open(path, "w").write(source.replace(poll, poll + "        time.sleep(0.5)\n", 1))
+PY
+mkcheck boom 'exit 1'
+mkcheck bad 'exit 1'
+setlist .agents/boom.sh .agents/bad.sh
+COLLOID_CHECK_TABLE="$scratch/abort.tsv" runner -j 2
+[[ "$status" != 0 && "$out" == *"RuntimeError: probe"* ]] || fail "the exception must reach the caller (exit $status): $out"
+grep -q $'^.agents/bad.sh\tfailed' "$scratch/abort.tsv" || fail "a check that exited before the abort must be recorded failed: $(cat "$scratch/abort.tsv")"
+[[ "$out" == *"FAILED: .agents/bad.sh"* && "$out" == *"logs kept in "* ]] || fail "the abort must print the FAILED line and the kept logs: $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "an exception after a check exited unpolled records that check's real outcome, prints its FAILED line and keeps its logs"
+
 # A runner whose parent is init, leading its group: a late member that is also
 # an orphan of init is killed, since descent from init would otherwise spare it.
 newfx initparent
@@ -1038,3 +1062,72 @@ COLLOID_CHECK_TABLE=/dev/null/table.tsv runner -j 1
 [[ "$status" == 1 && "$out" == *"cannot write the table /dev/null/table.tsv"* && "$out" != *Traceback* && "$(last_line "$out")" == "FAILED: .agents/bad.sh" ]] || fail "an unwritable table must be one stderr line, then the FAILED lines and exit 1 (exit $status): $out"
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
 ok "a table that cannot be written is one line on stderr, then the FAILED lines and the real exit status"
+
+# An output that is non-blocking with a slow reader is not a closed output: a
+# write that finds the pipe full waits for the reader and goes on. The reader
+# sleeps 4 s, longer than hold runs, while big's tail alone fills the pipe.
+newfx slowreader
+mkcheck big "for _ in 1 2 3; do head -c 30000 /dev/zero | tr '\\0' x; echo; done; exit 1"
+mkcheck hold 'sleep 3; echo done-ok'
+setlist .agents/big.sh .agents/hold.sh
+python3 -I - "$fxr" "$scratch/slow.tsv" <<'PY' || fail "a slow reader of a non-blocking output must not stop the run (see above)"
+import fcntl, os, subprocess, sys, time
+fxr, table = sys.argv[1:3]
+read_end, write_end = os.pipe()
+fcntl.fcntl(write_end, fcntl.F_SETFL, fcntl.fcntl(write_end, fcntl.F_GETFL) | os.O_NONBLOCK)
+env = dict(os.environ, COLLOID_CHECK_TABLE=table)
+runner = subprocess.Popen([".agents/check-all.sh", "-j", "2"], cwd=fxr, env=env, stdin=subprocess.DEVNULL,
+                          stdout=write_end, stderr=subprocess.DEVNULL)
+os.close(write_end)
+time.sleep(4)
+chunks = []
+while chunk := os.read(read_end, 65536):
+    chunks.append(chunk)
+status = runner.wait(timeout=60)
+text = b"".join(chunks).decode()
+assert status == 1, f"the run must end normally with a failed check, not {status}"
+assert "FAILED: .agents/big.sh" in text and "FAILED: .agents/hold.sh" not in text, text[-500:]
+rows = dict(line.split("\t")[:2] for line in open(table).read().splitlines()[1:])
+assert rows == {".agents/big.sh": "failed", ".agents/hold.sh": "passed"}, rows
+PY
+ok "a non-blocking output with a reader that sleeps 4 s does not stop the run: the failing check fails, the slow one passes"
+
+# A check that exits 129 or more after the output closes is still failed. A
+# copy of the runner sleeps 1 s at the top of watch_output(), so the reader
+# closes and the check exits before the closed output is seen.
+newfx exit130
+python3 -I - "$fxr/.agents/run-checks.py" <<'PY'
+import sys
+path = sys.argv[1]
+source = open(path).read()
+anchor = "def watch_output() -> None:\n"
+assert anchor in source
+open(path, "w").write(source.replace(anchor, anchor + "    time.sleep(1.0)\n", 1))
+PY
+mkcheck bad 'exit 130'
+setlist .agents/bad.sh
+cat > "$scratch/exit130.sh" <<SH2
+#!/usr/bin/env bash
+cd "$fxr"
+COLLOID_CHECK_TABLE="$scratch/exit130.tsv" .agents/check-all.sh -j 2 | { head -n 2 > /dev/null; sleep 0.3; }
+echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
+SH2
+rm -f "$scratch/runner-status" "$scratch/exit130.tsv"
+bash "$scratch/exit130.sh" >"$scratch/exit130.log" 2>&1 & recorder=$!
+ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/exit130.log")"; }
+[[ "$(cat "$scratch/runner-status")" == 141 ]] || fail "the runner must die of SIGPIPE (141), not $(cat "$scratch/runner-status"): $(cat "$scratch/exit130.log")"
+grep -q $'^.agents/bad.sh\tfailed' "$scratch/exit130.tsv" || fail "a check that exited 130 after the output closed must stay failed: $(cat "$scratch/exit130.tsv")"
+ok "a check that exits 130 after the output closed stays failed in the table"
+
+# A failure pruning old tables, after the table was written, is its own stderr
+# line; the table is still reported. A broken link in the folder makes it fail.
+newfx prune
+mkcheck fine 'exit 0'
+setlist .agents/fine.sh
+mkdir -p "$fxr/.agents/.readout/suite-times"
+ln -s "$scratch/no-such-table" "$fxr/.agents/.readout/suite-times/broken.tsv"
+status=0
+out="$(cd "$fxr" && env -u COLLOID_CHECK_TABLE python3 .agents/run-checks.py .agents/check-all.sh -j 1 2>&1)" || status=$?
+table="$(table_of "$out")"
+[[ "$status" == 0 && -s "$table" && "$out" == *"old tables were not pruned"* && "$out" != *"cannot write the table"* && "$out" != *Traceback* ]] || fail "a pruning failure must be its own line with the table reported and exit 0 (exit $status): $out"
+ok "a failure pruning old tables leaves the table: line, prints its own stderr line and keeps the exit status"

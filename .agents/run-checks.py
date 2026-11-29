@@ -19,13 +19,19 @@ start and was already orphaned to init is killed, whoever started it.
 A closed standard output (`check-all.sh | head`) counts as an interrupt by
 SIGPIPE: the checks stop, the table is written, and the runner dies of SIGPIPE.
 
+The exits that stop every check: an exception that escapes the run, INT, TERM,
+HUP, and a closed output. Two residuals. With `ps` unable to run, only the
+check processes are signalled, so their children can outlive the runner outside
+suite.sh; there is no group fallback. QUIT, USR1, USR2 and ALRM keep their
+default action, which ends the runner at once, checks running and no table (a
+terminal's Ctrl-\\ reaches the whole group).
+
 Environment: COLLOID_CHECK_JOBS, COLLOID_CHECK_LIMIT (seconds, default 900),
 COLLOID_CHECK_TABLE (where the table goes), and COLLOID_CHECK_LOADAVG and
 COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
 rows. None of them reaches a check.
 """
 import argparse
-import io
 import json
 import math
 import os
@@ -90,9 +96,16 @@ def output_closed() -> None:
 
 def say(text: str = "") -> None:
     """Print one line. A write that fails (EPIPE on a pipe, EIO on a closed terminal, anything else)
-    means nobody reads the output, and counts as an interrupt."""
+    means nobody reads the output, and counts as an interrupt. A non-blocking output whose reader is
+    slow (EAGAIN) is waited for until it takes the rest. A character the output's encoding lacks is
+    written escaped; the bytes go straight to fd 1, so a partial write is never lost."""
+    pending = memoryview((text + "\n").encode(sys.stdout.encoding or "utf-8", "backslashreplace"))
     try:
-        print(text, flush=True)
+        while pending:
+            try:
+                pending = pending[os.write(1, pending):]
+            except BlockingIOError:
+                select.select([], [1], [], POLL)
     except OSError:
         output_closed()
 
@@ -541,7 +554,13 @@ class Run:
             kill_group_leftovers(self.spared, self.parent)
 
     def abort(self) -> None:
-        """An exception escaped the run: stop every check at once, as an interrupt would."""
+        """An exception escaped the run: stop every check at once, as an interrupt would. A check
+        that had already exited keeps its real outcome, recorded before the stop, so a failure
+        still prints its FAILED: line. The exits this covers are in the module's docstring."""
+        for check in self.running:
+            if check.reap():
+                check.outcome, check.end = self.outcome_of(check), self.now()
+        self.running = [check for check in self.running if not check.reaped]
         request_stop(signal.SIGTERM)
         stop_trees(self.running)
         for check in self.running:
@@ -581,12 +600,15 @@ def store_table(run: Run, root: Path) -> None:
         table = str(root / ".agents" / ".readout" / "suite-times" / f"{stamp}-{os.getpid()}.tsv")
     try:
         write_table(table, run.checks, run.load)
-        if default_table:
-            keep_newest(Path(table).parent)
     except OSError as error:
         print(f"run-checks.py: cannot write the table {table}: {error}", file=sys.stderr)
         return
     say(f"table: {table}")
+    if default_table:
+        try:
+            keep_newest(Path(table).parent)
+        except OSError as error:
+            print(f"run-checks.py: the table is written, but old tables were not pruned: {error}", file=sys.stderr)
 
 
 def die_of(number: int) -> int:
@@ -602,9 +624,6 @@ def main() -> int:
     parser.add_argument("script", help="the check-all.sh whose list to run")
     parser.add_argument("-j", "--jobs", help="checks to run at once")
     args = parser.parse_args()
-    # A check's output can hold a character the terminal's encoding lacks; printing it must not raise.
-    if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(errors="backslashreplace")
     script = Path(args.script).resolve()
     here = Path(__file__).resolve().parent
     spared, parent = group_members(), os.getppid()
@@ -642,9 +661,9 @@ def main() -> int:
     try:
         run.execute()
     except BaseException:
-        # Whatever went wrong, no check outlives the runner and the table says what ran.
         run.abort()
         store_table(run, root)
+        run.failed_lines()
         run.clean(keep_logs=True)
         raise
     store_table(run, root)
