@@ -54,13 +54,17 @@ export DOCKER_LOG="$scratch/docker.log"
 # and land runs it, so the recording npm, done at once, still cost a second
 # each: about 190 of them. A sleep called by provision.sh waits 0.05 s; every
 # other sleep, the rows' own and the rebuild and verify commands', is real.
+# It shortens every provision.sh poll, so under this file run_with_deadline's
+# 540 s install deadline becomes about 27 s (540 polls) and its kill grace
+# 0.05 s; provision.sh's own deadline rows are test-provision.sh's.
 # The controller runs provision.sh by its resolved path, which ps shows after bash.
+# Each shortened sleep appends a line to provision-sleeps, which a row counts.
 real_sleep="$(command -v sleep)"
 provision="$(cd "$repo" && pwd -P)/.agents/provision.sh"
 cat > "$scratch/bin/sleep" <<EOF
 #!/usr/bin/env bash
 case "\$(ps -o command= -p "\$PPID")" in
-  "bash $provision "*|*"/bash $provision "*) exec "$real_sleep" 0.05 ;;
+  "bash $provision "*|*"/bash $provision "*) echo hit >> "$scratch/provision-sleeps"; exec "$real_sleep" 0.05 ;;
 esac
 exec "$real_sleep" "\$@"
 EOF
@@ -87,8 +91,8 @@ mkfifo "$scratch/wl.req" "$scratch/wl.res"
 python3 -c '
 import io, os, sys, traceback
 agents, requests, answers = sys.argv[1:4]
-# Both ends open before the import, so an import that fails ends the test
-# instead of leaving it blocked on the pipe.
+# Each open waits for the read-write end the test holds on that FIFO. An import that
+# fails ends this process, which wl sees and names.
 inbox = os.open(requests, os.O_RDONLY)
 outbox = open(answers, "w")
 sys.path.insert(0, agents)
@@ -139,19 +143,24 @@ while True:
 ' "$repo/.agents" "$scratch/wl.req" "$scratch/wl.res" </dev/null &
 wl_server=$!
 trap 'kill "$wl_server" 2>/dev/null; rm -rf "$scratch"' EXIT
-exec {wl_req}>"$scratch/wl.req" {wl_res}<"$scratch/wl.res"
+# Read-write opens of a FIFO never block, so a server that dies before opening
+# its ends cannot hang the test here; wl checks it is alive instead.
+exec {wl_req}<>"$scratch/wl.req" {wl_res}<>"$scratch/wl.res"
 wl() {
-  local merged=0 status text= entry
+  local merged=0 status='' text='' entry
   local -a names=() environment=()
   [[ /dev/fd/1 -ef /dev/fd/2 ]] && merged=1
   compgen -V names -e 2>/dev/null || mapfile -t names < <(compgen -e)
   for entry in "${names[@]}"; do environment+=("$entry=${!entry}"); done
+  kill -0 "$wl_server" 2>/dev/null || fail "the in-process controller (pid $wl_server) is not running"
   printf '%s\0' "$PWD" "$merged" "$scratch/wl.out" "$scratch/wl.err" "$#" "$@" "${#environment[@]}" "${environment[@]}" >&"$wl_req"
-  IFS= read -r status <&"$wl_res" || fail "the in-process controller stopped answering"
+  until IFS= read -r -t 1 status <&"$wl_res"; do
+    kill -0 "$wl_server" 2>/dev/null || fail "the in-process controller (pid $wl_server) died before answering: $*"
+  done
   IFS= read -r -d '' text < "$scratch/wl.out" || true
   printf '%s' "$text"
   if (( ! merged )); then
-    text=; IFS= read -r -d '' text < "$scratch/wl.err" || true
+    text=''; IFS= read -r -d '' text < "$scratch/wl.err" || true
     printf '%s' "$text" >&2
   fi
   return "$status"
@@ -198,6 +207,9 @@ lane="$scratch/lane-impl"
 [[ "$(git -C "$lane" symbolic-ref --short HEAD)" == "demo/implementation" ]] || fail 'lane branch is not <run>/<lane>'
 grep -q 'ci --ignore-scripts' "$NPM_LOG" || fail 'add-lane did not provision the worktree'
 ok "add-lane creates the worktree on its own branch and provisions it"
+hits="$(wc -l < "$scratch/provision-sleeps" 2>/dev/null || echo 0)"
+(( hits > 0 )) || fail "add-lane's provision.sh never reached the shortened sleep, so every provision here waits its full poll"
+ok "the sleep stand-in shortened provision.sh's poll ($(( hits )) hit(s) at the first add-lane)"
 
 "${tool[@]}" claim demo implementation --agent worker-1
 printf 'change\n' >> "$lane/src/app.txt"
@@ -1731,12 +1743,13 @@ grep -q 'rebuild of lock.txt failed: echo boom >&2; exit 3' <<<"$out" && grep -q
 "${tool[@]}" share sh7 lock.txt --rebuild 'sleep 30' >/dev/null
 out="$(WORKLOOP_VERIFY_TIMEOUT=2 shr_integrate sh7)" && fail "a hanging rebuild passed: $out"
 grep -q 'rebuild did not finish within 2s' <<<"$out" || fail "the rebuild timeout was not reported: $out"
-"${tool[@]}" share sh7 lock.txt --rebuild 'sleep 3; echo a > a.txt' >/dev/null
+# Each alone fits the 5 s budget, the first with about 4 s to spare; together they overrun it.
+"${tool[@]}" share sh7 lock.txt --rebuild 'sleep 1; echo a > a.txt' >/dev/null
 "${tool[@]}" share sh7 a.txt --rebuild 'true' >/dev/null
-"${tool[@]}" share sh7 b.txt --rebuild 'sleep 3; echo b > b.txt' >/dev/null
-out="$(WORKLOOP_VERIFY_TIMEOUT=4 shr_integrate sh7)" && fail "two rebuilds each inside the limit but over it together passed: $out"
+"${tool[@]}" share sh7 b.txt --rebuild 'sleep 4.5; echo b > b.txt' >/dev/null
+out="$(WORKLOOP_VERIFY_TIMEOUT=5 shr_integrate sh7)" && fail "two rebuilds each inside the limit but over it together passed: $out"
 grep -q 'rebuild of b.txt failed' <<<"$out" || fail "the second rebuild did not run out of the shared budget: $out"
-grep -q 'rebuild did not finish within 4s' <<<"$out" || fail "the timeout line did not report the budget, 4s, but the time left: $out"
+grep -q 'rebuild did not finish within 5s' <<<"$out" || fail "the timeout line did not report the budget, 5s, but the time left: $out"
 for bad in abc 0 -5 1.5; do
   out="$(WORKLOOP_VERIFY_TIMEOUT=$bad shr_integrate sh7)" && fail "WORKLOOP_VERIFY_TIMEOUT=$bad integrated: $out"
   grep -q "WORKLOOP_VERIFY_TIMEOUT must be a positive whole number of seconds, got '$bad'" <<<"$out" || fail "WORKLOOP_VERIFY_TIMEOUT=$bad was not named: $out"
