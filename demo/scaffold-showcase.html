@@ -487,8 +487,10 @@ Scoped instructions load on demand and are not restated here. Read `.agents/AGEN
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Loads on demand</div><h3>frontend.md</h3><p>Rules the contract does not carry, because most sessions never touch a screen. Globbed to <code>*.tsx</code>, <code>*.jsx</code>, <code>*.vue</code>, <code>*.svelte</code>, <code>*.css</code>, <code>*.scss</code>, <code>*.html</code> — they arrive when an agent opens one of those and cost nothing when it does not.</p><div class="foot">Claude reads <code>paths:</code> · Copilot reads <code>applyTo:</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre><code>---
 applyTo: &#x27;**/*.tsx,**/*.jsx,**/*.vue,**/*.svelte,**/*.css,**/*.scss,**/*.html&#x27;
+trigger: glob
+globs: &#x27;**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.css, **/*.scss, **/*.html&#x27;
 paths:
   - &#x27;**/*.tsx&#x27;
   - &#x27;**/*.jsx&#x27;
@@ -520,8 +522,10 @@ paths:
         <article class="card"><div class="kicker">Human gates</div><h3>Gates and open rulings</h3><p>Only the lead holds a gate; a subagent returns to the lead and never asks the operator. A gate holds its unit, and independent units continue. An unattended run holds the gated unit, finishes the rest, and ends its final message with one line per open gate: <code>needs_confirmation: &lt;gate&gt; — &lt;what waits&gt; — &lt;how to resume&gt;</code>.</p>
             </article>
         <article class="card"><div class="kicker">Stack pack</div><h3>stack-nextjs.md</h3><p>Concrete framework rules at a house-convention bar, not hedged toward neutrality. The scaffold carries a pack per stack and selects none — a transplant deletes what the target does not run, and a gate fails on the ones it missed.</p><div class="foot"><code>paths:</code> says when it loads · <code>detect:</code> says whether the stack is here</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 31 lines</span></summary><div class="srcpath">.agents/rules/stack-nextjs.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 33 lines</span></summary><div class="srcpath">.agents/rules/stack-nextjs.md</div><pre><code>---
 applyTo: &#x27;**/app/**/*.tsx,**/app/**/*.ts,**/src/app/**/*.tsx,**/src/app/**/*.ts,**/next.config.*,**/middleware.ts&#x27;
+trigger: glob
+globs: &#x27;**/app/**/*.tsx, **/app/**/*.ts, **/src/app/**/*.tsx, **/src/app/**/*.ts, **/next.config.*, **/middleware.ts&#x27;
 paths:
   - &#x27;**/app/**/*.tsx&#x27;
   - &#x27;**/app/**/*.ts&#x27;
@@ -9143,7 +9147,7 @@ exit 0
       </div>
       <div class="grid">
         <article class="card"><div class="kicker">Research</div><h3>search-and-cite</h3><p>Draw the line between an inline lookup and a delegated researcher cell — and carry sources through to the answer.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 171 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 164 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
 name: search-and-cite
 description: Use when a turn rests on an external fact — a library API, a version, a &quot;current best practice&quot;, anything the agent would otherwise assert from memory. Draws the line between a quick inline lookup and delegating a researcher cell, and carries sources through to the answer. Everyday citation hygiene, not a full research report.
 ---
@@ -9164,10 +9168,7 @@ not verify.
 
 ## Inline, or delegate
 
-**Inline fast-path:** run one `WebSearch`, read the top primary source with
-`WebFetch`, cite the URL; no cell. When `WebFetch` returns navigation, a cookie
-wall, or boilerplate instead of the text, re-read the same URL with
-`research-mcp`&#x27;s `fetch_readable`, which also reads the PDFs `WebFetch` cannot.
+**Inline fast-path:** run one web search (`WebSearch` in Claude Code, `search_web` in `agy`), read the top primary source (`WebFetch`, or `research-mcp`&#x27;s `fetch_readable`), cite the URL; no cell. When `WebFetch` returns navigation, a cookie wall, or boilerplate instead of the text, re-read the same URL with `research-mcp`&#x27;s `fetch_readable`, which also reads the PDFs `WebFetch` cannot.
 When `fetch_readable` reports `failure: &quot;blocked&quot;` with no capture, look for the
 same data in an open API or open dataset before any browser: a county
 assessor&#x27;s records served 99 addresses where Zillow refused this machine
@@ -9217,7 +9218,7 @@ every source, three hops out, impossible to surprise). Generate the stamp only
 on a host whose `SubagentStart` injects no context:
 
 ```sh
-.agents/genome.sh mycelium --register none   # Kimi: prepend to the dispatch prompt
+.agents/genome.sh mycelium --register none   # Kimi and agy: prepend to the dispatch prompt
 ```
 &lt;!-- /colloid-only --&gt;
 
@@ -9239,20 +9240,16 @@ your prompt carries the question, and `sources-capture` logs its web calls.
 &lt;!-- colloid-only --&gt;
 
 Claude Code and Codex stamp the cell on `SubagentStart`; a second stamp gives it
-two personalities. Kimi&#x27;s event is observation-only, so prepend one there:
+two personalities. Kimi and `agy` do not inject a start stamp, so prepend one there:
 `prompt=&#x27;[genome stamp] + [your research question]&#x27;`.
 &lt;!-- /colloid-only --&gt;
 
-### Other engines — generic dispatch
+### Other engines — `agy` and generic dispatch
 
-Dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell
-climbs the escalation ladder (WebSearch → WebFetch primary sources →
-context7 for libs → research-mcp for articles, PDFs and open-access copies →
-playwright for hard pages), cross-checks load-bearing claims, and returns
-`CLAIMS / SOURCES / GAPS` — what it found, not what it wishes it found.
+Under `agy`, dispatch `invoke_subagent(TypeName=&#x27;researcher&#x27;, Model=&#x27;flash&#x27;, Prompt=&#x27;[your research question]&#x27;)` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks load-bearing claims, and returns `CLAIMS / SOURCES / GAPS` — what it found, not what it wishes it found.
 &lt;!-- colloid-only --&gt;
 
-On Kimi, prepend the genome stamp here too — `[genome stamp] +
+On Kimi and `agy`, prepend the genome stamp here too — `[genome stamp] +
 [.agents/personas/researcher.md] + [your research question]`; Claude and Codex
 inject it.
 &lt;!-- /colloid-only --&gt;
@@ -10226,7 +10223,7 @@ Commit fully to the distinctive vision and execute it without hedging.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>workloop</h3><p>Picks the shape of a delegation before anything is dispatched: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off. Where writers work at once, the controller holds lane ownership, evidence, review references, and the QA completion gate in ignored runtime state, so an interrupted run resumes instead of restarting.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 499 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 500 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
 name: workloop
 description: Designs each delegation before dispatch, choosing among one writer, a read-only fan-out, parallel slices, a contract-first split and a bake-off, and coordinates writing lanes through a portable, evidence-backed controller.
 ---
@@ -10399,10 +10396,11 @@ session leads its run. A compaction or `/clear` ends no cell.
 A dead cell or lane worker shows as an `AGENT DIED:` line at session start and at
 your prompt, naming its agent id, its session and its cause.
 - A line whose remedy reads &quot;resume it: SendMessage to &lt;id&gt;&quot; is the agent of
-  this session, or of one resumed with `claude --resume`: your first step is
-  `SendMessage` to that agent id, and it continues with its history and its
-  edits. Run `brief &lt;run&gt; &lt;name&gt; --again` for a cell, or `release-stale &lt;run&gt;
-  &lt;lane&gt;` for a lane, only after that `SendMessage` has failed.
+  this session, or of one resumed with `claude --resume` (`agy -r &lt;id&gt;` in
+  `agy`): your first step is `SendMessage` (`send_message` in `agy`) to that
+  agent id, and it continues with its history and its edits. Run
+  `brief &lt;run&gt; &lt;name&gt; --again` for a cell, or `release-stale &lt;run&gt; &lt;lane&gt;` for
+  a lane, only after that message has failed.
 - A line naming another session is resumed in that session. Run `brief --again`
   or `release-stale` only after `workloop.py dismiss &lt;id&gt; --reason &#x27;&lt;why&gt;&#x27;`, as
   the line says; tell the operator which of the two the work needs.
@@ -11777,7 +11775,7 @@ Required before declaring done:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>market-researcher</h3><p>Competitor teardowns, pricing, sizing, and prior art &mdash; sweeping peer-reviewed literature, not just competitor pages. Grades every claim by source quality and flags widely-repeated numbers that have no primary source.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 281 lines</span></summary><div class="srcpath">.agents/skills/market-researcher/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 282 lines</span></summary><div class="srcpath">.agents/skills/market-researcher/SKILL.md</div><pre><code>---
 name: market-researcher
 description: Market and competitor research whose output someone will build on — feature teardowns, pricing, market sizing, prior art, and whether a mechanic works in practice. Looks past the segment to whoever implements a mechanic best in any industry, and sweeps peer-reviewed literature, not only competitor pages. Mines recurring complaints for unfilled gaps, works out why each stays unfixed, and infers a competitor&#x27;s architecture from what it cannot repair. Grades every claim by source quality and marks each widely repeated number that has no primary source. Use when scoping a feature or product: what competitors ship and where they fall short, how other products solve a problem, market size and growth, what users request or churn over, how the space is priced, where the unmet gaps are, or what prior art says before an architecture decision. Trigger phrases: market research, competitor analysis, competitive landscape, market size, TAM, pricing analysis, market gap, blue ocean, is there demand for this, prior art.
 ---
@@ -12035,6 +12033,7 @@ For Kimi, generate the required stamp before dispatch:
 |---|---|
 | Claude Code | `Task(subagent_type=&#x27;researcher&#x27;, prompt=&#x27;[brief]&#x27;)` — pins the cell to Sonnet; `SubagentStart` injects its genome |
 | Codex | dispatch the `researcher` agent; `SubagentStart` injects its genome |
+| `agy` | `invoke_subagent(TypeName=&#x27;researcher&#x27;, Model=&#x27;flash&#x27;, Prompt=&#x27;[stamp] + [brief]&#x27;)` — prepend one stamp (no `SubagentStart` hook) |
 | Kimi CLI | the `Agent` tool; prepend one genome and `.agents/personas/researcher.md` to the prompt |
 | Engine with no subagent primitive | apply `.agents/personas/researcher.md` yourself, then work each target in sequence |
 
@@ -12070,7 +12069,7 @@ Interview the user relentlessly until you reach a shared understanding. Map this
 
 Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven&#x27;t heard yet. Ask the whole frontier in one round, each question with your recommended answer. Then wait for the user&#x27;s answers before the next round.
 
-Ask a round through the host&#x27;s question tool where it has one (in Claude Code, `AskUserQuestion`); otherwise ask in plain prose. Give every question:
+Ask a round through the host&#x27;s question tool where it has one (in Claude Code, `AskUserQuestion`; in `agy`, `ask_question`); otherwise ask in plain prose. Give every question:
 
 - the decision and why it matters now, in plain sentences that read cold, with the facts that bear on it;
 - two to four options in all, within the tool&#x27;s limits, each saying what it concretely changes;
@@ -13178,7 +13177,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when this list and CI run different checks or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 98 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 99 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -13265,6 +13264,7 @@ python3 .agents/skills/research-claims/scripts/test-claims.py
 .agents/test-lint-skills.sh
 .agents/lint-skills.sh
 .agents/test-opencode.sh
+.agents/test-agy.sh
 python3 .agents/test-sources-matcher.py
 python3 .agents/test-relink-sessions.py
 python3 .agents/test-proxy-names.py
@@ -14594,7 +14594,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>mcp.py</h3><p>Builds every host&#x27;s MCP configuration from the registry in <code>.agents/mcp.json</code>; <code>enable</code> and <code>disable</code> toggle a server. Two servers, <code>research-mcp</code> and <code>security-mcp</code>, are repository-owned and launched from committed bundles.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 329 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 332 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Build native MCP configuration from the tracked registry.
 
 Usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | disable NAME...
@@ -14614,6 +14614,7 @@ from pathlib import Path
 from mcp_codex import META_FIELDS as CODEX_META_FIELDS
 from mcp_codex import render as render_codex
 from mcp_codex import validate_metadata as validate_codex_metadata
+import mcp_agy
 import mcp_hosts
 import mcp_opencode
 import mcp_playwright as playwright
@@ -14872,6 +14873,7 @@ def _build(repo, doc=None, settings_path=None, rotate=False):
         &quot;settings&quot;: _claude_settings(repo, servers, enabled),
         &quot;codex&quot;: render_codex(repo, servers),
         &quot;opencode&quot;: mcp_opencode.payload(repo, servers),
+        &quot;agy&quot;: mcp_agy.payload(repo, servers),
     }
 
 
@@ -14889,6 +14891,7 @@ def _commit(repo, outputs):
     _write_text(repo / &quot;.codex/config.toml&quot;, outputs[&quot;codex&quot;])
     _write_json(repo / mcp_opencode.CONFIG, outputs[&quot;opencode&quot;][&quot;config&quot;])
     _write_text(repo / mcp_opencode.INSTRUCTIONS, outputs[&quot;opencode&quot;][&quot;instructions&quot;] + &quot;\n&quot;)
+    mcp_agy.write_plugins(repo, outputs[&quot;agy&quot;])
 
 
 USAGE = &quot;usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | disable NAME...&quot;
@@ -15460,7 +15463,7 @@ other hosts raise no flag.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>learning-report.md</h3><p>Pairing-mode inline learning report — a separate deliverable from the wrap, produced even if the wrap is skipped.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 46 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode — a learning report for the junior
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 48 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode — a learning report for the junior
 
 You are pair-coding with a junior who learns by reviewing, and you turned this
 mode on deliberately. Produce the report inline, in this turn. It is a
@@ -15496,6 +15499,8 @@ Do not write a file. When the user asks to persist the report to
 ```
 Task(subagent_type=&#x27;learning-reporter&#x27;,
      prompt=&lt;the decision-brief&gt; + &lt;the changed-file list&gt;)
+# agy: invoke_subagent(TypeName=&#x27;learning-reporter&#x27;, Role=&#x27;Learning Reporter&#x27;,
+#                      Prompt=&lt;the decision-brief&gt; + &lt;the changed-file list&gt;)
 ```
 
 Last, after giving the report, clear the status band&#x27;s `learning` flag. On
