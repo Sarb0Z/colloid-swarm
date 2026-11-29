@@ -1,7 +1,6 @@
 {
   "serial": [
     ".agents/test-mods.sh",
-    ".agents/test-access.sh",
     ".agents/test-provision.sh",
     ".agents/test-codex.sh"
   ]

@@ -66,7 +66,7 @@ EXPANSION = re.compile(r"[$`]")
 PLACEHOLDERS = ("{since}", "{minutes}")
 SAMPLE_SINCE = "2000-01-01T00:00:00Z"
 SAMPLE_NOW = datetime(2000, 1, 1, 0, 5, tzinfo=timezone.utc)
-PROBE_TIMEOUT = 10
+PROBE_TIMEOUT = float(os.environ.get("ACCESS_PROBE_TIMEOUT", "10"))
 LOG_TIMEOUT = 60
 STALE_AFTER = 86400
 NONE_DECLARED = ("no systems declared in .agents/policy.json; add a top-level `systems` list "
