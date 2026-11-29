@@ -183,4 +183,17 @@ each. `demo/check-inventory.py` (showcase panels stale against nine of those
 commits' files) and `test-browser-sync.py` (its fixture lacks `mcp_agy.py`,
 which `mcp.py` now imports) fail at `1759036` and pass at `7cf8ec6`, checked
 by the lead in a throwaway worktree of each: a fault of those commits, not of
-the runner. Result: QA passes the runner's acceptance.
+the runner. Result: QA passes the runner's acceptance. The lane landed at
+`89a9aa5`, its verify passing there.
+
+## Round 4 fixes
+
+On `c535386`, lane `runner-p2/fixes`, checked by the lead (a `P2` fix opens no
+round): the diff carries findings 1, 2, 3a, 3b, 5 and 6 as dispositioned; every
+standard output line still goes through `say()`, so the raw writes cannot
+interleave with buffered ones; `test-suite-runner.sh`, `test-owed.sh` and
+`lint-suite.py` pass; each new row fails with its fix removed (four mutants).
+The editor's "unreachable" note on `main()`'s last signal exit is a false
+narrowing: `say()` can set `stop_signal` after the earlier check. A few lines
+of the new exit-130 row were written by script, named in the commit. Result:
+accept; landed at `c535386`.
