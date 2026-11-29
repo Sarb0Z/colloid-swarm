@@ -11,11 +11,11 @@ set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-scratch="$(cd "$(mktemp -d)" && pwd -P)"
+top="$(cd "$(mktemp -d)" && pwd -P)"
 sleepers=()
 cleanup() {
   for pid in "${sleepers[@]+"${sleepers[@]}"}"; do kill "$pid" 2>/dev/null || true; done
-  rm -rf "$scratch"
+  rm -rf "$top"
 }
 trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
@@ -28,22 +28,35 @@ export WORKLOOP_DISK_FLOOR_GB=0
 # The recording session's process is this shell. Under `docker exec` every
 # ancestor is a shell, which the records pass over, so none would be found.
 export CLAUDE_PID=$$
-cd "$scratch"
 
-# A repository carrying the scaffold pieces the hooks and the controller run.
-R="$scratch/repo"
-mkdir -p "$R/.agents/hooks" "$R/.agents/claude" "$R/src"
-cp -R "$repo/.agents/hooks/lib" "$repo/.agents/hooks/policy" "$R/.agents/hooks/"
-cp "$repo"/.agents/workloop*.py "$repo/.agents/provision.sh" "$R/.agents/"
-mkdir -p "$R/.agents/skills/workloop" && cp "$repo/.agents/skills/workloop/working-practice.md" "$R/.agents/skills/workloop/"
-cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$R/.agents/claude/"
-mkdir -p "$R/.claude/hooks" && ln -s ../../.agents/claude/adapter.sh "$R/.claude/hooks/adapter.sh"
-printf '.agents/\n.claude/\n*.log\nnode_modules/\n__pycache__/\n' > "$R/.gitignore"
-printf 'one\n' > "$R/src/app.txt"
-git -C "$R" init -q -b main
-git -C "$R" add .gitignore src
-git -C "$R" commit -qm init
-records="$R/.agents/worktrees/.records"
+# A repository carrying the scaffold pieces the hooks and the controller run,
+# built once. Each section that judges a dead session's worktrees works in a
+# copy of it, `fresh <section>`, in a folder of its own: a check judges every
+# worktree, record and run its repository holds, so a section sharing one
+# repository would pay again for every earlier section's leftovers.
+B="$top/base"
+mkdir -p "$B/.agents/hooks" "$B/.agents/claude" "$B/src"
+cp -R "$repo/.agents/hooks/lib" "$repo/.agents/hooks/policy" "$B/.agents/hooks/"
+cp "$repo"/.agents/workloop*.py "$repo/.agents/provision.sh" "$B/.agents/"
+mkdir -p "$B/.agents/skills/workloop" && cp "$repo/.agents/skills/workloop/working-practice.md" "$B/.agents/skills/workloop/"
+cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$B/.agents/claude/"
+mkdir -p "$B/.claude/hooks" && ln -s ../../.agents/claude/adapter.sh "$B/.claude/hooks/adapter.sh"
+printf '.agents/\n.claude/\n*.log\nnode_modules/\n__pycache__/\n' > "$B/.gitignore"
+printf 'one\n' > "$B/src/app.txt"
+git -C "$B" init -q -b main
+git -C "$B" add .gitignore src
+git -C "$B" commit -qm init
+fresh() {  # <section>: scratch, R, records, stamp and wl name a new copy of the base repository
+  scratch="$top/$1"
+  mkdir "$scratch"
+  R="$scratch/repo"
+  cp -R "$B" "$R"
+  records="$R/.agents/worktrees/.records"
+  stamp="$R/.agents/worktrees/.dead-session-check"
+  wl="python3 $R/.agents/workloop.py --state $R/.agents/.workloop-state.json"
+  cd "$scratch"
+}
+fresh made
 O="$scratch/other"
 git init -q -b main "$O" && git -C "$O" commit -q --allow-empty -m init
 
@@ -80,6 +93,38 @@ utc_start() {  # <pid>: its start as Claude Code writes it into a lock, in UTC
   python3 -c 'import sys,time; f="%a %b %d %H:%M:%S %Y"; print(time.strftime(f, time.gmtime(time.mktime(time.strptime(" ".join(sys.argv[1].split()), f)))))' \
     "$(ps -o lstart= -p "$1")"
 }
+# The sections above "the end of the session" launch the hooks through the Claude
+# adapter, the behaviour they test. Where a section only needs worktrees and runs
+# recorded, made_calls runs each command between the teardown gate's own calls,
+# worktree_records.snapshot and made, as its PreToolUse and PostToolUse do, all in
+# one process; mark_end runs the end the SessionEnd hook runs.
+made_calls() {  # [<tool> <cwd before> <command> <cwd after>]... for session s1
+  (cd "$R/.agents/hooks/lib" && python3 - "$R" "$@" <<'PY'
+import subprocess, sys
+from pathlib import Path
+import worktree_records as records
+project, calls = sys.argv[1], sys.argv[2:]
+found = []
+for number in range(0, len(calls), 4):
+    tool, before, command, after = calls[number:number + 4]
+    call = f"made-{number}"
+    records.snapshot(project, tool, command if tool == "Bash" else "", Path(before), call, Path.cwd())
+    subprocess.run(command, shell=True, cwd=before, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    found += records.made(project, "PostToolUse", tool, Path(after), call)
+# One stamp for the batch: every call ran in this one session's process.
+if found:
+    records.record(project, "s1", found)
+PY
+  )
+}
+made() {  # <cwd> <command> [<cwd> <command>]...: Bash calls through made_calls
+  local args=()
+  while (($#)); do args+=(Bash "$1" "$2" "$1"); shift 2; done
+  made_calls "${args[@]}"
+}
+mark_end() {  # <reason>: session s1 ends
+  python3 "$R/.agents/hooks/lib/worktree_sweep.py" end "$R" s1 "$1"
+}
 
 # ── recorded when made, and only what the call made ─────────────────────────
 bash_call "$R" 'git worktree add -q ../wt-clean -b clean'
@@ -96,7 +141,6 @@ ok "git worktree add is recorded, with its path resolved where it ran"
 git -C "$R" worktree add -q "$scratch/wt-operator" -b operator
 bash_call "$R" 'git worktree add -q ../wt-operator -b again | tail -1'
 [[ "$(recorded "$scratch/wt-operator")" == 0 ]] || fail "a failed add adopted the operator's worktree"
-wl="python3 $R/.agents/workloop.py --state $R/.agents/.workloop-state.json"
 $wl init t0 --objective o --acceptance a --repo "$R" --verify true >/dev/null
 bash_call "$R" "$wl init t0 --objective o --acceptance a --repo $R --verify true | tail -1"
 grep -q '"run": "t0"' "$records"/*.jsonl && fail "a failed init adopted another session's run"
@@ -181,14 +225,15 @@ printf 'new\n' > "$scratch/wt-dirty/src/untracked.txt"
 mkdir -p "$scratch/wt-dirty/node_modules/dep" "$scratch/wt-dirty/src/__pycache__"
 printf 'noise\n' > "$scratch/wt-dirty/node_modules/dep/index.js"
 printf 'noise\n' > "$scratch/wt-dirty/src/__pycache__/app.cpython-313.pyc"
-bash_call "$R" 'git worktree add -q ../wt-keeplog -b keeplog'
+adds=()
+for name in keeplog locked claude-dead claude-live agent-dead agent-live busy here nested ignored-nested nm-nested skip bisect \
+    build-holder build-repo mc-holder; do
+  adds+=("$R" "git worktree add -q ../wt-$name -b $name")
+done
+made "${adds[@]}"
 printf 'secret\n' > "$scratch/wt-keeplog/run.log"
 printf 'lane work\n' > "$lane/src/lane.txt"
 printf 'done work\n' > "$done5/docs/extra.txt"
-for name in locked claude-dead claude-live agent-dead agent-live busy here nested ignored-nested nm-nested skip bisect \
-    build-holder build-repo mc-holder; do
-  bash_call "$R" "git worktree add -q ../wt-$name -b $name"
-done
 git init -q "$scratch/wt-nm-nested/node_modules/vendored"
 # Build output is no package folder: what lies under build/ keeps its holder.
 printf 'build/\n' >> "$R/.git/info/exclude"
@@ -224,7 +269,7 @@ calls=$((calls + 1))
 tool PreToolUse "$R" Bash "{\"command\":$(json 'git worktree add -q ../wt-s2b -b s2b')}" s2
 git -C "$R" worktree add -q "$scratch/wt-s2b" -b s2b
 tool PostToolUse "$R" Bash "{\"command\":$(json 'git worktree add -q ../wt-s2b -b s2b')}" s2
-for _ in $(seq 50); do lsof -a -p "${sleepers[1]}" -d cwd >/dev/null 2>&1 && break; sleep 0.1; done
+for _ in $(seq 300); do lsof -a -p "${sleepers[1]}" -d cwd >/dev/null 2>&1 && break; sleep 0.1; done
 
 end_session other
 [[ -z "$report" && -d "$scratch/wt-clean" ]] || fail "the session end must remove nothing and say nothing: $report"
@@ -316,14 +361,15 @@ ok "build output keeps what lies in it: a worktree or a repository under build/,
 # ── without a working lsof every worktree reads busy ────────────────────────
 # macOS keeps lsof in /usr/sbin, so this PATH hides it there; Linux keeps it in
 # /usr/bin beside everything else, so an lsof that fails stands in for it.
+fresh nolsof
 mkdir -p "$scratch/failing-lsof" && printf '#!/bin/sh\nexit 1\n' > "$scratch/failing-lsof/lsof" && chmod +x "$scratch/failing-lsof/lsof"
 for path in /opt/homebrew/bin:/usr/bin:/bin "$scratch/failing-lsof:$PATH"; do
   if [[ "$path" == /opt/* ]] && PATH="$path" command -v lsof >/dev/null; then
     printf 'note: lsof is on %s here, so only a failing lsof is tried\n' "$path"
     continue
   fi
-  bash_call "$R" 'git worktree add -q ../wt-nolsof -b nolsof'
-  end_session other
+  made "$R" 'git worktree add -q ../wt-nolsof -b nolsof'
+  mark_end other
   check "$scratch" PATH="$path"
   [[ -d "$scratch/wt-nolsof" && "$report" == *"kept $scratch/wt-nolsof: lsof is missing or failed"* ]] || fail "an lsof missing from $path or failing must keep the worktree: $report"
   git -C "$R" worktree remove "$scratch/wt-nolsof" && git -C "$R" branch -qD nolsof
@@ -331,18 +377,16 @@ done
 ok "a missing or failing lsof keeps the worktree rather than reading it empty"
 
 # ── EnterWorktree at /exit: the answer to Claude Code's prompt stands ───────
-rm -f "$records"/s1.jsonl
+fresh exit
 # Entered in this order; Claude Code asks keep-or-remove only for the last.
+enters=()
 for name in left-earlier answered-none kept; do
-  calls=$((calls + 1))
-  tool PreToolUse "$R" EnterWorktree "{\"name\":\"$name\"}"
-  git -C "$R" worktree add -q "$R/.claude/worktrees/$name" -b "worktree-$name"
-  tool PostToolUse "$R/.claude/worktrees/$name" EnterWorktree "{\"name\":\"$name\"}"
+  enters+=(EnterWorktree "$R" "git worktree add -q $R/.claude/worktrees/$name -b worktree-$name" "$R/.claude/worktrees/$name")
 done
+# An isolated cell's lock names its agent and the same process: that process runs on, so it holds.
+made_calls "${enters[@]}" Bash "$R" 'git worktree add -q ../wt-agent-held -b agent-held' "$R"
 me="$(cd "$R/.agents/hooks/lib" && python3 -c 'import worktree_records as w; print(w.host()[0])')"
 git -C "$R" worktree lock "$R/.claude/worktrees/answered-none" --reason "claude session s1 (pid $me start $(utc_start "$me"))"
-# An isolated cell's lock names its agent and the same process: that process runs on, so it holds.
-bash_call "$R" 'git worktree add -q ../wt-agent-held -b agent-held'
 git -C "$R" worktree lock "$scratch/wt-agent-held" --reason "claude agent ag9 (pid $me start $(utc_start "$me"))"
 printf 'x\n' > "$R/.claude/worktrees/kept/x.txt"
 end_session prompt_input_exit
@@ -362,15 +406,16 @@ ok "after /exit, the last worktree entered and kept at Claude Code's prompt stay
 
 # ── /clear ends a session: the hourly check removes what is merged into the source branch, flags the rest
 # Acceptance rows 24 and 25: three worktrees cut from staging, which main never gains.
-rm -f "$records"/s1.jsonl
+fresh clear
 git -C "$R" branch staging main
-for name in st-merged st-ahead st-dirty; do bash_call "$R" "git worktree add -q ../$name -b $name staging"; done
+made "$R" 'git worktree add -q ../st-merged -b st-merged staging' "$R" 'git worktree add -q ../st-ahead -b st-ahead staging' \
+  "$R" 'git worktree add -q ../st-dirty -b st-dirty staging'
 grep -q "\"path\": \"$scratch/st-merged\", \"source\": \"staging\"" "$records/s1.jsonl" || fail "the start point -b names must be recorded as the source branch: $(cat "$records/s1.jsonl")"
 printf 'm\n' > "$scratch/st-merged/m.txt" && git -C "$scratch/st-merged" add m.txt && git -C "$scratch/st-merged" commit -qm merged
 git -C "$R" update-ref refs/heads/staging "$(git -C "$scratch/st-merged" rev-parse HEAD)"
 printf 'a\n' > "$scratch/st-ahead/a.txt" && git -C "$scratch/st-ahead" add a.txt && git -C "$scratch/st-ahead" commit -qm ahead
 printf 'edit\n' >> "$scratch/st-dirty/src/app.txt"
-end_session clear
+mark_end clear
 check
 [[ ! -e "$scratch/st-merged" && "$report" == *"removed $scratch/st-merged: its work is merged into staging; branch st-merged deleted, staging contains it"* ]] \
   || fail "a worktree merged into its source branch must go with its branch: $report"
@@ -408,24 +453,23 @@ check
 ok "keep holds the question off for a week; save and remove commits the edit to saved/<name>; discard removes the folder and keeps the branch with its commit"
 # Review R2-7: a stuck `-b<name>` reads as a new branch from its start point, and a
 # revision such as staging~1 names no branch, so the branch checked out where git ran counts.
-bash_call "$R" 'git worktree add -q ../wt-stuck -bstuck staging'
-bash_call "$R" 'git worktree add -q ../wt-tilde -b tilde staging~1'
+made "$R" 'git worktree add -q ../wt-stuck -bstuck staging' "$R" 'git worktree add -q ../wt-tilde -b tilde staging~1'
 grep -q "\"path\": \"$scratch/wt-stuck\", \"source\": \"staging\"" "$records/s1.jsonl" || fail "the stuck -b form must record its start point: $(cat "$records/s1.jsonl")"
 grep -q "\"path\": \"$scratch/wt-tilde\", \"source\": \"main\"" "$records/s1.jsonl" || fail "staging~1 must not be recorded as a branch: $(cat "$records/s1.jsonl")"
 ok "a stuck -b<name> records its start point; a revision such as staging~1 records the branch checked out instead"
 # Review R2-1: a detached HEAD whose commit no ref holds, saved and removed: the commit goes to saved/<name>.
-bash_call "$R" 'git worktree add -q --detach ../wt-detached main'
+fresh saves
+# Review R2-9: a sparse worktree whose untracked file lies outside its cone.
+# Review R2-10: a worktree the check cannot judge (a process works in it) is silenced by keep.
+made "$R" 'git worktree add -q --detach ../wt-detached main' "$R" 'git worktree add -q ../wt-sparse -b sparse' \
+  "$R" 'git worktree add -q ../wt-busy2 -b busy2'
 printf 'd\n' > "$scratch/wt-detached/d.txt" && git -C "$scratch/wt-detached" add d.txt && git -C "$scratch/wt-detached" commit -qm detached
 detached_tip="$(git -C "$scratch/wt-detached" rev-parse HEAD)"
-# Review R2-9: a sparse worktree whose untracked file lies outside its cone.
-bash_call "$R" 'git worktree add -q ../wt-sparse -b sparse'
 git -C "$scratch/wt-sparse" sparse-checkout set --cone src
 mkdir -p "$scratch/wt-sparse/notes" && printf 'outside\n' > "$scratch/wt-sparse/notes/outside.txt"
-# Review R2-10: a worktree the check cannot judge (a process works in it) is silenced by keep.
-bash_call "$R" 'git worktree add -q ../wt-busy2 -b busy2'
 (cd "$scratch/wt-busy2" && exec sleep 120) >/dev/null 2>&1 & sleepers+=($!); busy2=$!
-for _ in $(seq 50); do lsof -a -p "$busy2" -d cwd >/dev/null 2>&1 && break; sleep 0.1; done
-end_session clear
+for _ in $(seq 300); do lsof -a -p "$busy2" -d cwd >/dev/null 2>&1 && break; sleep 0.1; done
+mark_end clear
 check
 [[ "$report" == *"dead session s1 left $scratch/wt-detached: 1 commits not in main"*"puts its detached HEAD's 1 commits in no other ref on a saved/ branch"* ]] \
   || fail "a detached worktree's commit must be flagged with what discard does to it: $report"
@@ -448,19 +492,20 @@ ok "a worktree the check cannot judge names the step by hand or git worktree loc
 sweep() {  # [session] [workloop.py] [source]
   sweep_out="$(cd "$R/.agents/hooks/lib" && python3 worktree_sweep.py sweep "$R" "${1:-s9}" "${3:-startup}" "${2:-$R/.agents/workloop.py}")"
 }
-bash_call "$R" 'git worktree add -q ../st-resumed -b st-resumed'
+fresh resume
+made "$R" 'git worktree add -q ../st-resumed -b st-resumed'
 printf 'draft\n' > "$scratch/st-resumed/draft.txt"
-end_session other
+mark_end other
 sweep s1 "" resume
 rm -f "$stamp"; sweep
 [[ -d "$scratch/st-resumed" && "$sweep_out" != *st-resumed* ]] || fail "a resumed session's worktrees must not read dead: $sweep_out"
 ok "a resume of the same session stamps its record again, so its worktrees are never dead"
 # Acceptance row 26: a run started from a checkout on mvp/roadmap, a commit ahead of main;
 # its lane's commit merged into mvp/roadmap and not into main.
+fresh roadmap
 git -C "$R" checkout -q -b mvp/roadmap main
 mkdir -p "$R/docs" && printf 'plan\n' > "$R/docs/plan.md" && git -C "$R" add docs/plan.md && git -C "$R" commit -qm plan
-bash_call "$R" "$wl init tr --objective o --acceptance a --repo $R --verify true"
-bash_call "$R" "$wl add-lane tr lr --worker w --path src"
+made "$R" "$wl init tr --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tr lr --worker w --path src"
 lr="$R/.agents/worktrees/tr/lr"
 lr_branch="$(git -C "$lr" symbolic-ref --short HEAD)"
 printf 'road\n' > "$lr/src/road.txt" && git -C "$lr" add src/road.txt && git -C "$lr" commit -qm road
@@ -478,11 +523,10 @@ python3 -c "import json,sys; sys.exit(json.load(open('$R/.agents/.workloop-state
   || fail "a run started from a checkout on mvp/roadmap must record it as its source"
 # Review R2-2: an unfinished run is not done (ruling R1), so its lane holding no work is left
 # as it is, with its branch, and nothing is said of it.
-bash_call "$R" "$wl init tq --objective o --acceptance a --repo $R --verify true"
-bash_call "$R" "$wl add-lane tq lq --worker w --path src"
+made "$R" "$wl init tq --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tq lq --worker w --path src"
 lq="$R/.agents/worktrees/tq/lq"
 lq_branch="$(git -C "$lq" symbolic-ref --short HEAD)"
-end_session clear
+mark_end clear
 check
 [[ -d "$lr" && "$report" == *"dead session s1 left $lr: 0 commits not in mvp/roadmap, 1 uncommitted files"* ]] \
   || fail "a lane must be judged against its run's source branch mvp/roadmap, not main: $report"
@@ -494,14 +538,14 @@ ok "a lane is judged merged against its run's source branch mvp/roadmap, not mai
 ! closed_run tq || fail "an unfinished run with a lane on disk must stay open"
 ok "an unfinished run's empty lane is left as it is, with its branch, and not flagged"
 # Acceptance row 9: a lane whose writer's transcript grew within the last minute.
-bash_call "$R" "$wl init tc --objective o --acceptance a --repo $R --verify true"
-bash_call "$R" "$wl add-lane tc lc --worker w --path src"
+fresh transcript
+made "$R" "$wl init tc --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tc lc --worker w --path src"
 lc="$R/.agents/worktrees/tc/lc"
 $wl claim tc lc --agent agfixture >/dev/null
 printf 'w\n' > "$lc/src/w.txt"
 transcript="$scratch/claude/projects/p/sess/subagents/agent-agfixture.jsonl"
 mkdir -p "${transcript%/*}" && printf '{}\n' > "$transcript"
-end_session clear
+mark_end clear
 check "$scratch" CLAUDE_CONFIG_DIR="$scratch/claude"
 [[ -d "$lc" && "$report" != *"$lc"* ]] || fail "a run whose writer's transcript grew within the minute must be neither removed nor flagged: $report"
 CLAUDE_CONFIG_DIR="$scratch/claude" answer "$lc" --discard
@@ -524,12 +568,12 @@ check "$scratch" CLAUDE_CONFIG_DIR="$scratch/claude"
 [[ -d "$lc" && "$report" == *"dead session s1 left $lc: 0 commits not in main, 1 uncommitted files"* ]] || fail "once its writer is quiet and judged lost, the lane is flagged: $report"
 ok "a run with an agent that may still be working is neither removed nor flagged; once it reads lost, its lane is flagged"
 # Acceptance row 8: a merged lane holding an ignored .env.
+fresh envlane
 printf '.env\n' >> "$R/.git/info/exclude"
-bash_call "$R" "$wl init te --objective o --acceptance a --repo $R --verify true"
-bash_call "$R" "$wl add-lane te le --worker w --path src"
+made "$R" "$wl init te --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane te le --worker w --path src"
 le="$R/.agents/worktrees/te/le"
 printf 'KEY=1\n' > "$le/.env"
-end_session clear
+mark_end clear
 check
 [[ -f "$le/.env" && "$report" == *"dead session s1 left $le: 0 commits not in main, 0 uncommitted files, ignored: .env."* ]] \
   || fail "a merged lane holding an ignored .env must stay, flagged naming .env: $report"
@@ -541,8 +585,8 @@ git -C "$R" rev-parse -q --verify refs/heads/saved/le >/dev/null && fail "a lane
 ok "the save answer for a lane worktree refuses and names park"
 # A parked lane, as `workloop.py park` leaves it: its worktree removed, the lane marked
 # parked, its saved work on the wip ref. Written by hand: this lane's controller has no park.
-bash_call "$R" "$wl init tp --objective o --acceptance a --repo $R --verify true"
-bash_call "$R" "$wl add-lane tp lp --worker w --path src"
+fresh parked
+made "$R" "$wl init tp --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tp lp --worker w --path src"
 lp="$R/.agents/worktrees/tp/lp"
 git -C "$R" update-ref refs/workloop/tp/lp/wip "$(git -C "$lp" rev-parse HEAD)"
 git -C "$R" worktree remove --force "$lp"
@@ -551,7 +595,7 @@ import json, sys
 path = sys.argv[1]; data = json.load(open(path)); data["runs"]["tp"]["lanes"]["lp"]["parked"] = {"at": "2026-11-25T00:00:00Z", "wip": "refs/workloop/tp/lp/wip"}
 json.dump(data, open(path, "w"))
 PY
-end_session clear
+mark_end clear
 check
 [[ "$report" == *"kept workloop run tp: lane lp's saved work waits; bring it back with \`python3 $R/.agents/workloop.py --state $R/.agents/.workloop-state.json resume tp\`"* ]] \
   || fail "a run with a parked lane must be held and name resume: $report"
@@ -576,11 +620,11 @@ check
 [[ -e "$stamp" ]] || fail "a check that completes must stamp the hour"
 ok "the hour is stamped only once the check has judged every record"
 # A checkout that is not on disk may be on an unmounted disk, so the sweep never drops its run.
+fresh gone
 git clone -q "$R" "$scratch/gone-clone"
-bash_call "$R" "$wl init tg --objective o --acceptance a --repo $scratch/gone-clone --verify true"
-bash_call "$R" "$wl add-lane tg lg --worker w --path src"
+made "$R" "$wl init tg --objective o --acceptance a --repo $scratch/gone-clone --verify true" "$R" "$wl add-lane tg lg --worker w --path src"
 rm -rf "$scratch/gone-clone"
-end_session other
+mark_end other
 check
 [[ "$report" == *"left alone with their worktrees: "*"tg"* && "$report" != *"closed workloop run tg"* ]] \
   || fail "the check must keep and name a run whose checkout is not on disk: $report"
@@ -589,6 +633,7 @@ $wl abandon tg --checkout-gone >/dev/null
 ok "a run whose checkout is not on disk outlives the check and is named"
 # An empty mount point inside another repository is not that repository: git
 # listing none of the run's worktrees there says nothing about the run.
+fresh unled
 mkdir -p "$scratch/home-repo/mnt"; printf 'dotfiles\n' > "$scratch/home-repo/f"
 git -C "$scratch/home-repo" init -q && git -C "$scratch/home-repo" add -A && git -C "$scratch/home-repo" -c user.email=t@e.com -c user.name=t commit -qm home
 git clone -q "$R" "$scratch/home-repo/mnt/disk"
@@ -691,13 +736,14 @@ for line in open(path):
 open(path, "w").write("".join(json.dumps(e, sort_keys=True) + "\n" for e in out))
 PY
 }
-bash_call "$R" "$wl init t7 --objective o --acceptance a --repo $R --verify true"
-end_session other
+fresh resumed
+made "$R" "$wl init t7 --objective o --acceptance a --repo $R --verify true"
+mark_end other
 age
 lockfile="$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)/colloid-sweep.lock"
 python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(30)' \
   "$lockfile" "$scratch/locked" & holder=$!
-for _ in $(seq 50); do [[ -e "$scratch/locked" ]] && break; sleep 0.1; done
+for _ in $(seq 300); do [[ -e "$scratch/locked" ]] && break; sleep 0.1; done
 sweep s1
 kill "$holder"; wait "$holder" 2>/dev/null || true
 [[ "$sweep_out" == *"Another session start is sweeping"* ]] || fail "the held lock must skip the sweep: $sweep_out"
@@ -711,7 +757,7 @@ sleep 300 >/dev/null 2>&1 & claimer=$!
 mv "$records/s1.jsonl" "$records/.s1.jsonl.sweep-$claimer"
 python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(30)' \
   "$lockfile" "$scratch/locked2" & holder=$!
-for _ in $(seq 50); do [[ -e "$scratch/locked2" ]] && break; sleep 0.1; done
+for _ in $(seq 300); do [[ -e "$scratch/locked2" ]] && break; sleep 0.1; done
 sweep s1
 kill "$holder" "$claimer"; wait "$holder" "$claimer" 2>/dev/null || true
 [[ -f "$records/s1.jsonl" ]] && live_last "$records/s1.jsonl" || fail "a resumed start must re-host a record another sweep holds: $sweep_out"
@@ -732,7 +778,7 @@ sys.exit(bool(lines) or bool(claims) or record.read_text() != before)
 PY
 ok "a sweep that finds the session alive after its claim gives the records back untouched"
 # The session resumes while the sweep holds its claim: a stub check re-hosts the record midway.
-bash_call "$R" 'git worktree add -q ../wt-resumed -b resumed'
+made "$R" 'git worktree add -q ../wt-resumed -b resumed'
 printf 'work\n' > "$scratch/wt-resumed/work.txt"
 age
 cat > "$scratch/stub-workloop.py" <<PY
@@ -753,13 +799,14 @@ live_last "$records/s1.jsonl" || fail "what the sweep wrote back must carry the 
 ok "a session resumed during the sweep keeps its runs and worktrees, written back under its live host"
 
 # ── an unreadable state file keeps its run ──────────────────────────────────
+fresh unreadable
 alt="$scratch/alt/.workloop-state.json"; mkdir -p "$scratch/alt"
-bash_call "$R" "python3 $R/.agents/workloop.py --state $alt init t9 --objective o --acceptance a --repo $R --verify true"
-bash_call "$R" "python3 $R/.agents/workloop.py --state $alt add-lane t9 l9 --worker w --path docs"
+made "$R" "python3 $R/.agents/workloop.py --state $alt init t9 --objective o --acceptance a --repo $R --verify true" \
+  "$R" "python3 $R/.agents/workloop.py --state $alt add-lane t9 l9 --worker w --path docs"
 l9="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runs"]["t9"]["lanes"]["l9"]["workspace"])' "$alt")"
 [[ -d "$l9" ]] || fail "the t9 lane was not made"
 printf '{"runs": ' > "$alt"
-end_session other
+mark_end other
 check
 [[ -d "$l9" && "$report" == *"kept workloop run t9: its state file $alt is unreadable"* ]] || fail "an unreadable state file must keep the run at the check: $report"
 age; check
@@ -811,10 +858,11 @@ ok "Codex${kimi:+ and Kimi} register the snapshot PreToolUse"
 # ── a config that hides untracked files hides nothing from the save ─────────
 # With status.showUntrackedFiles=no, `git status` prints nothing and `git
 # worktree remove` without --force deletes the untracked file.
+fresh hidden
 git -C "$R" config status.showUntrackedFiles no
-bash_call "$R" 'git worktree add -q ../wt-hidden -b hidden'
+made "$R" 'git worktree add -q ../wt-hidden -b hidden'
 printf 'notes\n' > "$scratch/wt-hidden/notes.txt"
-end_session other
+mark_end other
 check
 [[ -d "$scratch/wt-hidden" && "$report" == *"left $scratch/wt-hidden: 0 commits not in main, 1 uncommitted files"* ]] || fail "an untracked file the config hides must keep and flag its worktree: $report"
 answer "$scratch/wt-hidden" --save
@@ -824,7 +872,7 @@ ok "an untracked file hidden by status.showUntrackedFiles=no is flagged, and sav
 
 # ── a failed save stops the removal ──────────────────────────────────────────
 git -C "$R" config user.useConfigOnly true
-bash_call "$R" 'git worktree add -q ../wt-nosave -b nosave'
+made "$R" 'git worktree add -q ../wt-nosave -b nosave'
 printf 'x\n' > "$scratch/wt-nosave/src/x.txt"
 (
   unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
