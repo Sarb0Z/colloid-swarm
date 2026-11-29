@@ -65,6 +65,15 @@ grep -qF 'patient: unreachable (timeout)' <<<"$out" || fail "the default timeout
 (( elapsed >= 9 && elapsed < 20 )) || fail "the production probe limit is 10 s, the run took ${elapsed}s"
 ok "a probe that outlasts the production limit of 10 s reads unreachable (timeout) when ACCESS_PROBE_TIMEOUT is unset"
 
+# A limit that is not a positive number is named on stderr; probes still run
+# under the default.
+quick="$(fixture '{"systems":[{"name":"quick","probe":"true","read":[]}]}')"
+out="$(ACCESS_PROBE_TIMEOUT=x acc probe --repo "$quick" 2>"$scratch/badtimeout.err")" || fail "a bad ACCESS_PROBE_TIMEOUT must not fail the probe"
+grep -qF 'quick: reachable (exit 0)' <<<"$out" || fail "a bad ACCESS_PROBE_TIMEOUT broke the probe: $out"
+grep -qF "ACCESS_PROBE_TIMEOUT must be a positive number of seconds, got 'x'; using 10" "$scratch/badtimeout.err" \
+  || fail "a bad ACCESS_PROBE_TIMEOUT was not named on stderr: $(cat "$scratch/badtimeout.err")"
+ok "a bad ACCESS_PROBE_TIMEOUT is named on stderr and the probe still runs"
+
 # The readout carries the strip and one note line per system.
 strip="$(python3 "$repo/.agents/hooks/lib/readout.py" strip "$probes" s1)"
 [[ "$strip" == *"systems: down unreachable, slow unreachable"* ]] || fail "strip wrong: $strip"
