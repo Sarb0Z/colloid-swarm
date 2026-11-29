@@ -171,10 +171,11 @@ session leads its run. A compaction or `/clear` ends no cell.
 A dead cell or lane worker shows as an `AGENT DIED:` line at session start and at
 your prompt, naming its agent id, its session and its cause.
 - A line whose remedy reads "resume it: SendMessage to <id>" is the agent of
-  this session, or of one resumed with `claude --resume`: your first step is
-  `SendMessage` to that agent id, and it continues with its history and its
-  edits. Run `brief <run> <name> --again` for a cell, or `release-stale <run>
-  <lane>` for a lane, only after that `SendMessage` has failed.
+  this session, or of one resumed with `claude --resume` (`agy -r <id>` in
+  `agy`): your first step is `SendMessage` (`send_message` in `agy`) to that
+  agent id, and it continues with its history and its edits. Run
+  `brief <run> <name> --again` for a cell, or `release-stale <run> <lane>` for
+  a lane, only after that message has failed.
 - A line naming another session is resumed in that session. Run `brief --again`
   or `release-stale` only after `workloop.py dismiss <id> --reason '<why>'`, as
   the line says; tell the operator which of the two the work needs.

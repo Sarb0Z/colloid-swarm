@@ -71,7 +71,8 @@ for path in \
 done
 
 retained=(
-  .agents/AGENTS.md .agents/check-layout.py .agents/lenses.md .agents/mcp.py .agents/mcp_codex.py \
+  .agents/AGENTS.md .agents/check-layout.py .agents/lenses.md .agents/mcp.py .agents/mcp_agy.py .agents/mcp_codex.py \
+  .agents/agy/README.md .agents/test-agy.sh \
   .agents/skills/diagnosing-bugs/SKILL.md .agents/licenses/mattpocock-skills-MIT.md \
   .agents/workloop.py .agents/skills/workloop/SKILL.md \
   .claude/agents/implementer.md .codex/agents/implementer.toml \

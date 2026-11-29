@@ -34,6 +34,8 @@ Do not write a file. When the user asks to persist the report to
 ```
 Task(subagent_type='learning-reporter',
      prompt=<the decision-brief> + <the changed-file list>)
+# agy: invoke_subagent(TypeName='learning-reporter', Role='Learning Reporter',
+#                      Prompt=<the decision-brief> + <the changed-file list>)
 ```
 
 Last, after giving the report, clear the status band's `learning` flag. On

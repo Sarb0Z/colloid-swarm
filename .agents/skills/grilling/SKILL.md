@@ -7,7 +7,7 @@ Interview the user relentlessly until you reach a shared understanding. Map this
 
 Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round, each question with your recommended answer. Then wait for the user's answers before the next round.
 
-Ask a round through the host's question tool where it has one (in Claude Code, `AskUserQuestion`); otherwise ask in plain prose. Give every question:
+Ask a round through the host's question tool where it has one (in Claude Code, `AskUserQuestion`; in `agy`, `ask_question`); otherwise ask in plain prose. Give every question:
 
 - the decision and why it matters now, in plain sentences that read cold, with the facts that bear on it;
 - two to four options in all, within the tool's limits, each saying what it concretely changes;

@@ -1,6 +1,6 @@
 # Colloid Swarm
 
-A portable agent scaffold for Claude Code, Codex, Kimi, OpenCode, and GitHub Copilot.
+A portable agent scaffold for Claude Code, Codex, Kimi, OpenCode, Antigravity (`agy`), and GitHub Copilot.
 Canonical instructions, skills, hook policies, personas, and MCP definitions
 live under `.agents/`; host directories contain direct links or thin adapters.
 
@@ -34,6 +34,8 @@ local state does not travel.
 - `.agents/mcp.json`: server definitions and project on/off state.
 - `.opencode/`: generated OpenCode config; permissions and agent roles render
   from the Claude sources (`.agents/opencode/README.md`).
+- `.agents/plugins/agy/`: generated Antigravity (`agy`) workspace plugin
+  rendering MCP servers, personas, and output style (`.agents/agy/README.md`).
 - `.agents/playbooks/`: focused review, QA, wrap, and reporting procedures.
 
 Run `python3 .agents/check-layout.py` after changing scaffold inventory. It
@@ -41,12 +43,12 @@ checks committed links without generating or pruning files.
 
 ## Delegation defaults
 
-| Work | Claude | Codex |
-| --- | --- | --- |
-| Mechanical or bounded exploration | Haiku | `gpt-5.6-luna` / low |
-| Implementation, QA, research | Claude Sonnet 5 | `gpt-5.6-terra` / medium |
-| Well-specified work too broad for medium; the lead | Claude Opus 5 | `gpt-5.6-sol` / high |
-| Complex or critical work | Claude Fable 5.1 | — |
+| Work | Claude | Codex | `agy` |
+| --- | --- | --- | --- |
+| Mechanical or bounded exploration | Haiku | `gpt-5.6-luna` / low | `flash_lite` |
+| Implementation, QA, research | Claude Sonnet 5 | `gpt-5.6-terra` / medium | `flash` / medium |
+| Well-specified work too broad for medium; the lead | Claude Opus 5 | `gpt-5.6-sol` / high | `inherit` / high |
+| Complex or critical work | Claude Fable 5.1 | — | `pro` |
 
 The cached personas cover common work but do not restrict generic delegation.
 The Opus lead sends well-specified work to the cheapest tier that can solve and
@@ -67,8 +69,9 @@ python3 .agents/mcp.py disable appium-mcp
 
 The command writes `.mcp.json`, `.codex/config.toml`, optional
 `.kimi-code/mcp.json`, `.opencode/opencode.json` with its instruction file,
-Claude's enabled-server list, and the reader and default browser configs.
-Restart the session after a state change.
+`.agents/plugins/agy/` (plus `.agents/plugins/agy-keyed/` when a keyed server
+is enabled), Claude's enabled-server list, and the reader and default browser
+configs. Restart the session after a state change.
 
 | Server | Default | Purpose |
 | --- | --- | --- |
@@ -108,6 +111,7 @@ python3 .agents/check-layout.py
 python3 .agents/test-guard-destructive.py
 python3 .agents/test-guard-publish.py
 .agents/test-mcp.sh
+.agents/test-agy.sh
 .agents/test-codex.sh
 .agents/test-export.sh
 ```

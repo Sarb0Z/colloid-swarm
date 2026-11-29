@@ -19,10 +19,7 @@ not verify.
 
 ## Inline, or delegate
 
-**Inline fast-path:** run one `WebSearch`, read the top primary source with
-`WebFetch`, cite the URL; no cell. When `WebFetch` returns navigation, a cookie
-wall, or boilerplate instead of the text, re-read the same URL with
-`research-mcp`'s `fetch_readable`, which also reads the PDFs `WebFetch` cannot.
+**Inline fast-path:** run one web search (`WebSearch` in Claude Code, `search_web` in `agy`), read the top primary source (`WebFetch`, or `research-mcp`'s `fetch_readable`), cite the URL; no cell. When `WebFetch` returns navigation, a cookie wall, or boilerplate instead of the text, re-read the same URL with `research-mcp`'s `fetch_readable`, which also reads the PDFs `WebFetch` cannot.
 When `fetch_readable` reports `failure: "blocked"` with no capture, look for the
 same data in an open API or open dataset before any browser: a county
 assessor's records served 99 addresses where Zillow refused this machine
@@ -72,7 +69,7 @@ every source, three hops out, impossible to surprise). Generate the stamp only
 on a host whose `SubagentStart` injects no context:
 
 ```sh
-.agents/genome.sh mycelium --register none   # Kimi: prepend to the dispatch prompt
+.agents/genome.sh mycelium --register none   # Kimi and agy: prepend to the dispatch prompt
 ```
 <!-- /colloid-only -->
 
@@ -94,20 +91,16 @@ your prompt carries the question, and `sources-capture` logs its web calls.
 <!-- colloid-only -->
 
 Claude Code and Codex stamp the cell on `SubagentStart`; a second stamp gives it
-two personalities. Kimi's event is observation-only, so prepend one there:
+two personalities. Kimi and `agy` do not inject a start stamp, so prepend one there:
 `prompt='[genome stamp] + [your research question]'`.
 <!-- /colloid-only -->
 
-### Other engines — generic dispatch
+### Other engines — `agy` and generic dispatch
 
-Dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell
-climbs the escalation ladder (WebSearch → WebFetch primary sources →
-context7 for libs → research-mcp for articles, PDFs and open-access copies →
-playwright for hard pages), cross-checks load-bearing claims, and returns
-`CLAIMS / SOURCES / GAPS` — what it found, not what it wishes it found.
+Under `agy`, dispatch `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[your research question]')` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks load-bearing claims, and returns `CLAIMS / SOURCES / GAPS` — what it found, not what it wishes it found.
 <!-- colloid-only -->
 
-On Kimi, prepend the genome stamp here too — `[genome stamp] +
+On Kimi and `agy`, prepend the genome stamp here too — `[genome stamp] +
 [.agents/personas/researcher.md] + [your research question]`; Claude and Codex
 inject it.
 <!-- /colloid-only -->

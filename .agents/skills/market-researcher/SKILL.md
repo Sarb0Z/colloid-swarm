@@ -256,6 +256,7 @@ For Kimi, generate the required stamp before dispatch:
 |---|---|
 | Claude Code | `Task(subagent_type='researcher', prompt='[brief]')` — pins the cell to Sonnet; `SubagentStart` injects its genome |
 | Codex | dispatch the `researcher` agent; `SubagentStart` injects its genome |
+| `agy` | `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[stamp] + [brief]')` — prepend one stamp (no `SubagentStart` hook) |
 | Kimi CLI | the `Agent` tool; prepend one genome and `.agents/personas/researcher.md` to the prompt |
 | Engine with no subagent primitive | apply `.agents/personas/researcher.md` yourself, then work each target in sequence |
 

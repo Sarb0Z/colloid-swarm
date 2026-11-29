@@ -133,10 +133,10 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    entries. The kit drops `.agents/breadcrumbs.md`, `.agents/debt-log.md`, and
    `.agents/decisions.md`; a target's copies are a create, not a merge.
 7. A generated host config that carries an absolute path — `.mcp.json`,
-   `.codex/config.toml`, `.kimi-code/mcp.json` once a bundled server is
-   enabled — must not be tracked; it breaks every other clone. The fragment
-   ignores them; `git rm --cached` the ones a target already tracks and say so
-   in the commit.
+   `.codex/config.toml`, `.kimi-code/mcp.json`, `.opencode/opencode.json`, or
+   `.agents/plugins/agy/` once a bundled server is enabled — must not be
+   tracked; it breaks every other clone. The fragment ignores them;
+   `git rm --cached` the ones a target already tracks and say so in the commit.
 8. Declare `dry_run_commands` for a target that lacks it. A target synced
    before the key existed asks on every `<listed script> --dry-run`. Read the
    argument parser of each script in `hooks.guard_publish.outward_commands`
@@ -168,8 +168,9 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
 Each item is a decision for this repository, recorded where the repository
 will keep it.
 
-- **Rules** (`.agents/rules/<repo>.md`, `applyTo:` and `paths:` frontmatter,
-  linked into `.claude/rules/` and `.github/instructions/01-*`): the things an
+- **Rules** (`.agents/rules/<repo>.md`, `applyTo:`, `paths:`, and for `agy`
+  `trigger: glob` + `globs:` frontmatter, linked into `.claude/rules/` and
+  `.github/instructions/01-*`): the things an
   agent gets wrong here without being told, each verifiable from the code —
   which directory is the product, which file is the real gate, what the linter
   makes an error and why, what a test marker means, what a loader does when it
