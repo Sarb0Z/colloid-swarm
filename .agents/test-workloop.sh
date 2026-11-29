@@ -50,6 +50,22 @@ EOF
 chmod +x "$scratch/bin/docker"
 export DOCKER_LOG="$scratch/docker.log"
 
+# provision.sh polls its install with `sleep 1`, and every add-lane, integrate
+# and land runs it, so the recording npm, done at once, still cost a second
+# each: about 190 of them. A sleep called by provision.sh waits 0.05 s; every
+# other sleep, the rows' own and the rebuild and verify commands', is real.
+# The controller runs provision.sh by its resolved path, which ps shows after bash.
+real_sleep="$(command -v sleep)"
+provision="$(cd "$repo" && pwd -P)/.agents/provision.sh"
+cat > "$scratch/bin/sleep" <<EOF
+#!/usr/bin/env bash
+case "\$(ps -o command= -p "\$PPID")" in
+  "bash $provision "*|*"/bash $provision "*) exec "$real_sleep" 0.05 ;;
+esac
+exec "$real_sleep" "\$@"
+EOF
+chmod +x "$scratch/bin/sleep"
+
 git init -q "$work"
 git -C "$work" config user.email test@example.com
 git -C "$work" config user.name test
