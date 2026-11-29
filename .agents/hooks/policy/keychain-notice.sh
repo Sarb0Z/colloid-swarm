@@ -41,14 +41,15 @@ printf '%s  %s  reader: %s\n  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${cwd:-$repo
   echo "keychain-notice: could not append to $repo/.agents/.keychain-notices.log" >&2
 
 # A notifier that hangs, with no window server or a stuck notification daemon,
-# must not hold the agent's command: each gets five seconds.
+# must not hold the agent's command: each gets five seconds (50 polls of 0.1 s;
+# KEYCHAIN_NOTICE_TRIES sets the count, for the tests).
 bounded() {  # <label> <command...>
   "${@:2}" >/dev/null &
-  local pid=$! tries=0
+  local pid=$! tries=0 limit="${KEYCHAIN_NOTICE_TRIES:-50}"
   while kill -0 "$pid" 2>/dev/null; do
-    if (( ++tries > 50 )); then
+    if (( ++tries > limit )); then
       kill "$pid" 2>/dev/null || true
-      echo "keychain-notice: $1 did not finish within 5 s and was stopped" >&2
+      echo "keychain-notice: $1 did not finish within $((limit / 10)).$((limit % 10)) s and was stopped" >&2
       return 0
     fi
     sleep 0.1
