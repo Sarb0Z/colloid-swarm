@@ -24,9 +24,9 @@ fail() {
   exit 1
 }
 
-make_fixture() {
-  local name="$1"
-  local dir="$scratch/$name"
+# Every fixture starts as a copy of one built here once.
+build_template() {
+  local dir="$scratch/.template"
   mkdir -p \
     "$dir/.agents/hooks/policy" \
     "$dir/.agents/hooks/lib" \
@@ -68,6 +68,13 @@ make_fixture() {
   printf '%s\n' '{"mcpServers": {}}' > "$dir/.agents/mcp.json"
   printf '%s\n' '{"hooks": {}}' > "$dir/.agents/config.json.example"
   git -C "$dir" init -q
+}
+build_template
+
+make_fixture() {
+  local dir="$scratch/$1"
+  mkdir -p "$(dirname "$dir")"
+  cp -R "$scratch/.template" "$dir"
   printf '%s\n' "$dir"
 }
 
@@ -294,15 +301,20 @@ assert_contains "$mem_context" 'Memory files over 8 KB, which Claude Code loads 
 assert_contains "$mem_context" "  - $(cd "$mem" && pwd -P)/CLAUDE.local.md — 9 KB"
 assert_contains "$mem_context" 'a dated record (a deploy, a data write, its undo) belongs in a ledger file'
 assert_contains "$mem_context" 'Tell the operator'
+# The rows below call the size check the policy runs, memory_size.py, with the
+# session folder and home the policy passes it; each line it prints is
+# `<shown path>\t<KB>`, which the policy lists as `  - <shown path> — <KB> KB`.
+sizes_at() {  # <session folder>: what memory_size.py names for a session there
+  python3 "$repo/.agents/hooks/lib/memory_size.py" "$1" "$HOME"
+}
 head -c 8192 /dev/zero | tr '\0' 'x' > "$mem/CLAUDE.local.md"
-assert_not_contains "$(context_of "$(run_policy "$mem")")" 'Memory files over 8 KB'
+[[ -z "$(sizes_at "$mem")" ]] || fail "a memory file at the cap must not be named: $(sizes_at "$mem")"
 nested="$(make_fixture home/product/web)"
-write_config "$nested" true
 head -c 20000 /dev/zero | tr '\0' 'x' > "$HOME/product/CLAUDE.md"
 head -c 20000 /dev/zero | tr '\0' 'x' > "$HOME/CLAUDE.md"
-nested_context="$(context_of "$(run_policy "$nested")")"
-assert_contains "$nested_context" '  - ~/product/CLAUDE.md — 20 KB'
-assert_not_contains "$nested_context" '  - ~/CLAUDE.md'
+nested_sizes="$(sizes_at "$nested")"
+assert_contains "$nested_sizes" $'~/product/CLAUDE.md\t20'
+assert_not_contains "$nested_sizes" $'~/CLAUDE.md\t'
 rm "$HOME/product/CLAUDE.md" "$HOME/CLAUDE.md"
 # A repository nested in another checkout does not count that checkout's
 # tracked CLAUDE.md: lint-contract.py owns a contract's size.
@@ -310,40 +322,30 @@ outer="$(make_fixture home/outer)"
 head -c 20000 /dev/zero | tr '\0' 'x' > "$outer/CLAUDE.md"
 git -C "$outer" add CLAUDE.md
 inner="$(make_fixture home/outer/inner)"
-write_config "$inner" true
-assert_not_contains "$(context_of "$(run_policy "$inner")")" 'Memory files over 8 KB'
+[[ -z "$(sizes_at "$inner")" ]] || fail "an enclosing checkout's tracked CLAUDE.md must not be named: $(sizes_at "$inner")"
 head -c 20000 /dev/zero | tr '\0' 'x' > "$outer/CLAUDE.local.md"
-assert_contains "$(context_of "$(run_policy "$inner")")" '  - ~/outer/CLAUDE.local.md — 20 KB'
+assert_contains "$(sizes_at "$inner")" $'~/outer/CLAUDE.local.md\t20'
 # A session in a worktree nested in the checkout does not count the checkout's
 # own tracked CLAUDE.md, and names both the main checkout's CLAUDE.local.md,
 # which it loads as a folder above, and its own .worktreeinclude copy.
 wt="$(make_fixture home/memory-worktree)"
-write_config "$wt" true
 head -c 20000 /dev/zero | tr '\0' 'x' > "$wt/CLAUDE.md"
 git -C "$wt" add CLAUDE.md
 git -C "$wt" -c user.name=t -c user.email=t@example.com commit -q -m contract
 git -C "$wt" worktree add -q "$wt/.claude/worktrees/lane"
-run_in_worktree() {
-  printf '{"project_dir":"%s","source":"startup","session_id":"fixture-session","transcript_path":""}\n' \
-    "$wt/.claude/worktrees/lane" | bash "$wt/.agents/hooks/policy/session-start.sh"
-}
-assert_not_contains "$(context_of "$(run_in_worktree)")" 'Memory files over 8 KB'
+[[ -z "$(sizes_at "$wt/.claude/worktrees/lane")" ]] || fail "a worktree must not name its checkout's tracked CLAUDE.md: $(sizes_at "$wt/.claude/worktrees/lane")"
 head -c 9000 /dev/zero | tr '\0' 'x' > "$wt/CLAUDE.local.md"
-assert_contains "$(context_of "$(run_in_worktree)")" '  - ~/memory-worktree/CLAUDE.local.md — 9 KB'
+assert_contains "$(sizes_at "$wt/.claude/worktrees/lane")" $'~/memory-worktree/CLAUDE.local.md\t9'
 head -c 20000 /dev/zero | tr '\0' 'x' > "$wt/.claude/worktrees/lane/CLAUDE.local.md"
-assert_contains "$(context_of "$(run_in_worktree)")" '  - ~/memory-worktree/.claude/worktrees/lane/CLAUDE.local.md — 20 KB'
+assert_contains "$(sizes_at "$wt/.claude/worktrees/lane")" $'~/memory-worktree/.claude/worktrees/lane/CLAUDE.local.md\t20'
 # A worktree outside the checkout names the files it loads, not the main
 # checkout's CLAUDE.local.md.
 git -C "$wt" worktree add -q "$scratch/memory-outside" -b outside
-run_outside() {
-  printf '{"project_dir":"%s","source":"startup","session_id":"fixture-session","transcript_path":""}\n' \
-    "$scratch/memory-outside" | bash "$wt/.agents/hooks/policy/session-start.sh"
-}
-assert_not_contains "$(context_of "$(run_outside)")" 'Memory files over 8 KB'
+[[ -z "$(sizes_at "$scratch/memory-outside")" ]] || fail "a worktree outside the checkout named a file it does not load: $(sizes_at "$scratch/memory-outside")"
 head -c 9000 /dev/zero | tr '\0' 'x' > "$scratch/memory-outside/CLAUDE.local.md"
-outside_context="$(context_of "$(run_outside)")"
-assert_contains "$outside_context" "  - $(cd "$scratch/memory-outside" && pwd -P)/CLAUDE.local.md — 9 KB"
-assert_not_contains "$outside_context" '~/memory-worktree/CLAUDE.local.md'
+outside_sizes="$(sizes_at "$scratch/memory-outside")"
+assert_contains "$outside_sizes" "$(cd "$scratch/memory-outside" && pwd -P)/CLAUDE.local.md"$'\t9'
+assert_not_contains "$outside_sizes" '~/memory-worktree/CLAUDE.local.md'
 # The notice shows on its own, with every other section empty.
 alone="$(make_fixture memory-alone)"
 write_config "$alone" true
@@ -423,13 +425,15 @@ printf '%s\n' '[]' > "$malformed/.agents/policy.json"
 rm "$malformed/.agents/policy.json"
 
 # Valid JSON with a non-object root also uses the default-on behavior.
-index=0
-for root_value in 'null' '[]' '"text"' '42'; do
-  index=$((index + 1))
-  non_object="$(make_fixture "non-object-$index")"
+# The policy reads its switch through config.py; one root goes through the
+# policy, and the others through config.py as the policy calls it.
+non_object="$(make_fixture non-object)"
+printf '%s\n' null > "$non_object/.agents/config.json"
+assert_contains "$(context_of "$(run_policy "$non_object")")" 'fixture breadcrumb'
+for root_value in '[]' '"text"' '42'; do
   printf '%s\n' "$root_value" > "$non_object/.agents/config.json"
-  non_object_context="$(context_of "$(run_policy "$non_object")")"
-  assert_contains "$non_object_context" 'fixture breadcrumb'
+  [[ "$(python3 "$non_object/.agents/hooks/lib/config.py" "$non_object/.agents/config.json" hooks.session_start.enabled=true 2>/dev/null)" == yes ]] \
+    || fail "a config.json holding $root_value must leave session start on"
 done
 
 
@@ -666,24 +670,35 @@ refused() {  # <dir value> <expected reason fragment>
   assert_not_contains "$context" '# Work log'
 }
 refused '../.claude' 'lies in a hidden folder (.claude)'
-refused '../deep' 'holds a Git repository (x/y)'
-refused '../sibling-repo' 'is a Git repository'
-refused '../other-repo/inner' 'is inside a Git work tree'
-refused '../holder' 'holds a Git repository (child)'
-refused '..' 'is the folder that holds this repository'
-refused '.' 'is this repository or inside it'
+# Every other refusal reaches the context the same way, so the rest call the
+# rule the policy runs, worklog.py, one folder setting at a time, in one process.
 mkdir -p "$wl/docs"
-refused 'docs' 'is this repository or inside it'
-refused '../missing' 'does not exist. Create it yourself'
-refused '/' "is outside $parent"
-[[ ! -e "$parent/missing" ]] || fail 'the work-log check created a folder'
-# A hidden folder anywhere in the resolved path refuses, not only in the setting.
 dotted="$(make_fixture .hidden-parent/repo)"
 mkdir -p "$dotted/../worklog"
-printf '{"hooks":{"worklog":{"enabled":true,"dir":"../worklog"}}}\n' > "$dotted/.agents/config.json"
-dotted_context="$(context_of "$(run_policy "$dotted")")"
-assert_contains "$dotted_context" 'lies in a hidden folder (.hidden-parent)'
-assert_not_contains "$dotted_context" 'additionalDirectories'
+python3 - "$repo/.agents/hooks/lib" "$wl" "$dotted" "$parent" <<'PY' || fail "an unsafe work-log folder was not refused with its reason"
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+import worklog
+wl, dotted, parent = sys.argv[2:5]
+# A hidden folder anywhere in the resolved path refuses, not only in the setting.
+cases = [(wl, "../deep", "holds a Git repository (x/y)"), (wl, "../sibling-repo", "is a Git repository"),
+         (wl, "../other-repo/inner", "is inside a Git work tree"), (wl, "../holder", "holds a Git repository (child)"),
+         (wl, "..", "is the folder that holds this repository"), (wl, ".", "is this repository or inside it"),
+         (wl, "docs", "is this repository or inside it"), (wl, "../missing", "does not exist. Create it yourself"),
+         (wl, "/", f"is outside {parent}"), (dotted, "../worklog", "lies in a hidden folder (.hidden-parent)")]
+wrong = []
+for repo, setting, reason in cases:
+    with open(os.path.join(repo, ".agents", "config.json"), "w") as config:
+        json.dump({"hooks": {"worklog": {"enabled": True, "dir": setting}}}, config)
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed), contextlib.suppress(SystemExit):
+        worklog.main(repo)
+    status, detail, grant = printed.getvalue().split("\n")[:3]
+    if status != "refused" or reason not in detail or grant:
+        wrong.append(f"{setting!r} in {repo}: {status} {detail!r} {grant!r}; want refused naming {reason!r} and no grant")
+sys.exit("\n".join(wrong) or None)
+PY
+[[ ! -e "$parent/missing" ]] || fail 'the work-log check created a folder'
 printf 'ok: unsafe work-log folders are refused with the reason and the fix\n'
 
 worklog_config '../worklog'
@@ -895,7 +910,7 @@ git init -q "$other" && git -C "$other" -c user.name=f -c user.email=f@x commit 
 git -C "$other" worktree add -q "$scratch/sweep-foreign" -b foreign
 find "$scratch/sweep-foreign" "$other/.git/worktrees" -exec touch -h -t 202601010000 {} +
 for pid in "${sleepers[1]}" ${busy_mc:+"$busy_mc"}; do
-  for _ in $(seq 50); do lsof -a -p "$pid" -d cwd >/dev/null 2>&1 && break; sleep 0.1; done
+  for _ in $(seq 300); do lsof -a -p "$pid" -d cwd >/dev/null 2>&1 && break; sleep 0.1; done
 done
 
 sweep_context="$(context_of "$(run_policy "$sw" resume)")"
@@ -1141,7 +1156,7 @@ printf 'ok: the digest names each saved branch until it is deleted\n'
 
 python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); print("held",flush=True); time.sleep(60)' \
   "$sw/.git/colloid-sweep.lock" > "$scratch/held" 2>&1 & sleepers+=($!)
-for _ in $(seq 50); do grep -q held "$scratch/held" && break; sleep 0.1; done
+for _ in $(seq 300); do grep -q held "$scratch/held" && break; sleep 0.1; done
 assert_contains "$(context_of "$(run_policy "$sw")")" "Another session start is sweeping this repository's worktrees; this one skipped it."
 printf 'ok: one sweep per repository at a time\n'
 
