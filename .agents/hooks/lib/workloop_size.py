@@ -13,6 +13,7 @@ that ships only the hooks still gets the digest.
 from __future__ import annotations
 
 import calendar
+import math
 import os
 import subprocess
 import sys
@@ -23,7 +24,24 @@ MAX_CHANGED_LINES = 800
 MAX_LANE_PATHS = 15
 WIDEN_LIMIT = 2
 OPEN_RUN_SECONDS = 24 * 3600
-GIT_BUDGET = float(os.environ.get("WORKLOOP_GIT_BUDGET", "5"))
+
+
+def git_budget() -> float:
+    """Seconds all of a digest's Git calls share. Test seam: WORKLOOP_GIT_BUDGET sets it;
+    a value that is not a positive number is named on stderr and the 5 s default is used."""
+    raw = os.environ.get("WORKLOOP_GIT_BUDGET", "5")
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = 0.0
+    if not math.isfinite(seconds) or seconds <= 0:
+        print(f"workloop-inbox: WORKLOOP_GIT_BUDGET must be a positive number of seconds, got {raw!r}; using 5",
+              file=sys.stderr)
+        return 5.0
+    return seconds
+
+
+GIT_BUDGET = git_budget()
 SPLIT_REMEDY = "split what remains into a new lane after this one is reviewed"
 
 

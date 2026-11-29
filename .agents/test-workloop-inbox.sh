@@ -607,6 +607,13 @@ elapsed=$((SECONDS - started))
 has "$ctx" "size unknown for l3" "a lane measured after the production deadline"
 ok "the digest's Git calls share one 5 s deadline when WORKLOOP_GIT_BUDGET is unset"
 
+# a budget that is not a positive number is named on stderr and the default applies
+ctx="$(WORKLOOP_GIT_BUDGET=x digest 2>"$scratch/badbudget.err")"
+has "$ctx" "l1 has 801 changed lines (over 800)" "a digest with a bad WORKLOOP_GIT_BUDGET"
+grep -qF "WORKLOOP_GIT_BUDGET must be a positive number of seconds, got 'x'; using 5" "$scratch/badbudget.err" \
+  || fail "a bad WORKLOOP_GIT_BUDGET was not named on stderr: $(cat "$scratch/badbudget.err")"
+ok "a bad WORKLOOP_GIT_BUDGET is named on stderr and the digest still measures"
+
 # the default branch is read only while an unreviewed worktree lane exists
 put_state <<'EOF'
 import json, sys
