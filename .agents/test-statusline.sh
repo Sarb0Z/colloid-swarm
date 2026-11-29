@@ -138,7 +138,7 @@ banded_run() {  # <session> -> sets out, waited (seconds, to the tenth)
   local start="$EPOCHREALTIME"
   out="$(printf '{"session_id":"%s"}' "$1" | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED -u COLLOID_STATUSLINE_POLLS \
     ${polls:+COLLOID_STATUSLINE_POLLS="$polls"} HOME="$scratch" USER=tester \
-    TMPDIR="${band_tmp:-$tmp}" CLAUDE_CONFIG_DIR="$own" bash "$banded/.agents/claude/statusline.sh")"
+    TMPDIR="${band_tmp:-$tmp}" CLAUDE_CONFIG_DIR="$own" bash "$banded/.agents/claude/statusline.sh" 2>"$scratch/banded.err")"
   waited="$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]), 1))' "$start" "$EPOCHREALTIME")"
 }
 slower() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2"; }
@@ -155,7 +155,9 @@ ok "a marker that appears while the first run waits takes the line: nothing prin
 banded_run absent
 [[ "$out" == "own-line" && -f "$folder/absent.nomod" && ! -e "$folder/absent.json" ]] \
   || fail "with no marker the wait did not end in the person's line and a .nomod: out=$out $(ls -A "$folder")"
-slower "$waited" 1.4 || fail "the person's line came before the wait ran out: ${waited}s"
+# The seam is unset, so this is the production wait: 1.5 s, bounded on both
+# sides (3.5 s is 2 s of slack over it; a default of 60 polls takes 6 s).
+slower "$waited" 1.4 && ! slower "$waited" 3.5 || fail "the person's line did not come after the production wait of about 1.5 s: ${waited}s"
 ok "with no marker the first run waits about 1.5 s, writes <id>.nomod and draws the person's line"
 
 polls=100
@@ -209,9 +211,20 @@ banded_run fresh
   || fail "with no folder the relay did not make it and record .nomod: out=$out"
 [[ "$(mode_of "$band_tmp/colloid-status-tester")" == 0o700 ]] \
   || fail "the folder the relay made is readable beyond its owner: $(mode_of "$band_tmp/colloid-status-tester")"
-slower "$waited" 1.4 || fail "with no folder the relay did not wait for the band: ${waited}s"
+slower "$waited" 1.4 && ! slower "$waited" 3.5 || fail "with no folder the relay did not wait the production 1.5 s for the band: ${waited}s"
 band_tmp=""
 ok "with no relay folder the relay makes it 0700, waits, and records .nomod"
+
+# A seam value that is not a positive whole number falls back to the production
+# wait and is named on stderr.
+polls=x
+banded_run badpolls
+polls=
+[[ "$out" == "own-line" && -f "$folder/badpolls.nomod" ]] || fail "a bad COLLOID_STATUSLINE_POLLS broke the relay: out=$out"
+slower "$waited" 1.4 && ! slower "$waited" 3.5 || fail "a bad COLLOID_STATUSLINE_POLLS did not fall back to the production wait: ${waited}s"
+grep -qF "COLLOID_STATUSLINE_POLLS must be a positive whole number, got 'x'; using 15" "$scratch/banded.err" \
+  || fail "a bad COLLOID_STATUSLINE_POLLS was not named on stderr: $(cat "$scratch/banded.err")"
+ok "a bad COLLOID_STATUSLINE_POLLS is named on stderr and the production wait applies"
 
 # The relay's umask 077 stays its own: the person's command inherits the caller's.
 printf '%s\n' '{"statusLine": {"type": "command", "command": "cat >/dev/null; umask"}}' > "$own/settings.json"
