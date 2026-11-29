@@ -206,7 +206,11 @@ retry worst case so it does not hide which phase failed.
 
 5.1 **Write one timing record per run**: each check's start and end offsets,
 elapsed, CPU seconds and outcome, and the load at start; keep the newest 50.
-Print the ten slowest and the total.
+Print the ten slowest and the total. Record wall-clock time beside the
+monotonic clock: on macOS the monotonic clock stops while the machine sleeps,
+so a run that crossed a closed lid reports normal durations while its
+wall-clock rows failed. A gap between the two means the run does not count;
+print it. `caffeinate -i` does not hold a closed lid.
 
 5.2 **The longest check is the floor.** With j jobs, a run takes at least the
 larger of E/j and m, and at most `E/j + (1 - 1/j) * m`, plus the serial checks,

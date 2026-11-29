@@ -11479,7 +11479,7 @@ baseline, so later runs still gate against it.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>test-harness</h3><p>Makes a test suite's verdict trustworthy, then fast enough to gate every push &mdash; one command every gate runs, a skip that is counted, isolation per check, waits on conditions, a runner that stops every check on any exit, and cuts measured from a timing record.</p><div class="foot">Audit table · verdict before speed</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 303 lines</span></summary><div class="srcpath">.agents/skills/test-harness/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 307 lines</span></summary><div class="srcpath">.agents/skills/test-harness/SKILL.md</div><pre><code>---
 name: test-harness
 description: Builds, audits and repairs the machinery around a test suite so its verdict can be trusted and it runs fast enough to gate every push. Covers the one command that is the suite, isolation, waiting and clocks, the parallel runner and how it stops, measuring and cutting suite time, CI parity, flaky tests, and the gate before a push. Use when setting up tests for a project, when a suite is slow, flaky, hangs, passes alone but fails in the full run, fails only in CI, or skips silently, when adding a test runner, CI test job, pre-push gate or test seam, and when asked to audit or speed up a test suite.
 ---
@@ -11687,7 +11687,11 @@ retry worst case so it does not hide which phase failed.
 
 5.1 **Write one timing record per run**: each check&#x27;s start and end offsets,
 elapsed, CPU seconds and outcome, and the load at start; keep the newest 50.
-Print the ten slowest and the total.
+Print the ten slowest and the total. Record wall-clock time beside the
+monotonic clock: on macOS the monotonic clock stops while the machine sleeps,
+so a run that crossed a closed lid reports normal durations while its
+wall-clock rows failed. A gap between the two means the run does not count;
+print it. `caffeinate -i` does not hold a closed lid.
 
 5.2 **The longest check is the floor.** With j jobs, a run takes at least the
 larger of E/j and m, and at most `E/j + (1 - 1/j) * m`, plus the serial checks,
