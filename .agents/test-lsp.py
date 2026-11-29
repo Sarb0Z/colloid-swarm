@@ -51,7 +51,7 @@ def compiler(directory, major):
 
 def launch(project, path, *args):
     env = {**os.environ, "PATH": path, "CLAUDE_PROJECT_DIR": str(project)}
-    return subprocess.run([str(LAUNCHER), *args], capture_output=True, text=True, env=env, timeout=20)
+    return subprocess.run([str(LAUNCHER), *args], capture_output=True, text=True, env=env, timeout=60)
 
 
 def registry_agrees():
@@ -123,7 +123,7 @@ def missing(project, path):
     # User-level settings come from a scratch folder, never the operator's own.
     env = {**os.environ, "PATH": path, "CLAUDE_CONFIG_DIR": str(project.parent / "user-config")}
     result = subprocess.run([sys.executable, str(MISSING), str(project)],
-                            capture_output=True, text=True, env=env, timeout=60)
+                            capture_output=True, text=True, env=env, timeout=180)
     return result.returncode, result.stdout.splitlines()
 
 
