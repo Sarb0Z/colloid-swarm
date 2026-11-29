@@ -381,8 +381,7 @@ day="$(cd "$log_on" && pwd -P)/.agents/worklog/$(date +%Y-%m-%d).md"
 [[ "$out" == *"Work log: $day is older than this session's last commit"* ]] \
   || fail "a commit after the day's log did not raise the work-log line: $out"
 mkdir -p "$log_on/.agents/worklog"
-touch "$day"
-sleep 1
+touch -t 202001010000 "$day"
 commit "$log_on" alpha b.txt
 touch "$day"
 out="$(wrap "$log_on" alpha)"

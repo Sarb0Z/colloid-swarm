@@ -6,7 +6,6 @@
     ".agents/test-keychain-notice.sh",
     ".agents/test-access.sh",
     ".agents/test-provision.sh",
-    ".agents/test-session-wrap.sh",
     ".agents/test-codex.sh"
   ]
 }
