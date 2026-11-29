@@ -25,6 +25,7 @@ COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
 rows. None of them reaches a check.
 """
 import argparse
+import io
 import json
 import math
 import os
@@ -56,6 +57,7 @@ REAP_GRACE = 0.4
 POLL = 0.05
 LOG_PREFIX = "colloid-checks."
 FAILED_OUTCOMES = ("failed", "timed out", "missing")
+INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 INTEGER = re.compile(r"[0-9]+")
 NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?|\.[0-9]+")
@@ -207,7 +209,7 @@ def descendants(rows: list[tuple[int, int, int]], roots: set[int] | list[int]) -
 def send(pid: int, number: int) -> None:
     try:
         os.kill(pid, number)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
 
 
@@ -467,20 +469,25 @@ class Run:
 
     def outcome_of(self, check: Check) -> str:
         """A check reaped after a stop was requested that died of a signal, or exited 128 plus a
-        signal number, was stopped by the interrupt, not failed; one reaped before it keeps its outcome."""
+        signal number, was stopped by the interrupt, not failed; one reaped before it keeps its outcome.
+        Only INT, TERM and HUP reclassify: a closed output leaves a real failure failed."""
         if check.returncode == 0:
             return "passed"
-        if stop_signal is not None and (check.returncode < 0 or check.returncode >= 128):
+        if stop_signal in INTERRUPTS and (check.returncode < 0 or check.returncode >= 128):
             return "stopped"
         return "failed"
 
     def poll(self, limits: bool = True) -> None:
+        over = []
         for check in list(self.running):
             if check.reap():
                 self.running.remove(check)
                 self.finish(check, self.outcome_of(check))
             elif limits and self.now() - check.start > self.limit:
-                stop_trees([check])
+                over.append(check)
+        if over:
+            stop_trees(over)  # one stop pass for every check over its limit
+            for check in over:
                 self.running.remove(check)
                 self.finish(check, "timed out")
                 say(f"   {check.line} was stopped after {self.limit:g} s")
@@ -491,7 +498,7 @@ class Run:
                 self.launch(queue.pop(0))
             time.sleep(POLL)
             watch_output()
-            self.poll()
+            self.poll(limits=stop_signal is None)
 
     def absent(self) -> None:
         for check in self.checks:
@@ -533,6 +540,16 @@ class Run:
         if os.getpgrp() == os.getpid():
             kill_group_leftovers(self.spared, self.parent)
 
+    def abort(self) -> None:
+        """An exception escaped the run: stop every check at once, as an interrupt would."""
+        request_stop(signal.SIGTERM)
+        stop_trees(self.running)
+        for check in self.running:
+            check.outcome, check.end = "stopped", self.now()
+        self.running = []
+        if os.getpgrp() == os.getpid():
+            kill_group_leftovers(self.spared, self.parent)
+
     def failed(self) -> list[Check]:
         return [c for c in self.checks if c.outcome in FAILED_OUTCOMES]
 
@@ -555,6 +572,23 @@ class Run:
             shutil.rmtree(self.logs, ignore_errors=True)
 
 
+def store_table(run: Run, root: Path) -> None:
+    """Write the run's one table; a table that cannot be written is one line on stderr, not a crash."""
+    table = os.environ.get("COLLOID_CHECK_TABLE")
+    default_table = table is None
+    if table is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        table = str(root / ".agents" / ".readout" / "suite-times" / f"{stamp}-{os.getpid()}.tsv")
+    try:
+        write_table(table, run.checks, run.load)
+        if default_table:
+            keep_newest(Path(table).parent)
+    except OSError as error:
+        print(f"run-checks.py: cannot write the table {table}: {error}", file=sys.stderr)
+        return
+    say(f"table: {table}")
+
+
 def die_of(number: int) -> int:
     """End this process by the signal's default action."""
     signal.signal(number, signal.SIG_DFL)
@@ -568,6 +602,9 @@ def main() -> int:
     parser.add_argument("script", help="the check-all.sh whose list to run")
     parser.add_argument("-j", "--jobs", help="checks to run at once")
     args = parser.parse_args()
+    # A check's output can hold a character the terminal's encoding lacks; printing it must not raise.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
     script = Path(args.script).resolve()
     here = Path(__file__).resolve().parent
     spared, parent = group_members(), os.getppid()
@@ -602,16 +639,15 @@ def main() -> int:
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, run.on_signal)
     say(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s")
-    run.execute()
-    table = os.environ.get("COLLOID_CHECK_TABLE")
-    default_table = table is None
-    if table is None:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        table = str(root / ".agents" / ".readout" / "suite-times" / f"{stamp}-{os.getpid()}.tsv")
-    write_table(table, run.checks, run.load)
-    if default_table:
-        keep_newest(Path(table).parent)
-    say(f"table: {table}")
+    try:
+        run.execute()
+    except BaseException:
+        # Whatever went wrong, no check outlives the runner and the table says what ran.
+        run.abort()
+        store_table(run, root)
+        run.clean(keep_logs=True)
+        raise
+    store_table(run, root)
     if stop_signal is not None:
         # An interrupt keeps the logs of checks that had already failed, and names them.
         if run.failed():

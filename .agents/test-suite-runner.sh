@@ -403,6 +403,13 @@ appeared() {  # <file>: true once the file has content
   for _ in $(seq 300); do [[ -s "$1" ]] && return 0; sleep 0.1; done
   return 1
 }
+child_gone() {  # <pid file>: the check's child is gone within 10 s, or never started
+  [[ -s "$1" ]] || return 0
+  local pid; pid="$(cat "$1")"
+  for _ in $(seq 100); do running "$pid" || return 0; sleep 0.1; done
+  kill -KILL "$pid" 2>/dev/null || true
+  return 1
+}
 newfx() {  # <name>: an empty runner fixture in $fxr
   fxr="$rfx/$1"; rm -rf "$fxr"; mkdir -p "$fxr/.agents"
   cp "$repo/.agents/run-checks.py" "$repo/.agents/check-env.sh" "$fxr/.agents/"
@@ -577,7 +584,8 @@ ok "check-all.sh | head -n 1 stops every check within seconds of the reader clos
 # A plain `| head -n 1`: the reader is gone while check-env.sh still runs, so
 # the next line fails to write (EPIPE) before the loop's hang-up check runs.
 newfx plain
-mkcheck hold 'sleep 19.3 & wait'
+mkcheck hold "sleep 19 & echo \$! > '$scratch/plain-child'; wait"
+rm -f "$scratch/plain-child"
 setlist .agents/hold.sh
 cat > "$scratch/plain.sh" <<SH
 #!/usr/bin/env bash
@@ -588,13 +596,14 @@ SH
 rm -f "$scratch/runner-status" "$scratch/plain.tsv"
 bash "$scratch/plain.sh" >"$scratch/plain.log" 2>&1 & recorder=$!
 ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/plain.log")"; }
-for _ in $(seq 100); do pgrep -f 'sleep 19.3' >/dev/null || break; sleep 0.1; done
-if pgrep -f 'sleep 19.3' >/dev/null; then pkill -f 'sleep 19.3'; fail "check-all.sh | head -n 1 left a check's child alive"; fi
+child_gone "$scratch/plain-child" || fail "check-all.sh | head -n 1 left a check's child alive"
+grep -q $'^.agents/hold.sh\tqueued' "$scratch/plain.tsv" || fail "the write fails before any check starts, so the check stays queued: $(cat "$scratch/plain.tsv")"
 [[ "$(cat "$scratch/runner-status")" == 141 && -s "$scratch/plain.tsv" ]] || fail "the runner must die of SIGPIPE (141) with its table written, not $(cat "$scratch/runner-status"): $(cat "$scratch/plain.log")"
 ok "a plain check-all.sh | head -n 1 dies of SIGPIPE with its table written and no check alive"
 
-# A terminal that goes away: the group is hung up and the master end closed, so
-# the next write fails with EIO. Two checks hold children that ignore HUP and TERM.
+# A terminal that goes away. First the group is hung up and the master end
+# closed: the HUP stops two checks whose children ignore HUP and TERM. Then the
+# terminal is gone before the runner's first line, so that write fails with EIO.
 newfx pty
 for n in 1 2; do
   mkcheck "hold$n" "( trap '' HUP TERM; echo \"\$BASHPID\" > '$scratch/pty-child-$n'; exec sleep 20 ) &
@@ -656,7 +665,7 @@ status = runner.wait(timeout=30)
 assert status == -signal.SIGPIPE, f"a failed write must end the runner by SIGPIPE, not {status}"
 assert os.path.exists(scratch + "/pty.tsv"), "the table must be written"
 PY
-ok "a closed terminal and a hung-up group stop every check, children that ignore HUP and TERM too, write the table and end the runner by SIGHUP; a terminal gone before the first line ends it by SIGPIPE"
+ok "a closed terminal and a hung-up group stop every check, children that ignore HUP and TERM too, write the table and end the runner by SIGHUP; a terminal gone before the first line makes that write fail with EIO and ends the runner by SIGPIPE"
 
 # An interrupt of the whole group, as Ctrl-C sends it, stops the checks: no
 # phantom FAILED lines.
@@ -964,3 +973,68 @@ status=0; out="$(suite)" || status=$?
 rm -f "$fx/.agents/run-checks.py" "$fx/.agents/check-all.sh" "$fx/.agents/quick.sh"
 passing_suite
 ok "a passing and a failing run under suite.sh each keep their table in .agents/.readout/suite-times"
+
+# A failing check's tail holds a character the output's encoding lacks: printing
+# it must not end the runner while another check holds a child.
+newfx ascii
+mkcheck bad "printf 'caf\\303\\251\\n'; exit 1"
+mkcheck hold "sleep 5 & echo \$! > '$scratch/ascii-child'; wait"
+rm -f "$scratch/ascii-child"
+setlist .agents/bad.sh .agents/hold.sh
+PYTHONIOENCODING=ascii runner -j 2
+[[ "$status" == 1 && "$out" == *'caf\xe9'* && "$out" != *Traceback* && "$(last_line "$out")" == "FAILED: .agents/bad.sh" ]] || fail "a non-ASCII tail on an ASCII output must print escaped and end the run normally (exit $status): $out"
+[[ -s "$scratch/ascii-child" ]] || fail "the held check never started"
+child_gone "$scratch/ascii-child" || fail "a check's child outlived the run"
+[[ -s "$(table_of "$out")" ]] || fail "the table must exist: $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "a failing tail with a character the output's encoding lacks prints escaped, and the run ends normally with its table"
+
+# Whatever exception escapes the run, no check outlives it and the table is
+# written. A copy of the runner raises in finish() for the check named boom.
+newfx boom
+python3 -I - "$fxr/.agents/run-checks.py" <<'PY'
+import sys
+path = sys.argv[1]
+source = open(path).read()
+anchor = "    def finish(self, check: Check, outcome: str) -> None:\n"
+assert anchor in source
+open(path, "w").write(source.replace(anchor, anchor + '        if "boom" in check.line:\n            raise RuntimeError("probe")\n', 1))
+PY
+mkcheck boom "for _ in \$(seq 100); do [ -s '$scratch/boom-child' ] && break; sleep 0.1; done; exit 1"
+mkcheck hold "sleep 19 & echo \$! > '$scratch/boom-child'; wait"
+rm -f "$scratch/boom-child"
+setlist .agents/hold.sh .agents/boom.sh
+COLLOID_CHECK_TABLE="$scratch/boom.tsv" runner -j 2
+[[ "$status" != 0 && "$out" == *"RuntimeError: probe"* ]] || fail "the exception must reach the caller (exit $status): $out"
+[[ -s "$scratch/boom-child" ]] || fail "the held check never started"
+child_gone "$scratch/boom-child" || fail "an exception left a check's child running"
+grep -q $'^.agents/hold.sh\tstopped' "$scratch/boom.tsv" || fail "the table must be written with the stopped check: $(cat "$scratch/boom.tsv")"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "an exception that escapes the run stops every check and writes the table before it reaches the caller"
+
+# A runner whose parent is init, leading its group: a late member that is also
+# an orphan of init is killed, since descent from init would otherwise spare it.
+newfx initparent
+mkcheck hold "$holdbody"
+setlist .agents/hold.sh
+rm -f "$scratch/runner-pid" "$scratch/sig-child" "$scratch/orphan"
+set -m; bash -c 'cd "$1" || exit 1; set -m; .agents/check-all.sh -j 2 > "$2" 2>&1 &' _ "$fxr" "$scratch/init.log"; set +m
+orphan=""
+appeared "$scratch/sig-child" && appeared "$scratch/orphan" || fail "the runner never started: $(cat "$scratch/init.log")"
+sig_child="$(cat "$scratch/sig-child")"; orphan="$(cat "$scratch/orphan")"; init_runner="$(cat "$scratch/runner-pid")"
+[[ "$(ps -o ppid= -p "$init_runner" | tr -d ' ')" == 1 && "$(ps -o pgid= -p "$init_runner" | tr -d ' ')" == "$init_runner" ]] || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null; fail "the runner must lead its group and have init as its parent"; }
+kill -INT "$init_runner"
+ended "$init_runner" 100 || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null; fail "an INT must end the runner: $(cat "$scratch/init.log")"; }
+for _ in $(seq 40); do running "$orphan" || break; sleep 0.1; done
+if running "$orphan"; then kill -KILL "$orphan" "$sig_child" 2>/dev/null; fail "a runner whose parent is init must kill a late orphan, not spare it"; fi
+kill -KILL "$sig_child" 2>/dev/null || true
+ok "a runner whose parent is init, leading its group, kills a late orphan instead of sparing it by descent"
+
+# A table that cannot be written is one line on stderr, then the FAILED lines and the real exit.
+newfx notable
+mkcheck bad 'exit 1'
+setlist .agents/bad.sh
+COLLOID_CHECK_TABLE=/dev/null/table.tsv runner -j 1
+[[ "$status" == 1 && "$out" == *"cannot write the table /dev/null/table.tsv"* && "$out" != *Traceback* && "$(last_line "$out")" == "FAILED: .agents/bad.sh" ]] || fail "an unwritable table must be one stderr line, then the FAILED lines and exit 1 (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+ok "a table that cannot be written is one line on stderr, then the FAILED lines and the real exit status"
