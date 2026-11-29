@@ -23,7 +23,7 @@ MAX_CHANGED_LINES = 800
 MAX_LANE_PATHS = 15
 WIDEN_LIMIT = 2
 OPEN_RUN_SECONDS = 24 * 3600
-GIT_BUDGET = 5
+GIT_BUDGET = float(os.environ.get("WORKLOOP_GIT_BUDGET", "5"))
 SPLIT_REMEDY = "split what remains into a new lane after this one is reviewed"
 
 
