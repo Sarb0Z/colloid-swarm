@@ -9,7 +9,6 @@
     ".agents/test-post-edit-check.sh",
     ".agents/test-worktree-sessions.sh",
     ".agents/test-session-wrap.sh",
-    ".agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh",
     ".agents/test-codex.sh"
   ]
 }

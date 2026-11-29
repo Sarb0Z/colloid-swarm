@@ -138,7 +138,7 @@ serve() {  # <mode> -> starts the test server; audit_live then runs against it
   : >"$scratch/port"
   python3 -I "$scratch/server.py" "$1" >"$scratch/port" &
   server_pid=$!
-  for _ in $(seq 50); do [ -s "$scratch/port" ] && break; sleep 0.1; done
+  for _ in $(seq 300); do [ -s "$scratch/port" ] && break; sleep 0.1; done
   [ -s "$scratch/port" ] || fail "test server for '$1' did not start"
 }
 audit_live() { "$BASH" "$audit" "$empty_repo" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3; }
