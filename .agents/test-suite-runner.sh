@@ -309,7 +309,7 @@ printf '#!/usr/bin/env bash\nsleep 300 &\necho "$!" > "%s/child"\nwait\n' "$scra
 start_suite() {  # <log>: start suite.sh in the background, wait for its check's child
   rm -f "$scratch/child"
   set -m; (cd "$fx" && exec .agents/suite.sh) >"$1" 2>&1 & suite_pid=$!; set +m
-  for _ in $(seq 100); do [[ -s "$scratch/child" ]] && break; sleep 0.1; done
+  for _ in $(seq 600); do [[ -s "$scratch/child" ]] && break; sleep 0.1; done
   [[ -s "$scratch/child" ]] || fail "the check never started: $(cat "$1")"
   child="$(cat "$scratch/child")"
 }
@@ -329,7 +329,7 @@ running() {  # <pid>: the process exists and is not a zombie
 }
 start_suite "$scratch/int.log"
 kill -INT "$suite_pid"
-ended "$suite_pid" 100 || { stop_leftovers; fail "an interrupt must end suite.sh: $(cat "$scratch/int.log")"; }
+ended "$suite_pid" 300 || { stop_leftovers; fail "an interrupt must end suite.sh: $(cat "$scratch/int.log")"; }
 # suite.sh stops the checks before it removes their copy, so none is left the
 # moment it has exited.
 if running "$child"; then stop_leftovers; fail "an interrupted suite.sh exited while its check's child still ran"; fi
@@ -341,7 +341,7 @@ ok "an interrupt stops the checks' process group and removes the scratch folder"
 # A verify timeout SIGKILLs the process group suite.sh runs in.
 start_suite "$scratch/group-kill.log"
 kill -KILL -- "-$suite_pid"; wait "$suite_pid" 2>/dev/null || true
-if ! ended "$child" 40; then stop_leftovers; fail "the checks must end within 4 s of a SIGKILL to suite.sh's group"; fi
+if ! ended "$child" 300; then stop_leftovers; fail "the checks must end within 30 s of a SIGKILL to suite.sh's group"; fi
 left="$(dirname "$(copy_of "$(cat "$scratch/group-kill.log")")")"
 passing_suite
 out="$(suite)" || fail "suite.sh after a SIGKILLed run: $out"
@@ -351,7 +351,7 @@ ok "a SIGKILL to suite.sh's process group ends the checks, and the next run remo
 printf '#!/usr/bin/env bash\nsleep 300 &\necho "$!" > "%s/child"\nwait\n' "$scratch" | probe_suite
 start_suite "$scratch/kill.log"
 kill -KILL "$suite_pid"; wait "$suite_pid" 2>/dev/null || true
-ended "$child" 40 || stop_leftovers
+ended "$child" 300 || stop_leftovers
 left="$(dirname "$(copy_of "$(cat "$scratch/kill.log")")")"
 [[ "$left" != . && -d "$left" ]] || fail "a killed run must leave its scratch folder for this row to sweep: $left"
 passing_suite

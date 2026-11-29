@@ -66,11 +66,28 @@ EXPANSION = re.compile(r"[$`]")
 PLACEHOLDERS = ("{since}", "{minutes}")
 SAMPLE_SINCE = "2000-01-01T00:00:00Z"
 SAMPLE_NOW = datetime(2000, 1, 1, 0, 5, tzinfo=timezone.utc)
-PROBE_TIMEOUT = 10
 LOG_TIMEOUT = 60
 STALE_AFTER = 86400
 NONE_DECLARED = ("no systems declared in .agents/policy.json; add a top-level `systems` list "
                  "(the Systems step of .agents/export/README.md)")
+
+
+def probe_timeout():
+    """Seconds a probe may run. Test seam: ACCESS_PROBE_TIMEOUT sets it; a value that
+    is not a positive number is named on stderr and the 10 s default is used."""
+    raw = os.environ.get("ACCESS_PROBE_TIMEOUT", "10")
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = 0.0
+    if not math.isfinite(seconds) or seconds <= 0:
+        print(f"access: ACCESS_PROBE_TIMEOUT must be a positive number of seconds, got {raw!r}; using 10",
+              file=sys.stderr)
+        return 10.0
+    return seconds
+
+
+PROBE_TIMEOUT = probe_timeout()
 
 
 def load_systems(repo):

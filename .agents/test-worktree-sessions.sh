@@ -142,11 +142,13 @@ root_folder="$store/$(slug "$r")"
 for i in $(seq 1 40); do
   w="$r/.claude/worktrees/l$i"; mkdir -p "$w"
   folder="$store/$(slug "$w")"; mkdir -p "$folder"
-  python3 - "$folder/s.jsonl" "$work/count" <<'EOF' &
-import os, sys, time
-path, count = sys.argv[1], 0
-end = time.time() + 0.4
-while time.time() < end:
+  # The writer runs until the test creates the stop file after the hook has
+  # returned, so a hook that starts late still folds a live writer.
+  stop="$work/stop-$i"
+  python3 - "$folder/s.jsonl" "$work/count" "$stop" <<'EOF' &
+import os, sys
+path, count, stop = sys.argv[1], 0, sys.argv[3]
+while not os.path.exists(stop):
     try:
         with open(path, "a") as f: f.write(f"{count}\n")
     except FileNotFoundError:
@@ -156,8 +158,10 @@ while time.time() < end:
 open(sys.argv[2], "w").write(str(count))
 EOF
   writer=$!
-  sleep 0.1
+  for _ in $(seq 300); do [[ -s "$folder/s.jsonl" ]] && break; sleep 0.1; done
+  [[ -s "$folder/s.jsonl" ]] || fail "live round $i: the writer never started"
   payload SessionStart '' '{}' "$w" | WORKTREE_SESSIONS_DEFAULT=true fire
+  : > "$stop"
   wait "$writer"
   [[ -L "$folder" ]] || fail "live round $i: folder not linked ($(cat "$work/stderr"))"
   [[ "$(wc -l < "$root_folder/s.jsonl" | tr -d ' ')" == "$(cat "$work/count")" ]] \

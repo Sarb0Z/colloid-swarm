@@ -34,7 +34,7 @@ EOF
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >"%s/tmux.args"\n' "$scratch" >"$bin/tmux"
 chmod +x "$bin"/*
 export PATH="$bin:$PATH"
-unset CLAUDE_PROJECT_DIR TMUX KC_UNAME KC_OSASCRIPT_FAIL KC_OSASCRIPT_HANG
+unset CLAUDE_PROJECT_DIR TMUX KC_UNAME KC_OSASCRIPT_FAIL KC_OSASCRIPT_HANG KEYCHAIN_NOTICE_TRIES
 
 reset() { rm -f "$scratch/osascript.args" "$scratch/tmux.args" "$log" "$dir/.agents/policy.json" "$dir/.agents/config.json"; }
 
@@ -143,11 +143,29 @@ reset; KC_OSASCRIPT_FAIL=1 claude 'supabase status'
 grep -q "reader: supabase" "$log" || fail "a failed notification must still log"
 ok "a failed notification is reported on stderr, logged, and never blocks"
 
+# KEYCHAIN_NOTICE_TRIES=10 shortens the limit to 1 s; the stand-in hangs for
+# 30 s, so a hook that waited for it takes 30 s. The bound is 3 s, 2 s of slack.
+reset; started=$SECONDS
+KEYCHAIN_NOTICE_TRIES=10 KC_OSASCRIPT_HANG=1 claude 'supabase status'
+(( SECONDS - started < 3 )) || fail "a hung notifier must be stopped after 1 s, not waited on ($((SECONDS - started)) s)"
+[[ $rc -eq 0 && "$err" == *"did not finish within 1.0 s"* ]] || fail "a hung notifier must be reported (rc=$rc err=$err)"
+ok "a hung notifier is stopped at the shortened limit and reported"
+
+# The production limit, with the seam unset: five seconds, 15 s as the bound (10 s of slack).
 reset; started=$SECONDS
 KC_OSASCRIPT_HANG=1 claude 'supabase status'
 (( SECONDS - started < 15 )) || fail "a hung notifier must be stopped, not waited on ($((SECONDS - started)) s)"
-[[ $rc -eq 0 && "$err" == *"did not finish within 5 s"* ]] || fail "a hung notifier must be reported (rc=$rc err=$err)"
-ok "a hung notifier is stopped after five seconds and reported"
+[[ $rc -eq 0 && "$err" == *"did not finish within 5.0 s"* ]] || fail "a hung notifier must be reported with the 5 s limit (rc=$rc err=$err)"
+ok "a hung notifier is stopped after five seconds and reported when KEYCHAIN_NOTICE_TRIES is unset"
+
+# A count that is not a positive whole number is named on stderr; the notice
+# still posts and the default limit applies.
+reset
+KEYCHAIN_NOTICE_TRIES=x claude 'supabase status'
+[[ $rc -eq 0 && "$err" == *"KEYCHAIN_NOTICE_TRIES must be a positive whole number, got 'x'; using 50"* ]] \
+  || fail "a bad KEYCHAIN_NOTICE_TRIES must be named on stderr (rc=$rc err=$err)"
+[[ -e "$scratch/osascript.args" ]] || fail "a bad KEYCHAIN_NOTICE_TRIES must not stop the notice"
+ok "a bad KEYCHAIN_NOTICE_TRIES is named on stderr and the notice still posts"
 
 reset
 run "$dir/.codex/hooks/adapter.sh" "$(python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "supabase link"}, "cwd": sys.argv[1]}))' "$dir")"

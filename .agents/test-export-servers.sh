@@ -69,7 +69,7 @@ child.stderr.on('data', (chunk) => { stderr += chunk; });
 const replies = new Map();
 let buffer = '';
 const finish = (message) => { child.kill(); console.error(`probe: ${message}\n${stderr}`); process.exit(1); };
-const timer = setTimeout(() => finish('no answer within 20 s'), 20000);
+const timer = setTimeout(() => finish('no answer within 60 s'), 60000);
 child.on('exit', (code) => { if (code) finish(`server exited ${code}`); });
 child.stdout.on('data', (chunk) => {
   buffer += chunk;

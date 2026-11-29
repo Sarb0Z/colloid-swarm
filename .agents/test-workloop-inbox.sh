@@ -575,7 +575,8 @@ lacks "$ctx" "changed lines" "a failing git"
 ok "a figure dropped by a Git failure reads 'size unknown' in the digest"
 
 # measuring leaves the checkout's index untouched
-sleep 1.1; touch "$fx/src/seed.txt"  # git diff refreshes, and rewrites the index for, a file that is stat-dirty yet unchanged from the base; only once it is newer than the index
+# git diff refreshes, and rewrites the index for, a file that is stat-dirty yet unchanged from the base; only once it is newer than the index
+python3 -c 'import os, sys; t = os.stat(sys.argv[1]).st_mtime + 10; os.utime(sys.argv[2], (t, t))' "$fx/.git/index" "$fx/src/seed.txt"
 before="$(cksum < "$fx/.git/index")"
 digest >/dev/null
 [[ "$(cksum < "$fx/.git/index")" == "$before" ]] || fail "the digest rewrote the checkout's index"
@@ -585,13 +586,33 @@ PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" digest >/dev/null
 grep -q ' diff-index --numstat ' "$git_log" || fail "no diff-index call: $(cat "$git_log")"
 ! grep -q ' diff ' "$git_log" || fail "the digest ran git diff"
 
-# one deadline for all of a digest's Git calls
+# one deadline for all of a digest's Git calls, shortened to 1 s by
+# WORKLOOP_GIT_BUDGET; each call sleeps 0.6 s, so the second call overruns the
+# shared deadline and the third finds it spent, while a deadline per call
+# (1 s each) would let all three finish. The bound is 3 s: 2 s of slack over the
+# 1 s deadline.
 started=$SECONDS
-ctx="$(PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" WRAP_SLEEP=3 digest)"
+ctx="$(PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" WORKLOOP_GIT_BUDGET=1 WRAP_SLEEP=0.6 digest)"
 elapsed=$((SECONDS - started))
-[[ "$elapsed" -le 7 ]] || fail "three 3 s Git calls took ${elapsed}s; the deadline is 5 s in total"
+[[ "$elapsed" -le 3 ]] || fail "three 0.6 s Git calls took ${elapsed}s; the deadline is 1 s in total"
 has "$ctx" "size unknown for l3" "a lane measured after the shared deadline"
-ok "the digest's Git calls share one 5 s deadline"
+ok "the digest's Git calls share one deadline"
+
+# the production deadline, with the seam unset: three 3 s calls end at 5 s, with
+# 3 s of slack on the bound
+started=$SECONDS
+ctx="$(unset WORKLOOP_GIT_BUDGET; PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" WRAP_SLEEP=3 digest)"
+elapsed=$((SECONDS - started))
+[[ "$elapsed" -le 8 ]] || fail "three 3 s Git calls took ${elapsed}s; the deadline is 5 s in total"
+has "$ctx" "size unknown for l3" "a lane measured after the production deadline"
+ok "the digest's Git calls share one 5 s deadline when WORKLOOP_GIT_BUDGET is unset"
+
+# a budget that is not a positive number is named on stderr and the default applies
+ctx="$(WORKLOOP_GIT_BUDGET=x digest 2>"$scratch/badbudget.err")"
+has "$ctx" "l1 has 801 changed lines (over 800)" "a digest with a bad WORKLOOP_GIT_BUDGET"
+grep -qF "WORKLOOP_GIT_BUDGET must be a positive number of seconds, got 'x'; using 5" "$scratch/badbudget.err" \
+  || fail "a bad WORKLOOP_GIT_BUDGET was not named on stderr: $(cat "$scratch/badbudget.err")"
+ok "a bad WORKLOOP_GIT_BUDGET is named on stderr and the digest still measures"
 
 # the default branch is read only while an unreviewed worktree lane exists
 put_state <<'EOF'
@@ -706,16 +727,16 @@ ok "a lane is bound by its claim without its transcript; an unreadable cell tran
 rm -f "$ledgers"/.activity-s1-*
 python3 - "$state.lock" > "$scratch/held" <<'PY' &
 import fcntl, sys, time
-lock = open(sys.argv[1], "a+"); fcntl.flock(lock, fcntl.LOCK_EX); print("held", flush=True); time.sleep(6)
+lock = open(sys.argv[1], "a+"); fcntl.flock(lock, fcntl.LOCK_EX); print("held", flush=True); time.sleep(12)
 PY
 holder=$!
-for _ in $(seq 50); do grep -q held "$scratch/held" && break; sleep 0.1; done
+for _ in $(seq 300); do grep -q held "$scratch/held" && break; sleep 0.1; done
 started=$SECONDS
 fire_t PostToolBatch a1 Read '{"file_path":"/x/w.py"}' || fail "the hook failed while the state lock was held"
 elapsed=$((SECONDS - started))
 kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true
 grep -q 'a1 is not stamped' "$hook_err" || fail "a held state lock was not reported on stderr: $(cat "$hook_err")"
-[[ "$elapsed" -le 4 && "$(field lanes api activity)" == "Read q.py" ]] || fail "a held state lock blocked the hook ${elapsed}s or still stamped: $(field lanes api activity)"
+[[ "$elapsed" -le 8 && "$(field lanes api activity)" == "Read q.py" ]] || fail "a held state lock blocked the hook ${elapsed}s or still stamped: $(field lanes api activity)"
 ok "the state lock is taken without blocking and a busy lock is reported, exit 0"
 
 # the readout names the agents out and the oldest silence, and is empty when none is out

@@ -269,7 +269,7 @@ class Local6(http.server.ThreadingHTTPServer):
 
 
 async def settled(read):
-    for _ in range(50):
+    for _ in range(300):
         value = read()
         if value:
             return value

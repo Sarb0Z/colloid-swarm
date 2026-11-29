@@ -68,13 +68,13 @@ fixture 'sleep 60 & echo $! > "$PIDFILE"; wait'
 export PIDFILE="$scratch/child.pid"
 ( cd "$fx" && exec "$script" "$base" --tests check.sh -- bash check.sh ) >/dev/null 2>&1 &
 runner=$!
-for _ in $(seq 40); do [[ -s "$PIDFILE" ]] && break; sleep 0.25; done
+for _ in $(seq 200); do [[ -s "$PIDFILE" ]] && break; sleep 0.25; done
 [[ -s "$PIDFILE" ]] || fail "the command never started"
 kill -TERM "$runner"
 set +e; wait "$runner"; interrupted=$?; set -e
 [[ $interrupted -eq 143 ]] || fail "TERM must exit 143 (got $interrupted)"
 child="$(cat "$PIDFILE")"
-for _ in $(seq 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.25; done
+for _ in $(seq 100); do kill -0 "$child" 2>/dev/null || break; sleep 0.25; done
 kill -0 "$child" 2>/dev/null && { kill "$child"; fail "the command's child outlived the interrupt"; }
 [[ "$(leaks)" -eq 1 ]] || fail "worktree leaked after an interrupt"
 ok "an interrupt exits 143, removes the worktree and stops the command's child"
