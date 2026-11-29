@@ -122,7 +122,7 @@
       "description": "Web search and fetch.",
       "sources": ["*"],
       "enabled": false,
-      "hosts": ["claude", "kimi", "opencode"],
+      "hosts": ["claude", "kimi", "opencode", "agy"],
       "type": "http",
       "url": "https://mcp.exa.ai/mcp?exaApiKey=${EXA_API_KEY}"
     }

@@ -6,6 +6,8 @@
 /.codex/config.toml
 /.opencode/opencode.json
 /.opencode/instructions/colloid.md
+.agents/plugins/agy/
+.agents/plugins/agy-keyed/
 .agents/config.json
 .agents/worklog/
 .agents/.playwright-reader.json

@@ -205,6 +205,14 @@ jobs:
       - name: OpenCode adapter
         run: .agents/test-opencode.sh
 
+      - name: Antigravity (agy) adapter
+        shell: bash
+        run: |
+          .agents/test-agy.sh | tee "$RUNNER_TEMP/agy.log"
+          if grep -q 'host validator: skipped' "$RUNNER_TEMP/agy.log"; then
+            echo '::notice title=Antigravity validator skipped::agy is not on PATH; static renderer and rule checks still ran.'
+          fi
+
       - name: Code-intelligence plugin
         run: python3 .agents/test-lsp.py
 

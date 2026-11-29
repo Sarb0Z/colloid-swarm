@@ -2,12 +2,12 @@
 
 An entry's optional `hosts` list names the hosts that render it; an entry
 without one renders on every host. Each renderer asks `renders` and keeps its
-own rendering of an excluded server: Claude, Codex and OpenCode omit it, Kimi
-writes a disabled record. Type limits (an SSE server Codex and OpenCode cannot
+own rendering of an excluded server: Claude, Codex, OpenCode and `agy` omit it, Kimi
+writes a disabled record. Type limits (an SSE server Codex, OpenCode and `agy` cannot
 run) stay in those renderers.
 """
 
-HOSTS = ("claude", "codex", "kimi", "opencode")
+HOSTS = ("claude", "codex", "kimi", "opencode", "agy")
 REMOVED = ("codex_enabled", "kimi_enabled")
 
 

@@ -54,21 +54,25 @@ FIXTURE = {"mcpServers": {
         "type": "sse", "url": "https://fixture.invalid/sse"},
     "fx-nocodex": {
         "description": "Fixture Codex-excluded server.", "sources": ["*"],
-        "enabled": False, "hosts": ["claude", "kimi", "opencode"], "type": "http",
+        "enabled": False, "hosts": ["claude", "kimi", "opencode", "agy"], "type": "http",
         "url": "https://fixture.invalid/mcp?key=${FX_KEY}"},
     # Each host a `hosts` list can leave out, on and listed everywhere else.
     "fx-nokimi": {
         "description": "Fixture Kimi-excluded server.", "enabled": True,
-        "hosts": ["claude", "codex", "opencode"],
+        "hosts": ["claude", "codex", "opencode", "agy"],
         "type": "stdio", "command": "npx", "args": ["-y", "fx-nokimi"]},
     "fx-noclaude": {
         "description": "Fixture Claude-excluded server.", "enabled": True,
-        "hosts": ["codex", "kimi", "opencode"],
+        "hosts": ["codex", "kimi", "opencode", "agy"],
         "type": "stdio", "command": "npx", "args": ["-y", "fx-noclaude"]},
     "fx-noopencode": {
         "description": "Fixture OpenCode-excluded server.", "enabled": True,
-        "hosts": ["claude", "codex", "kimi"],
+        "hosts": ["claude", "codex", "kimi", "agy"],
         "type": "stdio", "command": "npx", "args": ["-y", "fx-noopencode"]},
+    "fx-noagy": {
+        "description": "Fixture agy-excluded server.", "enabled": True,
+        "hosts": ["claude", "codex", "kimi", "opencode"],
+        "type": "stdio", "command": "npx", "args": ["-y", "fx-noagy"]},
     # The one name mcp.py resolves by hand, for the browser-extension gate.
     "playwright-reader": {
         "description": "Fixture reader.", "sources": ["browser_navigate"],
@@ -79,14 +83,14 @@ FIXTURE = {"mcpServers": {
         "description": "Fixture browser.", "enabled": False, "type": "stdio", "command": "npx",
         "args": ["-y", "fx-browser", "--config", "${REPO_ROOT}/.agents/.browser/playwright.json"]},
 }}
-ON = {"fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noopencode"}
+ON = {"fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noopencode", "fx-noagy"}
 
 try:
     agents = work / ".agents"
     (agents / "codex").mkdir(parents=True)
     (agents / "lib").mkdir()
     shutil.copy2(source / ".agents/lib/proxy.py", agents / "lib/proxy.py")
-    for relative in ("mcp.py", "mcp_codex.py", "mcp_hosts.py", "mcp_opencode.py", "mcp_playwright.py"):
+    for relative in ("mcp.py", "mcp_agy.py", "mcp_codex.py", "mcp_hosts.py", "mcp_opencode.py", "mcp_playwright.py"):
         shutil.copy2(source / ".agents" / relative, agents / relative)
     (agents / "mcp.py").chmod(0o755)
     # A minimal Codex base, so the rendered mcp_servers tables are all that is
@@ -136,7 +140,15 @@ try:
     # OpenCode renders the enabled set its `hosts` lists allow, in its own shapes.
     opencode = json.loads((work / ".opencode/opencode.json").read_text())
     assert set(opencode["mcp"]["servers"]) == {
-        "fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude"}, opencode["mcp"]["servers"]
+        "fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noagy"}, opencode["mcp"]["servers"]
+    # Antigravity renders a workspace plugin; keyed companion stays absent while none enabled.
+    agy_main = work / ".agents/plugins/agy"
+    agy_keyed = work / ".agents/plugins/agy-keyed"
+    assert set(json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]) == {
+        "fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noopencode"}
+    assert (agy_main / "agents/fixture.md").is_file()
+    assert (agy_main / "rules/AGENTS.md").read_text().strip() == "Fixture style."
+    assert not agy_keyed.exists()
     assert opencode["mcp"]["servers"]["fx-docs"]["command"] == ["npx", "-y", "fx-docs"]
     fixture = opencode["agents"]["fixture"]
     assert fixture["description"] == "Fixture persona."
@@ -204,6 +216,7 @@ try:
     assert "enabled" not in json.loads(kimi.read_text())["mcpServers"]["fx-sse"]
     assert "fx-sse" not in tomllib.loads((work / ".codex/config.toml").read_text())["mcp_servers"]
     assert "fx-sse" not in json.loads((work / ".opencode/opencode.json").read_text())["mcp"]["servers"]
+    assert "fx-sse" not in json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]
     (agents / "mcp.json").write_bytes(original_registry)
     run()
 
@@ -226,7 +239,7 @@ try:
     (agents / "mcp.json").write_bytes(original_registry)
 
     outputs = [work / ".mcp.json", work / ".codex/config.toml", kimi,
-               agents / ".playwright-reader.json"]
+               agy_main / "mcp_config.json", agents / ".playwright-reader.json"]
     before = {path: path.read_bytes() for path in outputs}
     (work / ".claude/settings.local.json").write_text('{"enabledMcpjsonServers": {}}')
     malformed = refuse()
@@ -249,10 +262,17 @@ try:
     # `${...}` to a host that would send it as a credential.
     run("enable", "fx-token")
     assert json.loads(kimi.read_text())["mcpServers"]["fx-token"]["enabled"] is False
+    # Keyed HTTP server lands in the companion agy-keyed plugin with native variables.
+    keyed_doc = json.loads((agy_keyed / "mcp_config.json").read_text())["mcpServers"]
+    assert "fx-token" in keyed_doc and keyed_doc["fx-token"]["variables"][0]["name"] == "FX_TOKEN"
+    assert "fx-token" not in json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]
     run(FX_TOKEN="fixture-key")
     token = json.loads(kimi.read_text())["mcpServers"]["fx-token"]
     assert token["headers"]["Authorization"] == "Bearer fixture-key"
     assert "enabled" not in token
+    run("disable", "fx-token")
+    assert not agy_keyed.exists()
+    run("enable", "fx-token")
 
     # `mcp_env` in the ignored config.json adds env values to a named server in
     # every host's output; an empty value adds nothing, so an unset key is inert.
@@ -472,12 +492,16 @@ try:
             reach[name].add("kimi")
     for name in json.loads((work / ".opencode/opencode.json").read_text())["mcp"]["servers"]:
         reach[name].add("opencode")
-    every = {"claude", "codex", "kimi", "opencode"}
+    for agy_cfg in (agy_main / "mcp_config.json", agy_keyed / "mcp_config.json"):
+        if agy_cfg.is_file():
+            for name in json.loads(agy_cfg.read_text())["mcpServers"]:
+                reach[name].add("agy")
+    every = {"claude", "codex", "kimi", "opencode", "agy"}
     expected = {name: every for name in (
         "context7", "playwright", "playwright-reader", "appium-mcp", "security-mcp",
         "research-mcp", "linear", "greptile")}
     expected["atlassian"] = {"claude", "kimi"}
-    expected["exa"] = {"claude", "kimi", "opencode"}
+    expected["exa"] = {"claude", "kimi", "opencode", "agy"}
     expected["scrapling"] = {"claude"}
     assert reach == expected, reach
     # /colloid-only
