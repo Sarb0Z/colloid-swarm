@@ -59,7 +59,88 @@ printf '{"name":"fixture","lockfileVersion":3}\n' > "$work/package-lock.json"
 printf 'node_modules/\n' > "$work/.gitignore"
 git -C "$work" add . && git -C "$work" commit -qm base
 base="$(git -C "$work" rev-parse HEAD)"
-tool=(python3 "$repo/.agents/workloop.py" --state "$state")
+
+# The controller runs in one Python process for the whole file: `wl` hands it
+# an argument list with the caller's working directory and exported
+# environment, and it answers with what a launch would have printed and its
+# exit status. Launching the controller is the behaviour under test only in the
+# rows that use `launch`: concurrent add-lanes, a relative path read from the
+# working directory, and a command another program runs.
+launch=(python3 "$repo/.agents/workloop.py")
+mkfifo "$scratch/wl.req" "$scratch/wl.res"
+python3 -c '
+import io, os, sys, traceback
+agents, requests, answers = sys.argv[1:4]
+# Both ends open before the import, so an import that fails ends the test
+# instead of leaving it blocked on the pipe.
+inbox = os.open(requests, os.O_RDONLY)
+outbox = open(answers, "w")
+sys.path.insert(0, agents)
+# argparse names the program from argv[0] in its usage and error lines.
+sys.argv = [os.path.join(agents, "workloop.py")]
+import workloop
+# A launch whose output is captured block-buffers stdout; so does this process,
+# so prints and the output of the commands the controller runs keep their order.
+sys.stdout = io.TextIOWrapper(open(1, "wb", closefd=False), encoding="utf-8")
+pending = b""
+def field():
+    global pending
+    while b"\0" not in pending:
+        chunk = os.read(inbox, 65536)
+        if not chunk:
+            sys.exit(0)
+        pending += chunk
+    value, pending = pending.split(b"\0", 1)
+    return os.fsdecode(value)
+while True:
+    cwd, merged, out_path, err_path = field(), field() == "1", field(), field()
+    argv = [field() for _ in range(int(field()))]
+    environment = dict(entry.split("=", 1) for entry in (field() for _ in range(int(field()))))
+    os.environ.clear(); os.environ.update(environment)
+    os.chdir(cwd)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    out_fd = os.open(out_path, flags, 0o600)
+    err_fd = out_fd if merged else os.open(err_path, flags, 0o600)
+    kept = os.dup(1), os.dup(2)
+    os.dup2(out_fd, 1); os.dup2(err_fd, 2)
+    try:
+        args = workloop.parser().parse_args(argv)
+        args.func(args)
+        status = 0
+    except SystemExit as stop:
+        if stop.code is None or isinstance(stop.code, int):
+            status = stop.code or 0
+        else:
+            print(stop.code, file=sys.stderr); status = 1
+    except BaseException:
+        traceback.print_exc(); status = 1
+    finally:
+        sys.stdout.flush(); sys.stderr.flush()
+        os.dup2(kept[0], 1); os.dup2(kept[1], 2)
+        for fd in {out_fd, err_fd, *kept}:
+            os.close(fd)
+    outbox.write(f"{status}\n"); outbox.flush()
+' "$repo/.agents" "$scratch/wl.req" "$scratch/wl.res" </dev/null &
+wl_server=$!
+trap 'kill "$wl_server" 2>/dev/null; rm -rf "$scratch"' EXIT
+exec {wl_req}>"$scratch/wl.req" {wl_res}<"$scratch/wl.res"
+wl() {
+  local merged=0 status text= entry
+  local -a names=() environment=()
+  [[ /dev/fd/1 -ef /dev/fd/2 ]] && merged=1
+  compgen -V names -e 2>/dev/null || mapfile -t names < <(compgen -e)
+  for entry in "${names[@]}"; do environment+=("$entry=${!entry}"); done
+  printf '%s\0' "$PWD" "$merged" "$scratch/wl.out" "$scratch/wl.err" "$#" "$@" "${#environment[@]}" "${environment[@]}" >&"$wl_req"
+  IFS= read -r status <&"$wl_res" || fail "the in-process controller stopped answering"
+  IFS= read -r -d '' text < "$scratch/wl.out" || true
+  printf '%s' "$text"
+  if (( ! merged )); then
+    text=; IFS= read -r -d '' text < "$scratch/wl.err" || true
+    printf '%s' "$text" >&2
+  fi
+  return "$status"
+}
+tool=(wl --state "$state")
 # `brief` prints a short dispatch prompt and writes the full brief to a file
 # in the lane's worktree; this prints that file.
 full_brief() { local out file; out="$("${tool[@]}" brief "$@")"; file="$(sed -n 's/^Read the full brief at \(.*\) before anything else.*$/\1/p' <<<"$out")"; [[ -f "$file" ]] || fail "brief wrote no file: $out"; cat "$file"; }
@@ -258,9 +339,10 @@ ok "ownership, attention, and stale release hold"
 
 # ── concurrent add-lane, shared worktree refused ─────────────────────────────
 "${tool[@]}" init concurrent --objective x --acceptance y --repo "$work" --verify true
-("${tool[@]}" add-lane concurrent first --worker implementer --workspace "$scratch/lane-c1" --path src >/dev/null 2>&1) &
-("${tool[@]}" add-lane concurrent second --worker implementer --workspace "$scratch/lane-c2" --path tests >/dev/null 2>&1) &
-wait
+# Two processes race for the state lock, so these two are real launches.
+("${launch[@]}" --state "$state" add-lane concurrent first --worker implementer --workspace "$scratch/lane-c1" --path src >/dev/null 2>&1) & first=$!
+("${launch[@]}" --state "$state" add-lane concurrent second --worker implementer --workspace "$scratch/lane-c2" --path tests >/dev/null 2>&1) & second=$!
+wait "$first" "$second"
 expect $'first\tready' "${tool[@]}" status concurrent
 expect $'second\tready' "${tool[@]}" status concurrent
 "${tool[@]}" claim concurrent first --agent worker-3
@@ -1325,8 +1407,8 @@ ok "a cell's brief and a main lane's never share a file, whatever the names"
 expect 'names no file (a relative path reads from the working directory); it names a file the lead wrote, or the word reply' "${tool[@]}" returned oc scout --result docs/oc/none.md
 mkdir -p "$work/docs/oc"; printf 'found\n' > "$work/docs/oc/scout.md"
 # a relative path reads from the working directory, not the run's checkout, and is stored absolute
-expect 'names no file' bash -c 'cd "$1" && shift && "$@"' _ "$scratch" "${tool[@]}" returned oc scout --result docs/oc/scout.md
-expect "cell 'scout' returned; still out: critic" bash -c 'cd "$1" && shift && "$@"' _ "$work/docs" "${tool[@]}" returned oc scout --result oc/scout.md
+expect 'names no file' bash -c 'cd "$1" && shift && "$@"' _ "$scratch" "${launch[@]}" --state "$state" returned oc scout --result docs/oc/scout.md
+expect "cell 'scout' returned; still out: critic" bash -c 'cd "$1" && shift && "$@"' _ "$work/docs" "${launch[@]}" --state "$state" returned oc scout --result oc/scout.md
 expect "cell 'scout' is returned, not out; brief oc scout --again sends it out again" "${tool[@]}" returned oc scout --result reply
 expect "cell 'scout' is returned; a cell dispatched again is tracked again: brief oc scout --again" "${tool[@]}" brief oc scout
 expect "cell 'critic' is out already; brief without --again reprints its prompt" "${tool[@]}" brief oc critic --again
@@ -1408,9 +1490,9 @@ python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert "d" not in r
 "${tool[@]}" add-cell tg early --role research --model haiku >/dev/null; "${tool[@]}" returned tg early --result reply >/dev/null
 mkdir -p "$scratch/bin-late"
 printf '#!/usr/bin/env bash\n[[ -e "%s/late.done" ]] || { touch "%s/late.done"; %s add-cell tg late --role review --model opus >/dev/null; }\nexec "%s/bin/docker" "$@"\n' \
-  "$scratch" "$scratch" "${tool[*]}" "$scratch" > "$scratch/bin-late/docker"
+  "$scratch" "$scratch" "${launch[*]} --state $state" "$scratch" > "$scratch/bin-late/docker"
 chmod +x "$scratch/bin-late/docker"
-expect 'completion changed while teardown ran: blocked by cell:late:out;.*close it with abandon tg' env PATH="$scratch/bin-late:$PATH" "${tool[@]}" teardown tg
+expect 'completion changed while teardown ran: blocked by cell:late:out;.*close it with abandon tg' env PATH="$scratch/bin-late:$PATH" "${launch[@]}" --state "$state" teardown tg
 [[ -e "$scratch/late.done" ]] || fail "the late cell was never added during teardown"
 python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["runs"]["tg"]; assert not r.get("torn_down") and r["cells"]["late"]["state"] == "out", r' "$state"
 "${tool[@]}" returned tg late --result reply >/dev/null; expect "abandoned 'tg'" "${tool[@]}" abandon tg
@@ -1856,7 +1938,7 @@ ok "watch runs on an ordinary run, judges silence by the latest stamp, and names
 wait_home="$scratch/wait-home"; wait_repo="$scratch/wait-repo"
 wait_state="$wait_repo/.agents/.workloop-state.json"
 mkdir -p "$wait_home/.claude/sessions" "$wait_home/.claude/projects/-w/sw/subagents" "$wait_repo/.agents"
-wtool=(python3 "$repo/.agents/workloop.py" --state "$wait_state")
+wtool=(wl --state "$wait_state")
 "${wtool[@]}" init asks --objective 'two cells out' --acceptance 'each answers' --repo "$work" >/dev/null
 for cell_name in asking hushed; do "${wtool[@]}" add-cell asks "$cell_name" --role research --model haiku >/dev/null; done
 python3 - "$wait_state" "$wait_home" "$(LC_ALL=C TZ=UTC ps -o lstart= -p $$ | awk '{$1=$1};1')" $$ <<'EOF'
@@ -2096,7 +2178,7 @@ ok "row 20: four re-submits with no reopen verdict need no ruling; a review afte
 sg="$scratch/sg"; sf_repo "$sg"
 printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.agents/.readout/\n.agents/config.json\n.env\n' >> "$sg/.gitignore"; commit "$sg" 'ignore state'
 git init -q --bare "$scratch/sg-remote.git"; git -C "$sg" remote add origin "$scratch/sg-remote.git"; git -C "$sg" push -q origin main
-T=(python3 "$repo/.agents/workloop.py" --state "$sg/.agents/.workloop-state.json")
+T=(wl --state "$sg/.agents/.workloop-state.json")
 closed="$sg/.agents/worktrees/.closed"
 printf 'review\n' > "$scratch/sg-review.md"
 sg_live() { python3 -c 'import json,sys; print(sys.argv[2] in json.load(open(sys.argv[1]))["runs"])' "$sg/.agents/.workloop-state.json" "$1"; }
@@ -2164,7 +2246,7 @@ sgew="$sg/.agents/worktrees/sge/e"; "${T[@]}" claim sge e --agent e >/dev/null
 printf 'e\n' >> "$sgew/src/app.txt"; commit "$sgew" 'e work'; git -C "$sg" merge -q --ff-only sge/e
 printf 'SECRET=1\n' > "$sgew/.env"
 printf '{"workloop": {"disk_floor_gb": 1000000}}\n' > "$sg/.agents/config.json"
-out="$(env -u WORKLOOP_DISK_FLOOR_GB "${T[@]}" add-lane sge more --worker implementer --path tests 2>&1)" && fail "add-lane ran under the disk floor: $out"
+out="$(unset WORKLOOP_DISK_FLOOR_GB; "${T[@]}" add-lane sge more --worker implementer --path tests 2>&1)" && fail "add-lane ran under the disk floor: $out"
 [[ "$out" == *"is under workloop.disk_floor_gb (1e+06 GB)"* ]] || fail "add-lane did not name the floor: $out"
 grep -Eq "$sg/.agents/worktrees/sge/idle \([0-9.]+ GB\): could be dropped" <<<"$out" || fail "add-lane did not name the idle worktree with its size: $out"
 grep -Eq "$sg/.agents/worktrees/sge/e \([0-9.]+ GB\): kept, .*\(\.env\)" <<<"$out" || fail "the disk floor's list did not keep the worktree holding .env and name it: $out"
@@ -2266,7 +2348,7 @@ ok "rows 5, 16: one-writer land refuses a failing verify and keeps the run; the 
 # row 26: a run started on mvp/roadmap lands there and leaves main alone
 sm="$scratch/sm"; sf_repo "$sm" mvp/roadmap
 printf '.agents/.workloop-state.json*\n.agents/worktrees/\n' >> "$sm/.gitignore"; commit "$sm" 'ignore state'
-M=(python3 "$repo/.agents/workloop.py" --state "$sm/.agents/.workloop-state.json")
+M=(wl --state "$sm/.agents/.workloop-state.json")
 "${M[@]}" init smr --objective x --acceptance y --repo "$sm" --verify true >/dev/null
 expect $'^source\tmvp/roadmap' "${M[@]}" status smr
 "${M[@]}" add-lane smr one --worker implementer --path src >/dev/null 2>&1
@@ -2335,7 +2417,7 @@ ok "row 29: two QA cells get distinct scratch folders under the run, each named 
 # #7: a checkout switched to another branch while land's verify runs is never fast-forwarded
 st="$scratch/st"; sf_repo "$st" staging
 printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.agents/.readout/\n' >> "$st/.gitignore"; commit "$st" 'staging ahead of main'
-S=(python3 "$repo/.agents/workloop.py" --state "$st/.agents/.workloop-state.json")
+S=(wl --state "$st/.agents/.workloop-state.json")
 "${S[@]}" init stw --objective x --acceptance y --repo "$st" --verify "git -C $st switch -q main" >/dev/null
 "${S[@]}" add-lane stw one --worker implementer --path src >/dev/null 2>&1
 stw="$st/.agents/worktrees/stw/one"; "${S[@]}" claim stw one --agent one >/dev/null
