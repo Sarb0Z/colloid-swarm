@@ -124,3 +124,38 @@ for the next run's sweep anyway. Disposition, added to round 3's fixes:
 measure the stop path's phases first; if the removal dominates, a stopped run
 leaves its log folder (clone included) to the next run's `sweep_logs` and exits
 within the bound; a row times an interrupted run with the clone present.
+
+## Round 4
+
+On `7cf8ec6`, by an Opus `reviewer` cell with the reviewer contract, with
+probes and mutants in scratch copies. Verdict: `CONFORMANCE: yes`, 0 `P0` or
+`P1`, 6 `P2`. Round 3: findings 1 to 8 closed; each new row fails with its fix
+removed (six mutants). Item 9 of round 3 (the slow exit) has no change: the
+writer measured the stop path at 0.2 to 1.2 s with the clone present (743
+files, 1.1 GB; `clean` 0.1 to 0.3 s) and the reviewer at 0.2 s, so neither
+reproduced QA round 2's 25 s exits, and the cause stays open for QA round 3's
+process snapshots.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | P2 | A non-blocking stdout whose reader is slow makes a write fail with EAGAIN, which `say()` reads as a closed output: a healthy run stops and dies of SIGPIPE (reproduced with an `O_NONBLOCK` pipe) | adopted: `BlockingIOError` waits for the output to take more and writes the rest; a row |
+| 2 | P2 | `abort()` marks a check that already exited unpolled as `stopped`, so a real failure prints no `FAILED:` line (reproduced) | adopted: reap each running check and record its real outcome before the stop, then print the `FAILED:` lines; a row |
+| 3a | P2 | With `ps` unable to run, only the check processes are signalled and their children outlive the runner outside `suite.sh`; the spec accepts this, so the "no way out" claim overstates | adopted: the claim names its exits (an exception, INT, TERM, HUP, a closed output) and the `ps` residual; no group fallback, by the spec |
+| 3b | P2 | QUIT, USR1, USR2 and ALRM keep their default action and end the runner at once, checks running, no table | accepted and documented beside 3a; a terminal's Ctrl-\ reaches the whole group |
+| 4 | P2 | Round 3 item 9 unchanged | deferred to QA round 3's evidence; the writer's and reviewer's measurements are above |
+| 5 | P2 | A failure pruning old tables after the table was written reports the table as unwritten (reproduced with a broken link) | adopted: a pruning failure is its own stderr line, and the `table:` line stays |
+| 6 | P2 | No row pins that a closed-output stop leaves a real failure `failed` (round 3, finding 7) | adopted: a row; round 3's findings 3 and 8 stay without rows, accepted |
+
+The reviewer also measured `run-checks.py` at 670 lines and
+`test-suite-runner.sh` at 1,040, `main()` at 67 lines and `Run.__init__` at 10
+parameters, all past the contract's limits; filed in `.agents/breadcrumbs.md`.
+The lane is at 1,854 changed lines, so the adopted `P2` fixes go to a new lane
+after this one lands.
+
+Incident: one reviewer probe ran with an unset fixture variable, landed in the
+checkout and started the real `check-all.sh` for about 73 s (two checks), then
+was stopped with TERM; the runner stopped both and wrote its table in the
+probe's scratch folder. After it, `git status` was clean, no file outside
+`.git` was newer than the run, and no ref or worktree changed. The three
+commits another session made in that window (`9c3e665`, `1d753ed`, `1759036`,
+an Antigravity adapter) carry only that session's files.
