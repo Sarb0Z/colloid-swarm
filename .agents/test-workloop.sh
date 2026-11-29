@@ -861,10 +861,11 @@ except SystemExit as exc:
     print(exc)
 ' "$repo/.agents" "$r" "$@" 2>&1
 }
-fx() {  # <name> -> a repository with src/a.txt, path on stdout
-  local d="$scratch/fx-$1"; mkdir -p "$d/src"; git init -q "$d"
-  git -C "$d" config user.email test@example.com; git -C "$d" config user.name test
-  printf 'a\n' > "$d/src/a.txt"; printf '%s' "$d"
+fx_template="$scratch/fx-template"; mkdir -p "$fx_template/src"; git init -q "$fx_template"
+git -C "$fx_template" config user.email test@example.com; git -C "$fx_template" config user.name test
+printf 'a\n' > "$fx_template/src/a.txt"
+fx() {  # <name> -> a copy of a repository with src/a.txt, not yet committed, path on stdout
+  local d="$scratch/fx-$1"; cp -R "$fx_template" "$d"; printf '%s' "$d"
 }
 fxc() { git -C "$1" add -A; git -C "$1" commit -qm fx; }
 cone_has() {  # <output> <fragment> <why>
@@ -1555,15 +1556,17 @@ EOF
 ok "the controller's modules import one another without a cycle, and no cell function takes over four parameters"
 
 # ── share: a path lanes edit without owning, merged by Git or rebuilt at integrate ──
-shr_repo() {  # <dir>: the fixture for the shared-file rows
-  git init -q "$1"; git -C "$1" config user.email test@example.com; git -C "$1" config user.name test
-  mkdir -p "$1/a" "$1/b" "$1/gen" "$1/docs"
-  printf 'l1\nl2\nl3\n' > "$1/README.md"; printf 'x\n' > "$1/a/dep.txt"; printf 'y\n' > "$1/b/dep.txt"
-  printf '{"name":"f","lockfileVersion":3}\n' > "$1/package-lock.json"; printf 'base-lock\n' > "$1/lock.txt"
-  printf 'old\n' > "$1/gen/api.json"; printf 'review\n' > "$1/docs/review.md"
-  printf 'node_modules/\n.agents/worktrees/\n' > "$1/.gitignore"
-  git -C "$1" add . && git -C "$1" commit -qm base
-}
+# The shared-file rows' fixture is built once and copied: each copy is a
+# repository of its own, with the same one base commit.
+shr_template="$scratch/shr-template"
+git init -q "$shr_template"; git -C "$shr_template" config user.email test@example.com; git -C "$shr_template" config user.name test
+mkdir -p "$shr_template/a" "$shr_template/b" "$shr_template/gen" "$shr_template/docs"
+printf 'l1\nl2\nl3\n' > "$shr_template/README.md"; printf 'x\n' > "$shr_template/a/dep.txt"; printf 'y\n' > "$shr_template/b/dep.txt"
+printf '{"name":"f","lockfileVersion":3}\n' > "$shr_template/package-lock.json"; printf 'base-lock\n' > "$shr_template/lock.txt"
+printf 'old\n' > "$shr_template/gen/api.json"; printf 'review\n' > "$shr_template/docs/review.md"
+printf 'node_modules/\n.agents/worktrees/\n' > "$shr_template/.gitignore"
+git -C "$shr_template" add . && git -C "$shr_template" commit -qm base
+shr_repo() { cp -R "$shr_template" "$1"; }  # <dir>: a copy of the shared-file fixture
 shr_init() {  # <run> <verify> <lane>...: a fixture repository, the run, and one lane per name owning the folder of that name
   local run="$1" verify="$2"; shift 2
   shr_repo "$scratch/$run-repo"
@@ -2108,10 +2111,13 @@ ok "a QA brief holds the acceptance and the test suite, none when the run has no
 # - the round cap (row 20), the disk floor (row 17), a waiting writer (row 28) and the
 #   scratch folders (row 29): each through the command a lead runs. The waiting verdict
 #   is read from a death-reader cache written by this test, not by a live session.
+# The source-branch rows' checkouts are copies of one repository built once.
+sf_template="$scratch/sf-template"
+git init -q -b main "$sf_template"; git -C "$sf_template" config user.email t@e.com; git -C "$sf_template" config user.name t
+mkdir -p "$sf_template/src" "$sf_template/docs"; printf 'base\n' > "$sf_template/src/app.txt"; printf 'd\n' > "$sf_template/docs/d.md"
+printf 'node_modules/\n.agents/worktrees/\n' > "$sf_template/.gitignore"; commit "$sf_template" base
 sf_repo() {  # <dir> [branch]: a checkout on <branch> (default main) with src/ and docs/, worktrees ignored
-  git init -q -b main "$1"; git -C "$1" config user.email t@e.com; git -C "$1" config user.name t
-  mkdir -p "$1/src" "$1/docs"; printf 'base\n' > "$1/src/app.txt"; printf 'd\n' > "$1/docs/d.md"
-  printf 'node_modules/\n.agents/worktrees/\n' > "$1/.gitignore"; commit "$1" base
+  cp -R "$sf_template" "$1"
   [[ -z "${2:-}" ]] || git -C "$1" checkout -q -b "$2"
 }
 sf_field() {  # <run> <python expression over run>
