@@ -336,16 +336,23 @@ fi
 # The holder writes its PID inside, so a lock left by a killed install is
 # recognised and taken over rather than waited on until the deadline.
 started=$(date +%s)
+holder_pid() { cat "$lockdir/pid" 2>/dev/null; }
 holder_alive() {
   local pid
-  pid="$(cat "$lockdir/pid" 2>/dev/null)" || return 1
+  pid="$(holder_pid)" || return 1
   [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
 }
 until mkdir "$lockdir" 2>/dev/null; do
   if ! holder_alive; then
-    # No live holder: a crashed install, or one that has not yet written
-    # its PID. Give the second case a moment before treating it as the first.
-    sleep 1
+    # A lock with no PID yet belongs to a holder between its mkdir and its PID
+    # write, which a loaded machine can stretch past a second; it gets 10 s to
+    # name itself. A named holder that is gone crashed, and its lock is taken.
+    if [[ -z "$(holder_pid)" ]]; then
+      for _ in $(seq 100); do
+        [[ -n "$(holder_pid)" || ! -d "$lockdir" ]] && break
+        sleep 0.1
+      done
+    fi
     holder_alive || rm -rf "$lockdir"
     continue
   fi

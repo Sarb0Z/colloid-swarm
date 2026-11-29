@@ -215,8 +215,11 @@ printf '0' > "$scratch/frozen/offset"
 cat > "$scratch/frozen/date" <<EOF
 #!/usr/bin/env bash
 [[ "\$*" == "+%s" ]] || exec /bin/date "\$@"
+# The offset is read before the call is logged: the row moves the clock once it
+# sees the log, which must not reach a call still reading its start time.
+offset="\$(cat "$scratch/frozen/offset")"
 echo called >>"$scratch/frozen/calls"
-printf '%s\n' "\$(( $(date +%s) + \$(cat "$scratch/frozen/offset") ))"
+printf '%s\n' "\$(( $(date +%s) + offset ))"
 EOF
 chmod +x "$scratch/frozen/date"
 lock="$(gitdir "$dir")/colloid-provision.lock"
@@ -240,6 +243,28 @@ wait "$runner" 2>/dev/null || true; rm -rf "$lock"
 [[ "$(cat "$scratch/prov10c.rc" 2>/dev/null)" == 1 && "$(cat "$scratch/prov10c.err")" == *"held $lock for 540s; giving up"* ]] \
   || fail "the default deadline did not give up at 540 s: rc=$(cat "$scratch/prov10c.rc" 2>/dev/null) $(cat "$scratch/prov10c.err")"
 ok "with PROVISION_DEADLINE unset a live holder's lock is waited on for 540 s"
+
+# 10d. a holder slow to write its PID keeps its lock: here it names itself
+# 1.5 s after the mkdir, past the 1 s a loaded CI runner once outlasted, so
+# two concurrent runs both installed. A lock that never gets a PID is taken
+# over once its 10 s grace ends.
+mkdir "$lock"
+( sleep 1.5; sleep 30 & printf '%s' "$!" > "$lock/pid"; wait ) & namer=$!
+printf '{"name":"x","lockfileVersion":3,"v":14}\n' > "$dir/package-lock.json"
+git -C "$dir" commit -aqm edit14
+set +e
+err="$(cd "$dir" && PROVISION_DEADLINE=4 "$prov" . 2>&1 >/dev/null)"; rc=$?
+set -e
+holder="$(cat "$lock/pid" 2>/dev/null || true)"
+[[ -n "$holder" ]] && kill "$holder" 2>/dev/null; wait "$namer" 2>/dev/null || true; rm -rf "$lock"
+[[ $rc -eq 1 && "$err" == *"another install has held"* ]] || fail "a holder that named itself late lost its lock: rc=$rc $err"
+mkdir "$lock"
+start=$(date +%s)
+(cd "$dir" && PROVISION_DEADLINE=30 "$prov" . >/dev/null 2>&1) || fail "a lock that never named a holder blocked provisioning"
+elapsed=$(( $(date +%s) - start ))
+[[ $elapsed -ge 9 && $elapsed -le 25 ]] || fail "a lock with no PID was taken over after ${elapsed}s, not after its 10 s grace"
+[[ ! -d "$lock" ]] || fail "the unnamed lock survived its takeover"
+ok "a holder that names itself late keeps its lock; a lock never named is taken over after 10 s"
 
 # 11. a manager missing from PATH fails by name (prefer a manager absent from
 # both this machine's real PATH root and the restricted PATH below)
