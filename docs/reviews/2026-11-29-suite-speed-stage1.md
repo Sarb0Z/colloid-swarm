@@ -76,3 +76,24 @@ Result: acceptance 1 fails (four passes, one run lost to sleep, and the
 workloop file flakes under parallel load). The workloop lane reopens (`P1`):
 accumulate the controller's reply across read timeouts, and find and fix the
 sparse-workspace row's dependence on load or on the copied fixtures.
+
+## Workloop fix and landing
+
+`a533d9d`, checked by the lead: both QA failures had one cause. `wl` read the
+controller's status with `read -t 1`; a timeout between the digits and the
+newline kept the digits, and the next read overwrote them with the empty rest,
+so `return ""` failed. The sparse-workspace row sends stderr to `/dev/null`,
+which hid that error behind its own `FAIL:` line. A server copy that splits the
+reply for that one call reproduces QA's exact message on the old `wl` and
+passes on the new one; 78 runs of the file up to that row at load up to 216
+passed without the forced split, ruling out load and the copied fixtures. `wl`
+now accumulates partial reads and fails by name on a status that is not a
+whole number. The file passed three rounds of two copies beside 8 CPU burners,
+and the recomposed tree passed `check-all.sh` under `integrate`.
+
+A second set of five quiet runs waited on a Mac at load 8 to 100 on battery;
+the operator waived it on 2026-11-30 ("just do it"), on the first set's four
+counted passes in 285 to 315 s and the fixed cause of its one failure. Landed
+at `d3fffd7`, its verify passing there; `check-schedule.json`'s serial list is
+`test-mods.sh` alone. Acceptance 1 stays unmet as written: five consecutive
+quiet runs were not observed after the fix.
