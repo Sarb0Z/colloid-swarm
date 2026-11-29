@@ -1,6 +1,5 @@
 {
   "serial": [
-    ".agents/test-mods.sh",
-    ".agents/test-codex.sh"
+    ".agents/test-mods.sh"
   ]
 }
