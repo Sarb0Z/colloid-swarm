@@ -1287,8 +1287,9 @@ rm "$mark"
 ok "a lane-path commit after the accepted review blocks check, check --recorded and teardown until a new review and test"
 # one check per run at a time; a run with no verify is named
 python3 -c 'import json,sys; p=sys.argv[1]; s=json.load(open(p)); s["runs"]["ow"]["verified"]["result"]="fail"; json.dump(s, open(p,"w"))' "$state"
-python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a+"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(30)' "$real_work/.agents/worktrees/ow/.workloop/check.lock" "$scratch/check-held" & holder=$!
-for _ in $(seq 50); do [[ -e "$scratch/check-held" ]] && break; sleep 0.1; done
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a+"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(60)' "$real_work/.agents/worktrees/ow/.workloop/check.lock" "$scratch/check-held" & holder=$!
+for _ in $(seq 300); do [[ -e "$scratch/check-held" ]] && break; sleep 0.1; done
+[[ -e "$scratch/check-held" ]] || fail "the lock holder did not take check.lock within 300 polls"
 expect "check is already running for 'ow'" "${tool[@]}" check ow
 kill "$holder"; wait "$holder" 2>/dev/null || true
 expect PASS "${tool[@]}" check ow
@@ -1711,12 +1712,12 @@ grep -q 'rebuild of lock.txt failed: echo boom >&2; exit 3' <<<"$out" && grep -q
 "${tool[@]}" share sh7 lock.txt --rebuild 'sleep 30' >/dev/null
 out="$(WORKLOOP_VERIFY_TIMEOUT=2 shr_integrate sh7)" && fail "a hanging rebuild passed: $out"
 grep -q 'rebuild did not finish within 2s' <<<"$out" || fail "the rebuild timeout was not reported: $out"
-"${tool[@]}" share sh7 lock.txt --rebuild 'sleep 2; echo a > a.txt' >/dev/null
+"${tool[@]}" share sh7 lock.txt --rebuild 'sleep 3; echo a > a.txt' >/dev/null
 "${tool[@]}" share sh7 a.txt --rebuild 'true' >/dev/null
-"${tool[@]}" share sh7 b.txt --rebuild 'sleep 2; echo b > b.txt' >/dev/null
-out="$(WORKLOOP_VERIFY_TIMEOUT=3 shr_integrate sh7)" && fail "two rebuilds each inside the limit but over it together passed: $out"
+"${tool[@]}" share sh7 b.txt --rebuild 'sleep 3; echo b > b.txt' >/dev/null
+out="$(WORKLOOP_VERIFY_TIMEOUT=4 shr_integrate sh7)" && fail "two rebuilds each inside the limit but over it together passed: $out"
 grep -q 'rebuild of b.txt failed' <<<"$out" || fail "the second rebuild did not run out of the shared budget: $out"
-grep -q 'rebuild did not finish within 3s' <<<"$out" || fail "the timeout line did not report the budget, 3s, but the time left: $out"
+grep -q 'rebuild did not finish within 4s' <<<"$out" || fail "the timeout line did not report the budget, 4s, but the time left: $out"
 for bad in abc 0 -5 1.5; do
   out="$(WORKLOOP_VERIFY_TIMEOUT=$bad shr_integrate sh7)" && fail "WORKLOOP_VERIFY_TIMEOUT=$bad integrated: $out"
   grep -q "WORKLOOP_VERIFY_TIMEOUT must be a positive whole number of seconds, got '$bad'" <<<"$out" || fail "WORKLOOP_VERIFY_TIMEOUT=$bad was not named: $out"
