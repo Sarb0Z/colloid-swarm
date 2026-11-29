@@ -159,3 +159,28 @@ probe's scratch folder. After it, `git status` was clean, no file outside
 `.git` was newer than the run, and no ref or worktree changed. The three
 commits another session made in that window (`9c3e665`, `1d753ed`, `1759036`,
 an Antigravity adapter) carry only that session's files.
+
+## QA, round 3
+
+By a `qa-verifier` cell on `7cf8ec6`, at one-minute loads of 3.8 to 5.1, with a
+process snapshot every 0.5 s from each interrupt to the runner's exit.
+
+| Scenario | Result |
+|---|---|
+| A: `caffeinate -i bash .agents/suite.sh` | exit 1 in 730 s; a 72-row table kept; five `FAILED:` lines, none the runner's (below) |
+| B: INT to `suite.sh` after 5 start lines, 3 runs | exit 130 in 1.13, 1.12 and 1.27 s; checks stopped 0.06 s after the INT; nothing left |
+| C: `check-all.sh -j 4` in a pty, master closed after 4 start lines | runner dead of SIGHUP 0.31 s after the close; nothing left; table written |
+| D: `check-all.sh -j 2 \| head -n 3`, 6 runs | returned in 0.58 to 0.79 s, `141 0`; nothing left; table written each time |
+| E: `cd .agents && bash ./check-all.sh -j 1`, INT at 30 s | one check at a time; runner dead of SIGINT 0.22 s after; nothing left |
+
+The slow exit did not recur in 9 interrupted runs at load 4 to 5; QA round 2's
+25 s exits were at load 12 to 21, which this round did not reach. The removal
+cost is measured small, so round 4's finding 4 closes as not reproduced.
+
+Scenario A's tree moved under it: the Antigravity commits landed mid-run.
+`test-agy.sh`, `test-export.sh` and `iterm/tests/run.sh` pass alone twice
+each. `demo/check-inventory.py` (showcase panels stale against nine of those
+commits' files) and `test-browser-sync.py` (its fixture lacks `mcp_agy.py`,
+which `mcp.py` now imports) fail at `1759036` and pass at `7cf8ec6`, checked
+by the lead in a throwaway worktree of each: a fault of those commits, not of
+the runner. Result: QA passes the runner's acceptance.
