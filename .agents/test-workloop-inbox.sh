@@ -804,7 +804,10 @@ printf '.agents/\n' > "$wt_repo/.gitignore"
 git -C "$wt_repo" init -q -b main && git -C "$wt_repo" add .gitignore && git -C "$wt_repo" -c user.name=f -c user.email=f@x commit -qm init
 git -C "$wt_repo" worktree add -q "$scratch/wt-merged" -b merged
 git -C "$wt_repo" worktree add -q "$scratch/wt-work" -b work && printf 'draft\n' > "$scratch/wt-work/draft.txt"
-sleep 300 >/dev/null 2>&1 & ended_pid=$!; kill "$ended_pid"; wait "$ended_pid" 2>/dev/null || true
+# A process that has already exited names the ended session. Killing a fresh
+# background child instead can land before it execs, and that child, a copy of
+# this shell, then runs the EXIT trap and removes $scratch.
+ended_pid="$(sh -c 'echo $$')"
 mkdir -p "$wt_repo/.agents/worktrees/.records"
 for name in merged work; do
   printf '{"type": "worktree", "path": "%s", "by": "git worktree add", "source": "main", "host": [%s, "x"], "at": 1}\n' "$scratch/wt-$name" "$ended_pid"
