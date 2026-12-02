@@ -1,0 +1,24 @@
+---
+applyTo: '.agents/skills/acquisition-audit/**,.claude/skills/acquisition-audit/**'
+paths:
+  - '.agents/skills/acquisition-audit/**'
+  - '.claude/skills/acquisition-audit/**'
+---
+
+# Acquisition-Audit Skill Rules
+
+## Business Invariants
+- A reference line that states what a platform allows or does quotes the platform's own page and lists it under Sources with the date read. A line resting on a researcher's report or a summarising fetch says "reported" with its date. A rule that is this skill's own says "working rule". A lane, a segment or a tool is never given a score.
+- One owner per fact across the three audit skills: website measurement and website tools belong to `seo-geo-growth-audit`, store measurement and store tools to `app-store-audit`. `references/measurement.md` and `references/tools.md` here name those files and state only what joins lanes; they do not copy rows.
+- `scripts/surfaces.py` and `scripts/segments.py` are evidence tools, not gates: each exits 0 when it ran and 2 on a usage error or an unreadable input. Neither prints `FAIL`. Their statuses are `PASS`, `WARN`, `SKIP` and `DATA`; `DATA` is evidence with no verdict. A WARN that rests on this skill's own rule ends with "(working rule)".
+- `surfaces.py` fetches the homepage, at most 10 pages named with `--url`, and one manifest: GET only, user agent `acquisition-audit/1.0 (+surfaces.py)`, 20-second timeout, at most 4 MB read, only the audited host or its www/apex pair, redirects followed at most 5 hops and only inside that pair. A `READ <url>` line precedes each request. A URL on another host is a `SKIP` and is never fetched; a bot wall (401, 403, 429, 503, a `cf-mitigated` header, a challenge title) is a `SKIP` for that page.
+- `segments.py` makes no network request. It reads any CSV whose header has `Clicks` and `Impressions` columns and takes the first column as the dimension, so it depends on no export file name. It prints shares and totals, never a threshold or a verdict, and states what the listed queries do not cover (SG-03).
+- Both scripts stand alone under `python3 -I`, which drops the script folder from the import path: they import nothing from another skill, and the store-link and CSV reading they share with `seo-geo-growth-audit`'s scripts is duplicated on purpose (`debt: audit-skills-duplicate-detection`).
+- Check IDs (`SG-`, `LN-`, `XL-`, `MS-`, `TL-`) are the join key between the scripts, the reference files and the report template. `segments.py` emits SG-01 to SG-04 and `surfaces.py` XL-01 to XL-10; when an ID is renamed or added, update the script, its reference table and `SKILL.md`. No prefix here is used by another skill.
+- `scripts/test-surfaces.sh` and `scripts/test-segments.sh` drive every line from fixtures with no outside network and run again under Python 3.8 where one is installed; run them after any change to the scripts.
+
+## Abnormal Cases and Rationale
+- A language subdomain (`en.example.org` beside `www.example.org`) is another host to `surfaces.py`: it is listed under XL-10 and not fetched. Audit it with its own run.
+
+## Out of Scope
+- Do not restate `SKILL.md` usage instructions. This file governs edits to the skill.

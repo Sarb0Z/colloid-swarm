@@ -1,0 +1,65 @@
+# Tools across lanes
+
+Which tools can supply evidence for a lane, how each one's numbers are made,
+and the terms that limit collecting them. The website's tools are listed in the
+`seo-geo-growth-audit` skill's `references/tools.md` and the stores' in
+`app-store-audit`'s; this file covers the rest and the rules common to all
+three, and does not repeat their rows.
+
+Rows marked *reported* were read on 2026-12-02 through a summarising fetch or
+an archive copy and not re-read as raw text: confirm on the vendor's page
+before relying on one. Prices, quotas and plans change.
+
+## Checks
+
+| ID | Check | Verify by |
+|----|-------|-----------|
+| TL-01 | Every figure in the report carries its tool, its date and its class: first-party measured, a platform's own index, or a third-party estimate. Google's guidance on outside tools applies to all of them: "Third-party tools don't have access to our internal ranking data … Any predictions are their own" | Read the report for a number with no source |
+| TL-02 | Each lane audited has its first-party source in hand, or the lane is marked "not measured" and the missing source is named as the first step | The inputs line of the report |
+| TL-03 | A tool is connected through the vendor's own endpoint with the owner's account, read-only where the vendor offers it; a paid call is made only after the owner agrees to an estimated cost. Working rule | The repository's MCP registry or the export folder; ask before any metered call |
+| TL-04 | Collection respects each platform's terms: no automated queries to Google Search; no store search pages; no commercial use of Reddit's or Product Hunt's API without permission; no scraping of review sites; a brand's own account data only, on social platforms | The table below; when in doubt, read by hand or ask for an export |
+| TL-05 | A tool's claim about a platform (what "ranks", what an assistant "prefers") is checked against the platform's own statement before it enters the report, and is dropped or labelled as the tool's opinion when the platform says nothing | Each such claim has a platform source or the word "opinion" |
+
+## Bundled, no account
+
+| Tool | Answers |
+|------|---------|
+| `scripts/surfaces.py BASE_URL [--url …]` | The surfaces the site declares and whether its links to them agree and can be measured (XL-01 to XL-10) |
+| `scripts/segments.py --gsc DIR [--brand …] [--csv …]` | How existing traffic splits, from the owner's exports (SG-01 to SG-04) |
+
+## First-party sources by lane
+
+| Lane | Source | What it gives | Limits stated by the provider |
+|------|--------|---------------|-------------------------------|
+| Any site lane | Google Analytics Data API, or an export | Sessions and conversions by channel, source, landing page, device, country | Demographic dimensions are withheld under thresholds; an official MCP server exists (`github.com/googleanalytics/google-analytics-mcp`, read-only scope by default) |
+| Any site lane | PostHog, Plausible, Matomo, Mixpanel, Amplitude | The same from the product's own analytics; PostHog has a built-in "AI" channel (*reported*) | Hosted MCP servers for PostHog (`https://mcp.posthog.com/mcp`), Plausible (`https://plausible.io/mcp`), Mixpanel and Amplitude (*reported*) |
+| Local | Business Profile performance | Views on Maps and Search, calls, direction requests, website clicks | API access needs Google's approval; no query or country split |
+| Video | YouTube Analytics | Traffic sources of the owner's channel | The public Data API allows about 100 searches a day by default |
+| Communities | Analytics referrals by host; GitHub's repository traffic | Visits each community sends; for a repository, views, clones and "top 10 referrers over the last 14 days" | Reddit: developer tools not for commercial use "without first getting our permission"; Product Hunt's API "must not be used for commercial purposes" by default; Hacker News's public API has "no rate limit" and Y Combinator's terms forbid scraping the site (*reported*) |
+| Social profiles | Each platform's own insights | Reach and clicks for the brand's own account | LinkedIn: page statistics only for an administrator; Instagram: own-account insights through its API; X: reads are paid per request (*reported*) |
+| Review sites | The vendor dashboard on G2, Capterra, Trustpilot | Profile traffic and reviews | G2: no automated access "without our express written permission"; incentives capped and never tied to a positive review |
+| Email | The sending tool; Google Postmaster Tools | Delivery, clicks, complaints | Google's and Yahoo's bulk-sender requirements (*reported*) |
+| AI answers | Search Console's generative AI report; Bing's AI Performance report; Microsoft Clarity's AI visibility tools (*reported*) | Clicks and impressions from Google's AI features; citation counts in Copilot | Bing's figures are "a sample of overall citation activity"; neither gives queries |
+
+## Third-party, modelled
+
+| Tool | How its numbers are made, in its words (*reported*) | Use here |
+|------|------------------------------------------------------|----------|
+| Similarweb | Extrapolates from sites' own analytics and device panels "using AI algorithms" | Another company's traffic mix by channel, as context for a lane's fit |
+| SparkToro | "Figures are model estimates, not exact counts"; behaviour "from Clickstream panel data" | Where an audience spends time, as a lead to check, never as a segment size |
+| Semrush, Ahrefs | Traffic and keyword figures are estimates (see the site skill's registry) | Competitors' search footprint |
+| AI-answer trackers (Peec AI, Profound, Otterly.AI) | A sample of prompts each vendor runs; Peec says answers "naturally vary day to day" | Whether the brand is mentioned at all for a set of prompts, with the date and the tool named |
+| Sensor Tower, AppTweak and other store tools | Modelled downloads and keyword volumes (see `app-store-audit`'s registry) | Competitors' store footprint |
+
+## Sources
+
+- Google on third-party tools (updated 2026-06-05, read by the lead 2026-12-03): https://developers.google.com/search/docs/fundamentals/third-party-seo
+- Google on automated queries (read 2026-12-02): https://developers.google.com/search/docs/essentials/spam-policies
+- Google Analytics thresholds and the official MCP server (read 2026-12-02): https://support.google.com/analytics/answer/2799357 and https://github.com/googleanalytics/google-analytics-mcp
+- Business Profile API access (read 2026-12-02): https://developers.google.com/my-business/content/prereqs
+- YouTube Data API quota (updated 2026-11-12, read 2026-12-02): https://developers.google.com/youtube/data/determine_quota_cost
+- Reddit developer terms (archive copy of 2026-10-31): https://support.reddithelp.com/hc/en-us/articles/14945211791892-Developer-Platform-Accessing-Reddit-Data
+- G2 community guidelines (read 2026-12-02): https://legal.g2.com/community-guidelines
+- LinkedIn page statistics (read 2026-12-02): https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/page-statistics
+- Bing's AI Performance report (read 2026-12-02): https://blogs.bing.com/webmaster/2026/2/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview/
+- Reported 2026-12-02, not re-read: https://api.producthunt.com/v2/docs, https://github.com/HackerNews/API, https://www.ycombinator.com/legal/, https://docs.github.com/en/rest/metrics/traffic, https://docs.x.com/x-api/getting-started/pricing, https://developers.facebook.com/docs/instagram-platform/insights, https://posthog.com/docs/model-context-protocol, https://posthog.com/docs/web-analytics/dashboard, https://plausible.io/docs/mcp, https://docs.mixpanel.com/docs/mcp, https://amplitude.com/docs/amplitude-ai/amplitude-mcp, https://learn.microsoft.com/en-us/clarity/third-party-integrations/clarity-mcp-server, https://www.similarweb.com/corp/ourdata/, https://sparktoro.com/api/docs, https://docs.peec.ai, https://support.google.com/a/answer/81126, https://senders.yahooinc.com/best-practices/

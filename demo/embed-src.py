@@ -64,6 +64,8 @@ MANIFEST = {
     "security-audit":                     ".agents/skills/security-audit/SKILL.md",
     "thermo-nuclear-code-quality-review": ".agents/skills/thermo-nuclear-code-quality-review/SKILL.md",
     "seo-geo-growth-audit":               ".agents/skills/seo-geo-growth-audit/SKILL.md",
+    "app-store-audit":                    ".agents/skills/app-store-audit/SKILL.md",
+    "acquisition-audit":                  ".agents/skills/acquisition-audit/SKILL.md",
     "frontend-design":                    ".agents/skills/frontend-design/SKILL.md",
     "workloop":                           ".agents/skills/workloop/SKILL.md",
     "panspermia-mutation":                ".agents/skills/panspermia-mutation/SKILL.md",

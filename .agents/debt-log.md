@@ -162,3 +162,9 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Condition** — `.agents/iterm/server/signal-proxy/lego.sh:113` names the folder a certificate is put aside in `certificates-<YYYYmmddHHMMSS>`, so two moves in one second collide on `mkdir`. On the server the moves are days apart. `signal-proxy/test.sh` switches back to staging right after a move, so its `--staging --staging-over-production` rows skip off macOS, and on a fast Mac they can still fail now and then (operator's choice of 2026-11-28: skip on Linux, no product change).
 - **Trigger** — that row fails on the Mac with `mkdir: …/certificates-…: File exists`, or a real switch on the server runs within a second of a renewal.
 - **Rework** — add the process id to the folder name (`…-$$`); the tests glob `certificates-*`. One line, then drop the skip.
+
+### audit-skills-duplicate-detection
+
+- **Condition** — the three audit skills each carry their own copy of two things. Store-link, header/nav/footer and app-banner detection lives in `seo-geo-growth-audit/scripts/analyze-pages.py` and again in `acquisition-audit/scripts/surfaces.py`; reading a Search Console CSV lives in `seo-geo-growth-audit/scripts/gsc-intent.py` and again in `acquisition-audit/scripts/segments.py`. Each skill must run in a repository that carries no other skill, and the scripts run under `python3 -I`, which drops the script folder from the import path, so they cannot share a module.
+- **Trigger** — a store or profile host is added to one detector and not the other and an audit reports it both ways; or a third script needs the same detection.
+- **Rework** — one data file per fact (store and profile host patterns, CSV column names) that each script reads by path, as `iso-codes.txt` is read today; about 80 lines moved and both test suites rerun.

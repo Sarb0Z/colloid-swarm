@@ -1,0 +1,62 @@
+# Tools for the store listing audit
+
+What each tool can tell this audit, how its numbers are made in the vendor's
+own words, how to reach it, and what the audit does without it. First-party
+sources carry findings. A third-party figure is quoted as that tool's estimate
+with its name and date, and never decides a finding's tier.
+
+Rows marked *reported* were read on 2026-12-02 through a summarising fetch or
+an archive copy and not re-read as raw text: confirm an endpoint or plan on the
+vendor's page before relying on it. Prices and plans change; quote one only
+from the page, on the day.
+
+## Bundled, no account
+
+| Tool | Answers |
+|------|---------|
+| `scripts/store-listing.py apple` | The public App Store record per storefront: name, description length, screenshots, rating, version age, languages (Apple's lookup API, about 20 calls a minute) |
+| `scripts/store-listing.py play` | The public Google Play listing per locale: name, the short text the page serves, rating, category (one listing page per locale; the path is not disallowed in Google Play's robots.txt) |
+| `scripts/store-listing.py apple-lint`, `play-lint` | The owner's field values against each store's published limits and rules, with no network |
+
+## First-party, the owner's account
+
+| Source | Answers | Reach it | Without it |
+|--------|---------|----------|------------|
+| App Store Connect, App Analytics | Impressions, product page views, downloads, conversion, by source type and territory; peer benchmarks; campaigns | The owner's export; the Analytics Reports API | AM-* not run for iOS |
+| App Store Connect, listing | Subtitle, keyword field, promotional text, localizations, custom product pages, tests | The owner copies the values; the App Store Connect API for their own app | AS-02 to AS-04 not run |
+| Apple Ads | Search popularity of a term (1 to 5 in the interface; 1 to 100 by API, for terms with at least 500 searches, in about 90 countries); search-term reports for the owner's campaigns | The owner's Apple Ads account, free to open; the Apple Ads Platform API | Keyword evidence class "Apple Ads popularity" is unavailable; say so |
+| Google Play Console | Listing visitors, clicks, sources, search terms, UTM source and campaign, benchmarks; Android vitals; experiments; custom store listings | The owner's export; downloadable reports; the Play Developer Reporting API for vitals; the Play Developer API (`edits.listings`) for their own listing text | GP-13 and AM-* not run for Android |
+
+## Third-party, modelled (*reported*)
+
+| Tool | How its numbers are made, in its words | Reach it |
+|------|-----------------------------------------|----------|
+| AppTweak | Volume is "AppTweak's own estimate of keyword search demand"; "a Search Popularity of 5 currently reflects how a keyword is classified by the App Store, not how many people are actually searching for it"; for Google Play, "a unique algorithm to estimate volume"; Difficulty is an "AppTweak-defined KPI" | API by credits; MCP server `https://developers.apptweak.com/mcp` |
+| AppFollow | On iOS, "The Apple Search Ads score and our Popularity Score are the same values"; elsewhere computed from "more than 15 different parameters"; "There is no data on the particular number of search requests." | API; MCP server |
+| MobileAction | "Apple reports a popularity of 5 for many keywords that it no longer scores. When such a keyword had real popularity before, MobileAction estimates it" | API by credits; MCP server |
+| Sensor Tower (which absorbed data.ai in 2024) | "we model our data to estimate how the global population engages online"; a "panel of more than 10 million consumers"; no error figure published | Enterprise API; an MCP server for qualifying customers |
+| Appfigures | Download estimates with a self-reported error "between 5% (best case) and 25% (worst case)" (a 2024 help page) | API |
+| AppMagic | Estimates built from store chart rankings; "the average monthly discrepancy is about 10%", and "when it comes to low figures for revenue and downloads, it's very hard to stay accurate" | Web app |
+| Astro (macOS) | "Popularity comes directly from Apple Ads. Difficulty is calculated by Astro" | Desktop app, App Store only |
+| DataForSEO App Data API | Public listings, store search results and reviews, fetched for a location; no volume or download estimates | Pay as you go |
+| Unofficial scraper libraries (`app-store-scraper`, `google-play-scraper`) | They read the stores' web pages; the maintainer of the Google Play one says he no longer actively maintains it. Both stores' robots.txt files disallow their search paths | Not used by this skill |
+
+Rules for using them:
+
+- A keyword "volume", "difficulty" or "chance", and any download or revenue
+  estimate, enters the report with the tool's name, the date, and the word
+  "estimate". No independent accuracy study of these estimates was found; the
+  only error figures are the vendors' own.
+- Since 2025 the vendors themselves say Apple's popularity score bottoms out at
+  5 for many low-demand terms: a tool's number for such a term is its model,
+  not Apple's index.
+- Connecting a vendor's MCP server is the owner's choice and needs their
+  account; otherwise ask for an export.
+
+## Sources
+
+- Apple's lookup API and its rate limit (reported): https://performance-partners.apple.com/search-api
+- Apple Ads popularity, interface and API (reported): https://ads.apple.com/app-store/help/reporting/0023-reporting-options-and-definitions and https://developer.apple.com/documentation/apple-ads-platform-api/query-app-search-term-popularity-data
+- Google Play's robots.txt (read by the lead 2026-12-03): https://play.google.com/robots.txt
+- Play Developer API and Reporting API (reported): https://developers.google.com/android-publisher/api-ref/rest/v3/edits.listings and https://developers.google.com/play/developer/reporting
+- Reported 2026-12-02, not re-read: https://developers.apptweak.com/reference/keyword-metrics, https://help.apptweak.com/en/articles/15921268-apptweak-volume-estimate, https://developers.apptweak.com/reference/the-apptweak-mcp-server, https://support.appfollow.io/hc/en-us/articles/360020832897-Keyword-Popularity-Score, https://appfollow.io/mcp, https://docs.mobileaction.co/app-store/keyword-services, https://sensortower.com/responsibly-sourced-data, https://sensortower.com/blog/introducing-the-sensor-tower-mcp-server, https://appfigures.com/support/kb/680/how-to-compare-your-downloads-and-revenue-with-estimates-in-competitor-intelligence, https://appmagic.rocks/tool-descriptions/essentials-new/?hl=en, https://tryastro.app/, https://dataforseo.com/apis/app-data-api, https://github.com/facundoolano/google-play-scraper
