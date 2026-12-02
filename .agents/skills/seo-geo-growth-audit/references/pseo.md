@@ -52,7 +52,7 @@ async function assessQuality({ category, location }) {
 }
 
 export async function generateMetadata({ params }) {
-  const quality = await assessQuality(params);
+  const quality = await assessQuality(await params); // a Promise since Next.js 15
   return {
     robots: quality.shouldIndex
       ? { index: true, follow: true }
