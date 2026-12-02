@@ -553,7 +553,7 @@ echo "PASS=$P FAIL=$F WARN=$W SKIP=$S"
 if [ -n "$FAILED_IDS" ]; then
   echo "Failed checks:$FAILED_IDS"
   echo "NEXT: load the reference file for each failed prefix:"
-  for pfx in TS SD PS PF CS AA LC GE; do
+  for pfx in TS SD PS PF CS AA LC GE MD; do
     case "$FAILED_IDS" in *" $pfx-"*)
       case "$pfx" in
         TS) echo "  $pfx-* -> references/technical-seo.md";;
@@ -564,6 +564,7 @@ if [ -n "$FAILED_IDS" ]; then
         AA) echo "  $pfx-* -> references/analytics-attribution.md";;
         LC) echo "  $pfx-* -> references/leads-conversion.md";;
         GE) echo "  $pfx-* -> references/geo.md";;
+        MD) echo "  $pfx-* -> references/media.md";;
       esac;;
     esac
   done

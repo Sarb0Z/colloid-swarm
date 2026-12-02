@@ -294,7 +294,30 @@ def prelaunch(base):
     }
 
 
+def images(base, alt):
+    # A content image, and a 1x1 tracking pixel that never needs an alt attribute.
+    body = '<img src="/hero.png"%s><img src="/pixel.gif" width="1" height="1">' % alt
+    return {
+        "/robots.txt": ROBOTS_OK,
+        "/sitemap.xml": ("application/xml", urlset(base, ["/", "/gallery"])),
+        "/": (HTML, page("Home", body="<a href=\"/gallery\">g</a>", canonical=base + "/")),
+        "/gallery": (HTML, page("Gallery", body=body, canonical=base + "/gallery")),
+    }
+
+
+def canonicals(base):
+    return {
+        "/robots.txt": ROBOTS_OK,
+        "/sitemap.xml": ("application/xml", urlset(base, ["/", "/syndicated", "/tracked"])),
+        "/": (HTML, page("Home", canonical=base + "/")),
+        "/syndicated": (HTML, page("Syndicated", canonical="https://origin.example.org/story")),
+        "/tracked": (HTML, page("Tracked", canonical=base + "/tracked?ref=1")),
+    }
+
+
 MODES = {
+    "sample-images-missing": lambda base: images(base, ""), "sample-images-decorative": lambda base: images(base, ' alt=""'),
+    "sample-canonicals": canonicals,
     "sample-prelaunch": prelaunch, "sample-nositemap": nositemap, "sample-favicons": favicons, "sample-offhost": offhost,
     "sample-bad": bad, "sample-good": good, "sample-blocked": blocked, "sample-truncated": truncated, "sample-hosts": hosts,
     "sample-429": lambda base: numbered(base, {5: (TEXT, b"slow down\n", 429)}),
@@ -345,7 +368,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # and a framing policy. A route switches either off by setting it to None.
             extra.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
             if b'rel="canonical"' not in body:
-                extra.setdefault("Link", '<%s%s>; rel="canonical"' % (base, self.path))
+                extra.setdefault("Link", '<%s%s>; rel="canonical"' % (base, self.path.split("?")[0]))
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         if "Content-Length" not in extra:
@@ -524,6 +547,23 @@ code=0; "$BASH" "$audit" --no-repo --bogus-flag >/dev/null 2>&1 || code=$?
 code=0; audit_live --ignore-noindex >/dev/null || code=$?
 [ "$code" = 0 ] || fail "--ignore-noindex exited $code, expected 0"
 ok "a site that is noindex everywhere fails TS-46 and compares nothing; --ignore-noindex audits the pages and warns"
+
+serve sample-images-missing; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[WARN] MD-01 - 1 image(s) without an alt attribute on 1 page(s): $base/gallery (1)" "an image with no alt; the 1x1 pixel is ignored"
+lacks "$s" "[PASS] MD-01" "an image with no alt"
+serve sample-images-decorative; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[PASS] MD-01 - every image on the sampled indexable pages has an alt attribute" "alt=\"\" marks a decorative image"
+lacks "$s" "[WARN] MD-01" "alt=\"\" is present"
+serve sample-good; out="$(audit_live --sample 6)"
+lacks "$(section "$out")" "MD-01" "no line when no image was seen"
+ok "an image without alt warns, alt=\"\" and a 1x1 pixel do not, and a site with no images prints no MD-01 line"
+
+serve sample-canonicals; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[WARN] TS-14 - 1 page(s) whose canonical names another host" "a canonical on another host"
+has "$s" "$base/syndicated -> https://origin.example.org/story" "the page and the other host are named"
+has "$s" "[WARN] TS-14 - 1 canonical(s) with a query string" "a canonical with ?ref=1"
+has "$s" "$base/tracked ($base/tracked?ref=1)" "the query canonical's page is named"
+ok "a canonical on another host or with a query string warns"
 
 serve sample-hosts; out="$(audit_live)"; s="$(section "$out")"
 has "$out" "[PASS] TS-01 - live urlset sitemap with 3 URLs: $base/sm/pages.xml; 1 named on another host, not fetched" "the sitemap robots.txt names is found where /sitemap.xml is missing"

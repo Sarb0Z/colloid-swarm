@@ -189,6 +189,7 @@ class Page(HTMLParser):
         self.canonicals = []     # (href, inside <head>) of every rel=canonical link
         self.hreflangs = []      # (hreflang, href, inside <head>) of every rel=alternate hreflang link
         self.icons = []          # (rel tokens, href) of head links Google reads a favicon from
+        self.images = []         # (has an alt attribute, width, height) of every <img> outside code, pre, template
         self.in_head = True
         self.depth = dict.fromkeys(("code", "pre", "template", "svg", "title", "noscript", "header", "nav", "footer"), 0)
         self.current = None      # the open <script> or <style>
@@ -236,6 +237,8 @@ class Page(HTMLParser):
         elif tag == "a" and a.get("href") and not self.excluded():
             chrome = any(self.depth[t] for t in ("header", "nav", "footer"))
             self.anchors.append((a["href"].strip(), a.get("rel", "").lower(), chrome))
+        elif tag == "img" and not self.excluded():
+            self.images.append(("alt" in a, a.get("width", "").strip(), a.get("height", "").strip()))
         elif tag == "script":
             self.current = {"attrs": a, "text": [], "head": self.in_head}
             self.scripts.append(self.current)
@@ -727,6 +730,16 @@ class Audit:
                 descriptions.setdefault(description.lower(), []).append(row["url"])
             if len(set(targets)) > 1:
                 self.f.add("WARN", "TS-14", "page(s) declaring more than one canonical target", "%s (%s)" % (row["url"], ", ".join(sorted(set(targets)))))
+            for target in sorted(set(targets)):
+                parts = urlsplit(target)
+                if parts.netloc.lower() not in self.link_hosts:
+                    self.f.add("WARN", "TS-14", "page(s) whose canonical names another host - right for syndication or a move, otherwise the page hands its ranking to that host", "%s -> %s" % (row["url"], target))
+                if parts.query:
+                    self.f.add("WARN", "TS-14", "canonical(s) with a query string - this skill's working rule is a canonical that names the clean URL (TS-25)", "%s (%s)" % (row["url"], target))
+            pictures = [has_alt for has_alt, w, h in page.images if not (w == "1" and h == "1")]
+            self.images_seen = self.images_seen or bool(pictures)
+            if pictures.count(False):
+                self.missing_alt[row["url"]] = pictures.count(False)
             relative = [h for h in written if not re.match(r"(?i)https?://", h)]
             if relative:
                 self.f.add("WARN", "TS-14", "canonical(s) given as a relative URL - Google recommends absolute", "%s (%s)" % (row["url"], relative[0]))
@@ -1130,7 +1143,18 @@ class Audit:
             "PF-21": "no render-blocking third-party head resources" + self.owned_note,
             "AA-29": "third-party script hosts (%d): %s" % (len(hosts), ", ".join(hosts) or "none"),
         }
-        return self.summary() + indexing + self.f.lines(passes)
+        return self.summary() + indexing + self.f.lines(passes) + self.image_lines()
+
+    def image_lines(self):
+        """MD-01: images without an alt attribute on indexable pages (alt="" marks a decorative image and counts)."""
+        if self.missing_alt:
+            total = sum(self.missing_alt.values())
+            pages = ["%s (%d)" % (u, n) for u, n in self.missing_alt.items()]
+            more = ", ..." if len(pages) > EXAMPLES else ""
+            return [("WARN", "MD-01", "%d image(s) without an alt attribute on %d page(s): %s%s" % (total, len(pages), ", ".join(pages[:EXAMPLES]), more))]
+        if self.images_seen:
+            return [("PASS", "MD-01", "every image on the sampled indexable pages has an alt attribute (alt=\"\" marks a decorative image)")]
+        return []
 
 
 def read_manifest(path):
