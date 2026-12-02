@@ -156,6 +156,32 @@ live_robots() {
   else emit WARN TS-21 "$why - no robots.txt is deployed; Google reads no rules and assumes no crawl restrictions (add one to name the sitemap and state crawler policy)"; fi
   return 1
 }
+# wall_note -> " (evidence)" for the bot-wall evidence beyond the status itself, which the line already names
+wall_note() { local r="${DOC_WALL#"$DOC_CODE"}"; r="${r#, }"; [ -z "$r" ] || printf ' (%s)' "$r"; }
+# sitemap_probe URL -> SM_STATE: ok (a sitemap with at least one <loc>), broken, blocked (a bot wall or 401/403/429),
+# or cap (body over the audit cap). SM_WHAT says what a broken or blocked one did; SM_XML holds an ok one's text.
+sitemap_probe() {
+  local id
+  fetch_doc "$1"; id="d$DOC_SEQ"; SM_XML=""; SM_WHAT=""
+  if [ "$DOC_RC" = 63 ]; then SM_STATE=cap; SM_WHAT="declares a body over the $((MAX_BODY / 1048576)) MB audit cap"; return; fi
+  case "$DOC_CODE" in
+    401|403|429) SM_STATE=blocked; SM_WHAT="answered $DOC_CODE$(wall_note)"; return;;
+    200) [ -z "$DOC_WALL" ] || { SM_STATE=blocked; SM_WHAT="answered 200$(wall_note)"; return; };;
+    000) SM_STATE=broken; SM_WHAT="could not be fetched (curl exit $DOC_RC)"; return;;
+    *) if [ -n "$DOC_WALL" ]; then SM_STATE=blocked; SM_WHAT="answered $DOC_CODE$(wall_note)"
+       else SM_STATE=broken; SM_WHAT="answers $DOC_CODE"; fi; return;;
+  esac
+  SM_STATE=broken
+  if [ "$(head -c 2 "$WORK/$id.body" | od -An -tx1 | tr -d ' \n')" = 1f8b ]; then
+    DOC_BODY=$(gzip -dc <"$WORK/$id.body" 2>/dev/null | head -c "$MAX_BODY")
+  fi
+  if [ -z "$DOC_BODY" ]; then SM_WHAT="is empty (200 with an empty body)"; return; fi
+  if body_is_html; then SM_WHAT="answers with an HTML page (${DOC_TYPE:-no content-type}) - a catch-all route is serving it"; return; fi
+  if ! grep -qE '<([A-Za-z0-9]+:)?(sitemapindex|urlset)' <<<"$DOC_BODY"; then SM_WHAT="holds neither <urlset> nor <sitemapindex>"; return; fi
+  if [ -z "$(printf '%s' "$DOC_BODY" | sitemap_locs)" ]; then SM_WHAT="lists no <loc> entries"; return; fi
+  SM_STATE=ok; SM_XML=$DOC_BODY
+  if html_type; then emit WARN TS-01 "live $1 serves file content labelled ${DOC_TYPE} - fix the content type; some crawlers reject it"; fi
+}
 srcfind() { # srcfind FIND-PREDICATES... -> files outside build output, deps, and agent tooling
   find -H "$REPO_DIR" -mindepth 1 \( -name node_modules -o -name .git -o -name .next -o -name dist -o -name build -o -name out -o -name .nuxt \
     -o -name .svelte-kit -o -name vendor -o -name .agents -o -name .claude -o -name .kimi-code -o -name .cursor \) -prune \
@@ -258,7 +284,7 @@ if [ "$SM_STATIC" -gt 0 ] || [ "$SM_ROUTES" -gt 0 ]; then
 elif [ -n "$SM_STRAY" ] && [ -n "$PUB" ]; then
   emit WARN TS-01 "sitemap XML not under $PUB/, the directory the build ships: ${SM_STRAY% } - the live site likely lacks it; verify live"
 elif [ -n "$SM_STRAY" ]; then emit PASS TS-01 "sitemap file(s) at the served root: ${SM_STRAY% }"
-else emit FAIL TS-01 "no sitemap files or routes found"; fi
+else emit WARN TS-01 "no sitemap files or routes found - Google says a site of about 500 pages or fewer that is fully linked may not need one"; fi
 if [ "$FRAMEWORK" = next ] && [ -n "${CONFIG_FILE:-}" ] && [ "$SM_ROUTES" -gt 1 ]; then
   ORPHANS=""
   for rt in $(find "$REPO_DIR" -type f -path '*sitemap*route.*' 2>/dev/null | grep -vE 'node_modules|\.next'); do
@@ -404,17 +430,40 @@ else
       *) emit PASS GE-04 "AI crawler policy fully explicit:$AIRPT${SIGNAL:+ | $SIGNAL}";;
     esac
   fi
-  # TS-01/TS-02 sitemap index + children resolve
-  if live_file /sitemap.xml TS-01; then
-    SM=$DOC_BODY
+  # TS-01/TS-02/TS-05 live sitemap (table S): the Sitemap: URLs of robots.txt on this host pair, or /sitemap.xml
+  # when it names none. SM_OK_URLS keeps the ones that read as a sitemap, in order, for sample.sh.
+  sample_hosts
+  SM_NAMED=$(printf '%s\n' "${ROBOTS:-}" | tr -d '\r' | awk '
+    tolower($0) ~ /^[ \t]*sitemap[ \t]*:/ { v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+#.*/, "", v); sub(/[ \t]+$/, "", v); if (v != "" && !seen[v]++) print v }')
+  SM_CANDS=$(printf '%s\n' "$SM_NAMED" | grep . | on_site "$WORK/sm-off" | head -n "$SITEMAP_CAP")
+  SM_OFF=$(cat "$WORK/sm-off"); SM_HOW=named
+  if [ -z "$SM_NAMED" ]; then SM_CANDS="$BASE_URL/sitemap.xml"; SM_HOW=default; fi
+  SM_OK_URLS=""; SM_OK_N=0; SM_FIRST=""; SM=""; LOCS=""
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    sitemap_probe "$u"
+    case "$SM_STATE" in
+      ok) SM_OK_N=$((SM_OK_N + 1)); SM_OK_URLS="${SM_OK_URLS:+$SM_OK_URLS$'\n'}$u"
+          [ -n "$SM_FIRST" ] || { SM_FIRST=$u; SM=$SM_XML; };;
+      blocked) emit WARN TS-01 "$u $SM_WHAT to the audit client, not read";;
+      cap) emit WARN TS-01 "$u $SM_WHAT - not read";;
+      broken) if [ "$SM_HOW" = named ]; then emit FAIL TS-01 "robots.txt names $u but it $SM_WHAT"
+              elif [ "$SM_STATIC" -gt 0 ] || [ "$SM_ROUTES" -gt 0 ]; then
+                emit FAIL TS-01 "live /sitemap.xml $SM_WHAT - the repository ships a sitemap ($SM_STATIC static file(s), $SM_ROUTES route file(s)) but the live site serves none"
+              else emit WARN TS-01 "live /sitemap.xml $SM_WHAT and robots.txt names no sitemap - Google says a site of about 500 pages or fewer that is fully linked may not need one"; fi;;
+    esac
+  done <<<"$SM_CANDS"
+  if [ -z "$SM_CANDS" ] && [ "$SM_OFF" -gt 0 ]; then
+    emit WARN TS-01 "robots.txt names $SM_OFF sitemap(s) on another host or not as an absolute http(s) URL, not fetched; Google accepts a sitemap on another host, so check them by hand"
+  fi
+  if [ "$SM_OK_N" -gt 0 ]; then
     LOCS=$(printf '%s' "$SM" | sitemap_locs)
     NLOC=$(printf '%s\n' "$LOCS" | grep -c . || true)
-    if ! grep -qE '<([A-Za-z0-9]+:)?(sitemapindex|urlset)' <<<"$SM"; then
-      emit FAIL TS-01 "live /sitemap.xml holds neither <urlset> nor <sitemapindex>"
-    elif [ "$NLOC" -eq 0 ]; then
-      emit FAIL TS-01 "live /sitemap.xml lists no <loc> entries"
-    elif grep -qE '<([A-Za-z0-9]+:)?sitemapindex' <<<"$SM"; then
-      emit PASS TS-01 "live sitemap index with $NLOC children"
+    SM_TAIL=""
+    [ "$SM_OK_N" -le 1 ] || SM_TAIL="; $((SM_OK_N - 1)) more named sitemap(s) read"
+    [ "$SM_OFF" -eq 0 ] || SM_TAIL="$SM_TAIL; $SM_OFF named on another host, not fetched"
+    if grep -qE '<([A-Za-z0-9]+:)?sitemapindex' <<<"$SM"; then
+      emit PASS TS-01 "live sitemap index with $NLOC children: $SM_FIRST$SM_TAIL"
       BAD=0; CHECKED=0
       for u in $LOCS; do
         [ "$CHECKED" -ge "$MAX_CHILDREN" ] && break
@@ -430,7 +479,7 @@ else
       for u in $SAMPLE; do c=$(probe_head "$u"); [ "$c" = 200 ] || SBAD=$((SBAD+1)); done
       [ -n "$SAMPLE" ] && { [ "$SBAD" -eq 0 ] && emit PASS TS-05 "3-URL sample from $(basename "$FIRST") resolves" || emit WARN TS-05 "$SBAD of sampled URLs non-200"; }
     else
-      emit PASS TS-01 "live urlset sitemap with $NLOC URLs (no index)"
+      emit PASS TS-01 "live urlset sitemap with $NLOC URLs: $SM_FIRST$SM_TAIL"
     fi
   fi
   # GE-01/GE-03 llms.txt live

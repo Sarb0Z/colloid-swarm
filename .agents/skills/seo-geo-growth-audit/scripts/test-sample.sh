@@ -494,11 +494,11 @@ for st in FAIL WARN SKIP; do lacks "$rest" "[$st]" "the good fixture"; done
 ok "the good fixture's look-alikes raise nothing; URLs go out literally, 4 at a time, decoded"
 
 serve sample-hosts; out="$(audit_live)"; s="$(section "$out")"
-has "$s" "[WARN] SAMPLE - /sitemap.xml gave no usable URLs - sampling from the Sitemap: lines of robots.txt" "robots.txt sitemap fallback"
-has "$s" "[WARN] SAMPLE - 1 sitemap file(s) on another host or scheme - not fetched" "an off-host robots.txt sitemap"
+has "$out" "[PASS] TS-01 - live urlset sitemap with 3 URLs: $base/sm/pages.xml; 1 named on another host, not fetched" "the sitemap robots.txt names is found where /sitemap.xml is missing"
+lacks "$out" "[FAIL] TS-01" "a sitemap named in robots.txt outside /sitemap.xml"
 has "$s" "[PASS] SAMPLE - sampled 3 page(s) across 3 URL families" "pages from the robots.txt sitemap"
 lacks "$(cat "$scratch/requests")" " localhost:" "nothing is requested from the canonical's other host"
-ok "a missing /sitemap.xml falls back to robots.txt; links and sitemaps stay on the audited host"
+ok "a sitemap named in robots.txt is read and sampled when /sitemap.xml is missing; links and sitemaps stay on the audited host"
 
 serve sample-nositemap; out="$(audit_live)"; s="$(section "$out")"
 has "$s" "[WARN] SAMPLE - no usable sitemap URLs - sampling the homepage's 4 internal link(s) instead, up to --sample (no sitemap lists them, so TS-22 does not apply)" "the homepage's links replace a missing sitemap"

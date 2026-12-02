@@ -1,10 +1,11 @@
 # shellcheck shell=bash
 # sample.sh — sampled-page checks, sourced by quick-audit.sh after its LIVE section.
 # Shares quick-audit.sh's emit, fetch_page, row_field, sitemap_locs, the DOC_* helpers, and its
-# BASE_URL, SAMPLE_N, MAX_LINKS, MAX_BODY, WORK, PAGES, STOP, HERE, ROBOTS, SM, LOCS, PLATFORM.
+# BASE_URL, SAMPLE_N, MAX_LINKS, MAX_BODY, WORK, PAGES, STOP, HERE, ROBOTS, SM_OK_URLS (the on-site sitemaps
+# LIVE read, in order), PLATFORM.
 # Bounds: SAMPLE_N pages, MAX_LINKS link probes, 3 favicon files, 4 requests at a time, MAX_BODY per
-# body, http(s) on the audited host and its www/apex pair only, no redirect followed. With no usable
-# sitemap URL, the homepage's internal links are the sample. A blocked, timed-out, truncated,
+# body, http(s) on the audited host and its www/apex pair only, no redirect followed. With no readable
+# sitemap, the homepage's internal links are the sample. A blocked, timed-out, truncated,
 # or crashed step is a SKIP or WARN with its reason, never a FAIL. Page analysis is analyze-pages.py,
 # which has no network.
 PYTHON="${PYTHON:-python3}"
@@ -84,12 +85,6 @@ sample_sitemaps() {
     on_site "$SD/sm-off" <"$SD/sm-next" >"$SD/sm-kept"; mv "$SD/sm-kept" "$SD/sm-next"; off=$((off + $(cat "$SD/sm-off")))
   done
   [ "$off" -eq 0 ] || emit WARN SAMPLE "$off sitemap file(s) on another host or scheme - not fetched, their URLs are not sampled"
-}
-
-# robots_sitemaps -> the on-site Sitemap: URLs of the live robots.txt other than /sitemap.xml itself
-robots_sitemaps() {
-  printf '%s\n' "${ROBOTS:-}" | tr -d '\r' | awk -v skip="$BASE_URL/sitemap.xml" '
-    tolower($0) ~ /^[ \t]*sitemap[ \t]*:/ { v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+$/, "", v); if (v != "" && v != skip) print v }'
 }
 
 # sample_pool LISTED < URLS -> SD/pool: "ID<tab>URL<tab>MODE<tab>LISTED", SAMPLE_N entries counting the
@@ -268,15 +263,7 @@ sample_section() {
   final=$(row_field "$PAGES/0.row" 5)
   [ -z "$(printf '%s\n' "$final" | on_site "$SD/home-off")" ] || HOME_URL=$final
   : >"$SD/locs"
-  if [ -n "${SM:-}" ] && [ -n "${LOCS:-}" ]; then
-    if grep -qE '<([A-Za-z0-9]+:)?sitemapindex' <<<"$SM"; then
-      printf '%s\n' "$LOCS" | head -n "$SITEMAP_CAP" >"$SD/sm-in"; sample_sitemaps <"$SD/sm-in"
-    else printf '%s\n' "$LOCS" >"$SD/locs"; fi
-  fi
-  if [ -z "$(on_site "$SD/x" <"$SD/locs")" ] && [ -n "$(robots_sitemaps)" ]; then
-    emit WARN SAMPLE "/sitemap.xml gave no usable URLs - sampling from the Sitemap: lines of robots.txt"
-    robots_sitemaps | head -n "$SITEMAP_CAP" >"$SD/sm-in"; sample_sitemaps <"$SD/sm-in"
-  fi
+  if [ -n "${SM_OK_URLS:-}" ]; then printf '%s\n' "$SM_OK_URLS" | head -n "$SITEMAP_CAP" >"$SD/sm-in"; sample_sitemaps <"$SD/sm-in"; fi
   if [ -z "$(on_site "$SD/locs-off" <"$SD/locs")" ]; then
     # The pool below holds the homepage's links, so the sitemap's off-host count is reported here.
     [ "$(cat "$SD/locs-off")" -eq 0 ] || emit WARN TS-22 "$(cat "$SD/locs-off") sitemap URL(s) on other hosts or non-http(s) schemes - a sitemap lists only URLs on its own host"

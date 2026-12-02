@@ -69,6 +69,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             routes = {"/robots.txt": (TEXT, POLICY)}
         elif MODE == "policy-edge":
             routes = {"/robots.txt": (TEXT, POLICY_EDGE)}
+        elif MODE == "sitemap-elsewhere":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/maps/site.xml\n"),
+                      "/maps/site.xml": ("application/xml", URLSET % (b"<url><loc>%s/</loc></url>" % base.encode()))}
+        elif MODE == "sitemap-named-404":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/gone.xml\n")}
+        elif MODE == "sitemap-offhost":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: http://localhost:9/off.xml\n")}
+        elif MODE == "sitemap-403":
+            routes = {"/sitemap.xml": (TEXT, b"no\n", 403)}
         elif MODE in ROBOTS_MODES:
             routes = {"/robots.txt": ROBOTS_MODES[MODE]}
         elif MODE == "og-protocol-relative":
@@ -167,7 +176,8 @@ lacks() { [[ "$1" != *"$2"* ]] || fail "$3: unexpected '$2' in:"$'\n'"$1"; }
 serve spa; out="$(audit_live)"
 has "$out" "[WARN] TS-21 - live /robots.txt answers with an HTML page" "catch-all robots.txt with no source shipped"
 lacks "$out" "[FAIL] TS-21" "a catch-all robots.txt of a repository that ships none is no failure"
-has "$out" "[FAIL] TS-01 - live /sitemap.xml answers with an HTML page" "catch-all sitemap"
+has "$out" "[WARN] TS-01 - live /sitemap.xml answers with an HTML page" "catch-all sitemap of a repository that ships none"
+lacks "$out" "[FAIL] TS-01" "a catch-all sitemap of a repository that ships none is no failure"
 has "$out" "[WARN] GE-01 - live /llms.txt answers with an HTML page" "catch-all llms.txt"
 has "$out" "[FAIL] TS-17 - og:image http://127.0.0.1:$(cat "$scratch/port")/public/preview.png -> 200 text/html" "og:image answered by the catch-all"
 has "$out" "[SKIP] GE-03" "catch-all llms-full.txt"
@@ -184,7 +194,7 @@ has "$out" "[PASS] TS-27" "real 404"
 ok "real files pass and a missing page answers 404"
 
 serve empty; out="$(audit_live)"
-has "$out" "[FAIL] TS-01 - live /sitemap.xml lists no <loc> entries" "empty sitemap"
+has "$out" "[WARN] TS-01 - live /sitemap.xml lists no <loc> entries" "empty sitemap of a repository that ships none"
 has "$out" "[WARN] TS-21 - live /robots.txt -> 200 with an empty body" "empty robots.txt"
 has "$out" "[WARN] GE-01 - live /llms.txt -> 404" "missing llms.txt"
 has "$out" "[WARN] TS-13 - homepage probe ended at" "homepage probe that reached a 404"
@@ -239,6 +249,25 @@ serve robots-503; out="$(audit_live)"
 has "$out" "[WARN] TS-21 - live /robots.txt blocked to the audit client (503), not read" "503 robots.txt is a bot wall"
 lacks "$out" "[FAIL] TS-21" "503 robots.txt is a bot wall"
 ok "robots.txt reads by status: 4xx is a warning unless the repository ships one, 401/403/429 and a walled 5xx are not read, a plain 5xx fails"
+
+serve sitemap-elsewhere; out="$(audit_live)"
+has "$out" "[PASS] TS-01 - live urlset sitemap with 1 URLs: http://127.0.0.1:$(cat "$scratch/port")/maps/site.xml" "a sitemap named in robots.txt outside /sitemap.xml"
+lacks "$out" "[FAIL] TS-01" "a sitemap named in robots.txt outside /sitemap.xml"
+serve sitemap-named-404; out="$(audit_live)"
+has "$out" "[FAIL] TS-01 - robots.txt names http://127.0.0.1:$(cat "$scratch/port")/gone.xml but it answers 404" "a named sitemap that answers 404"
+serve sitemap-offhost; out="$(audit_live)"
+has "$out" "[WARN] TS-01 - robots.txt names 1 sitemap(s) on another host" "a sitemap on another host"
+lacks "$out" "[PASS] TS-01" "a sitemap on another host is no pass"
+lacks "$out" "[FAIL] TS-01" "a sitemap on another host is never fetched, so it cannot fail"
+serve none; out="$(audit_norepo)"
+has "$out" "[WARN] TS-01 - live /sitemap.xml answers 404 and robots.txt names no sitemap" "no sitemap anywhere"
+lacks "$out" "[FAIL] TS-01" "no sitemap anywhere"
+out="$("$BASH" "$audit" "$(fixture shipssitemap public/sitemap.xml)" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
+has "$out" "[FAIL] TS-01 - live /sitemap.xml answers 404 - the repository ships a sitemap" "no live sitemap while the repository ships one"
+serve sitemap-403; out="$(audit_live)"
+has "$out" "[WARN] TS-01 - http://127.0.0.1:$(cat "$scratch/port")/sitemap.xml answered 403 to the audit client, not read" "a sitemap that answers 403"
+lacks "$out" "[FAIL] TS-01" "a sitemap that answers 403"
+ok "a sitemap is found where robots.txt names it; a broken named one fails, an off-host one is never fetched, and a missing one fails only when the repository ships one"
 
 serve policy-edge; out="$(audit_live)"
 has "$out" "[WARN] GE-04 - AI crawler policy: GPTBot=explicit-block" "BOM, mixed case, and a Sitemap line inside a stacked group"
@@ -305,7 +334,7 @@ ok "framework routes pass"
 
 out="$("$BASH" "$audit" "$(fixture decoys public/favicon.ico public/sitemap.xsl public/sitemap.html app/robots.test.ts app/sitemap.test.ts)")"
 has "$out" "[WARN] TS-21 - no robots.txt file or robots route found" "robots decoys"
-has "$out" "[FAIL] TS-01 - no sitemap files or routes found" "sitemap decoys"
+has "$out" "[WARN] TS-01 - no sitemap files or routes found" "sitemap decoys"
 ok "a sitemap stylesheet, an HTML sitemap page, and test files are not robots or sitemap sources"
 
 ln -s "$scratch/shipped" "$scratch/linked"
