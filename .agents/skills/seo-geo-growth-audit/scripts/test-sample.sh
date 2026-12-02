@@ -84,6 +84,10 @@ def bad(base):
         "/placeholder": page("{{ page.title }}", body='<a href="https://example.com/start">start</a>'),
         "/dup-title": page("Fixture home"),
         "/canon-home": page("Canonical home", canonical="/"),
+        "/app-shell": b'<!doctype html><html><head><title>App shell</title></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>',
+        "/app-shell-noindex": b'<!doctype html><html><head><title>Shell noindex</title><meta name="robots" content="noindex"></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>',
+        "/no-h1-prose": ("<!doctype html><html><head><title>Prose without a heading</title></head><body><p>%s</p><script src=\"/bundle.js\"></script></body></html>"
+                         % " ".join(["word"] * 40)).encode(),
         "/cafe-utf8": page("Café menu"),
         "/links": page("Links", body='<a href="/missing-link">a</a><a href="/old-link">b</a><a href="/private/secret">c</a>'
                        '<a rel="nofollow" href="/nofollow-target">d</a><a href="/moved-new#top">e</a><a href="/busy">f</a>' + MALFORMED),
@@ -314,7 +318,7 @@ lacks "$s" "private/secret" "a robots-disallowed link is not probed"
 has "$out" "PLATFORM=Webflow (x-wf-region: us-east-1; behind Cloudflare)" "a builder fingerprint behind a proxy"
 has "$s" "[FAIL] TS-22 - 1 sitemapped URL(s) answer 404/410/5xx: $base/missing (404)" "a 404 loc"
 has "$s" "[FAIL] TS-22 - 1 sitemapped URL(s) redirect - list the final URL: $base/moved -> $base/moved-new" "a redirected loc"
-has "$s" "[FAIL] TS-22 - 3 sitemapped page(s) carry noindex: $base/noindex-meta, $base/noindex-header, $base/script-noindex (set by script)" "noindex by meta, header, and script"
+has "$s" "[FAIL] TS-22 - 4 sitemapped page(s) carry noindex: $base/noindex-meta, $base/noindex-header, $base/script-noindex (set by script), $base/app-shell-noindex" "noindex by meta, header, and script"
 has "$s" "[FAIL] TS-22 - 1 sitemapped URL(s) disallowed for Googlebot by robots.txt: $base/private/page" "a robots-disallowed loc"
 has "$s" "[WARN] TS-22 - 1 utility page(s) in the sitemap: $base/thank-you" "a utility page from the gzip child"
 has "$s" "[WARN] TS-22 - 1 sitemap URL(s) on other hosts or non-http(s) schemes" "a file:// loc is dropped"
@@ -344,6 +348,9 @@ has "$s" "[WARN] PF-21 - 2 third-party host(s) render-blocking in the head: ajax
 has "$s" "[PASS] AA-29 - third-party script hosts (2): ajax.googleapis.com, widgets.vendor.test" "script host inventory"
 has "$s" "[WARN] TS-32 - 1 page(s) reuse the homepage title: $base/dup-title" "a page reusing the homepage title"
 has "$s" "[WARN] TS-32 - 1 page(s) canonicalize to the homepage: $base/canon-home" "a page canonicalized to the homepage"
+has "$s" "[FAIL] TS-32 - 1 page(s) send almost no text in the server HTML and load a script - likely drawn by JavaScript, which crawlers that do not render never see: $base/app-shell (0 words, no H1)" "an empty client-rendered shell"
+lacks "$s" "$base/app-shell-noindex (" "a noindex shell is not meant to rank"
+lacks "$s" "$base/no-h1-prose (" "a page with real copy but no H1 is not a shell"
 has "$s" '[WARN] TS-13 - 2 title(s) shared by 2+ sampled pages: "fixture home" (2 pages' "a shared title"
 has "$s" "\"café menu\" (2 pages: $base/cafe-utf8, $base/cafe-latin1)" "a Latin-1 page decodes by its meta charset"
 has "$s" "[SKIP] TS-40 - 1 link(s) not checked: 1 blocked to the audit client" "a 503 link is blocked, not broken"

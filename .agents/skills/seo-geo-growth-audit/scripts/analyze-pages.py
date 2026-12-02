@@ -80,6 +80,9 @@ FONT_HOSTS = re.compile(
 FRAMEWORK_PAYLOADS = ("self.__next_f", "__NEXT_DATA__", "__NUXT__", "window.__remixContext", "__sveltekit")
 STORE_LINK = re.compile(r"https?://(apps|itunes)\.apple\.com/|https?://play\.google\.com/store/apps")
 CLASSIC_TYPES = {"", "text/javascript", "application/javascript", "application/ecmascript", "text/ecmascript"}
+# Below this many words, with no H1 and an executable script, the server HTML is an app shell that
+# JavaScript fills in: an empty page to any crawler that does not render.
+SHELL_MAX_WORDS = 30
 YEAR = r"((?:19|20)\d\d)"
 # A year reads as a freshness stamp only beside these cues; "(2019)", "in 2023", "since 2010" do not.
 FRESHNESS = [re.compile(p, re.I) for p in (
@@ -114,6 +117,7 @@ class Page(HTMLParser):
         self.anchors = []        # (href, rel, inside header/nav/footer)
         self.attr_values = []    # href/src/content values outside code, pre, template
         self.text = []
+        self.h1s = 0
         self.in_head = True
         self.depth = dict.fromkeys(("code", "pre", "template", "svg", "title", "noscript", "header", "nav", "footer"), 0)
         self.current = None      # the open <script> or <style>
@@ -131,6 +135,8 @@ class Page(HTMLParser):
             self.depth[tag] += 1
         if tag == "title" and self.title is None and not self.depth["svg"]:
             self.title_parts = []
+        if tag == "h1" and not self.excluded():
+            self.h1s += 1
         if not self.excluded():
             for k in ("href", "src", "content"):
                 if a.get(k):
@@ -530,6 +536,23 @@ class Audit:
             if len(urls) > 1:
                 self.f.add("WARN", "TS-13", "title(s) shared by 2+ sampled pages", '"%s" (%d pages: %s)' % (title[:60], len(urls), ", ".join(urls[:3])))
 
+    def check_server_content(self):
+        """TS-32 app shells: indexable pages whose server HTML is nearly empty until JavaScript runs."""
+        seen = set()
+        for row, page, _ in self.pages:
+            key = url_key(row["url"])
+            if key in seen:
+                continue
+            seen.add(key)
+            if meta_noindex(page.meta("robots", "googlebot")) or x_robots_noindex(last_headers(row["headers"])):
+                continue
+            self.f.ran_check("TS-32")
+            words = len(" ".join(page.text).split())
+            executable = any(s["attrs"].get("type", "").strip().lower() in CLASSIC_TYPES | {"module"} for s in page.scripts)
+            if words < SHELL_MAX_WORDS and not page.h1s and executable:
+                self.f.add("FAIL", "TS-32", "page(s) send almost no text in the server HTML and load a script - likely drawn by JavaScript, which crawlers that do not render never see",
+                           "%s (%d words, no H1)" % (row["url"], words))
+
     def check_structured(self):
         """SD-07 URL hygiene, SD-12 empty values and self-serving ratings, SD-13 publication dates."""
         for row, page, docs in self.pages:
@@ -784,6 +807,7 @@ class Audit:
         self.load()
         self.check_index()
         self.check_titles()
+        self.check_server_content()
         self.check_structured()
         self.check_scripts()
         self.check_copy()
@@ -792,7 +816,7 @@ class Audit:
         hosts = sorted(self.script_hosts)
         passes = {
             "TS-22": "sampled sitemap URLs answer 200 directly, indexable and crawlable",
-            "TS-32": "sampled pages carry their own titles and canonicals",
+            "TS-32": "sampled pages carry their own titles, canonicals, and content in the server HTML",
             "TS-13": "no title shared across sampled pages",
             "SD-10": "every JSON-LD block on the sampled pages parses",
             "SD-07": "JSON-LD entity, breadcrumb, and image URLs match the canonical host",
