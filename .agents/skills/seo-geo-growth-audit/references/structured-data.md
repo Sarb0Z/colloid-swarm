@@ -23,7 +23,7 @@ Machine-readable entity and content markup. In Google it earns a rich result onl
 | SD-08 | `@context: "https://schema.org"` present; related schemas on one page combined in a single `@graph` array rather than scattered script tags | View source |
 | SD-09 | Injection is a server-rendered plain `<script type="application/ld+json">`; framework-specific loader props (Next.js `strategy=`) are invalid on native script tags and JSON-LD must never be deferred — crawlers read the initial HTML | `grep -rn '<script' --include='*.jsx' \| grep 'strategy='` (real failure mode: five templates shipping the invalid attribute) |
 | SD-10 | Markup validates and eligible types actually earn enhancements in Search Console | Google's Rich Results Test for types Google supports; validator.schema.org for everything else (the Rich Results Test no longer checks retired types); Search Console enhancement reports |
-| SD-11 | No type is recommended for a Google rich result Google no longer shows: confirm it in the current Search gallery first. Retired: HowTo (2023), sitelinks search box (2024), Course Info, Claim Review, Estimated Salary, Learning Video, Special Announcement, Vehicle Listing (2025), FAQ (May 2026). Dataset markup feeds Dataset Search only | developers.google.com/search/docs/appearance/structured-data/search-gallery and the Search Central changelog |
+| SD-11 | No type is recommended for a Google rich result Google no longer shows: confirm it in the current Search gallery first. Retired: HowTo (2023), sitelinks search box (2024), Course Info, Claim Review, Estimated Salary, Learning Video, Special Announcement, Vehicle Listing (announced 2025-06-12; removed from Search Console reporting 2025-09-09), practice problem (documentation removed 2026-01-06), FAQ ("will no longer appear in Google Search starting May 7, 2026"). Online-only events lost eligibility in June 2025: events "must be bookable by the general public and held at a physical location". Book actions stay (Google withdrew that notice in November 2025). Dataset markup feeds Dataset Search only | developers.google.com/search/docs/appearance/structured-data/search-gallery and the Search Central changelog, developers.google.com/search/updates |
 | SD-12 | No empty or placeholder values: no empty strings in `sameAs`, `name`, `url`, or `image`, no unfilled template fields (a CMS field left blank renders `""` into every page of the collection). Star ratings on `Organization` or `LocalBusiness` (and their subtypes) are ineligible when the entity controls the reviews about itself, including reviews shown through an embedded third-party widget; a site that reviews other businesses stays eligible | Parse every JSON-LD block on a sample of each template and list empty values; developers.google.com/search/docs/appearance/structured-data/review-snippet for the self-serving rule |
 | SD-13 | Publication dates (`datePublished`, `dateModified`, `uploadDate`) are ISO 8601 with a time zone (Google recommends one and otherwise assumes Googlebot's), `dateModified` is never earlier than `datePublished`, neither is in the future, and both match the dates shown on the page. Forward-looking dates (`startDate`, `priceValidUntil`, `validThrough`) are out of scope | Compare the two fields on a sample of articles; a modified date earlier than the published one usually means the CMS's publish and update fields are mapped the wrong way round |
 
@@ -36,7 +36,9 @@ Apply where the site has the corresponding content. Absence of a type is only a 
 | `Organization` | Site-wide, single builder (logo, `sameAs` social/authority links, contact) |
 | `WebSite` | Homepage; supplies the site name (`SearchAction` no longer earns a sitelinks search box) |
 | `WebPage` | Every page |
-| `Product` | Product/pricing pages (real `aggregateRating`, `offers`); e-commerce merchant listings add shipping and return policy per Google's merchant listing documentation |
+| `Product` | Product/pricing pages (real `aggregateRating`, `offers`); pages that sell the product follow the merchant listing rules in `ecommerce.md` (EC-*) |
+| `LocalBusiness` (most specific subtype) | One per physical location, on that location's page; required and recommended properties in `local.md` (LO-*) |
+| `Event` | Events open to the public at a physical location; online-only events earn no Google event result |
 | `Service` | Service pages (`areaServed` for local relevance, `OfferCatalog`) |
 | `HowTo` | Optional on step-by-step guides for non-Google parsers; earns no Google rich result |
 | `FAQPage` | Optional on FAQ sections (`Question`/`acceptedAnswer` pairs, plain text) for non-Google parsers; earns no Google rich result |
@@ -65,13 +67,21 @@ export default function Page() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+        // JSON.stringify does not escape "<": a "</script>" inside any field would
+        // close the tag. Next.js's JSON-LD guide replaces it with its Unicode escape.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, '\\u003c') }}
       />
       {/* page content */}
     </>
   );
 }
 ```
+
+Stripping tags in the builder (SD-06) and escaping `<` at injection guard
+different things: the first keeps markup out of text fields, the second keeps
+any value, a CMS field or a URL parameter included, from ending the script
+element. Never put visitor input (a search term, a query parameter) into
+JSON-LD at all.
 
 ## Anti-patterns
 
@@ -82,3 +92,14 @@ export default function Page() {
 | Duplicated entity builders per page | Facts drift apart; contradictory signals to crawlers and AI engines | One builder module per site-wide entity (SD-02) |
 | Adding FAQPage or HowTo to win a Google rich result | Google no longer shows either | Spend the effort on a supported type (SD-11) |
 | Deferring or lazy-loading JSON-LD | Crawlers and AI bots read initial HTML; deferred markup may never be seen | Server-render it |
+
+## Sources
+
+Read 2026-12-03 unless noted. A statement older than six months is re-opened
+before it decides a P0 or P1 finding (this skill's working rule).
+
+- Retired and narrowed features: https://developers.google.com/search/updates (the changelog) and https://developers.google.com/search/blog/2025/06/simplifying-search-results
+- Search gallery: https://developers.google.com/search/docs/appearance/structured-data/search-gallery
+- Review snippets and self-serving reviews (updated 2026-09-08): https://developers.google.com/search/docs/appearance/structured-data/review-snippet
+- Organization and `sameAs` (updated 2026-09-08, read 2026-12-02): https://developers.google.com/search/docs/appearance/structured-data/organization
+- Escaping JSON-LD (updated 2026-03-02, read 2026-12-02): https://nextjs.org/docs/app/guides/json-ld

@@ -48,26 +48,36 @@ General content quality that helps every engine extract an answer. Google states
 | ID | Check | Verify by |
 |----|-------|-----------|
 | GE-15 | Google AI features are in the intended state: the page-level controls (`nosnippet`, `data-nosnippet`, `max-snippet`, `noindex`) and the Search Console setting that includes a site in Search generative AI features (AI Overviews and AI Mode) match a recorded decision. Google describes `Google-Extended`'s scope two ways (its crawler page: Gemini training and grounding "aside from Search"; its Search Console help: it also limits training of the models behind Search's generative AI features), so report the scope as Google's statement, not a verified fact. On either account it does not remove a site from AI Overviews or AI Mode; the Search Console setting, `nosnippet`, or `noindex` is the control to check | Live HTML and headers; ask for the Search Console setting |
-| GE-16 | AI visibility is measured, not assumed: Search Console's generative AI performance report (impressions only, and the same impressions also appear in the main report — never sum them) and Bing Webmaster Tools' AI Performance report (Copilot and Bing citations). Bing is an upstream index for some AI answers, so it is verified and fed: IndexNow submissions on content changes | Ask for both reports; grep for an IndexNow key file and submit call |
+| GE-16 | AI visibility is measured, not assumed: Search Console's generative AI performance report (clicks and impressions from AI Overviews and AI Mode by page, country, date and device; no queries and no position; the same data also sits in the main report, so never sum them) and Bing Webmaster Tools' AI Performance report (citation counts in Copilot and Bing summaries, which Bing calls "a sample of overall citation activity", with no clicks). Bing is an upstream index for some AI answers, so it is verified and fed: IndexNow submissions on content changes. A paid tracker's "AI visibility" figure is that vendor's sample of prompts, labelled as such (`tools.md`) | Ask for both reports; grep for an IndexNow key file and submit call |
+| GE-17 | Bing's and Copilot's use of the content is in the intended state, on the directives Bing reads today. Until 2027-03-01 Bing reads `noarchive` (kept out of Copilot answers and training) and `nocache` (only URL, title and snippet used). From 2027-02-01 it reads its new preferences: training in robots.txt as `User-Agent: __usage_ai-training` with `Disallow: /`, or per page `<meta name="Bingbot" content="ai-training:disallow">`; grounding per page only, `ai-grounding:disallow` ("There is no site-wide robots.txt grounding preference"). Bing: "These settings govern use of content, not crawl access", and both default to allow. Google says it will read the same robots.txt training token as a `Google-Extended` disallow during 2027 | Live HTML and headers for the meta and `X-Robots-Tag` forms; robots.txt for the training group; a site relying on `noarchive` or `nocache` for this needs the new form in place before 2027-03-01 |
 
 ## Crawler classes
 
 Tokens as documented by each vendor (verify the vendor page before relying on a token; they change). Whether a bot obeys robots.txt is not settled by what its vendor says: the vendor has an interest in the answer, vendors contradict each other (one says its user-triggered fetcher may bypass robots.txt, another that robots.txt controls all of its bots), and no statement is independently verified. Treat robots.txt as the site's stated policy for every class, never as proof that a bot stays out, and judge compliance only from the site's own server or CDN logs (GE-05).
 
-| Vendor | Training | Search index | User-triggered |
-|--------|----------|--------------|----------------|
-| OpenAI | GPTBot | OAI-SearchBot | ChatGPT-User |
-| Anthropic | ClaudeBot | Claude-SearchBot | Claude-User |
-| Perplexity | — | PerplexityBot | Perplexity-User |
-| Google | Google-Extended (robots token only; no crawler of its own) | Googlebot (also feeds AI Overviews and AI Mode) | Google-Agent and other user-triggered fetchers |
-| Apple | Applebot-Extended (robots token only) | Applebot | — |
-| Meta | Meta-ExternalAgent | Meta-WebIndexer | Meta-ExternalFetcher |
-| Amazon | Amazonbot | Amzn-SearchBot | Amzn-User |
-| Mistral | MistralAI-Training | MistralAI-Index | MistralAI-User |
-| DuckDuckGo | — | DuckDuckBot, DuckAssistBot (AI answers, no training) | — |
-| Common Crawl | CCBot (dataset used for training by many labs) | — | — |
+| Vendor | Training | Search index | User-triggered | Published address list |
+|--------|----------|--------------|----------------|------------------------|
+| OpenAI | GPTBot | OAI-SearchBot | ChatGPT-User ("robots.txt rules may not apply"); OAI-AdsBot checks pages submitted as ads, with no robots statement | `openai.com/gptbot.json`, `searchbot.json`, `chatgpt-user.json`, `adsbot.json` |
+| Anthropic | ClaudeBot | Claude-SearchBot | Claude-User; Claude-Agent marks a hosted browser driven by an agent, with no robots statement | `claude.com/crawling/bots.json` (one list for its crawlers) |
+| Perplexity | — | PerplexityBot | Perplexity-User ("generally ignores robots.txt rules") | `perplexity.ai/perplexitybot.json`, `perplexity-user.json` |
+| Google | Google-Extended (robots token only; no crawler of its own) | Googlebot (also feeds AI Overviews and AI Mode) | Google-Agent, Google-GeminiNotebook, GoogleMessages and other user-triggered fetchers ("generally ignore robots.txt rules") | `developers.google.com/static/crawling/ipranges/common-crawlers.json`, `special-crawlers.json`, `user-triggered-fetchers.json`, `user-triggered-fetchers-google.json`, `user-triggered-agents.json` |
+| Apple | Applebot-Extended (robots token only) | Applebot (follows Googlebot's rules when no group names it) | — | — |
+| Meta | Meta-ExternalAgent | Meta-WebIndexer | Meta-ExternalFetcher ("may bypass robots.txt rules") | — |
+| Amazon | Amazonbot | Amzn-SearchBot | Amzn-User ("may not follow all robots.txt directives") | `developer.amazon.com/amazonbot/ip-addresses/` |
+| Mistral | MistralAI-Training | MistralAI-Index | MistralAI-User | `mistral.ai/mistralai-index-ips.json`, `mistralai-user-ips.json` |
+| DuckDuckGo | — | DuckDuckBot, DuckAssistBot (AI answers, no training) | — | `duckduckgo.com/duckassistbot.json` |
+| Yandex | — | YandexAdditional, YandexAdditionalBot (AI answers) | — | — |
+| Common Crawl | CCBot (dataset used for training by many labs) | — | — | — |
+
+The quoted words are each vendor's own. The address lists are what GE-05's log
+check matches requests against.
 
 `anthropic-ai` is not on Anthropic's crawler page, so a robots group naming only that token governs none of Anthropic's documented crawlers.
+
+A CDN can change the file the repository ships: Cloudflare's managed robots.txt
+"will prepend our managed robots.txt before your existing robots.txt", with its
+own `Content-Signal` line and Disallow groups for AI crawlers, so read the live
+file (GE-05).
 
 ## Template: llms.txt
 
@@ -103,3 +113,30 @@ The spec's structure, with placeholders in brackets. Keep facts synchronized wit
 | Treating llms.txt as a Google ranking lever | Google Search ignores it | Ship it, if at all, for non-Google consumers, as a P3 |
 | llms.txt contradicting the site's schema | Models detect conflicts and trust neither source | Single fact source feeding both (GE-09) |
 | Marketing fluff in llms.txt | Models extract facts; superlatives without numbers get dropped | Verifiable, specific claims only |
+
+## Sources
+
+Read 2026-12-02 by researchers quoting raw page text, unless noted. Each
+vendor's description of its own crawlers is that vendor's claim. A statement
+older than six months is re-opened before it decides a P0 or P1 finding (this
+skill's working rule).
+
+- Google's crawlers and fetchers (user-triggered page updated 2026-11-23): https://developers.google.com/crawling/docs/crawlers-fetchers/overview-google-crawlers
+- Google-Extended: https://developers.google.com/crawling/docs/google-extended
+- Google's AI features, eligibility, llms.txt (updated 2026-12-02): https://developers.google.com/search/docs/fundamentals/ai-optimization-guide
+- `nosnippet`, `max-snippet` and AI Overviews: https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
+- Search Console's generative AI control and report: https://support.google.com/webmasters/answer/16908024 and https://support.google.com/webmasters/answer/16984139
+- Google's shared training control, 2026-10-30: https://developers.google.com/search/blog/2026/10/ai-training-control
+- OpenAI: https://developers.openai.com/api/docs/bots
+- Anthropic: https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler and https://support.claude.com/en/articles/18234133-how-do-anthropic-hosted-browsers-identify-themselves-when-they-browse-the-web-on-a-user-s-behalf
+- Perplexity: https://docs.perplexity.ai/docs/resources/perplexity-crawlers
+- Meta: https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers
+- Apple (2026-09-04): https://support.apple.com/en-us/119829
+- Amazon (2026-10-26): https://developer.amazon.com/docs/amazonbot/amazonbot
+- Mistral: https://docs.mistral.ai/robots
+- DuckDuckGo: https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot
+- Yandex: https://yandex.com/support/webmaster/en/yandex-ai
+- Common Crawl: https://commoncrawl.org/ccbot
+- Bing, 2023-09-22 and 2026-10-30: https://blogs.bing.com/webmaster/2023/9/Announcing-new-options-for-webmasters-to-control-usage-of-their-content-in-Bing-Chat/ and https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/
+- Bing's AI Performance report, 2026-02-10: https://blogs.bing.com/webmaster/2026/2/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview/
+- Cloudflare's managed robots.txt: https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/

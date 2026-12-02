@@ -40,7 +40,7 @@ Performance is a ranking signal and a conversion multiplier. Audit the build con
 
 | ID | Check | Verify by |
 |----|-------|-----------|
-| PF-10 | Font strategy: self-hosted or framework fonts with `display: swap` (or `optional` for non-critical faces), preload only the critical family; no stylesheet `@import` of a font host, which blocks rendering on that host, and no synchronous font-loader script in the head (a `webfont.js`-style loader without `async` or `defer` blocks parsing on a third-party host) | Font config module; grep CSS for `@import url(`; list head scripts without `async`/`defer` (real failure mode: a self-hosting font package installed while the stylesheet still imports the font host) |
+| PF-10 | Font strategy: self-hosted or framework fonts, with the `font-display` cost chosen on purpose. web.dev: `auto`, `block`, `swap` and `fallback` "all have the potential to cause layout shifts when the font is swapped", which counts toward CLS; `optional` delays text at most 100 ms and never swaps, at the price that a late font is not used. So `swap` needs a size-matched fallback (`size-adjust`, or the framework's adjusted fallback font) to be free of shift, and `optional` suits body text. Preload only the critical family; no stylesheet `@import` of a font host, which blocks rendering on that host, and no synchronous font-loader script in the head (a `webfont.js`-style loader without `async` or `defer` blocks parsing on a third-party host) | Font config module; grep CSS for `@import url(`; list head scripts without `async`/`defer` (real failure mode: a self-hosting font package installed while the stylesheet still imports the font host) |
 | PF-11 | Below-the-fold code split via dynamic imports on the heaviest pages — check the homepage first; it is often the one page nobody split | Grep `dynamic(`/lazy imports per page |
 | PF-12 | Streaming SSR: Suspense boundaries with skeleton fallbacks around slow data sections | Grep `Suspense` on data-heavy templates |
 | PF-13 | `content-visibility: auto` utility applied to long below-fold sections | CSS + usage grep |
@@ -54,7 +54,7 @@ Performance is a ranking signal and a conversion multiplier. Audit the build con
 |----|-------|-----------|
 | PF-17 | Real-user CWV measurement actually ships: a web-vitals (or equivalent) client reporting LCP/INP/CLS/TTFB to an endpoint | Dependency present AND the reporter is mounted — commented-out loggers and dead endpoints count as ABSENT (real failure mode: full RUM layer built, then 100% commented out, still described as implemented). A CDN can inject a beacon with no code in the repository, so also check the live HTML and network trace before calling RUM absent; slice its slowest-element report by country and device to choose targets |
 | PF-18 | RUM endpoint filters bots before recording | Read the endpoint's user-agent handling |
-| PF-19 | Field data cross-checked: CrUX via PageSpeed Insights / Search Console CWV report | Run PSI against the live URL |
+| PF-19 | Field data cross-checked: the Chrome UX Report through its API (28-day rolling, by origin or URL, phone and desktop apart) or Search Console's Core Web Vitals report. A site below CrUX's undisclosed traffic threshold has no field data there: say so and rely on its own RUM (PF-17) | The CrUX command below, with the owner's API key; without one, ask for the Search Console report |
 | PF-20 | Regression visibility: periodic report or alert on CWV movement (cron, dashboard, or Search Console review cadence) | Ask for the process; absence is a finding |
 
 ## Third-party and asset weight checks
@@ -73,11 +73,28 @@ npx lighthouse "$BASE_URL" --preset=desktop --output=json --quiet \
   | jq '{seo: .categories.seo.score, perf: .categories.performance.score, lcp: .audits["largest-contentful-paint"].displayValue}'
 ```
 
-PageSpeed Insights API (field + lab data, no local Chrome):
+Chrome UX Report API (field data; needs a Google Cloud API key enabled for the
+Chrome UX Report API, free, 150 queries a minute per project):
 
 ```bash
-curl -s "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=$BASE_URL&strategy=mobile" \
-  | jq '.loadingExperience.metrics'
+curl -s -X POST "https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=$CRUX_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d "{\"origin\": \"$BASE_URL\", \"formFactor\": \"PHONE\"}" \
+  | jq '.record.metrics | {lcp: .largest_contentful_paint.percentiles.p75, inp: .interaction_to_next_paint.percentiles.p75, cls: .cumulative_layout_shift.percentiles.p75}'
+```
+
+An answer with no `record` means CrUX holds no data for that origin or URL
+(its traffic threshold is undisclosed), not that the page is fast.
+
+PageSpeed Insights API (a Lighthouse lab run, no local Chrome). Google says it
+"can be used with or without an API key, although a key is recommended"; the
+keyless quota is shared and answered 429 when tried on 2026-12-02, so pass a
+key. Google also plans to stop returning field data here, so take field data
+from the CrUX call above:
+
+```bash
+curl -s "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=$BASE_URL&strategy=mobile&key=$PSI_API_KEY" \
+  | jq '.lighthouseResult.categories.performance.score, .lighthouseResult.audits["largest-contentful-paint"].displayValue'
 ```
 
 ## Anti-patterns
@@ -89,3 +106,13 @@ curl -s "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=$BASE_UR
 | Version-pinned config cargo-culting | Copying flags from another major version silently no-ops | Check the installed framework version's docs before adding flags |
 | Preconnecting to a font host the page cannot render without | Speeds up the dependency instead of removing it; a hang still blanks the page | Self-host the fonts (PF-10, PF-21) |
 | Chasing lab scores while field data is red | Lab (Lighthouse) and field (CrUX) can disagree; rankings use field | Prioritize CrUX/RUM numbers (PF-19) |
+
+## Sources
+
+Read 2026-12-03 unless noted. A statement older than six months is re-opened
+before it decides a P0 or P1 finding (this skill's working rule).
+
+- Font loading and `font-display`: https://web.dev/articles/font-best-practices
+- Chrome UX Report API (key, quota, percentiles): https://developer.chrome.com/docs/crux/api and https://developer.chrome.com/docs/crux/methodology (eligibility, read by a researcher 2026-12-02)
+- PageSpeed Insights API (key, field data to be discontinued): https://developers.google.com/speed/docs/insights/v5/get-started
+- Core Web Vitals in ranking, other page-experience aspects (read 2026-12-02): https://developers.google.com/search/docs/appearance/page-experience
