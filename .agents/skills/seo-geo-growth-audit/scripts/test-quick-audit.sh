@@ -279,3 +279,5 @@ ok "with no public directory, files at the root pass, with or without a trailing
 
 # The sampled-page checks carry their own fixture server.
 "$BASH" "$(dirname "${BASH_SOURCE[0]}")/test-sample.sh"
+# The Search Console intent checks read local CSV fixtures only.
+"$BASH" "$(dirname "${BASH_SOURCE[0]}")/test-gsc-intent.sh"

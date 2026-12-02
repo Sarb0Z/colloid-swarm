@@ -81,7 +81,7 @@ FRAMEWORK_PAYLOADS = ("self.__next_f", "__NEXT_DATA__", "__NUXT__", "window.__re
 STORE_LINK = re.compile(r"https?://(apps|itunes)\.apple\.com/|https?://play\.google\.com/store/apps")
 CLASSIC_TYPES = {"", "text/javascript", "application/javascript", "application/ecmascript", "text/ecmascript"}
 # Below this many words, with no H1 and an executable script, the server HTML is an app shell that
-# JavaScript fills in: an empty page to any crawler that does not render.
+# JavaScript fills in: an empty page to any crawler that does not render. seo-supervisor's cut-off, not Google's.
 SHELL_MAX_WORDS = 30
 YEAR = r"((?:19|20)\d\d)"
 # A year reads as a freshness stamp only beside these cues; "(2019)", "in 2023", "since 2010" do not.

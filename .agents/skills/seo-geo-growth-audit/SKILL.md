@@ -1,6 +1,6 @@
 ---
 name: seo-geo-growth-audit
-description: "Audits and improves the discoverability of the deployed site a codebase drives: technical SEO (crawlability, sitemaps, robots, canonicals, metadata), structured data (JSON-LD), GEO and AI-search visibility (llms.txt, entity signals, AI-crawler policy), Core Web Vitals, analytics and UTM attribution, and growth systems (content engines, programmatic SEO, lead capture, conversion). Fingerprints the stack first and adapts to any framework; audits repository code and the live site together; delivers a scored report with evidence, a prioritized P0-P3 fix plan, implemented fixes, and post-fix verification. Use for an SEO audit, GEO audit, growth audit, or pre-launch checklist; when organic traffic is flat or conversions underperform; when setting up analytics attribution; or when improving AI search visibility in ChatGPT, Perplexity, or Gemini. Trigger phrases: SEO audit, why is organic traffic flat, AI search visibility, llms.txt, structured data, sitemap problems, Core Web Vitals."
+description: "Audits and improves the discoverability of the deployed site a codebase drives: technical SEO (crawlability, sitemaps, robots, canonicals, metadata), structured data, GEO and AI-search visibility (llms.txt, entity signals, AI-crawler policy), Core Web Vitals, analytics and UTM attribution, search intent and keyword cannibalization from Search Console, backlinks without toxicity scores, and growth systems (content engines, programmatic SEO, lead capture, conversion). Audits code and the live site together and delivers a scored, evidenced report, a P0-P3 fix plan, fixes, and their verification. Use for an SEO, GEO, or growth audit or a pre-launch checklist; when organic traffic is flat or conversions underperform; for attribution setup, content briefs, a backlink review, or AI search visibility in ChatGPT, Perplexity, or Gemini. Trigger phrases: SEO audit, why is organic traffic flat, keyword cannibalization, llms.txt, structured data, sitemap problems, Core Web Vitals."
 metadata:
   version: "2.0"
 context: fork
@@ -15,7 +15,7 @@ Run a full audit-and-improve loop on the discoverability of the deployed site th
 1. **Audit the live site, not only the repository.** Redirects, bot rules, and caching often live at the CDN, invisible in code; sitemap wiring often breaks only in production.
 2. **Distinguish built from live.** Shipped code may be kill-switched, commented out, or unmounted. Dormant instrumentation and dead database models count as absent.
 3. **Every finding carries evidence:** a `file:line` reference, or a URL with the observed value. No evidence, no finding.
-4. **Never fabricate signals.** No invented ratings, authors, review counts, or freshness stamps: a fix must use real data or omit the markup.
+4. **Never fabricate signals.** No invented ratings, authors, review counts, or freshness stamps: a fix must use real data or omit the markup. No search volume, difficulty, ranking, or link score unless it was observed or read from a source the owner connected, named with its date; no automated access to Google Search (its spam policies forbid scraping results for rank checks).
 5. **Defer to existing docs.** In step 0, inventory the SEO checklists and docs already in the target repository; page-type-specific ones override this skill's generic checks for their pages.
 
 ## Audit workflow
@@ -32,13 +32,13 @@ Audit progress:
 - [ ] 4. Layer 3: GEO / AI-search visibility
 - [ ] 5. Layer 4: performance and Core Web Vitals
 - [ ] 6. Layer 5: analytics and attribution
-- [ ] 7. Layer 6: growth systems (content / PSEO / leads)
+- [ ] 7. Layer 6: growth systems (content / PSEO / leads / search intent / links from other sites)
 - [ ] 8. Write the report (template below)
 - [ ] 9. Confirm the fix plan with the user
 - [ ] 10. Implement P0-first, verify each fix live
 ```
 
-**Step 0 — Fingerprint.** Identify the framework and router, rendering model (SSG, ISR, or SSR), hosting and CDN (which decide where redirects and bot rules live), and the production BASE_URL, asking the user when it is not obvious. Then search the repository for existing SEO documentation (`grep -ril "seo\|checklist" --include="*.md" .`), read everything it finds, and defer to its page-type-specific rules.
+**Step 0 — Fingerprint.** Identify the framework and router, rendering model (SSG, ISR, or SSR), hosting and CDN (which decide where redirects and bot rules live), and the production BASE_URL, asking the user when it is not obvious. Then search the repository for existing SEO documentation (`grep -ril "seo\|checklist" --include="*.md" .`), read everything it finds, and defer to its page-type-specific rules. Ask the owner for Search Console's Performance and Links exports and for the phrase each key page should answer, and start the report's Target phrases table with each phrase's source (`references/search-intent.md`, Inputs).
 
 Then settle two questions before scoring anything. **Purpose:** a public site that wants to be found, a private app, or a mixed product with a public front. For a private surface the audit confirms it stays out of the index (TS-34) and its crawler files still serve; mark the growth layers not applicable rather than failing them. **Serving platform:** read it from live response headers (`server`, `via`, platform request-ID headers), not from config files. A `vercel.json` or `_headers` file in a repository served by something else is dead evidence, and every redirect, header, and rewrite claim must be re-tested live.
 
@@ -67,6 +67,8 @@ Capture the output: its `[FAIL]` and `[WARN]` lines with check IDs are the first
 | 7a | Content systems | Do engines produce, refresh, and interlink credible content? | [references/content-systems.md](references/content-systems.md) | Pure product/app site with no content play |
 | 7b | Programmatic SEO | Are combination pages worth indexing — and actually live? | [references/pseo.md](references/pseo.md) | No repeatable location/category combinations |
 | 7c | Leads and conversion | Do visitors become recorded, attributed leads? | [references/leads-conversion.md](references/leads-conversion.md) | Site has no lead capture |
+| 7d | Search intent | Does each search land on the page that answers it? | [references/search-intent.md](references/search-intent.md) | No Search Console export and no picked target phrase: list SI-01 to SI-06 as not run |
+| 7e | Links from other sites | Are links earned and kept, and does the site avoid link spam? | [references/off-site-links.md](references/off-site-links.md) | A private surface (Step 0); otherwise never wholly: OL-02's repository check always runs, OL-01 and OL-03 need the Links exports |
 
 **Step 8 — Report.** Fill the template below; every finding cites a check ID and its evidence.
 
@@ -79,9 +81,11 @@ Capture the output: its `[FAIL]` and `[WARN]` lines with check IDs are the first
 Assign every finding one tier, by criterion, not by category:
 
 - **P0 — blocks indexing or measurement entirely.** Fix immediately. Examples: missing/broken robots.txt or sitemap; site-wide noindex mistakes; no HTTPS; analytics not firing at all; lead form not persisting leads; soft-404s on real pages.
-- **P1 — indexed but underperforming.** Fix this sprint. Examples: no structured data on key templates; missing or unresolvable OG images; LCP > 4s; zero funnel events behind a loaded analytics vendor; thin pages indexed without quality gates; client-rendered public routes that serve one shared title and canonical.
-- **P2 — compounding growth infrastructure.** Fix this quarter. Examples: no content freshness pipeline; no RUM/CWV monitoring; attribution not persisted to the datastore; missing PSEO layer where combinations exist; no partial-lead capture.
+- **P1 — indexed but underperforming.** Fix this sprint. Examples: no structured data on key templates; missing or unresolvable OG images; LCP > 4s; zero funnel events behind a loaded analytics vendor; thin pages indexed without quality gates; client-rendered public routes that serve one shared title and canonical; a page other sites link to answering 404 (OL-03); paid links without `rel="sponsored"` (OL-02).
+- **P2 — compounding growth infrastructure.** Fix this quarter. Examples: no content freshness pipeline; no RUM/CWV monitoring; attribution not persisted to the datastore; missing PSEO layer where combinations exist; no partial-lead capture; low click rates and near-page-one pages left unworked (SI-03, SI-04).
 - **P3 — marginal or speculative.** Backlog. Examples: llms.txt and llms-full.txt (Google Search ignores them; useful only for other consumers); dynamic OG image generation; server-side tag manager.
+
+A question only the owner can settle — a content gap (SI-05), which of two competing pages to keep (SI-02), whether to disavow (OL-04) — takes no tier: it goes under "Owner decisions" with its evidence.
 
 ## Report template
 
@@ -99,6 +103,12 @@ Motion: <M-id per template, e.g. M3 location pages + M5 checkout> | Revenue spli
 | Performance | ... | | | |
 | Analytics | ... | | | |
 | Growth systems | ... | | | |
+| Search intent | ... | | | |
+| Links from other sites | ... | | | |
+
+## Target phrases
+| Page | Phrase | Source (owner · Search Console export and period · tool, engine, date · doc path) | Status (proposed/picked) |
+|------|--------|------|--------|
 
 ## Findings
 ### [P0] <CHECK-ID> <title>
@@ -109,9 +119,15 @@ Motion: <M-id per template, e.g. M3 location pages + M5 checkout> | Revenue spli
 
 (repeat per finding, ordered P0 -> P3)
 
+## Owner decisions
+(one per question only the owner can settle: the check ID, the evidence with its source and date, the options)
+
 ## Fix plan
 | # | Priority | Findings | Effort (S/M/L) | Sequence rationale |
 |---|----------|----------|----------------|--------------------|
+
+## Briefs
+(only those the owner asked for, in the format of references/search-intent.md)
 
 ## Verification log
 (appended as fixes land: finding ID -> verification evidence -> closed date)
@@ -130,6 +146,8 @@ Motion: <M-id per template, e.g. M3 location pages + M5 checkout> | Revenue spli
 | [references/content-systems.md](references/content-systems.md) | Content engines, freshness, E-E-A-T (CS-*) | Pass 7a, if content play exists |
 | [references/pseo.md](references/pseo.md) | Programmatic pages, quality gates, kill-switches (PS-*) | Pass 7b, only if combination pages apply |
 | [references/leads-conversion.md](references/leads-conversion.md) | Forms, capture, abuse protection, list and mailing hygiene, claim and CTA integrity, referral and comparison pages (LC-*) | Pass 7c, if lead capture exists |
+| [references/search-intent.md](references/search-intent.md) | Target phrases, page type against observed results, competing pages, click rate, near page one, content gaps, topic clusters, the content brief; `scripts/gsc-intent.py` (SI-*) | Pass 7d, with a Search Console export or a picked target phrase |
+| [references/off-site-links.md](references/off-site-links.md) | Links from other sites read as a sample, link spam the site controls, linked pages that broke, no link scores, disavow conditions (OL-*) | Pass 7e, always for OL-02 |
 
 ## Verify fixes
 
@@ -140,8 +158,9 @@ A finding closes only when live behavior changes:
 3. Verify an indexation directive in the live HTML or headers, then request reindexing in Search Console.
 4. Re-measure a performance fix in PageSpeed Insights: lab data first, then watch field data over the following weeks.
 5. Watch an AI-visibility fix over the following weeks in Search Console's generative AI performance report and in Bing Webmaster Tools' AI Performance report (GE-16).
-6. Append each closure to the report's verification log with its evidence.
+6. Close a click-rate or near-page-one fix (SI-03, SI-04) by re-running `gsc-intent.py` on an export of the same length after the change has been live that long; a new title showing in curl only proves the change shipped.
+7. Append each closure to the report's verification log with its evidence.
 
 ## Scope boundaries
 
-Out of scope: keyword research and content strategy, link building and outreach, paid acquisition, and retention mechanics (push notifications, personalization). Recommend them separately when asked; do not fold them into this audit's matrix.
+Keyword research, content strategy, and links from other sites are covered only as evidence-bound checks (SI-*, OL-*): no invented volumes or difficulty, no link scores, no outreach, and no page created or merged without the owner. Out of scope: paid acquisition, and retention mechanics (push notifications, personalization). Recommend those separately when asked; do not fold them into this audit's matrix.
