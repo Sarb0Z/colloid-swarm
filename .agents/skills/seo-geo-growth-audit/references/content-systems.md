@@ -51,8 +51,9 @@ Validated shape (per-content-type scripts beat one generic script — different 
 node scripts/regenerate-stale-<type>.mjs [flags]
 
 --dry-run          list what would regenerate, change nothing
---days=N           staleness threshold (default 10 — content older than ~1.5 weeks
-                   drifts from current-month freshness signals; tune per type)
+--days=N           staleness threshold (default 10; tune per type to how fast its
+                   facts change: a regeneration that changes nothing substantial
+                   keeps the old date, TS-19)
 --slug=<slug>      target one item
 --concurrency=N    parallel regenerations (default 2; cap ~10 to protect the API)
 --retries=N        per-item retries with backoff (default 2)

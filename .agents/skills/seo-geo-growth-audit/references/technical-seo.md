@@ -35,11 +35,11 @@ Crawlability, indexability, and URL hygiene. Audit both the repository and the l
 | TS-12 | Global metadata base URL set once (framework `metadataBase` or equivalent) | Root layout/config |
 | TS-13 | Dynamic metadata generation on every parameterized route type (blog, product, profile, category, listing) | Count `generateMetadata` (or equivalent) against dynamic route directories |
 | TS-14 | Explicit canonical URL on every indexable page | View-source spot checks + template review |
-| TS-15 | Tiered canonical/noindex logic: unknown slug -> `noindex,nofollow`; known-but-unpublished (quality gate failed) -> `noindex,follow` + canonical rewritten to the parent listing; published -> self-canonical; CMS canonical override supported | Read the metadata branch logic on the highest-traffic dynamic route |
-| TS-16 | Conditional noindex for thin content: empty categories, zero-result listings, pagination (`index:false` beyond page 1, `follow` through roughly page 3) | Read listing/pagination metadata |
+| TS-15 | Tiered indexing logic, one signal per page: unknown slug -> a real 404 status (TS-27), not a 200 carrying noindex; known but gated (quality gate failed) -> `noindex,follow` with a self canonical or none, never a canonical to another URL, because Google advises against noindex as a way to choose a canonical; a genuine duplicate of another page -> canonical to that page and no noindex; published -> self-canonical, with a CMS override honoured only on indexable pages | Read the metadata branch logic on the highest-traffic dynamic route; `curl -s` a gated URL and confirm robots and canonical do not disagree |
+| TS-16 | Conditional noindex for thin content: empty categories and zero-result listings. Paginated pages are not thin: page 2 onward stays indexable at its own URL (`?page=n` or a path segment, never a `#` fragment), with a self canonical (never page 1's), linked to the next page with `<a href>` | Read listing/pagination metadata; `curl -s` page 2 of a listing and read its robots and canonical |
 | TS-17 | Open Graph on every shareable template: title, description, 1200x630 image, `og:type`, `og:locale` — sweep for templates missing `og:image` (a high-value route missing it is a real failure mode) | Grep `openGraph` per template, then fetch every `og:image`/`twitter:image` URL live: expect 200, an `image/*` type, and at least 1200x630 (real failure mode: an `og:image` path under `/public/`, which the build strips, so the catch-all answers it with HTML) |
 | TS-18 | Twitter card `summary_large_image` on visual content pages | Grep `twitter` metadata |
-| TS-19 | Freshness signals: current month/year in titles and descriptions where content is actively maintained — computed at render/revalidate time, never hardcoded. On a site builder or static host that cannot compute titles, a year typed into a title is a recurring maintenance item: list every page carrying one and own the yearly update | Read title builders; on the live site, grep sampled titles and descriptions for a year earlier than the current one |
+| TS-19 | Freshness signals follow real edits: a visible "updated" date, `dateModified`, and any year or month in a title or description change only when the content is substantially re-reviewed for that period, and come from the review date the content records, not the clock. Google lists "changing the date of pages to make them seem fresh when the content has not substantially changed" as a warning sign. A title year that a render-time clock advances is freshness theater; one typed by hand goes stale. Either way, list every page carrying one and own its review | Read title builders and date sources (a clock call such as `new Date()` feeding a title or `dateModified` is a finding); on the live site, grep sampled titles and descriptions for a year earlier than the current one |
 | TS-20 | Draft/preview mode lets editors view unpublished content without exposing it (draft mode + CMS draft status fetch) | Grep `draftMode` or the CMS preview flag |
 
 ## Infrastructure and URL hygiene checks
@@ -47,7 +47,7 @@ Crawlability, indexability, and URL hygiene. Audit both the repository and the l
 | ID | Check | Verify by |
 |----|-------|-----------|
 | TS-21 | robots.txt is config/route-driven with granular disallows: API and admin paths, faceted-filter query params, framework data probes (e.g. `/*_rsc=*`) | Read the robots source; `curl -s $BASE_URL/robots.txt` |
-| TS-22 | The sitemap lists only canonical, indexable URLs that answer 200 without a redirect: no `noindex` page (meta or `X-Robots-Tag`), no redirected or retired URL, no utility page (thank-you, checkout, cart, order confirmation, search, login, error pages). Any URL set that is sitemapped but robots-blocked is a documented, deliberate crawl-budget decision, not an accident | Fetch a sample from every URL family in the sitemap and read status, redirect count, robots directives, and title; cross-reference disallow rules against sitemap contents |
+| TS-22 | The sitemap lists only canonical, indexable URLs that answer 200 without a redirect: no `noindex` page (meta or `X-Robots-Tag`), no redirected or retired URL, no utility page (thank-you, checkout, cart, order confirmation, search, login, error pages), no URL that robots.txt disallows for Googlebot. robots.txt does not keep a URL out of the index: Google may still index a disallowed URL without its content, so a sitemapped but blocked URL is a contradiction to fix on one side | Fetch a sample from every URL family in the sitemap and read status, redirect count, robots directives, and title; cross-reference disallow rules against sitemap contents |
 | TS-23 | Canonical host verified live: HTTPS enforced, www vs apex 301/308s to one form, trailing-slash policy consistent — these often live at the CDN and are invisible in the repo, so curl the variants | `curl -sI` on `http://`, `www.`, and trailing-slash variants |
 | TS-24 | Permanent redirects (301/308) for moved or renamed pages; a removed page with no successor answers 410 | Framework redirects config + middleware, then `curl -sI` a removed path. On a single-page app the client router's catch-all cannot send either — only the server or CDN can (real failure mode: a deleted page "sent to the 404 view" by the router while the server still answers 200) |
 | TS-25 | Tracking-parameter hygiene: canonicals point to clean URLs; server-side redirect to the clean URL where cheap (which params to strip client-side, and when, is an analytics-layer decision) | Read redirect/canonical handling for URLs carrying query params |
@@ -100,20 +100,23 @@ A fix belongs in the layer that actually serves the page (Step 0), and on a host
 Concrete values and field names are validated examples — adapt to the target.
 
 ```jsx
+import { notFound } from 'next/navigation';
+
 export async function generateMetadata({ params }) {
-  const page = await fetchPage(params.slug);
-  if (!page) {
-    // Unknown slug: keep it out of the index entirely
-    return { title: 'Page Not Found', robots: { index: false, follow: false } };
-  }
+  const { slug } = await params; // a Promise since Next.js 15; Next.js 16 removed synchronous access
+  const page = await fetchPage(slug);
+  // Unknown slug: a real 404 (TS-27), not a 200 carrying noindex. The page component
+  // calls notFound() too; it sets 404 only before the response starts streaming.
+  if (!page) notFound();
   const publishable = page.requiredSectionsPublished; // quality gate
+  const self = `${BASE}/section/${slug}`;
   return {
     title: `${page.metaTitle || page.title} | Brand`,
     description: page.metaDescription || page.excerpt?.slice(0, 160),
     alternates: {
-      // Thin/unpublished content canonicalizes to its parent listing; CMS may override
-      canonical: page.canonicalOverride
-        || (publishable ? `${BASE}/section/${page.slug}` : `${BASE}/section`),
+      // One signal per page: a gated page is noindex with a self canonical, never a
+      // canonical to another URL. A CMS override applies only to indexable pages.
+      canonical: publishable ? (page.canonicalOverride || self) : self,
     },
     robots: publishable ? { index: true, follow: true } : { index: false, follow: true },
     openGraph: {
@@ -135,6 +138,8 @@ export async function generateMetadata({ params }) {
 | `force-dynamic` on sitemap routes | Uncached DB query on every crawler hit; crawlers hit sitemaps constantly | ISR with revalidate 3600+ |
 | Sitemap listed in the index without a live route/rewrite | Silent 404 wastes crawl budget and erodes crawler trust in the index | Enforce TS-02 in CI or via the quick-audit script |
 | `robots.txt` or `sitemap.xml` kept outside the directory the build publishes (`public/` for Vite, Next.js, and most bundlers) | A single-page app's catch-all answers the path `200` with its index page, so crawlers get HTML and the site looks fine to a status-only check | Keep the file in the published directory; TS-21 and TS-01 fail a live answer that is HTML |
-| Robots-blocking URL sets that the sitemap submits | Contradictory crawl signals; pages may index URL-only with no snippet | Make it a documented decision or fix whichever side is wrong |
-| Hardcoded year/month in titles | Goes stale and then signals neglect | Compute freshness at render/revalidate time |
+| Robots-blocking URL sets that the sitemap submits | Contradictory crawl signals; Google may index the blocked URLs with no content and no snippet | Fix whichever side is wrong: drop the URLs from the sitemap, or lift the block. To keep a page out of the index, serve `noindex` on a crawlable URL; robots.txt only stops crawling (TS-22) |
+| A year or month in a title that no content review backs | Typed by hand, it goes stale and signals neglect; advanced by a render-time clock, it claims a review that never happened | Put a period in a title only for content re-reviewed for that period, and take it from the recorded review date (TS-19) |
+| `noindex` paired with a canonical to another URL | Two signals that disagree: one says "drop this page", the other "this page is a copy of that one"; Google advises against noindex for choosing a canonical | Pick one: a canonical for a duplicate, `noindex` with a self canonical for a page that must stay out (TS-15) |
+| Noindex on paginated pages 2 and later | Google treats each page in a series as a separate page and asks for its own canonical; items listed only deep in the series depend on those pages to be found | Keep each page indexable and self-canonical, linked with `<a href>` (TS-16) |
 | Redirects, `noindex`, or metadata patched in by a site-wide script | Crawlers that do not render see none of it, every visit pays a page load before the redirect, and Google's documentation reserves script redirects for when server-side and meta refresh redirects are impossible | Server, CDN, or platform redirect settings; directives in the served HTML (TS-39) |
