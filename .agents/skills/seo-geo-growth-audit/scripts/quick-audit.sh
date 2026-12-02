@@ -366,7 +366,12 @@ echo "## LIVE"
 if [ -z "$BASE_URL" ]; then
   emit SKIP LIVE "no BASE_URL provided - static checks only"
 elif [ "$HOME_CODE" = 000 ]; then
-  emit SKIP LIVE "network unreachable for $BASE_URL - static checks only"
+  HOME_RC=$(row_field "$PAGES/0.row" 2)
+  case "$HOME_RC" in
+    60|51) emit FAIL TS-23 "the TLS certificate for ${BASE_URL#*://} is not trusted or does not match the host (curl exit $HOME_RC) - browsers show a security warning and crawlers fail the fetch"
+           emit SKIP LIVE "$BASE_URL answered with a certificate the audit client rejects - live checks not run";;
+    *) emit SKIP LIVE "network unreachable for $BASE_URL - static checks only";;
+  esac
 else
   HOST=${BASE_URL#*://}
   # TS-23 canonical host

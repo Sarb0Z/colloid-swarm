@@ -312,6 +312,44 @@ has "$out" "[PASS] GE-01 - live /llms.txt (200, text/markdown)" "markdown llms.t
 ok "content types match case-insensitively, prefixed sitemaps parse, and only a leading HTML document counts as HTML"
 stop_server
 
+if command -v openssl >/dev/null 2>&1; then
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$scratch/key.pem" -out "$scratch/cert.pem" -days 1 -subj "/CN=selfsigned.test" >/dev/null 2>&1
+  cat >"$scratch/tls.py" <<'PY'
+import http.server
+import ssl
+import sys
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *args):
+        pass
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(sys.argv[1], sys.argv[2])
+server.socket = context.wrap_socket(server.socket, server_side=True)
+print(server.server_address[1], flush=True)
+server.serve_forever()
+PY
+  : >"$scratch/port"
+  python3 -I "$scratch/tls.py" "$scratch/cert.pem" "$scratch/key.pem" >"$scratch/port" &
+  server_pid=$!
+  for _ in $(seq 300); do [ -s "$scratch/port" ] && break; sleep 0.1; done
+  [ -s "$scratch/port" ] || fail "the TLS test server did not start"
+  out="$("$BASH" "$audit" --no-repo "https://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
+  has "$out" "[FAIL] TS-23 - the TLS certificate for 127.0.0.1:$(cat "$scratch/port") is not trusted or does not match the host (curl exit 60)" "a self-signed certificate"
+  lacks "$out" "network unreachable" "a rejected certificate is not an unreachable network"
+  stop_server
+  ok "a homepage behind a self-signed certificate fails TS-23 and names the certificate"
+else
+  echo "skip  certificate row: openssl is not installed"
+fi
+
 out="$("$BASH" "$audit" "$(fixture stray public/favicon.ico robots.txt sitemap.xml)")"
 has "$out" "[WARN] TS-21 - robots.txt is not under public/" "robots.txt outside public/"
 has "$out" "[WARN] TS-01 - sitemap XML not under public/, the directory the build ships: sitemap.xml -" "sitemap outside public/"
