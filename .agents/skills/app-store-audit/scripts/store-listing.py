@@ -366,8 +366,13 @@ def play_page_checks(report, label, status, body):
         report.line("DATA", "GP-02", "%smeta description is %d characters: %s"
                     % (prefix, len(meta), meta))
     rating = app.get("aggregateRating") or {}
-    report.line("DATA", "GP-07", "%srating %s from %s ratings" % (
-        prefix, rating.get("ratingValue", "not in page"), rating.get("ratingCount", "not in page")))
+    value = rating.get("ratingValue", "not in page")
+    try:
+        value = round(float(value), 2)  # a page may serve 3.9854369163513184
+    except (TypeError, ValueError):
+        pass
+    report.line("DATA", "GP-07", "%srating %s from %s ratings"
+                % (prefix, value, rating.get("ratingCount", "not in page")))
     author = app.get("author")
     developer = author.get("name") if isinstance(author, dict) else None
     report.line("DATA", "GP-08", "%scategory %s; content rating %s; developer %s" % (
