@@ -2,8 +2,9 @@
 # sample.sh — sampled-page checks, sourced by quick-audit.sh after its LIVE section.
 # Shares quick-audit.sh's emit, fetch_page, row_field, sitemap_locs, the DOC_* helpers, and its
 # BASE_URL, SAMPLE_N, MAX_LINKS, MAX_BODY, WORK, PAGES, STOP, HERE, ROBOTS, SM, LOCS, PLATFORM.
-# Bounds: SAMPLE_N pages, MAX_LINKS link probes, 4 requests at a time, MAX_BODY per body, http(s) on
-# the audited host and its www/apex pair only, no redirect followed. A blocked, timed-out, truncated,
+# Bounds: SAMPLE_N pages, MAX_LINKS link probes, 3 favicon files, 4 requests at a time, MAX_BODY per
+# body, http(s) on the audited host and its www/apex pair only, no redirect followed. With no usable
+# sitemap URL, the homepage's internal links are the sample. A blocked, timed-out, truncated,
 # or crashed step is a SKIP or WARN with its reason, never a FAIL. Page analysis is analyze-pages.py,
 # which has no network.
 PYTHON="${PYTHON:-python3}"
@@ -91,18 +92,19 @@ robots_sitemaps() {
     tolower($0) ~ /^[ \t]*sitemap[ \t]*:/ { v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+$/, "", v); if (v != "" && v != skip) print v }'
 }
 
-# sample_pool < LOCS -> SD/pool: "ID<tab>URL<tab>MODE<tab>1", SAMPLE_N entries counting the homepage
-# (ID 0, fetched by STACK): up to 3 per first path segment in sitemap order, then round-robin across
-# segments. SD/home-listed says whether the sitemap lists the page the homepage landed on. Files that
-# are not pages get a HEAD request only.
+# sample_pool LISTED < URLS -> SD/pool: "ID<tab>URL<tab>MODE<tab>LISTED", SAMPLE_N entries counting the
+# homepage (ID 0, fetched by STACK): up to 3 per first path segment in input order, then round-robin
+# across segments. LISTED is 1 for sitemap URLs and 0 for the homepage-link fallback, whose URLs no
+# sitemap lists. SD/home-listed says whether the input lists the page the homepage landed on, and is 0
+# whenever LISTED is. Files that are not pages get a HEAD request only.
 sample_pool() {
-  on_site "$SD/offsite" | awk -v n="$SAMPLE_N" -v home="$HOME_URL" -v hfile="$SD/home-listed" '
+  on_site "$SD/offsite" | awk -v n="$SAMPLE_N" -v home="$HOME_URL" -v hfile="$SD/home-listed" -v lf="$1" '
     function key(u) { u = tolower(u); sub(/#.*/, "", u); sub(/\/+$/, "", u); return u }
     function seg(u) { sub(/^[^:]*:\/\/[^\/?#]*/, "", u); sub(/[?#].*/, "", u); sub(/^\/+/, "", u); sub(/\/.*/, "", u); return u }
     function take(u,   p) { p = tolower(u); sub(/[?#].*/, "", p)
-      print taken++ "\t" u "\t" ((p ~ /\.(pdf|jpe?g|png|gif|webp|avif|svg|mp4|webm|mov|mp3|zip|gz|xml|docx?|xlsx?|pptx?|csv)$/) ? "head" : "get") "\t1" }
+      print taken++ "\t" u "\t" ((p ~ /\.(pdf|jpe?g|png|gif|webp|avif|svg|mp4|webm|mov|mp3|zip|gz|xml|docx?|xlsx?|pptx?|csv)$/) ? "head" : "get") "\t" lf }
     seen[$0]++ { next }
-    key($0) == key(home) { listed = 1; next }
+    key($0) == key(home) { listed = lf; next }
     { s = seg($0); if (!(s in cnt)) order[++ns] = s; at[s, ++cnt[s]] = $0; all[++na] = $0; rank[na] = cnt[s] }
     END {
       taken = 1
@@ -143,6 +145,48 @@ sample_manifest() {
       id == 0 && home != "" { $1 = home; $4 = 0; $7 = "" }
       { print $1, $2, $3, $4, $5, $6, b, h, $7, f, $8 }'
   done >"$SD/manifest"
+}
+
+# analyze DIR MANIFEST -> run analyze-pages.py into DIR, its findings in DIR/findings; returns 1 after
+# emitting the SKIP when it fails, so a crash is never read as a result
+analyze() {
+  if ! "$PYTHON" -I "$HERE/analyze-pages.py" "$2" "$BASE_URL" "$(date -u +%Y)" "$ROBOTS_FILE" "$1" "${PLATFORM:-unknown}" \
+      >"$1/findings" 2>"$1/analyzer.err"; then
+    emit SKIP SAMPLE "page analyzer failed: $(grep . "$1/analyzer.err" | tail -1)"; return 1
+  fi
+}
+
+# sample_fallback -> SD/locs: with no usable sitemap URL, the homepage's own internal links (followed, on
+# the audited host pair, allowed for Googlebot), from an analyzer pass over the homepage alone. Its
+# findings are discarded; the full pass reports the homepage. Returns 1 when that pass failed.
+sample_fallback() {
+  local FD="$SD/home-pass" n
+  mkdir -p "$FD"; : >"$SD/pool"; echo 0 >"$SD/home-listed"
+  sample_manifest; mv "$SD/manifest" "$FD/manifest"
+  analyze "$FD" "$FD/manifest" || return 1
+  cp "$FD/links.txt" "$SD/locs"
+  n=$(grep -c . "$SD/locs")
+  [ "$n" -eq 0 ] || emit WARN SAMPLE "no usable sitemap URLs - sampling the homepage's $n internal link(s) instead, up to --sample (no sitemap lists them, so TS-22 does not apply)"
+}
+
+# sample_favicon -> TS-43: fetch the on-site icons the homepage declares (SD/favicon.txt, written by the
+# analyzer; at most 3) without following redirects, and judge the files. Off-site icons are never fetched.
+sample_favicon() {
+  local FD="$SD/fav" id u rest ev
+  [ -s "$SD/favicon.txt" ] || return 0
+  mkdir -p "$FD"
+  awk -F'\t' '{ print "f" NR "\t" $1 "\t" $2 }' "$SD/favicon.txt" >"$FD/list"
+  if [ -e "$STOP" ]; then emit SKIP TS-43 "favicon not checked - the site rate-limited the audit (429)"; return; fi
+  awk -F'\t' '$3 == "on" { print $1 "\t" $2 "\tget" }' "$FD/list" >"$FD/wave"
+  fetch_wave "$FD/wave" "$FD"
+  while IFS='	' read -r id u rest; do
+    [ -f "$FD/$id.row" ] || continue
+    if ev=$(page_blocked "$FD/$id.row"); then printf '%s\n' "$ev" >"$FD/$id.wall"; fi
+  done <"$FD/wave"
+  if ! "$PYTHON" -I "$HERE/analyze-pages.py" --favicons "$FD/list" "$FD" "$ROBOTS_FILE" >"$FD/findings" 2>"$FD/err"; then
+    emit SKIP TS-43 "favicon judge failed: $(grep . "$FD/err" | tail -1)"; return
+  fi
+  while IFS='	' read -r st id rest; do emit "$st" "$id" "$rest"; done <"$FD/findings"
 }
 
 # sample_links -> TS-40: probe the internal links the analyzer collected, without following redirects
@@ -213,8 +257,9 @@ sample_stores() {
 }
 
 sample_section() {
-  local SD="$WORK/sample" ev robots="" st id detail final HOME_URL=""
+  local SD="$WORK/sample" ev ROBOTS_FILE="" st id detail final HOME_URL="" listed=1
   mkdir -p "$SD"
+  if [ -n "${ROBOTS:-}" ]; then printf '%s\n' "$ROBOTS" >"$SD/robots.txt"; ROBOTS_FILE="$SD/robots.txt"; fi
   if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
     emit SKIP SAMPLE "python3 >= 3.8 unavailable (PYTHON=$PYTHON) - sampled-page checks not run"; return
   fi
@@ -232,16 +277,19 @@ sample_section() {
     emit WARN SAMPLE "/sitemap.xml gave no usable URLs - sampling from the Sitemap: lines of robots.txt"
     robots_sitemaps | head -n "$SITEMAP_CAP" >"$SD/sm-in"; sample_sitemaps <"$SD/sm-in"
   fi
-  sample_pool <"$SD/locs"
-  [ "$(cat "$SD/offsite")" -eq 0 ] || emit WARN TS-22 "$(cat "$SD/offsite") sitemap URL(s) on other hosts or non-http(s) schemes - a sitemap lists only URLs on its own host"
+  if [ -z "$(on_site "$SD/locs-off" <"$SD/locs")" ]; then
+    # The pool below holds the homepage's links, so the sitemap's off-host count is reported here.
+    [ "$(cat "$SD/locs-off")" -eq 0 ] || emit WARN TS-22 "$(cat "$SD/locs-off") sitemap URL(s) on other hosts or non-http(s) schemes - a sitemap lists only URLs on its own host"
+    sample_fallback || return 0
+    listed=0
+  fi
+  sample_pool "$listed" <"$SD/locs"
+  [ "$listed" = 0 ] || [ "$(cat "$SD/offsite")" -eq 0 ] || emit WARN TS-22 "$(cat "$SD/offsite") sitemap URL(s) on other hosts or non-http(s) schemes - a sitemap lists only URLs on its own host"
   sample_fetch || return 0
   sample_manifest
-  if [ -n "${ROBOTS:-}" ]; then printf '%s\n' "$ROBOTS" >"$SD/robots.txt"; robots="$SD/robots.txt"; fi
-  if ! "$PYTHON" -I "$HERE/analyze-pages.py" "$SD/manifest" "$BASE_URL" "$(date -u +%Y)" "$robots" "$SD" "${PLATFORM:-unknown}" \
-      >"$SD/findings" 2>"$SD/analyzer.err"; then
-    emit SKIP SAMPLE "page analyzer failed: $(grep . "$SD/analyzer.err" | tail -1)"; return
-  fi
+  analyze "$SD" "$SD/manifest" || return 0
   while IFS='	' read -r st id detail; do emit "$st" "$id" "$detail"; done <"$SD/findings"
   sample_links
   sample_stores
+  sample_favicon
 }

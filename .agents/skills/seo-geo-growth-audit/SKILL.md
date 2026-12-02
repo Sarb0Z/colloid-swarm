@@ -51,7 +51,7 @@ bash scripts/quick-audit.sh <repo-dir> <base-url> [--sample N] [--max-links N]
 bash scripts/quick-audit.sh --no-repo <base-url>   # live site only, no repository checks
 ```
 
-`--sample N` fetches up to N sitemap pages — 3 per URL family before any family gets a fourth, without following redirects — and checks each one's status, indexability, metadata, JSON-LD, inline scripts, and head resources (default 40; `0` turns it off). `--max-links N` probes that many of their internal links (default 60). Measured runs made 9 requests (a single-page app with no sitemap), 29 (a site whose homepage is the whole sample), and 57 (`--sample 20 --max-links 30`). With the defaults the sample adds at most 171 requests (10 index children, 39 pages, 2 per probed link when HEAD is refused, 2 app-association files) to the live checks' at most 217 (2 per sitemap-index child, capped by `--max-children`), plus the redirect hops the live checks follow. At most 4 requests run at once, each bounded by `--timeout`.
+`--sample N` fetches up to N sitemap pages — 3 per URL family before any family gets a fourth, without following redirects; with no usable sitemap, the homepage's internal links instead — and checks each one's status, indexability, title, description, canonical, hreflang, language, H1, security headers, JSON-LD, inline scripts, and head resources, plus the homepage's favicon (default 40; `0` turns it off). `--max-links N` probes that many of their internal links (default 60). With the defaults the sample adds at most 174 requests (10 index children, 39 pages, 2 per probed link when HEAD is refused, 2 app-association files, 3 favicon files) to the live checks' at most 217 (2 per sitemap-index child, capped by `--max-children`), plus the redirect hops the live checks follow. At most 4 requests run at once, each bounded by `--timeout`.
 
 Capture the output: its `[FAIL]` and `[WARN]` lines with check IDs are the first evidence, and SUMMARY maps failed IDs to the reference file to load. The script degrades gracefully: without a BASE_URL or network it runs static checks only, and findings never affect its exit code.
 
@@ -138,7 +138,7 @@ Motion: <M-id per template, e.g. M3 location pages + M5 checkout> | Revenue spli
 | File | Covers | Load when |
 |------|--------|-----------|
 | [references/gtm-motions.md](references/gtm-motions.md) | Go-to-market motions, how to detect each, what each weights, documented AI-answer and spam-policy facts (GM-*) | Step 0b, always |
-| [references/technical-seo.md](references/technical-seo.md) | Sitemaps, metadata, canonicals, robots, URL hygiene, client rendering and script-only fixes, internal link graph, injected code, private surfaces, companion-app files, serving platforms (TS-*) | Pass 2, always |
+| [references/technical-seo.md](references/technical-seo.md) | Sitemaps, metadata, canonicals, robots, URL hygiene, client rendering and script-only fixes, internal link graph, injected code, private surfaces, companion-app files, serving platforms, hreflang, favicon, page language, H1 (TS-*) | Pass 2, always |
 | [references/structured-data.md](references/structured-data.md) | JSON-LD types, retired rich results, quality rules (hosts, empty values, dates), injection (SD-*) | Pass 3, always |
 | [references/geo.md](references/geo.md) | Crawler classes and AI-feature controls, llms.txt, entity signals, AI-visibility measurement (GE-*) | Pass 4, always |
 | [references/performance.md](references/performance.md) | CWV targets, build/rendering, RUM, third-party and asset weight (PF-*) | Pass 5, always |

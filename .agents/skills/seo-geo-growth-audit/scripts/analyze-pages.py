@@ -83,6 +83,68 @@ CLASSIC_TYPES = {"", "text/javascript", "application/javascript", "application/e
 # Below this many words, with no H1 and an executable script, the server HTML is an app shell that
 # JavaScript fills in: an empty page to any crawler that does not render. seo-supervisor's cut-off, not Google's.
 SHELL_MAX_WORDS = 30
+# The rel values Google reads a search-result favicon from, and the formats it supports, by leading
+# bytes (developers.google.com/search/docs/appearance/favicon-in-search, read 2026-12-02). SVG is not one.
+FAVICON_RELS = {"icon", "apple-touch-icon", "apple-touch-icon-precomposed"}
+FAVICON_MAGIC = (
+    (b"\x00\x00\x01\x00", "ICO"), (b"\x89PNG", "PNG"), (b"GIF8", "GIF"), (b"\xff\xd8\xff", "JPEG"),
+    (b"BM", "BMP"), (b"II*\x00", "TIFF"), (b"MM\x00*", "TIFF"), (b"P6", "PPM"), (b"P3", "PPM"),
+)
+FAVICON_MAX = 3   # icon URLs fetched per audit
+
+
+def load_codes(path):
+    """{"lang": set, "region": set} from iso-codes.txt beside this script."""
+    codes = {"lang": set(), "region": set()}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            words = line.split()
+            if words and words[0] in codes:
+                codes[words[0]].update(words[1:])
+    return codes
+
+
+CODES = load_codes(os.path.join(os.path.dirname(os.path.abspath(__file__)), "iso-codes.txt"))
+
+
+def hreflang_problem(code):
+    """None for a value Google accepts: x-default, or an ISO 639-1 language, an optional four-letter
+    script subtag (checked by shape only), and an optional ISO 3166-1 alpha-2 region. "invalid" when
+    Google does not support the value at all (es-419, a region alone); "region" when only the region
+    part is not an assigned code, which Google ignores while keeping the language (en-UK)."""
+    parts = code.lower().split("-")
+    if parts == ["x", "default"]:
+        return None
+    if parts[0] not in CODES["lang"] or len(parts) > 3:
+        return "invalid"
+    rest = parts[1:]
+    if rest and re.fullmatch(r"[a-z]{4}", rest[0]):
+        rest = rest[1:]
+    if not rest:
+        return None
+    if len(rest) > 1 or not re.fullmatch(r"[a-z]{2}", rest[0]):
+        return "invalid"
+    return None if rest[0] in CODES["region"] else "region"
+
+
+def link_header(headers):
+    """(target, rel tokens, hreflang) for each entry of the response's Link headers."""
+    out = []
+    for name, value in headers:
+        if name != "link":
+            continue
+        for m in re.finditer(r"<([^>]*)>([^,<]*)", value):
+            params = dict((k.strip().lower(), v.strip().strip('"')) for k, _, v in (p.partition("=") for p in m.group(2).split(";")) if k.strip())
+            out.append((m.group(1).strip(), params.get("rel", "").lower().split(), params.get("hreflang")))
+    return out
+
+
+def exact(url):
+    """A URL for an exact comparison: fragment dropped, scheme and host lower-cased, a default port
+    removed. www, a trailing slash, and the path's case still distinguish two URLs."""
+    parts = urlsplit(url.split("#", 1)[0])
+    netloc = (parts.hostname or "") + ("" if parts.port in (None, 80 if parts.scheme.lower() == "http" else 443) else ":%d" % parts.port)
+    return "%s://%s%s%s" % (parts.scheme.lower(), netloc, parts.path, "?" + parts.query if parts.query else "")
 YEAR = r"((?:19|20)\d\d)"
 # A year reads as a freshness stamp only beside these cues; "(2019)", "in 2023", "since 2010" do not.
 FRESHNESS = [re.compile(p, re.I) for p in (
@@ -122,6 +184,10 @@ class Page(HTMLParser):
         self.attr_values = []    # href/src/content values outside code, pre, template
         self.text = []
         self.h1s = 0
+        self.lang = None         # the <html lang> value; None when the attribute is absent
+        self.canonicals = []     # (href, inside <head>) of every rel=canonical link
+        self.hreflangs = []      # (hreflang, href, inside <head>) of every rel=alternate hreflang link
+        self.icons = []          # (rel tokens, href) of head links Google reads a favicon from
         self.in_head = True
         self.depth = dict.fromkeys(("code", "pre", "template", "svg", "title", "noscript", "header", "nav", "footer"), 0)
         self.current = None      # the open <script> or <style>
@@ -137,6 +203,8 @@ class Page(HTMLParser):
             self.in_head = False
         if tag in self.depth:
             self.depth[tag] += 1
+        if tag == "html" and self.lang is None and "lang" in a:
+            self.lang = a["lang"].strip()
         if tag == "title" and self.title is None and not self.depth["svg"]:
             self.title_parts = []
         if tag == "h1" and not self.excluded():
@@ -151,8 +219,15 @@ class Page(HTMLParser):
                 self.metas.append((key, a.get("content", "")))
         elif tag == "link":
             rels = a.get("rel", "").lower().split()
-            if "canonical" in rels and self.canonical is None:
-                self.canonical = a.get("href", "").strip()
+            href = a.get("href", "").strip()
+            if "canonical" in rels:
+                self.canonicals.append((href, self.in_head))
+                if self.canonical is None:
+                    self.canonical = href
+            if "alternate" in rels and a.get("hreflang"):
+                self.hreflangs.append((a["hreflang"].strip(), href, self.in_head))
+            if self.in_head and href and set(rels) & FAVICON_RELS:
+                self.icons.append((rels, href))
             if "stylesheet" in rels and "alternate" not in rels and self.in_head:
                 self.sheets.append((a.get("href", "").strip(), a.get("media", "").lower()))
         elif tag == "base" and self.base is None and a.get("href"):
@@ -265,6 +340,9 @@ class Robots:
                     cur["rules"].append((key == "allow", val))
         named = [g for g in groups if "googlebot" in g["agents"]]
         chosen = named or [g for g in groups if "*" in g["agents"]]
+        # Googlebot-Image crawls favicons; this class reads only Googlebot's group, so a separate
+        # Googlebot-Image group means a favicon verdict here would be about the wrong crawler.
+        self.image_group = any("googlebot-image" in g["agents"] for g in groups)
         self.rules = [(allow, len(p), self._regex(p)) for g in chosen for allow, p in g["rules"]]
 
     @staticmethod
@@ -415,6 +493,8 @@ class Audit:
         self.link_hosts = set()  # BASE_URL's host and its www/apex pair: the only hosts links are probed on
         self.home_org_keys = set()
         self.links, self.stores, self.script_hosts = set(), {}, {}
+        self.shells = set()      # url_keys TS-32 reported as empty shells
+        self.favicons = []       # (URL, "on" or "off" the audited host pair) the homepage declares
         self.notes = {"transfer": [], "blocked": [], "status": 0, "head": 0, "not_html": 0}
 
     def resolve(self, row, base, ref):
@@ -538,24 +618,188 @@ class Audit:
             self.f.ran_check("TS-13")
         for title, urls in groups.items():
             if len(urls) > 1:
-                self.f.add("WARN", "TS-13", "title(s) shared by 2+ sampled pages", '"%s" (%d pages: %s)' % (title[:60], len(urls), ", ".join(urls[:3])))
+                self.f.add("WARN", "TS-13", "title(s) shared by 2+ sampled pages", '"%s" (%d pages: %s)' % (title[:60], len(urls), ", ".join(urls[:EXAMPLES])))
+
+    def indexable(self, row, page):
+        """No noindex from a robots meta tag, an X-Robots-Tag header, or a script that writes one."""
+        if meta_noindex(page.meta("robots", "googlebot")) or x_robots_noindex(last_headers(row["headers"])):
+            return False
+        return not any(self.script_kind(s) == "robots" and "noindex" in self.script_text(s) for s in page.scripts)
+
+    def unique_pages(self):
+        """Analyzed pages once each, by url_key, the homepage first."""
+        seen = set()
+        for row, page, docs in self.pages:
+            key = url_key(row["url"])
+            if key not in seen:
+                seen.add(key)
+                yield row, page, docs
 
     def check_server_content(self):
         """TS-32 app shells: indexable pages whose server HTML is nearly empty until JavaScript runs."""
-        seen = set()
-        for row, page, _ in self.pages:
-            key = url_key(row["url"])
-            if key in seen:
-                continue
-            seen.add(key)
-            if meta_noindex(page.meta("robots", "googlebot")) or x_robots_noindex(last_headers(row["headers"])):
+        for row, page, _ in self.unique_pages():
+            if not self.indexable(row, page):
                 continue
             self.f.ran_check("TS-32")
             words = len(" ".join(page.text).split())
             executable = any(s["attrs"].get("type", "").strip().lower() in CLASSIC_TYPES | {"module"} for s in page.scripts)
             if words < SHELL_MAX_WORDS and not page.h1s and executable:
+                self.shells.add(url_key(row["url"]))
                 self.f.add("FAIL", "TS-32", "page(s) send almost no text in the server HTML and load a script - likely drawn by JavaScript, which crawlers that do not render never see",
                            "%s (%d words, no H1)" % (row["url"], words))
+
+    def canonical_targets(self, row, page):
+        """(in-head link targets, Link-header targets, body-only link hrefs, every href as written):
+        the targets resolved and compared exactly."""
+        raw_header = [t for t, rels, _ in link_header(last_headers(row["headers"])) if "canonical" in rels]
+        head = [exact(u) for u in (self.resolve(row, row["url"], h) for h, inside in page.canonicals if inside and h) if u]
+        header = [exact(u) for u in (self.resolve(row, row["url"], t) for t in raw_header) if u]
+        body = [h for h, inside in page.canonicals if not inside and h]
+        return head, header, body, [h for h, _ in page.canonicals if h] + raw_header
+
+    def check_pages(self):
+        """Per-page metadata: TS-13 title and description, TS-14 canonical, TS-15 noindex with a canonical
+        elsewhere, TS-44 page language, TS-45 H1. The homepage's title, description and canonical are
+        LIVE's to report, so those three skip it here."""
+        descriptions = {}
+        for row, page, _ in self.unique_pages():
+            key = url_key(row["url"])
+            if key in self.shells:
+                continue  # TS-32 already reports the page as empty
+            is_home = key in self.home_keys
+            head, header, body, written = self.canonical_targets(row, page)
+            targets = head + header
+            if not self.indexable(row, page):
+                self.f.ran_check("TS-15")
+                elsewhere = [t for t in targets if url_key(t) != key]
+                if elsewhere:
+                    self.f.add("WARN", "TS-15", "noindex page(s) whose canonical names another URL - two signals that disagree; keep one", "%s -> %s" % (row["url"], elsewhere[0]))
+                continue
+            self.f.ran_check("TS-44")
+            self.f.ran_check("TS-45")
+            description = " ".join(" ".join(page.meta("description")).split())
+            if not is_home:
+                # A homepage-only sample checks none of these three, so TS-13 and TS-14 pass only on others.
+                self.f.ran_check("TS-13")
+                self.f.ran_check("TS-14")
+                if not (page.title or "").strip():
+                    self.f.add("WARN", "TS-13", "indexable page(s) with no <title> - Google asks for one on every page", row["url"])
+                if not description:
+                    self.f.add("WARN", "TS-13", "indexable page(s) with no meta description", row["url"])
+                if not targets and not body:
+                    self.f.add("WARN", "TS-14", "indexable page(s) with no canonical (no <link rel=canonical> in <head>, no Link header)", row["url"])
+            if description and all(url_key(t) == key for t in targets):
+                descriptions.setdefault(description.lower(), []).append(row["url"])
+            if len(set(targets)) > 1:
+                self.f.add("WARN", "TS-14", "page(s) declaring more than one canonical target", "%s (%s)" % (row["url"], ", ".join(sorted(set(targets)))))
+            relative = [h for h in written if not re.match(r"(?i)https?://", h)]
+            if relative:
+                self.f.add("WARN", "TS-14", "canonical(s) given as a relative URL - Google recommends absolute", "%s (%s)" % (row["url"], relative[0]))
+            if body and not targets:
+                self.f.add("WARN", "TS-14", "canonical(s) only outside <head> - Google accepts a canonical link only in <head>", row["url"])
+            if not page.lang:
+                self.f.add("WARN", "TS-44", "page(s) with no <html lang> - WCAG 3.1.1; Google says it does not use lang", row["url"])
+            if not page.h1s:
+                self.f.add("WARN", "TS-45", "indexable page(s) with no H1", row["url"])
+        for urls in descriptions.values():
+            if len(urls) > 1:
+                self.f.add("WARN", "TS-13", "meta description(s) shared by 2+ sampled pages", "%d pages: %s" % (len(urls), ", ".join(urls[:EXAMPLES])))
+
+    def hreflang_set(self, row, page):
+        """(code, resolved URL, raw href) of the alternates Google reads: in-head links and the Link header."""
+        alts = [(c, h) for c, h, inside in page.hreflangs if inside]
+        alts += [(lang, t) for t, rels, lang in link_header(last_headers(row["headers"])) if "alternate" in rels and lang]
+        out = []
+        for code, href in alts:
+            url = self.resolve(row, row["url"], href)
+            if url:
+                out.append((code, exact(url), href))
+        return out
+
+    def check_hreflang(self):
+        """TS-42 hreflang: valid codes, fully qualified URLs, a self-reference, and return links among
+        the sampled pages. Pages and their canonicals are matched exactly; www or a trailing slash differs."""
+        forms, sets = {}, {}
+        for row, page, _ in self.unique_pages():
+            own = {exact(row["url"])} | {t for t in sum(self.canonical_targets(row, page)[:2], [])}
+            for form in own:
+                forms.setdefault(form, row["url"])
+            sets[row["url"]] = (own, self.hreflang_set(row, page))
+        for row, page, _ in self.unique_pages():
+            outside = [h for _, h, inside in page.hreflangs if not inside]
+            own, alts = sets[row["url"]]
+            if not alts and not outside:
+                continue
+            self.f.ran_check("TS-42")
+            if outside:
+                self.f.add("WARN", "TS-42", "hreflang link(s) outside <head> - Google requires them inside a well-formed <head>", "%s (%s)" % (row["url"], outside[0]))
+            if not alts:
+                continue
+            for code, _, href in alts:
+                problem = hreflang_problem(code)
+                if problem == "invalid":
+                    self.f.add("WARN", "TS-42", "hreflang value(s) Google does not support (ISO 639-1 language, optional script and ISO 3166-1 region, or x-default)", "%s (%s)" % (row["url"], code))
+                elif problem == "region":
+                    self.f.add("WARN", "TS-42", "hreflang region(s) not an assigned ISO 3166-1 code - Google ignores the region and keeps the language", "%s (%s)" % (row["url"], code))
+                if not re.match(r"(?i)https?://", href):
+                    self.f.add("WARN", "TS-42", "hreflang URL(s) not fully qualified", "%s (%s)" % (row["url"], href))
+            urls = {u for _, u, _ in alts}
+            if not urls & own:
+                near = [u for u in urls if url_key(u) in {url_key(o) for o in own}]
+                if near:
+                    self.f.add("WARN", "TS-42", "page(s) whose hreflang names a different form of the page itself (www, slash, or scheme)", "%s (%s)" % (row["url"], near[0]))
+                else:
+                    self.f.add("WARN", "TS-42", "page(s) whose hreflang set does not list the page itself", row["url"])
+            for code, url, _ in alts:
+                target = forms.get(url)
+                if code.lower() == "x-default" or target is None or target == row["url"]:
+                    continue
+                if not {u for _, u, _ in sets[target][1]} & own:
+                    self.f.add("WARN", "TS-42", "hreflang link(s) with no return link - Google ignores a pair that does not point both ways", "%s -> %s" % (row["url"], target))
+
+    def check_security_headers(self):
+        """TS-28 on each analyzed HTML response: no X-Powered-By, HSTS on https, an enforcing CSP that
+        restricts framing (frame-ancestors, or X-Frame-Options). Report-Only and <meta> CSP enforce
+        nothing here: frame-ancestors is ignored in a <meta> policy."""
+        for row, _, _ in self.unique_pages():
+            self.f.ran_check("TS-28")
+            headers = last_headers(row["headers"])
+            names = {n for n, _ in headers}
+            csp = " ".join(v for n, v in headers if n == "content-security-policy").lower()
+            if "x-powered-by" in names:
+                self.f.add("WARN", "TS-28", "response(s) expose X-Powered-By", row["url"])
+            if row["url"].lower().startswith("https://") and "strict-transport-security" not in names:
+                self.f.add("WARN", "TS-28", "https response(s) without Strict-Transport-Security", row["url"])
+            if not csp:
+                self.f.add("WARN", "TS-28", "response(s) without an enforcing Content-Security-Policy header", row["url"])
+            ancestors = re.search(r"frame-ancestors\s+([^;]*)", csp)
+            xfo = " ".join(v for n, v in headers if n == "x-frame-options").strip().lower()
+            restricts = (ancestors and ancestors.group(1).split() not in ([], ["*"])) or xfo in ("deny", "sameorigin")
+            if not restricts:
+                self.f.add("WARN", "TS-28", "response(s) that do not restrict framing (no CSP frame-ancestors narrower than *, no X-Frame-Options DENY or SAMEORIGIN)", row["url"])
+
+    def check_favicon(self):
+        """TS-43, declaration half: the homepage head names a favicon Google can read. sample.sh fetches
+        the on-site icons listed in self.favicons and judges the files."""
+        if self.home is None:
+            self.f.add("SKIP", "TS-43", "favicon not checked - the homepage was not analyzed", self.base_url + "/")
+            return
+        row, page, _ = self.home
+        if not page.icons:
+            self.f.add("WARN", "TS-43", "homepage declares no favicon (rel=icon or apple-touch-icon in <head>) - Google reads the search-result favicon there", row["url"])
+            return
+        scoped = {"on": [], "off": [], "scheme": []}
+        for _, href in page.icons:
+            url = self.resolve(row, row["url"], href)
+            if not url:
+                continue
+            parts = urlsplit(url)
+            scope = "scheme" if parts.scheme.lower() not in ("http", "https") else "on" if parts.netloc.lower() in self.link_hosts else "off"
+            scoped[scope].append(url if scope != "scheme" else url[:60])
+        # The first few icons of each kind: on-site ones are fetched, the others are reported unverified.
+        self.favicons = [(u, scope) for scope in ("on", "off", "scheme") for u in scoped[scope][:FAVICON_MAX]]
+        if not self.favicons:
+            self.f.add("SKIP", "TS-43", "favicon not checked - no declared icon href resolves to a URL", row["url"])
 
     def check_structured(self):
         """SD-07 URL hygiene, SD-12 empty values and self-serving ratings, SD-13 publication dates."""
@@ -803,7 +1047,7 @@ class Audit:
         if n["status"]:
             extra.append("%d URL(s) that redirected or failed not analyzed" % n["status"])
         if n["head"]:
-            extra.append("%d sitemapped file(s) checked by HEAD only" % n["head"])
+            extra.append("%d file(s) checked by HEAD only" % n["head"])
         if n["not_html"]:
             extra.append("%d non-HTML response(s) skipped" % n["not_html"])
         anchor = "sampled %d page(s) across %d URL famil%s%s" % (len(self.pages), len(fams), "y" if len(fams) == 1 else "ies", " (%s)" % "; ".join(extra) if extra else "")
@@ -815,6 +1059,10 @@ class Audit:
         self.check_index()
         self.check_titles()
         self.check_server_content()
+        self.check_pages()
+        self.check_hreflang()
+        self.check_security_headers()
+        self.check_favicon()
         self.check_structured()
         self.check_scripts()
         self.check_copy()
@@ -824,7 +1072,13 @@ class Audit:
         passes = {
             "TS-22": "sampled sitemap URLs answer 200 directly, indexable and crawlable",
             "TS-32": "sampled pages carry their own titles, canonicals, and content in the server HTML",
-            "TS-13": "no title shared across sampled pages",
+            "TS-13": "sampled pages other than the homepage have their own titles and meta descriptions",
+            "TS-14": "sampled indexable pages other than the homepage declare one absolute canonical in <head> or a Link header",
+            "TS-15": "no sampled noindex page names a canonical elsewhere",
+            "TS-28": "sampled responses send HSTS (https), an enforcing CSP and a framing restriction, without X-Powered-By",
+            "TS-42": "hreflang languages and regions valid (script subtags checked by shape), URLs fully qualified, self-referenced, and reciprocal among sampled pages",
+            "TS-44": "sampled pages declare <html lang>",
+            "TS-45": "sampled indexable pages have an H1",
             "SD-10": "every JSON-LD block on the sampled pages parses",
             "SD-07": "JSON-LD entity, breadcrumb, and image URLs match the canonical host",
             "SD-12": "no empty JSON-LD values or self-rated organizations",
@@ -852,14 +1106,89 @@ def read_manifest(path):
     return rows
 
 
+def read_robots(path):
+    if not path:
+        return None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return Robots(fh.read().lstrip("\ufeff"))
+
+
+def favicon_outcome(folder, fid, url):
+    """One icon file's (outcome, detail): ok, missing, catch-all, unsupported, or unverified."""
+    row_path = os.path.join(folder, fid + ".row")
+    if not os.path.exists(row_path):
+        return "unverified", "%s (not fetched)" % url
+    with open(row_path, encoding="utf-8", errors="replace") as fh:
+        cells = (fh.readline().rstrip("\n").split("\t") + [""] * 7)[:7]
+    _, rc, code, _, _, _, location = cells
+    wall_path = os.path.join(folder, fid + ".wall")
+    wall = open(wall_path, encoding="utf-8").read().strip() if os.path.exists(wall_path) else ""
+    if wall:
+        return "unverified", "%s (blocked to the audit client: %s)" % (url, wall)
+    if rc != "0":
+        return "unverified", "%s (transfer error, curl exit %s)" % (url, rc)
+    if code.startswith("3"):
+        return "unverified", "%s (redirects to %s - not followed)" % (url, location or "no Location")
+    if code in ("404", "410") or code.startswith("5"):
+        return "missing", "%s (%s)" % (url, code)
+    if code != "200":
+        return "unverified", "%s (%s)" % (url, code)
+    with open(os.path.join(folder, fid + ".body"), "rb") as fh:
+        head = fh.read(512)
+    if re.match(rb"(?:\xef\xbb\xbf)?\s*(?:<!--.*?-->\s*)*<(!doctype\s+html|html)", head, re.I | re.S):
+        return "catch-all", "%s (an HTML page)" % url
+    fmt = next((name for magic, name in FAVICON_MAGIC if head.startswith(magic)), None)
+    if fmt:
+        return "ok", "%s (%s)" % (url, fmt)
+    return "unsupported", "%s (%s)" % (url, "SVG" if b"<svg" in head.lower() else "a format Google does not list")
+
+
+def judge_favicons(list_path, folder, robots):
+    """TS-43 verdict over the icons the homepage declares, from the files sample.sh fetched."""
+    found = {}
+    disallowed = []
+    with open(list_path, encoding="utf-8") as fh:
+        for line in fh:
+            fid, url, scope = (line.rstrip("\n").split("\t") + ["", "", ""])[:3]
+            if scope == "on":
+                outcome = favicon_outcome(folder, fid, url)
+                if robots and not robots.image_group and not robots.allowed(url):
+                    disallowed.append(url)
+                    if outcome[0] == "ok":
+                        outcome = ("blocked", "%s, disallowed by robots.txt)" % outcome[1][:-1])
+            elif scope == "off":
+                outcome = ("unverified", "%s (on another host - not fetched)" % url)
+            else:
+                outcome = ("unsupported", "%s (not an http(s) URL Google can crawl)" % url)
+            found.setdefault(outcome[0], []).append(outcome[1])
+    note = " (robots.txt has a Googlebot-Image group, not evaluated)" if robots and robots.image_group else ""
+    lines = []
+    if found.get("ok"):
+        lines.append(("PASS", "TS-43", "favicon file answers 200 in a format Google supports: %s%s" % (", ".join(found["ok"]), note)))
+    elif found.get("catch-all") or found.get("unsupported") or found.get("blocked"):
+        bad = found.get("blocked", []) + found.get("catch-all", []) + found.get("unsupported", []) + found.get("missing", [])
+        unverified = found.get("unverified", [])
+        lines.append(("WARN", "TS-43", "no verified favicon is a file Google can show (BMP, GIF, ICO, PNG, JPEG, PPM, TIFF, crawlable): %s%s"
+                      % (", ".join(bad), "; not verified: " + ", ".join(unverified) if unverified else "")))
+    elif found.get("missing") and not found.get("unverified"):
+        lines.append(("FAIL", "TS-43", "every favicon the homepage declares answers 404/410/5xx: %s" % ", ".join(found["missing"])))
+    else:
+        lines.append(("SKIP", "TS-43", "favicon not verified: %s" % ", ".join(found.get("missing", []) + found.get("unverified", []))))
+    if disallowed:
+        lines.append(("WARN", "TS-43", "favicon URL(s) disallowed by robots.txt for Googlebot's group (the file needs Googlebot-Image): %s" % ", ".join(disallowed)))
+    return lines
+
+
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == "--favicons":
+        for status, cid, detail in judge_favicons(sys.argv[2], sys.argv[3], read_robots(sys.argv[4])):
+            print("%s\t%s\t%s" % (status, cid, " ".join(detail.split())))
+        return
     if len(sys.argv) != 7:
-        sys.exit("usage: analyze-pages.py MANIFEST BASE_URL CURRENT_YEAR ROBOTS_PATH OUT_DIR PLATFORM")
+        sys.exit("usage: analyze-pages.py MANIFEST BASE_URL CURRENT_YEAR ROBOTS_PATH OUT_DIR PLATFORM\n"
+                 "       analyze-pages.py --favicons LIST DIR ROBOTS_PATH")
     manifest, base_url, year, robots_path, out_dir, platform = sys.argv[1:]
-    robots = None
-    if robots_path:
-        with open(robots_path, encoding="utf-8", errors="replace") as fh:
-            robots = Robots(fh.read().lstrip("\ufeff"))
+    robots = read_robots(robots_path)
     now = datetime.datetime.now(datetime.timezone.utc)
     audit = Audit(read_manifest(manifest), base_url.rstrip("/"), int(year), robots, platform, now)
     for status, cid, detail in audit.run():
@@ -868,6 +1197,8 @@ def main():
         fh.writelines(u + "\n" for u in sorted(audit.links))
     with open(os.path.join(out_dir, "stores.txt"), "w", encoding="utf-8") as fh:
         fh.writelines("%s\t%s\n" % (kind, u) for u, kind in sorted(audit.stores.items()))
+    with open(os.path.join(out_dir, "favicon.txt"), "w", encoding="utf-8") as fh:
+        fh.writelines("%s\t%s\n" % icon for icon in audit.favicons)
 
 
 if __name__ == "__main__":
