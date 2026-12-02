@@ -32,6 +32,16 @@ POLICY_EDGE = (
 )
 URLSET = b'<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">%s</urlset>'
 TEXT = "text/plain; charset=utf-8"
+ROBOTS_MODES = {
+    "gbot-block": (TEXT, b"User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nAllow: /\n"),
+    "wild-block": (TEXT, b"User-agent: *\nDisallow: /\n"),
+    "wild-block-gbot-allow": (TEXT, b"User-agent: *\nDisallow: /\n\nUser-agent: Googlebot\nAllow: /\n"),
+    "bing-block": (TEXT, b"User-agent: Bingbot\nDisallow: /\n\nUser-agent: *\nAllow: /\n"),
+    "robots-403": (TEXT, b"no\n", 403),
+    "robots-429": (TEXT, b"slow down\n", 429),
+    "robots-500": (TEXT, b"oops\n", 500),
+    "robots-503": (TEXT, b"down\n", 503),
+}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -59,6 +69,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             routes = {"/robots.txt": (TEXT, POLICY)}
         elif MODE == "policy-edge":
             routes = {"/robots.txt": (TEXT, POLICY_EDGE)}
+        elif MODE in ROBOTS_MODES:
+            routes = {"/robots.txt": ROBOTS_MODES[MODE]}
         elif MODE == "og-protocol-relative":
             routes = {"/": page(b'<meta property="og:image" content="' + hostpart + b'/og.png">'), "/og.png": PNG}
         elif MODE == "og-relative":
@@ -132,6 +144,13 @@ unset BASE_URL
 empty_repo="$scratch/empty-repo"
 mkdir -p "$empty_repo"
 
+fixture() {  # <name> <files...> -> fixture repo path holding those files
+  local d="$scratch/$1"; shift
+  mkdir -p "$d"
+  for f in "$@"; do mkdir -p "$d/$(dirname "$f")"; printf 'User-agent: *\nDisallow:\n' >"$d/$f"; done
+  printf '%s' "$d"
+}
+
 # serve runs in this shell, not in $(...), so the EXIT trap can stop the server.
 serve() {  # <mode> -> starts the test server; audit_live then runs against it
   stop_server
@@ -146,7 +165,8 @@ has() { [[ "$1" == *"$2"* ]] || fail "$3: expected '$2' in:"$'\n'"$1"; }
 lacks() { [[ "$1" != *"$2"* ]] || fail "$3: unexpected '$2' in:"$'\n'"$1"; }
 
 serve spa; out="$(audit_live)"
-has "$out" "[FAIL] TS-21 - live /robots.txt answers with an HTML page" "catch-all robots.txt"
+has "$out" "[WARN] TS-21 - live /robots.txt answers with an HTML page" "catch-all robots.txt with no source shipped"
+lacks "$out" "[FAIL] TS-21" "a catch-all robots.txt of a repository that ships none is no failure"
 has "$out" "[FAIL] TS-01 - live /sitemap.xml answers with an HTML page" "catch-all sitemap"
 has "$out" "[WARN] GE-01 - live /llms.txt answers with an HTML page" "catch-all llms.txt"
 has "$out" "[FAIL] TS-17 - og:image http://127.0.0.1:$(cat "$scratch/port")/public/preview.png -> 200 text/html" "og:image answered by the catch-all"
@@ -165,7 +185,7 @@ ok "real files pass and a missing page answers 404"
 
 serve empty; out="$(audit_live)"
 has "$out" "[FAIL] TS-01 - live /sitemap.xml lists no <loc> entries" "empty sitemap"
-has "$out" "[FAIL] TS-21 - live /robots.txt -> 200 with an empty body" "empty robots.txt"
+has "$out" "[WARN] TS-21 - live /robots.txt -> 200 with an empty body" "empty robots.txt"
 has "$out" "[WARN] GE-01 - live /llms.txt -> 404" "missing llms.txt"
 has "$out" "[WARN] TS-13 - homepage probe ended at" "homepage probe that reached a 404"
 ok "an empty sitemap and an empty robots.txt fail; a missing llms.txt warns; a homepage that 404s is reported"
@@ -173,15 +193,52 @@ ok "an empty sitemap and an empty robots.txt fail; a missing llms.txt warns; a h
 serve badchild; out="$(audit_live)"
 has "$out" "[PASS] TS-01 - live sitemap index with 1 children" "sitemap index"
 has "$out" "[FAIL] TS-02 - index child http://127.0.0.1:$(cat "$scratch/port")/sitemap-pages.xml answers with an HTML page" "catch-all index child"
-has "$out" "[FAIL] TS-21 - live /robots.txt -> 404" "missing robots.txt"
+has "$out" "[WARN] TS-21 - live /robots.txt -> 404" "missing robots.txt"
+lacks "$out" "[FAIL] TS-21" "Google reads a 4xx robots.txt as no crawl restrictions"
 ok "a sitemap index child answered by the catch-all fails"
 
 serve policy; out="$(audit_live)"
 has "$out" "GPTBot=explicit-block OAI-SearchBot=explicit-allow ClaudeBot=explicit-block" "stacked user-agent group and a named allow"
 has "$out" "PerplexityBot=wildcard-block" "a token with no group of its own falls back to *"
 has "$out" "| Content-Signal: search=yes, ai-train=no" "content signal reported"
-has "$out" "[WARN] TS-21 - the * group disallows /" "a wildcard block of / is called out"
+has "$out" "[FAIL] TS-21 - the * group disallows /" "a wildcard block of / with no Googlebot group blocks Googlebot"
 ok "crawler policy reads stacked groups, falls back to the wildcard group, and reports content signals"
+
+audit_norepo() { "$BASH" "$audit" --no-repo "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3; }
+
+serve gbot-block; out="$(audit_live)"
+has "$out" "[FAIL] TS-21 - the Googlebot group disallows /" "a Googlebot group that disallows /"
+serve wild-block; out="$(audit_live)"
+has "$out" "[FAIL] TS-21 - the * group disallows /" "the wildcard group disallows /, no Googlebot group"
+serve wild-block-gbot-allow; out="$(audit_live)"
+has "$out" "[WARN] TS-21 - the * group disallows / - every crawler without a group of its own is blocked" "a Googlebot group that allows"
+lacks "$out" "[FAIL] TS-21" "Googlebot's own allowing group beats the wildcard"
+serve bing-block; out="$(audit_live)"
+has "$out" "[WARN] TS-21 - the Bingbot group disallows /" "Bingbot blocked while Googlebot is not"
+lacks "$out" "[FAIL] TS-21" "a blocked Bingbot leaves Googlebot crawling"
+ok "a blocked Googlebot, a blocked wildcard, a Googlebot exception, and a blocked Bingbot each read as their own verdict"
+
+serve none; out="$(audit_norepo)"
+has "$out" "[WARN] TS-21 - live /robots.txt -> 404 - no robots.txt is deployed" "404 robots.txt without a repository"
+lacks "$out" "[FAIL] TS-21" "404 robots.txt without a repository"
+out="$("$BASH" "$audit" "$(fixture shipsrobots public/robots.txt)" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
+has "$out" "[FAIL] TS-21 - live /robots.txt -> 404 - the repository ships public/robots.txt but the live site does not serve it" "404 robots.txt of a repository that ships one"
+serve spa; out="$(audit_norepo)"
+has "$out" "[WARN] TS-21 - live /robots.txt answers with an HTML page" "HTML robots.txt without a repository"
+lacks "$out" "[FAIL] TS-21" "HTML robots.txt without a repository"
+out="$("$BASH" "$audit" "$(fixture shipsrobots public/robots.txt)" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
+has "$out" "[FAIL] TS-21 - live /robots.txt answers with an HTML page" "HTML robots.txt of a repository that ships one"
+serve robots-403; out="$(audit_live)"
+has "$out" "[WARN] TS-21 - live /robots.txt answered 403 to the audit client, not read" "403 robots.txt"
+lacks "$out" "[FAIL] TS-21" "403 robots.txt"
+serve robots-429; out="$(audit_live)"
+has "$out" "[WARN] TS-21 - live /robots.txt answered 429 to the audit client, not read" "429 robots.txt"
+serve robots-500; out="$(audit_live)"
+has "$out" "[FAIL] TS-21 - live /robots.txt -> 500 - Google stops crawling the site" "500 robots.txt"
+serve robots-503; out="$(audit_live)"
+has "$out" "[WARN] TS-21 - live /robots.txt blocked to the audit client (503), not read" "503 robots.txt is a bot wall"
+lacks "$out" "[FAIL] TS-21" "503 robots.txt is a bot wall"
+ok "robots.txt reads by status: 4xx is a warning unless the repository ships one, 401/403/429 and a walled 5xx are not read, a plain 5xx fails"
 
 serve policy-edge; out="$(audit_live)"
 has "$out" "[WARN] GE-04 - AI crawler policy: GPTBot=explicit-block" "BOM, mixed case, and a Sitemap line inside a stacked group"
@@ -226,13 +283,6 @@ has "$out" "[PASS] GE-01 - live /llms.txt (200, text/markdown)" "markdown llms.t
 ok "content types match case-insensitively, prefixed sitemaps parse, and only a leading HTML document counts as HTML"
 stop_server
 
-fixture() {  # <name> <files...> -> fixture repo path holding those files
-  local d="$scratch/$1"; shift
-  mkdir -p "$d"
-  for f in "$@"; do mkdir -p "$d/$(dirname "$f")"; printf 'User-agent: *\nDisallow:\n' >"$d/$f"; done
-  printf '%s' "$d"
-}
-
 out="$("$BASH" "$audit" "$(fixture stray public/favicon.ico robots.txt sitemap.xml)")"
 has "$out" "[WARN] TS-21 - robots.txt is not under public/" "robots.txt outside public/"
 has "$out" "[WARN] TS-01 - sitemap XML not under public/, the directory the build ships: sitemap.xml -" "sitemap outside public/"
@@ -254,7 +304,7 @@ has "$out" "[PASS] TS-01 - sitemap sources: 0 static file(s), 1 route file(s)" "
 ok "framework routes pass"
 
 out="$("$BASH" "$audit" "$(fixture decoys public/favicon.ico public/sitemap.xsl public/sitemap.html app/robots.test.ts app/sitemap.test.ts)")"
-has "$out" "[FAIL] TS-21 - no robots.txt file or robots route found" "robots decoys"
+has "$out" "[WARN] TS-21 - no robots.txt file or robots route found" "robots decoys"
 has "$out" "[FAIL] TS-01 - no sitemap files or routes found" "sitemap decoys"
 ok "a sitemap stylesheet, an HTML sitemap page, and test files are not robots or sitemap sources"
 

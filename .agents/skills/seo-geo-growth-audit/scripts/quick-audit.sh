@@ -66,14 +66,16 @@ probe()   { { body -w '%{stderr}%{http_code}' --url "$1" >/dev/null; } 2>&1; tru
 probe_head() { local c; c=$(req -o /dev/null -I -w '%{http_code}' --url "$1")
   case "$c" in 405|501) probe "$1";; *) echo "$c";; esac; }
 fetch()   { body --url "$1"; }
-# fetch_doc URL -> DOC_CODE, DOC_TYPE, DOC_BODY, DOC_RC. A single-page app's catch-all
-# answers every path 200 with its index page, so a file check needs all three.
+# fetch_doc URL -> DOC_CODE, DOC_TYPE, DOC_BODY, DOC_RC, DOC_WALL (the page_blocked evidence, empty when the
+# response is not a bot wall). A single-page app's catch-all answers every path 200 with its index page,
+# so a file check needs all of them. The response is kept as WORK/dN.{row,hdr,body}.
+DOC_SEQ=0
 fetch_doc() {
-  local meta
-  body -w '%{stderr}%{http_code} %{content_type}' --url "$1" >"$WORK/doc.body" 2>"$WORK/doc.meta"; DOC_RC=$?
-  DOC_BODY=$(cat "$WORK/doc.body"); meta=$(cat "$WORK/doc.meta")
-  [ "$DOC_RC" = 0 ] || meta="000 "
-  DOC_CODE=${meta%% *}; DOC_TYPE=${meta#* }
+  local id="d$((DOC_SEQ += 1))"
+  fetch_page "$id" "$1" get "$WORK"
+  DOC_RC=$(row_field "$WORK/$id.row" 2); DOC_CODE=$(row_field "$WORK/$id.row" 3); DOC_TYPE=$(row_field "$WORK/$id.row" 6)
+  [ "$DOC_RC" = 0 ] || { DOC_CODE=000; DOC_TYPE=""; }
+  DOC_BODY=$(cat "$WORK/$id.body"); DOC_WALL=$(page_blocked "$WORK/$id.row") || DOC_WALL=""
 }
 # head_doc URL [CURL-OPTS...] -> DOC_CODE, DOC_TYPE without the body
 head_doc() {
@@ -128,6 +130,32 @@ live_file() {
   if body_is_html; then emit "$st" "$2" "live $1 answers with an HTML page (${DOC_TYPE:-no content-type}) - a catch-all route is serving it, so the file is not deployed"; return 1; fi
   if html_type; then emit WARN "$2" "live $1 serves file content labelled ${DOC_TYPE} - fix the content type; some crawlers reject it"; fi
 }
+# live_robots -> 0 when the live robots.txt was read (its rules in DOC_BODY); otherwise emits the TS-21 line for
+# its status: Google treats a 4xx other than 401/403/429 as "no crawl restrictions", so that is a FAIL only when
+# the repository ships a source the live site does not serve (ROBOTS_SHIPPED or ROBOTS_ROUTE set by STATIC).
+live_robots() {
+  local shipped="${ROBOTS_SHIPPED:-$ROBOTS_ROUTE}" why
+  fetch_doc "$BASE_URL/robots.txt"
+  if [ "$DOC_RC" = 63 ]; then emit WARN TS-21 "live /robots.txt declares a body over the $((MAX_BODY / 1048576)) MB audit cap - not read"; return 1; fi
+  case "$DOC_CODE" in
+    401|403|429) emit WARN TS-21 "live /robots.txt answered $DOC_CODE to the audit client, not read; if Googlebot receives the same, Google treats 401 and 403 as no restrictions and 429 as a server error"; return 1;;
+    5??) if [ -n "$DOC_WALL" ]; then emit WARN TS-21 "live /robots.txt blocked to the audit client ($DOC_WALL), not read"
+         else emit FAIL TS-21 "live /robots.txt -> $DOC_CODE - Google stops crawling the site while robots.txt answers 5xx (12 hours, then its last good copy for up to 30 days)"; fi
+         return 1;;
+    200) if [ -n "$DOC_WALL" ]; then emit WARN TS-21 "live /robots.txt blocked to the audit client ($DOC_WALL), not read"; return 1; fi
+         if [ -z "$DOC_BODY" ]; then why="live /robots.txt -> 200 with an empty body"
+         elif body_is_html; then why="live /robots.txt answers with an HTML page (${DOC_TYPE:-no content-type}) - a catch-all route is serving it"
+         else
+           if html_type; then emit WARN TS-21 "live /robots.txt serves file content labelled ${DOC_TYPE} - fix the content type; some crawlers reject it"; fi
+           return 0
+         fi;;
+    4??) why="live /robots.txt -> $DOC_CODE";;
+    *) emit FAIL TS-21 "live /robots.txt -> $DOC_CODE"; return 1;;
+  esac
+  if [ -n "$shipped" ]; then emit FAIL TS-21 "$why - the repository ships $shipped but the live site does not serve it, so its rules are not in force"
+  else emit WARN TS-21 "$why - no robots.txt is deployed; Google reads no rules and assumes no crawl restrictions (add one to name the sitemap and state crawler policy)"; fi
+  return 1
+}
 srcfind() { # srcfind FIND-PREDICATES... -> files outside build output, deps, and agent tooling
   find -H "$REPO_DIR" -mindepth 1 \( -name node_modules -o -name .git -o -name .next -o -name dist -o -name build -o -name out -o -name .nuxt \
     -o -name .svelte-kit -o -name vendor -o -name .agents -o -name .claude -o -name .kimi-code -o -name .cursor \) -prune \
@@ -165,6 +193,11 @@ platform_of() {
   grep -qi '^cf-ray:' <<<"$lines" && PLATFORM_EVIDENCE="${PLATFORM_EVIDENCE:+$PLATFORM_EVIDENCE; }behind Cloudflare"
   : "${PLATFORM_EVIDENCE:=no fingerprint}"
 }
+
+# sample.sh holds page_blocked, the one definition of a bot wall, which the LIVE file checks use too.
+. "$HERE/sample.sh"
+# What the repository ships, set by STATIC; LIVE compares the live files with it.
+ROBOTS_SHIPPED=""; ROBOTS_ROUTE=""; SM_STATIC=0; SM_ROUTES=0
 
 echo "## STACK"
 FRAMEWORK=unknown; ROUTER=none; PKG="$REPO_DIR/package.json"
@@ -214,7 +247,7 @@ elif [ -n "$ROBOTS_ROUTE" ]; then emit PASS TS-21 "robots route found ($ROBOTS_R
 elif [ -n "$ROBOTS_STRAY" ] && [ -n "$PUB" ]; then
   emit WARN TS-21 "$ROBOTS_STRAY is not under $PUB/, the directory the build ships - the live site likely lacks it; verify live"
 elif [ -n "$ROBOTS_STRAY" ]; then emit PASS TS-21 "robots source found ($ROBOTS_STRAY)"
-else emit FAIL TS-21 "no robots.txt file or robots route found"; fi
+else emit WARN TS-21 "no robots.txt file or robots route found - Google reads a missing robots.txt as no crawl restrictions; add one to name the sitemap and state crawler policy"; fi
 # TS-01/TS-03 sitemap sources + orphan heuristic
 SM_STATIC=$(srcfind -name '*sitemap*.xml' | rel | shipped | wc -l | tr -d ' ')
 SM_ROUTES=$(srcfind -path '*sitemap*route.*' -o -name 'sitemap.*' ! -name '*.xml' | rel \
@@ -314,8 +347,8 @@ else
   case "$HOST" in www.*) ALT="${HOST#www.}";; *) ALT="www.$HOST";; esac
   ALT_CODE=$(probe "https://$ALT/")
   case "$ALT_CODE" in 301|308) emit PASS TS-23 "www/apex variant redirects ($ALT_CODE)";; 200) emit FAIL TS-23 "both $HOST and $ALT serve 200 - duplicate host";; 000) emit WARN TS-23 "alt host $ALT unreachable (may be unconfigured DNS)";; *) emit WARN TS-23 "alt host $ALT returned $ALT_CODE";; esac
-  # robots live + GE-04 AI crawler policy
-  if live_file /robots.txt TS-21; then
+  # robots live (table R), crawler blocks (table G) + GE-04 AI crawler policy
+  if live_robots; then
     ROBOTS=$DOC_BODY
     emit PASS TS-21 "live robots.txt ($(printf '%s' "$ROBOTS" | grep -c 'Sitemap:') Sitemap directive(s))"
     # robots_verdict TOKEN -> explicit-block | explicit-allow | wildcard-block | unspecified, read as a
@@ -355,7 +388,16 @@ else
       v=$(robots_verdict "$t")
       AIRPT="$AIRPT $t=$v"
     done
-    [ "$(robots_verdict '*')" = explicit-block ] && emit WARN TS-21 "the * group disallows / - Googlebot and every crawler without its own group are blocked; right only for a private surface"
+    GB=$(robots_verdict Googlebot); WILD=$(robots_verdict '*')
+    case "$GB" in
+      explicit-block) emit FAIL TS-21 "the Googlebot group disallows / - Google cannot crawl the site; right only for a private surface";;
+      wildcard-block) emit FAIL TS-21 "the * group disallows / - Googlebot and every crawler without its own group are blocked; right only for a private surface";;
+      *) [ "$WILD" != explicit-block ] || [ "$GB" != explicit-allow ] \
+           || emit WARN TS-21 "the * group disallows / - every crawler without a group of its own is blocked (Googlebot has one that allows)";;
+    esac
+    case "$GB" in explicit-block|wildcard-block) ;; *)
+      [ "$(robots_verdict Bingbot)" != explicit-block ] || emit WARN TS-21 "the Bingbot group disallows / - Bing and the engines that use its index cannot crawl the site";;
+    esac
     SIGNAL=$(printf '%s\n' "$ROBOTS" | tr -d '\r' | grep -iE '^[[:space:]]*content-signal[[:space:]]*:' | head -1 | sed -E 's/^[[:space:]]*//')
     case "$AIRPT" in
       *unspecified*) emit WARN GE-04 "AI crawler policy:$AIRPT${SIGNAL:+ | $SIGNAL} (unspecified = default, not a decision)";;
@@ -442,7 +484,6 @@ else
   [ "$NF" = 404 ] && emit PASS TS-27 "garbage URL returns 404" || emit FAIL TS-27 "garbage URL returns $NF (soft-404 if 200)"
 fi
 
-. "$HERE/sample.sh"
 echo ""
 echo "## SAMPLE"
 if [ "$SAMPLE_N" -eq 0 ]; then emit SKIP SAMPLE "--sample 0: sampled-page checks not run"
