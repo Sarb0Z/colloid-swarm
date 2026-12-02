@@ -145,7 +145,7 @@ sample_manifest() {
 # analyze DIR MANIFEST -> run analyze-pages.py into DIR, its findings in DIR/findings; returns 1 after
 # emitting the SKIP when it fails, so a crash is never read as a result
 analyze() {
-  if ! "$PYTHON" -I "$HERE/analyze-pages.py" "$2" "$BASE_URL" "$(date -u +%Y)" "$ROBOTS_FILE" "$1" "${PLATFORM:-unknown}" \
+  if ! "$PYTHON" -I "$HERE/analyze-pages.py" "$2" "$BASE_URL" "$(date -u +%Y)" "$ROBOTS_FILE" "$1" "${PLATFORM:-unknown}" "$NOINDEX_MODE" \
       >"$1/findings" 2>"$1/analyzer.err"; then
     emit SKIP SAMPLE "page analyzer failed: $(grep . "$1/analyzer.err" | tail -1)"; return 1
   fi

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # quick-audit.sh — evidence baseline for the seo-geo-growth-audit skill.
-# Usage: quick-audit.sh [REPO_DIR | --no-repo] [BASE_URL] [--sample N] [--max-links N] [--max-children N] [--timeout SECS]
+# Usage: quick-audit.sh [REPO_DIR | --no-repo] [BASE_URL] [--sample N] [--max-links N] [--max-children N] [--timeout SECS] [--ignore-noindex]
 # Static checks run unless --no-repo; live and sampled-page checks run only when BASE_URL is reachable.
 # --sample N pages from the sitemap (default 40, 0 disables); --max-links N internal links probed (default 60).
+# --ignore-noindex audits pages that carry noindex like any other (a site not yet launched); TS-46 then only warns.
 # Exit 0 when the audit ran (findings never change the exit code); 2 on usage errors.
 set -u
 export LC_ALL=C
@@ -15,15 +16,17 @@ TIMEOUT=10         # per-request curl timeout in seconds
 SAMPLE_N=40        # sitemap pages fetched and analyzed, homepage included
 MAX_LINKS=60       # internal links probed for TS-40
 MAX_BODY=5242880   # bytes read from any one response body
+NOINDEX_MODE=respect  # --ignore-noindex sets "ignore": noindex pages are audited like any other
 UA="seo-geo-growth-audit/2.0 (+quick-audit.sh)"
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-usage() { sed -n '2,6p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,7p' "$0"; exit "${1:-0}"; }
 count_arg() { case "${2:-}" in ''|*[!0-9]*) echo "$1 needs a non-negative integer, got '${2:-}'" >&2; usage 2;; esac; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --help|-h) usage 0 ;;
     --no-repo) NO_REPO=1; shift ;;
+    --ignore-noindex) NOINDEX_MODE=ignore; shift ;;
     --max-children) MAX_CHILDREN="${2:-100}"; shift 2 ;;
     --timeout) TIMEOUT="${2:-10}"; shift 2 ;;
     --sample) count_arg "$1" "${2:-}"; SAMPLE_N=$2; shift 2 ;;

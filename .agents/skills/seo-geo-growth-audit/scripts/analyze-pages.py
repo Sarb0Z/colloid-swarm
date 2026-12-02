@@ -1,12 +1,13 @@
 """Sampled-page checks for quick-audit.sh. Reads pages already fetched; makes no requests.
 
-Usage: analyze-pages.py MANIFEST BASE_URL CURRENT_YEAR ROBOTS_PATH OUT_DIR PLATFORM
+Usage: analyze-pages.py MANIFEST BASE_URL CURRENT_YEAR ROBOTS_PATH OUT_DIR PLATFORM respect|ignore
 
 MANIFEST is tab-separated, one fetched URL per row, the homepage first: url, curl exit, status,
 redirect count, final URL, content type, body path (empty for a HEAD-only file), headers path,
 redirect target, 1 when the sitemap lists the URL, and the bot-wall evidence sample.sh found (empty
 when the response is not blocked). Pages were fetched without following redirects; only a page that
-answered 200 itself is analyzed. ROBOTS_PATH may be empty.
+answered 200 itself is analyzed. ROBOTS_PATH may be empty. The last argument says what a noindex
+page means: "respect" reports it (TS-46) and keeps it out of the per-page checks; "ignore" audits it like any page.
 
 Prints one "STATUS<tab>ID<tab>detail" line per check and defect class. Writes OUT_DIR/links.txt
 (internal followed links on the audited host or its www/apex pair that robots.txt lets Googlebot
@@ -482,9 +483,14 @@ class Findings:
 
 
 class Audit:
-    def __init__(self, rows, base_url, year, robots, platform, now):
+    def __init__(self, rows, base_url, year, robots, platform, now, ignore_noindex):
         self.rows, self.base_url, self.year, self.robots, self.platform = rows, base_url, year, robots, platform
         self.now = now
+        self.ignore_noindex = ignore_noindex   # --ignore-noindex: every page counts as indexable
+        self.noindex_fails = False             # TS-46 failed: TS-22 leaves the noindex finding to it
+        self.noindex_left_out = []             # urls of noindex pages the per-page checks skipped
+        self.missing_alt = {}                  # MD-01: url -> images without an alt attribute
+        self.images_seen = False
         self.owned_note = ""
         self.f = Findings()
         self.pages = []          # (row, Page, parsed JSON-LD docs) for pages that answered 200 with HTML
@@ -587,7 +593,9 @@ class Audit:
             if not row["listed"]:
                 continue
             by_script = any(self.script_kind(s) == "robots" and "noindex" in self.script_text(s) for s in page.scripts)
-            if meta_noindex(page.meta("robots", "googlebot")) or x_robots_noindex(last_headers(row["headers"])):
+            if self.ignore_noindex or self.noindex_fails:
+                pass  # TS-46 owns the noindex fact: it is ignored on request, or it already failed
+            elif meta_noindex(page.meta("robots", "googlebot")) or x_robots_noindex(last_headers(row["headers"])):
                 self.f.add("FAIL", "TS-22", "sitemapped page(s) carry noindex", row["url"])
             elif by_script:
                 self.f.add("FAIL", "TS-22", "sitemapped page(s) carry noindex", row["url"] + " (set by script)")
@@ -598,13 +606,13 @@ class Audit:
 
     def check_titles(self):
         """TS-32 home-folding titles and canonicals; TS-13 titles shared across sampled pages."""
-        seen, groups = set(), {}
+        indexable, groups = 0, {}
         home_title = self.home[1].title if self.home else None
-        for row, page, _ in self.pages:
-            key = url_key(row["url"])
-            if key in seen:
+        for row, page, _ in self.unique_pages():
+            if not self.indexable(row, page):
                 continue
-            seen.add(key)
+            key = url_key(row["url"])
+            indexable += 1
             if page.title:
                 groups.setdefault(page.title.lower(), []).append(row["url"])
             if self.home is None or key in self.home_keys:
@@ -614,17 +622,44 @@ class Audit:
                 self.f.add("WARN", "TS-32", "page(s) reuse the homepage title", row["url"])
             if page.canonical and url_key(self.canonical_of(row, page)) in self.home_keys:
                 self.f.add("WARN", "TS-32", "page(s) canonicalize to the homepage", row["url"])
-        if len(seen) > 1:
+        if indexable > 1:
             self.f.ran_check("TS-13")
         for title, urls in groups.items():
             if len(urls) > 1:
                 self.f.add("WARN", "TS-13", "title(s) shared by 2+ sampled pages", '"%s" (%d pages: %s)' % (title[:60], len(urls), ", ".join(urls[:EXAMPLES])))
 
-    def indexable(self, row, page):
-        """No noindex from a robots meta tag, an X-Robots-Tag header, or a script that writes one."""
+    def carries_noindex(self, row, page):
+        """A noindex from a robots meta tag, an X-Robots-Tag header, or a script that writes one."""
         if meta_noindex(page.meta("robots", "googlebot")) or x_robots_noindex(last_headers(row["headers"])):
-            return False
-        return not any(self.script_kind(s) == "robots" and "noindex" in self.script_text(s) for s in page.scripts)
+            return True
+        return any(self.script_kind(s) == "robots" and "noindex" in self.script_text(s) for s in page.scripts)
+
+    def indexable(self, row, page):
+        """What the per-page checks read: every page under --ignore-noindex, otherwise the pages without noindex."""
+        return self.ignore_noindex or not self.carries_noindex(row, page)
+
+    def check_indexing(self):
+        """TS-46: whether the sampled pages carry noindex. Sets noindex_fails and noindex_left_out."""
+        pages = list(self.unique_pages())
+        flagged = [row["url"] for row, page, _ in pages if self.carries_noindex(row, page)]
+        total = len(pages)
+        if not total:
+            return []
+        if self.ignore_noindex:
+            if flagged:
+                return [("WARN", "TS-46", "%d of %d analyzed pages carry noindex, ignored by --ignore-noindex; remove it at launch" % (len(flagged), total))]
+            return [("PASS", "TS-46", "none of the %d analyzed pages carries noindex" % total)]
+        advice = "right only for a private surface or before launch (rerun with --ignore-noindex to audit the pages)"
+        home_flagged = self.home is not None and self.carries_noindex(self.home[0], self.home[1])
+        if home_flagged or (total > 1 and len(flagged) == total):
+            self.noindex_fails = True
+            what = "the homepage carries noindex (%d of %d analyzed pages do)" % (len(flagged), total) if home_flagged \
+                else "all %d analyzed pages carry noindex" % total
+            return [("FAIL", "TS-46", "%s; %s" % (what, advice))]
+        self.noindex_left_out = flagged
+        if not flagged and self.home is not None:
+            return [("PASS", "TS-46", "none of the %d analyzed pages carries noindex, the homepage included" % total)]
+        return []
 
     def unique_pages(self):
         """Analyzed pages once each, by url_key, the homepage first."""
@@ -1050,12 +1085,16 @@ class Audit:
             extra.append("%d file(s) checked by HEAD only" % n["head"])
         if n["not_html"]:
             extra.append("%d non-HTML response(s) skipped" % n["not_html"])
+        if self.noindex_left_out:
+            left = self.noindex_left_out
+            extra.append("%d noindex page(s) left out of the per-page checks: %s%s" % (len(left), ", ".join(left[:3]), ", ..." if len(left) > 3 else ""))
         anchor = "sampled %d page(s) across %d URL famil%s%s" % (len(self.pages), len(fams), "y" if len(fams) == 1 else "ies", " (%s)" % "; ".join(extra) if extra else "")
         out.insert(0, ("PASS", "SAMPLE", anchor))
         return out
 
     def run(self):
         self.load()
+        indexing = self.check_indexing()
         self.check_index()
         self.check_titles()
         self.check_server_content()
@@ -1070,7 +1109,7 @@ class Audit:
         self.collect_links()
         hosts = sorted(self.script_hosts)
         passes = {
-            "TS-22": "sampled sitemap URLs answer 200 directly, indexable and crawlable",
+            "TS-22": "sampled sitemap URLs answer 200 directly" + (" and are crawlable" if self.ignore_noindex or self.noindex_fails else ", indexable and crawlable"),
             "TS-32": "sampled pages carry their own titles, canonicals, and content in the server HTML",
             "TS-13": "sampled pages other than the homepage have their own titles and meta descriptions",
             "TS-14": "sampled indexable pages other than the homepage declare one absolute canonical in <head> or a Link header",
@@ -1091,7 +1130,7 @@ class Audit:
             "PF-21": "no render-blocking third-party head resources" + self.owned_note,
             "AA-29": "third-party script hosts (%d): %s" % (len(hosts), ", ".join(hosts) or "none"),
         }
-        return self.summary() + self.f.lines(passes)
+        return self.summary() + indexing + self.f.lines(passes)
 
 
 def read_manifest(path):
@@ -1184,13 +1223,13 @@ def main():
         for status, cid, detail in judge_favicons(sys.argv[2], sys.argv[3], read_robots(sys.argv[4])):
             print("%s\t%s\t%s" % (status, cid, " ".join(detail.split())))
         return
-    if len(sys.argv) != 7:
-        sys.exit("usage: analyze-pages.py MANIFEST BASE_URL CURRENT_YEAR ROBOTS_PATH OUT_DIR PLATFORM\n"
+    if len(sys.argv) != 8 or sys.argv[7] not in ("respect", "ignore"):
+        sys.exit("usage: analyze-pages.py MANIFEST BASE_URL CURRENT_YEAR ROBOTS_PATH OUT_DIR PLATFORM respect|ignore\n"
                  "       analyze-pages.py --favicons LIST DIR ROBOTS_PATH")
-    manifest, base_url, year, robots_path, out_dir, platform = sys.argv[1:]
+    manifest, base_url, year, robots_path, out_dir, platform, noindex_mode = sys.argv[1:]
     robots = read_robots(robots_path)
     now = datetime.datetime.now(datetime.timezone.utc)
-    audit = Audit(read_manifest(manifest), base_url.rstrip("/"), int(year), robots, platform, now)
+    audit = Audit(read_manifest(manifest), base_url.rstrip("/"), int(year), robots, platform, now, noindex_mode == "ignore")
     for status, cid, detail in audit.run():
         print("%s\t%s\t%s" % (status, cid, " ".join(detail.split())))
     with open(os.path.join(out_dir, "links.txt"), "w", encoding="utf-8") as fh:
