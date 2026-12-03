@@ -282,8 +282,43 @@ def offhost(base):
     }
 
 
+def prelaunch(base):
+    # Every page carries noindex, as a site before launch does; two have no title.
+    noindex = b'<meta name="robots" content="noindex">'
+    untitled = b'<!doctype html><html lang="en"><head><meta name="robots" content="noindex"><meta name="description" content="No title"></head><body><h1>x</h1></body></html>'
+    return {
+        "/robots.txt": ROBOTS_OK,
+        "/sitemap.xml": ("application/xml", urlset(base, ["/", "/a", "/b"])),
+        "/": (HTML, page("Home", noindex.decode(), '<a href="/a">A</a>', canonical=base + "/")),
+        "/a": (HTML, untitled), "/b": (HTML, untitled),
+    }
+
+
+def images(base, alt):
+    # A content image, and a 1x1 tracking pixel that never needs an alt attribute.
+    body = '<img src="/hero.png"%s><img src="/pixel.gif" width="1" height="1">' % alt
+    return {
+        "/robots.txt": ROBOTS_OK,
+        "/sitemap.xml": ("application/xml", urlset(base, ["/", "/gallery"])),
+        "/": (HTML, page("Home", body="<a href=\"/gallery\">g</a>", canonical=base + "/")),
+        "/gallery": (HTML, page("Gallery", body=body, canonical=base + "/gallery")),
+    }
+
+
+def canonicals(base):
+    return {
+        "/robots.txt": ROBOTS_OK,
+        "/sitemap.xml": ("application/xml", urlset(base, ["/", "/syndicated", "/tracked"])),
+        "/": (HTML, page("Home", canonical=base + "/")),
+        "/syndicated": (HTML, page("Syndicated", canonical="https://origin.example.org/story")),
+        "/tracked": (HTML, page("Tracked", canonical=base + "/tracked?ref=1")),
+    }
+
+
 MODES = {
-    "sample-nositemap": nositemap, "sample-favicons": favicons, "sample-offhost": offhost,
+    "sample-images-missing": lambda base: images(base, ""), "sample-images-decorative": lambda base: images(base, ' alt=""'),
+    "sample-canonicals": canonicals,
+    "sample-prelaunch": prelaunch, "sample-nositemap": nositemap, "sample-favicons": favicons, "sample-offhost": offhost,
     "sample-bad": bad, "sample-good": good, "sample-blocked": blocked, "sample-truncated": truncated, "sample-hosts": hosts,
     "sample-429": lambda base: numbered(base, {5: (TEXT, b"slow down\n", 429)}),
     "sample-mixed": lambda base: numbered(base, {i: (TEXT, b"no\n", 403) for i in range(1, 5)}),
@@ -333,7 +368,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # and a framing policy. A route switches either off by setting it to None.
             extra.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
             if b'rel="canonical"' not in body:
-                extra.setdefault("Link", '<%s%s>; rel="canonical"' % (base, self.path))
+                extra.setdefault("Link", '<%s%s>; rel="canonical"' % (base, self.path.split("?")[0]))
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         if "Content-Length" not in extra:
@@ -407,7 +442,8 @@ has "$s" "[FAIL] TS-22 - 5 sitemapped page(s) carry noindex: $base/noindex-meta,
 has "$s" "[FAIL] TS-22 - 1 sitemapped URL(s) disallowed for Googlebot by robots.txt: $base/private/page" "a robots-disallowed loc"
 has "$s" "[WARN] TS-22 - 1 utility page(s) in the sitemap: $base/thank-you" "a utility page from the gzip child"
 has "$s" "[WARN] TS-22 - 1 sitemap URL(s) on other hosts or non-http(s) schemes" "a file:// loc is dropped"
-has "$s" "(2 URL(s) that redirected or failed not analyzed; 1 file(s) checked by HEAD only)" "redirects and the PDF are not analyzed"
+has "$s" "(2 URL(s) that redirected or failed not analyzed; 1 file(s) checked by HEAD only; 5 noindex page(s) left out of the per-page checks: $base/noindex-meta, $base/noindex-header, $base/script-noindex, ...)" "redirects and the PDF are not analyzed, and the noindex pages are counted"
+lacks "$s" "] TS-46" "some noindex pages, not the homepage, raise no TS-46 finding"
 has "$s" "[WARN] TS-39 - 1 page(s) with a redirect map or path redirect applied by script" "a script redirect map"
 has "$s" "[WARN] TS-39 - 1 page(s) with a document.title applied by script" "a script title patch"
 has "$s" "[WARN] TS-39 - 1 page(s) with a robots meta applied by script" "a script robots meta"
@@ -479,6 +515,8 @@ n=$(hits "$braced"); [ "$n" = 1 ] || fail "a braced link is one request, saw $n"
 has "$out" "PLATFORM=Shopify (powered-by: Shopify)" "platform from response headers"
 has "$out" "[PASS] TS-13 - homepage <title> (12 chars): Fixture shop" "a gzip body the client never asked for is decoded"
 has "$s" "[PASS] SAMPLE - sampled 27 page(s) across 24 URL families" "positive anchor; the fourth post is filled in round-robin"
+has "$s" "[PASS] TS-46 - none of the 27 analyzed pages carries noindex, the homepage included" "an indexable site"
+lacks "$(section "$(audit_live --sample 0)")" "TS-46" "--sample 0 evaluates no indexing state"
 has "$s" "[PASS] TS-43 - favicon file answers 200 in a format Google supports: $base/favicon.ico (ICO)" "an ICO favicon served as octet-stream; the CDN icon is never fetched"
 has "$s" "[PASS] TS-42 - hreflang languages and regions valid (script subtags checked by shape), URLs fully qualified, self-referenced, and reciprocal among sampled pages" "en-GB, de-AT, zh-Hant-TW and x-default"
 lacks "$(cat "$scratch/requests")" "cdn.other.test" "an off-host favicon is not fetched"
@@ -493,12 +531,46 @@ rest="$(grep -v '^\[WARN\] TS-36 - 2 malformed URL value' <<<"$s")"
 for st in FAIL WARN SKIP; do lacks "$rest" "[$st]" "the good fixture"; done
 ok "the good fixture's look-alikes raise nothing; URLs go out literally, 4 at a time, decoded"
 
+serve sample-prelaunch; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[FAIL] TS-46 - the homepage carries noindex (3 of 3 analyzed pages do); right only for a private surface or before launch (rerun with --ignore-noindex to audit the pages)" "a homepage with noindex"
+lacks "$s" "sitemapped page(s) carry noindex" "TS-46 owns the noindex fact: no TS-22 noindex line beside it"
+lacks "$s" "[PASS] TS-13" "pages that were never compared pass no title check"
+lacks "$s" "[PASS] TS-32" "pages that were never compared pass no homepage-folding check"
+lacks "$s" "[PASS] TS-14" "pages that were never compared pass no canonical check"
+has "$s" "[PASS] TS-22 - sampled sitemap URLs answer 200 directly and are crawlable" "the TS-22 pass does not claim the pages are indexable"
+out="$(audit_live --ignore-noindex)"; s="$(section "$out")"
+has "$s" "[WARN] TS-13 - 2 indexable page(s) with no <title> - Google asks for one on every page: $base/a, $base/b" "--ignore-noindex audits the pages"
+has "$s" "[WARN] TS-46 - 3 of 3 analyzed pages carry noindex, ignored by --ignore-noindex; remove it at launch" "--ignore-noindex only warns"
+lacks "$s" "[FAIL] TS-46" "--ignore-noindex never fails TS-46"
+code=0; "$BASH" "$audit" --no-repo --bogus-flag >/dev/null 2>&1 || code=$?
+[ "$code" = 2 ] || fail "a bad flag exited $code, expected 2"
+code=0; audit_live --ignore-noindex >/dev/null || code=$?
+[ "$code" = 0 ] || fail "--ignore-noindex exited $code, expected 0"
+ok "a site that is noindex everywhere fails TS-46 and compares nothing; --ignore-noindex audits the pages and warns"
+
+serve sample-images-missing; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[WARN] MD-01 - 1 image(s) without an alt attribute on 1 page(s): $base/gallery (1)" "an image with no alt; the 1x1 pixel is ignored"
+lacks "$s" "[PASS] MD-01" "an image with no alt"
+serve sample-images-decorative; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[PASS] MD-01 - every image on the sampled indexable pages has an alt attribute" "alt=\"\" marks a decorative image"
+lacks "$s" "[WARN] MD-01" "alt=\"\" is present"
+serve sample-good; out="$(audit_live --sample 6)"
+lacks "$(section "$out")" "MD-01" "no line when no image was seen"
+ok "an image without alt warns, alt=\"\" and a 1x1 pixel do not, and a site with no images prints no MD-01 line"
+
+serve sample-canonicals; out="$(audit_live)"; s="$(section "$out")"
+has "$s" "[WARN] TS-14 - 1 page(s) whose canonical names another host" "a canonical on another host"
+has "$s" "$base/syndicated -> https://origin.example.org/story" "the page and the other host are named"
+has "$s" "[WARN] TS-14 - 1 canonical(s) with a query string" "a canonical with ?ref=1"
+has "$s" "$base/tracked ($base/tracked?ref=1)" "the query canonical's page is named"
+ok "a canonical on another host or with a query string warns"
+
 serve sample-hosts; out="$(audit_live)"; s="$(section "$out")"
-has "$s" "[WARN] SAMPLE - /sitemap.xml gave no usable URLs - sampling from the Sitemap: lines of robots.txt" "robots.txt sitemap fallback"
-has "$s" "[WARN] SAMPLE - 1 sitemap file(s) on another host or scheme - not fetched" "an off-host robots.txt sitemap"
+has "$out" "[PASS] TS-01 - live urlset sitemap with 3 URLs: $base/sm/pages.xml; 1 named on another host, not fetched" "the sitemap robots.txt names is found where /sitemap.xml is missing"
+lacks "$out" "[FAIL] TS-01" "a sitemap named in robots.txt outside /sitemap.xml"
 has "$s" "[PASS] SAMPLE - sampled 3 page(s) across 3 URL families" "pages from the robots.txt sitemap"
 lacks "$(cat "$scratch/requests")" " localhost:" "nothing is requested from the canonical's other host"
-ok "a missing /sitemap.xml falls back to robots.txt; links and sitemaps stay on the audited host"
+ok "a sitemap named in robots.txt is read and sampled when /sitemap.xml is missing; links and sitemaps stay on the audited host"
 
 serve sample-nositemap; out="$(audit_live)"; s="$(section "$out")"
 has "$s" "[WARN] SAMPLE - no usable sitemap URLs - sampling the homepage's 4 internal link(s) instead, up to --sample (no sitemap lists them, so TS-22 does not apply)" "the homepage's links replace a missing sitemap"

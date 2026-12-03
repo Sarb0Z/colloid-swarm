@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # quick-audit.sh — evidence baseline for the seo-geo-growth-audit skill.
-# Usage: quick-audit.sh [REPO_DIR | --no-repo] [BASE_URL] [--sample N] [--max-links N] [--max-children N] [--timeout SECS]
+# Usage: quick-audit.sh [REPO_DIR | --no-repo] [BASE_URL] [--sample N] [--max-links N] [--max-children N] [--timeout SECS] [--ignore-noindex]
 # Static checks run unless --no-repo; live and sampled-page checks run only when BASE_URL is reachable.
 # --sample N pages from the sitemap (default 40, 0 disables); --max-links N internal links probed (default 60).
+# --ignore-noindex audits pages that carry noindex like any other (a site not yet launched); TS-46 then only warns.
 # Exit 0 when the audit ran (findings never change the exit code); 2 on usage errors.
 set -u
 export LC_ALL=C
@@ -15,15 +16,17 @@ TIMEOUT=10         # per-request curl timeout in seconds
 SAMPLE_N=40        # sitemap pages fetched and analyzed, homepage included
 MAX_LINKS=60       # internal links probed for TS-40
 MAX_BODY=5242880   # bytes read from any one response body
+NOINDEX_MODE=respect  # --ignore-noindex sets "ignore": noindex pages are audited like any other
 UA="seo-geo-growth-audit/2.0 (+quick-audit.sh)"
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-usage() { sed -n '2,6p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,7p' "$0"; exit "${1:-0}"; }
 count_arg() { case "${2:-}" in ''|*[!0-9]*) echo "$1 needs a non-negative integer, got '${2:-}'" >&2; usage 2;; esac; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --help|-h) usage 0 ;;
     --no-repo) NO_REPO=1; shift ;;
+    --ignore-noindex) NOINDEX_MODE=ignore; shift ;;
     --max-children) MAX_CHILDREN="${2:-100}"; shift 2 ;;
     --timeout) TIMEOUT="${2:-10}"; shift 2 ;;
     --sample) count_arg "$1" "${2:-}"; SAMPLE_N=$2; shift 2 ;;
@@ -66,14 +69,40 @@ probe()   { { body -w '%{stderr}%{http_code}' --url "$1" >/dev/null; } 2>&1; tru
 probe_head() { local c; c=$(req -o /dev/null -I -w '%{http_code}' --url "$1")
   case "$c" in 405|501) probe "$1";; *) echo "$c";; esac; }
 fetch()   { body --url "$1"; }
-# fetch_doc URL -> DOC_CODE, DOC_TYPE, DOC_BODY, DOC_RC. A single-page app's catch-all
-# answers every path 200 with its index page, so a file check needs all three.
+# fetch_doc URL -> DOC_CODE, DOC_TYPE, DOC_BODY, DOC_RC, DOC_WALL (the page_blocked evidence, empty when the
+# response is not a bot wall). A single-page app's catch-all answers every path 200 with its index page,
+# so a file check needs all of them. The response is kept as WORK/dN.{row,hdr,body}.
+DOC_SEQ=0
 fetch_doc() {
-  local meta
-  body -w '%{stderr}%{http_code} %{content_type}' --url "$1" >"$WORK/doc.body" 2>"$WORK/doc.meta"; DOC_RC=$?
-  DOC_BODY=$(cat "$WORK/doc.body"); meta=$(cat "$WORK/doc.meta")
-  [ "$DOC_RC" = 0 ] || meta="000 "
-  DOC_CODE=${meta%% *}; DOC_TYPE=${meta#* }
+  local id="d$((DOC_SEQ += 1))"
+  fetch_page "$id" "$1" get "$WORK"
+  DOC_RC=$(row_field "$WORK/$id.row" 2); DOC_CODE=$(row_field "$WORK/$id.row" 3); DOC_TYPE=$(row_field "$WORK/$id.row" 6)
+  [ "$DOC_RC" = 0 ] || { DOC_CODE=000; DOC_TYPE=""; }
+  DOC_BODY=$(cat "$WORK/$id.body"); DOC_WALL=$(page_blocked "$WORK/$id.row") || DOC_WALL=""
+}
+# fetch_doc_chain URL -> fetch_doc's variables for the final response, following up to 5 redirects while the
+# host stays on the audited host pair (Google follows at least five hops). DOC_FINAL is the URL read; DOC_REDIR is
+# "off" for a redirect that leaves the pair (DOC_REDIR_TO holds its target, never fetched) and "many" after more
+# than 5 hops, and the variables then describe the last redirect response. Needs sample_hosts (SITE_HOST) to have run.
+fetch_doc_chain() {
+  local hops=0 loc
+  DOC_FINAL=$1; DOC_REDIR=""; DOC_REDIR_TO=""
+  while :; do
+    fetch_doc "$DOC_FINAL"
+    case "$DOC_CODE" in 301|302|303|307|308) ;; *) return 0;; esac
+    loc=$(grep -i '^location:' "$WORK/d$DOC_SEQ.hdr" | tail -1 | tr -d '\r' | sed -E 's/^[^:]*:[ \t]*//')
+    [ -n "$loc" ] || return 0
+    case "$loc" in
+      http://*|https://*) ;;
+      //*) loc="${DOC_FINAL%%://*}:$loc";;
+      /*) loc="$(printf '%s' "$DOC_FINAL" | sed -E 's|^([A-Za-z]+://[^/?#]+).*|\1|')$loc";;
+      *) loc="$(printf '%s' "$DOC_FINAL" | sed -E 's|[?#].*||; s|/[^/]*$|/|')$loc";;
+    esac
+    if [ -z "$(printf '%s\n' "$loc" | on_site "$WORK/loc-off")" ]; then DOC_REDIR=off; DOC_REDIR_TO=$loc; return 0; fi
+    hops=$((hops + 1))
+    if [ "$hops" -gt 5 ]; then DOC_REDIR=many; return 0; fi
+    DOC_FINAL=$loc
+  done
 }
 # head_doc URL [CURL-OPTS...] -> DOC_CODE, DOC_TYPE without the body
 head_doc() {
@@ -128,6 +157,66 @@ live_file() {
   if body_is_html; then emit "$st" "$2" "live $1 answers with an HTML page (${DOC_TYPE:-no content-type}) - a catch-all route is serving it, so the file is not deployed"; return 1; fi
   if html_type; then emit WARN "$2" "live $1 serves file content labelled ${DOC_TYPE} - fix the content type; some crawlers reject it"; fi
 }
+# live_robots -> 0 when the live robots.txt was read (its rules in DOC_BODY); otherwise emits the TS-21 line for
+# its status: Google treats a 4xx other than 401/403/429 as "no crawl restrictions", so that is a FAIL only when
+# the repository ships a source the live site does not serve (ROBOTS_SHIPPED or ROBOTS_ROUTE set by STATIC).
+live_robots() {
+  local shipped="${ROBOTS_SHIPPED:-$ROBOTS_ROUTE}" why
+  fetch_doc_chain "$BASE_URL/robots.txt"
+  if [ "$DOC_RC" = 63 ]; then emit WARN TS-21 "live /robots.txt declares a body over the $((MAX_BODY / 1048576)) MB audit cap - not read"; return 1; fi
+  if [ -n "$DOC_REDIR" ]; then DOC_CODE=redirect-$DOC_REDIR; fi
+  case "$DOC_CODE" in
+    redirect-off) emit WARN TS-21 "live /robots.txt redirects to $DOC_REDIR_TO, off the audited host pair - not followed by this audit; Google follows redirects for robots.txt, so read the target by hand"; return 1;;
+    redirect-many) why="live /robots.txt redirects more than 5 times - Google follows at least five hops and then treats robots.txt as a 404";;
+    000) emit WARN TS-21 "live /robots.txt not read (curl exit $DOC_RC) - the fetch did not complete"; return 1;;
+    401|403|429) emit WARN TS-21 "live /robots.txt answered $DOC_CODE to the audit client, not read; if Googlebot receives the same, Google treats 401 and 403 as no restrictions and 429 as a server error"; return 1;;
+    5??) if [ -n "$DOC_WALL" ]; then emit WARN TS-21 "live /robots.txt blocked to the audit client ($DOC_WALL), not read; if Googlebot receives the same $DOC_CODE, Google stops crawling the site"
+         else emit FAIL TS-21 "live /robots.txt -> $DOC_CODE - Google stops crawling the site while robots.txt answers 5xx (12 hours, then its last good copy for up to 30 days)"; fi
+         return 1;;
+    200) if [ -n "$DOC_WALL" ]; then emit WARN TS-21 "live /robots.txt blocked to the audit client ($DOC_WALL), not read"; return 1; fi
+         if [ -z "$DOC_BODY" ]; then why="live /robots.txt -> 200 with an empty body"
+         elif body_is_html; then why="live /robots.txt answers with an HTML page (${DOC_TYPE:-no content-type}) - a catch-all route is serving it"
+         else
+           if html_type; then emit WARN TS-21 "live /robots.txt serves file content labelled ${DOC_TYPE} - fix the content type; some crawlers reject it"; fi
+           return 0
+         fi;;
+    4??) why="live /robots.txt -> $DOC_CODE";;
+    *) emit FAIL TS-21 "live /robots.txt -> $DOC_CODE"; return 1;;
+  esac
+  if [ -n "$shipped" ]; then emit FAIL TS-21 "$why - the repository ships $shipped but the live site does not serve it, so its rules are not in force"
+  else emit WARN TS-21 "$why - no robots.txt is deployed; Google reads no rules and assumes no crawl restrictions (add one to name the sitemap and state crawler policy)"; fi
+  return 1
+}
+# wall_note -> " (evidence)" for the bot-wall evidence beyond the status itself, which the line already names
+wall_note() { local r="${DOC_WALL#"$DOC_CODE"}"; r="${r#, }"; [ -z "$r" ] || printf ' (%s)' "$r"; }
+# sitemap_probe URL -> SM_STATE: ok (a sitemap with at least one <loc>), broken, blocked (a bot wall or 401/403/429),
+# failed (the fetch did not complete), or cap (body over the audit cap); SM_FINAL is the URL after redirects. SM_WHAT says what a broken or blocked one did; SM_XML holds an ok one's text.
+sitemap_probe() {
+  local id
+  fetch_doc_chain "$1"; id="d$DOC_SEQ"; SM_XML=""; SM_WHAT=""; SM_FINAL=$DOC_FINAL
+  case "$DOC_REDIR" in
+    off) SM_STATE=offsite; SM_WHAT="redirects to $DOC_REDIR_TO, off the audited host pair"; return;;
+    many) SM_STATE=broken; SM_WHAT="redirects more than 5 times"; return;;
+  esac
+  if [ "$DOC_RC" = 63 ]; then SM_STATE=cap; SM_WHAT="declares a body over the $((MAX_BODY / 1048576)) MB audit cap"; return; fi
+  case "$DOC_CODE" in
+    401|403|429) SM_STATE=blocked; SM_WHAT="answered $DOC_CODE$(wall_note)"; return;;
+    200) [ -z "$DOC_WALL" ] || { SM_STATE=blocked; SM_WHAT="answered 200$(wall_note)"; return; };;
+    000) SM_STATE=failed; SM_WHAT="could not be fetched (curl exit $DOC_RC)"; return;;
+    *) if [ -n "$DOC_WALL" ]; then SM_STATE=blocked; SM_WHAT="answered $DOC_CODE$(wall_note)"
+       else SM_STATE=broken; SM_WHAT="answers $DOC_CODE"; fi; return;;
+  esac
+  SM_STATE=broken
+  if [ "$(head -c 2 "$WORK/$id.body" | od -An -tx1 | tr -d ' \n')" = 1f8b ]; then
+    DOC_BODY=$(gzip -dc <"$WORK/$id.body" 2>/dev/null | head -c "$MAX_BODY")
+  fi
+  if [ -z "$DOC_BODY" ]; then SM_WHAT="is empty (200 with an empty body)"; return; fi
+  if body_is_html; then SM_WHAT="answers with an HTML page (${DOC_TYPE:-no content-type}) - a catch-all route is serving it"; return; fi
+  if ! grep -qE '<([A-Za-z0-9]+:)?(sitemapindex|urlset)' <<<"$DOC_BODY"; then SM_WHAT="holds neither <urlset> nor <sitemapindex>"; return; fi
+  if [ -z "$(printf '%s' "$DOC_BODY" | sitemap_locs)" ]; then SM_WHAT="lists no <loc> entries"; return; fi
+  SM_STATE=ok; SM_XML=$DOC_BODY
+  if html_type; then emit WARN TS-01 "live $1 serves file content labelled ${DOC_TYPE} - fix the content type; some crawlers reject it"; fi
+}
 srcfind() { # srcfind FIND-PREDICATES... -> files outside build output, deps, and agent tooling
   find -H "$REPO_DIR" -mindepth 1 \( -name node_modules -o -name .git -o -name .next -o -name dist -o -name build -o -name out -o -name .nuxt \
     -o -name .svelte-kit -o -name vendor -o -name .agents -o -name .claude -o -name .kimi-code -o -name .cursor \) -prune \
@@ -165,6 +254,11 @@ platform_of() {
   grep -qi '^cf-ray:' <<<"$lines" && PLATFORM_EVIDENCE="${PLATFORM_EVIDENCE:+$PLATFORM_EVIDENCE; }behind Cloudflare"
   : "${PLATFORM_EVIDENCE:=no fingerprint}"
 }
+
+# sample.sh holds page_blocked, the one definition of a bot wall, which the LIVE file checks use too.
+. "$HERE/sample.sh"
+# What the repository ships, set by STATIC; LIVE compares the live files with it.
+ROBOTS_SHIPPED=""; ROBOTS_ROUTE=""; SM_STATIC=0; SM_ROUTES=0
 
 echo "## STACK"
 FRAMEWORK=unknown; ROUTER=none; PKG="$REPO_DIR/package.json"
@@ -214,7 +308,7 @@ elif [ -n "$ROBOTS_ROUTE" ]; then emit PASS TS-21 "robots route found ($ROBOTS_R
 elif [ -n "$ROBOTS_STRAY" ] && [ -n "$PUB" ]; then
   emit WARN TS-21 "$ROBOTS_STRAY is not under $PUB/, the directory the build ships - the live site likely lacks it; verify live"
 elif [ -n "$ROBOTS_STRAY" ]; then emit PASS TS-21 "robots source found ($ROBOTS_STRAY)"
-else emit FAIL TS-21 "no robots.txt file or robots route found"; fi
+else emit WARN TS-21 "no robots.txt file or robots route found - Google reads a missing robots.txt as no crawl restrictions; add one to name the sitemap and state crawler policy"; fi
 # TS-01/TS-03 sitemap sources + orphan heuristic
 SM_STATIC=$(srcfind -name '*sitemap*.xml' | rel | shipped | wc -l | tr -d ' ')
 SM_ROUTES=$(srcfind -path '*sitemap*route.*' -o -name 'sitemap.*' ! -name '*.xml' | rel \
@@ -225,7 +319,7 @@ if [ "$SM_STATIC" -gt 0 ] || [ "$SM_ROUTES" -gt 0 ]; then
 elif [ -n "$SM_STRAY" ] && [ -n "$PUB" ]; then
   emit WARN TS-01 "sitemap XML not under $PUB/, the directory the build ships: ${SM_STRAY% } - the live site likely lacks it; verify live"
 elif [ -n "$SM_STRAY" ]; then emit PASS TS-01 "sitemap file(s) at the served root: ${SM_STRAY% }"
-else emit FAIL TS-01 "no sitemap files or routes found"; fi
+else emit WARN TS-01 "no sitemap files or routes found - Google says a site of about 500 pages or fewer that is fully linked may not need one"; fi
 if [ "$FRAMEWORK" = next ] && [ -n "${CONFIG_FILE:-}" ] && [ "$SM_ROUTES" -gt 1 ]; then
   ORPHANS=""
   for rt in $(find "$REPO_DIR" -type f -path '*sitemap*route.*' 2>/dev/null | grep -vE 'node_modules|\.next'); do
@@ -304,9 +398,15 @@ echo "## LIVE"
 if [ -z "$BASE_URL" ]; then
   emit SKIP LIVE "no BASE_URL provided - static checks only"
 elif [ "$HOME_CODE" = 000 ]; then
-  emit SKIP LIVE "network unreachable for $BASE_URL - static checks only"
+  HOME_RC=$(row_field "$PAGES/0.row" 2)
+  case "$HOME_RC" in
+    60|51) emit FAIL TS-23 "the TLS certificate for ${BASE_URL#*://} is not trusted or does not match the host (curl exit $HOME_RC) - browsers show a security warning and crawlers fail the fetch"
+           emit SKIP LIVE "$BASE_URL answered with a certificate the audit client rejects - live checks not run";;
+    *) emit SKIP LIVE "network unreachable for $BASE_URL - static checks only";;
+  esac
 else
   HOST=${BASE_URL#*://}
+  sample_hosts
   # TS-23 canonical host
   [ "${BASE_URL#https://}" != "$BASE_URL" ] && emit PASS TS-23 "HTTPS base" || emit FAIL TS-23 "BASE_URL is not HTTPS"
   HTTP_RED=$(probe "http://$HOST/")
@@ -314,8 +414,8 @@ else
   case "$HOST" in www.*) ALT="${HOST#www.}";; *) ALT="www.$HOST";; esac
   ALT_CODE=$(probe "https://$ALT/")
   case "$ALT_CODE" in 301|308) emit PASS TS-23 "www/apex variant redirects ($ALT_CODE)";; 200) emit FAIL TS-23 "both $HOST and $ALT serve 200 - duplicate host";; 000) emit WARN TS-23 "alt host $ALT unreachable (may be unconfigured DNS)";; *) emit WARN TS-23 "alt host $ALT returned $ALT_CODE";; esac
-  # robots live + GE-04 AI crawler policy
-  if live_file /robots.txt TS-21; then
+  # robots live (table R), crawler blocks (table G) + GE-04 AI crawler policy
+  if live_robots; then
     ROBOTS=$DOC_BODY
     emit PASS TS-21 "live robots.txt ($(printf '%s' "$ROBOTS" | grep -c 'Sitemap:') Sitemap directive(s))"
     # robots_verdict TOKEN -> explicit-block | explicit-allow | wildcard-block | unspecified, read as a
@@ -355,24 +455,62 @@ else
       v=$(robots_verdict "$t")
       AIRPT="$AIRPT $t=$v"
     done
-    [ "$(robots_verdict '*')" = explicit-block ] && emit WARN TS-21 "the * group disallows / - Googlebot and every crawler without its own group are blocked; right only for a private surface"
+    GB=$(robots_verdict Googlebot); WILD=$(robots_verdict '*')
+    case "$GB" in
+      explicit-block) emit FAIL TS-21 "the Googlebot group disallows / - Google cannot crawl the site; right only for a private surface";;
+      wildcard-block) emit FAIL TS-21 "the * group disallows / - Googlebot and every crawler without its own group are blocked; right only for a private surface";;
+      *) [ "$WILD" != explicit-block ] || [ "$GB" != explicit-allow ] \
+           || emit WARN TS-21 "the * group disallows / - every crawler without a group of its own is blocked (Googlebot has one that allows)";;
+    esac
+    case "$GB" in explicit-block|wildcard-block) ;; *)
+      [ "$(robots_verdict Bingbot)" != explicit-block ] || emit WARN TS-21 "the Bingbot group disallows / - Bing cannot crawl the site";;
+    esac
     SIGNAL=$(printf '%s\n' "$ROBOTS" | tr -d '\r' | grep -iE '^[[:space:]]*content-signal[[:space:]]*:' | head -1 | sed -E 's/^[[:space:]]*//')
     case "$AIRPT" in
       *unspecified*) emit WARN GE-04 "AI crawler policy:$AIRPT${SIGNAL:+ | $SIGNAL} (unspecified = default, not a decision)";;
       *) emit PASS GE-04 "AI crawler policy fully explicit:$AIRPT${SIGNAL:+ | $SIGNAL}";;
     esac
   fi
-  # TS-01/TS-02 sitemap index + children resolve
-  if live_file /sitemap.xml TS-01; then
-    SM=$DOC_BODY
+  # TS-01/TS-02/TS-05 live sitemap (table S): the Sitemap: URLs of robots.txt on this host pair, or /sitemap.xml
+  # when it names none. SM_OK_URLS keeps the ones that read as a sitemap, in order, for sample.sh.
+  sample_hosts
+  SM_LINES=$(printf '%s\n' "${ROBOTS:-}" | tr -d '\r' | awk '
+    tolower($0) ~ /^[ \t]*sitemap[ \t]*:/ { v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+#.*/, "", v); sub(/[ \t]+$/, "", v); if (v != "" && !seen[v]++) print v }')
+  SM_NAMED=$(printf '%s\n' "$SM_LINES" | grep -iE '^https?://' || true)
+  while IFS= read -r u; do
+    [ -z "$u" ] || emit WARN TS-01 "robots.txt names $u, which Google ignores: a sitemap in robots.txt \"must be a fully qualified URL, including the protocol and host\""
+  done <<<"$(printf '%s\n' "$SM_LINES" | grep -viE '^https?://' || true)"
+  SM_CANDS=$(printf '%s\n' "$SM_NAMED" | grep . | on_site "$WORK/sm-off" | head -n "$SITEMAP_CAP")
+  SM_OFF=$(cat "$WORK/sm-off"); SM_HOW=named
+  if [ -z "$SM_NAMED" ]; then SM_CANDS="$BASE_URL/sitemap.xml"; SM_HOW=default; fi
+  SM_OK_URLS=""; SM_OK_N=0; SM_FIRST=""; SM=""; LOCS=""
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    sitemap_probe "$u"
+    case "$SM_STATE" in
+      ok) SM_OK_N=$((SM_OK_N + 1)); SM_OK_URLS="${SM_OK_URLS:+$SM_OK_URLS$'\n'}$SM_FINAL"
+          [ -n "$SM_FIRST" ] || { SM_FIRST=$u; SM=$SM_XML; };;
+      blocked) emit WARN TS-01 "$u $SM_WHAT to the audit client, not read";;
+      cap) emit WARN TS-01 "$u $SM_WHAT - not read";;
+      failed) emit WARN TS-01 "$u not read - $SM_WHAT";;
+      offsite) emit WARN TS-01 "$u $SM_WHAT - not followed by this audit; read the target by hand";;
+      broken) if [ "$SM_HOW" = named ]; then emit FAIL TS-01 "robots.txt names $u but it $SM_WHAT"
+              elif [ "$SM_STATIC" -gt 0 ] || [ "$SM_ROUTES" -gt 0 ]; then
+                emit FAIL TS-01 "live /sitemap.xml $SM_WHAT - the repository ships a sitemap ($SM_STATIC static file(s), $SM_ROUTES route file(s)) but the live site serves none"
+              else emit WARN TS-01 "live /sitemap.xml $SM_WHAT and robots.txt names no sitemap - Google says a site of about 500 pages or fewer that is fully linked may not need one"; fi;;
+    esac
+  done <<<"$SM_CANDS"
+  if [ -z "$SM_CANDS" ] && [ "$SM_OFF" -gt 0 ]; then
+    emit WARN TS-01 "robots.txt names $SM_OFF sitemap(s) on another host, not fetched; Google accepts a sitemap on another host, so check them by hand"
+  fi
+  if [ "$SM_OK_N" -gt 0 ]; then
     LOCS=$(printf '%s' "$SM" | sitemap_locs)
     NLOC=$(printf '%s\n' "$LOCS" | grep -c . || true)
-    if ! grep -qE '<([A-Za-z0-9]+:)?(sitemapindex|urlset)' <<<"$SM"; then
-      emit FAIL TS-01 "live /sitemap.xml holds neither <urlset> nor <sitemapindex>"
-    elif [ "$NLOC" -eq 0 ]; then
-      emit FAIL TS-01 "live /sitemap.xml lists no <loc> entries"
-    elif grep -qE '<([A-Za-z0-9]+:)?sitemapindex' <<<"$SM"; then
-      emit PASS TS-01 "live sitemap index with $NLOC children"
+    SM_TAIL=""
+    [ "$SM_OK_N" -le 1 ] || SM_TAIL="; $((SM_OK_N - 1)) more named sitemap(s) read"
+    [ "$SM_OFF" -eq 0 ] || SM_TAIL="$SM_TAIL; $SM_OFF named on another host, not fetched"
+    if grep -qE '<([A-Za-z0-9]+:)?sitemapindex' <<<"$SM"; then
+      emit PASS TS-01 "live sitemap index with $NLOC children: $SM_FIRST$SM_TAIL"
       BAD=0; CHECKED=0
       for u in $LOCS; do
         [ "$CHECKED" -ge "$MAX_CHILDREN" ] && break
@@ -388,7 +526,7 @@ else
       for u in $SAMPLE; do c=$(probe_head "$u"); [ "$c" = 200 ] || SBAD=$((SBAD+1)); done
       [ -n "$SAMPLE" ] && { [ "$SBAD" -eq 0 ] && emit PASS TS-05 "3-URL sample from $(basename "$FIRST") resolves" || emit WARN TS-05 "$SBAD of sampled URLs non-200"; }
     else
-      emit PASS TS-01 "live urlset sitemap with $NLOC URLs (no index)"
+      emit PASS TS-01 "live urlset sitemap with $NLOC URLs: $SM_FIRST$SM_TAIL"
     fi
   fi
   # GE-01/GE-03 llms.txt live
@@ -442,7 +580,6 @@ else
   [ "$NF" = 404 ] && emit PASS TS-27 "garbage URL returns 404" || emit FAIL TS-27 "garbage URL returns $NF (soft-404 if 200)"
 fi
 
-. "$HERE/sample.sh"
 echo ""
 echo "## SAMPLE"
 if [ "$SAMPLE_N" -eq 0 ]; then emit SKIP SAMPLE "--sample 0: sampled-page checks not run"
@@ -455,7 +592,7 @@ echo "PASS=$P FAIL=$F WARN=$W SKIP=$S"
 if [ -n "$FAILED_IDS" ]; then
   echo "Failed checks:$FAILED_IDS"
   echo "NEXT: load the reference file for each failed prefix:"
-  for pfx in TS SD PS PF CS AA LC GE; do
+  for pfx in TS SD PS PF CS AA LC GE MD; do
     case "$FAILED_IDS" in *" $pfx-"*)
       case "$pfx" in
         TS) echo "  $pfx-* -> references/technical-seo.md";;
@@ -466,6 +603,7 @@ if [ -n "$FAILED_IDS" ]; then
         AA) echo "  $pfx-* -> references/analytics-attribution.md";;
         LC) echo "  $pfx-* -> references/leads-conversion.md";;
         GE) echo "  $pfx-* -> references/geo.md";;
+        MD) echo "  $pfx-* -> references/media.md";;
       esac;;
     esac
   done
