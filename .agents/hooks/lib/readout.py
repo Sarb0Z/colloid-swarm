@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One reader for unit readouts: the status band, the session-start note and
+"""One reader for unit readouts: the status strip, the session-start note and
 a person all read the same files.
 
 A readout is one JSON file directly in `.agents/.readout/`:
@@ -22,6 +22,10 @@ session-scoped readouts written over 7 days ago, `.write-*.tmp` files over an
 hour old, and any other file whose mtime is over 7 days old, except a `*.lock`
 file, so a unit that keeps a ledger here must touch it at least weekly. Repository-wide
 readouts are never pruned; their writer owns them.
+
+`strip` prints the readouts row and, when the `agent-rates` readout has text, a
+second line holding only that readout (an empty first line when the row itself
+is empty). The row leaves `agent-rates` out; death segments stay on the row.
 
 Strip text has every control character turned into a space. A note keeps its
 newlines, turns other control characters into spaces, and is cut at 12 lines.
@@ -59,10 +63,12 @@ PRUNE_SESSION_AFTER = timedelta(days=7)
 PRUNE_FILE_AFTER = timedelta(days=7)
 PRUNE_TEMP_AFTER = timedelta(hours=1)
 SEPARATOR = "  ·  "
-# Readouts that lead the band's readout row: the host cuts the row at the
+# Readouts that lead the strip's readout row: the host cuts the row at the
 # terminal width, so what must stay visible comes first. Others follow in
 # file-name order.
 STRIP_FIRST = ("owed",)
+# The one readout the strip draws on a row of its own, under the others.
+RATES = "agent-rates"
 DEFAULT_REPO = str(Path(__file__).resolve().parents[3])
 
 
@@ -215,16 +221,21 @@ def death_segments(repo):
     return segments
 
 
-def strip_line(repo, session):
+def segment(readout, now):
+    """The strip text of one readout, or None when it has none."""
+    if not readout.readable:
+        return f"{readout.name}: unreadable"
+    return cut(readout.strip) + readout.age(now) if readout.strip else None
+
+
+def strip_rows(repo, session):
+    """(the readouts row, the agent-rates row), each empty when it has nothing to say."""
     now = datetime.now(timezone.utc)
-    segments = []
+    shown = visible(repo, session)
     # sorted is stable, so file-name order holds within each group.
-    for readout in sorted(visible(repo, session), key=lambda r: r.name not in STRIP_FIRST):
-        if not readout.readable:
-            segments.append(f"{readout.name}: unreadable")
-        elif readout.strip:
-            segments.append(cut(readout.strip) + readout.age(now))
-    return SEPARATOR.join(segments + death_segments(repo))
+    row = [segment(r, now) for r in sorted((r for r in shown if r.name != RATES), key=lambda r: r.name not in STRIP_FIRST)]
+    rates = [segment(r, now) for r in shown if r.name == RATES]
+    return SEPARATOR.join([s for s in row if s] + death_segments(repo)), SEPARATOR.join(s for s in rates if s)
 
 
 def note_text(repo, session):
@@ -306,9 +317,9 @@ def main(argv):
         except ValueError as error:
             parser.error(str(error))
     elif args.command == "strip":
-        line = strip_line(args.repo, args.session)
-        if line:
-            print(line)
+        for line in strip_rows(args.repo, args.session):
+            if line:
+                print(line)
     elif args.command == "note":
         text = note_text(args.repo, args.session)
         if text:

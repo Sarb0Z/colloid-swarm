@@ -218,4 +218,20 @@ mkdir -p "$empty"
 [[ -z "$(rd strip "$empty" s1)$(rd note "$empty" s1)$(rd show --repo "$empty" --session s1)" ]] || fail "a missing folder printed something"
 ok "a repository with no readout folder prints nothing"
 
+# Seam: readout.py strip over a folder holding an agent-rates readout. Catches
+# the second line, the row without agent-rates, and the rates line printed
+# alone; misses how the strip draws the lines.
+rates="$scratch/rates"
+rd write owed --repo "$rates" --session s1 --strip "owed O"
+rd write agent-rates --repo "$rates" --session s1 --strip "tok/s reviewer 61 · qa-verifier 74"
+rd write agent-rates --repo "$rates" --session s2 --strip "tok/s other 5"
+[[ "$(rd strip "$rates" s1)" == $'owed O\ntok/s reviewer 61 · qa-verifier 74' ]] || fail "strip did not print the readouts row, then agent-rates alone: $(rd strip "$rates" s1)"
+rm "$rates/.agents/.readout/owed--s1.json"
+[[ "$(rd strip "$rates" s1)" == "tok/s reviewer 61 · qa-verifier 74" ]] || fail "with no other readout the rates line must print alone, with no empty row before it: $(rd strip "$rates" s1)"
+rd write agent-rates --repo "$rates" --session s1 --strip ""
+[[ -z "$(rd strip "$rates" s1)" ]] || fail "an emptied agent-rates readout still drew: $(rd strip "$rates" s1)"
+rd write owed --repo "$rates" --session s1 --strip "owed O"
+[[ "$(rd strip "$rates" s1)" == "owed O" ]] || fail "an emptied agent-rates readout left a second line: $(rd strip "$rates" s1)"
+ok "strip prints agent-rates on a line of its own, only while it has text, and never in the readouts row"
+
 printf 'PASS: readout reader\n'
