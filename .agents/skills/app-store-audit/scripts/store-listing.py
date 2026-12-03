@@ -175,8 +175,10 @@ def apple_record_checks(report, label, record, today):
         prefix, record.get("version", "unknown"),
         days_since(record.get("currentVersionReleaseDate"), today),
         "present" if record.get("releaseNotes") else "absent"))
-    report.line("DATA", "AS-09", "%slanguages %s; primary category %s" % (
-        prefix, ",".join(record.get("languageCodesISO2A") or []) or "none listed",
+    report.line("DATA", "AS-09", "%s\"%s\" by %s (bundle %s); languages %s; primary category %s" % (
+        prefix, record.get("trackName", ""), record.get("sellerName", "unknown seller"),
+        record.get("bundleId", "unknown"),
+        ",".join(record.get("languageCodesISO2A") or []) or "none listed",
         record.get("primaryGenreName", "unknown")))
 
 

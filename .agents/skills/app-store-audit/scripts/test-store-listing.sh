@@ -62,7 +62,7 @@ has "$out" "[DATA] AS-07 - [file] average rating 4.50 from 1200 ratings" "rating
 has "$out" "[PASS] AS-06 - [file] 3 iPhone and 1 iPad screenshots" "three iPhone screenshots"
 has "$out" "[DATA] AS-08 - [file] version 2.1, released " "version data"
 has "$out" " days ago, release notes present" "release notes data"
-has "$out" "[DATA] AS-09 - [file] languages EN,DE; primary category Weather" "language data"
+has "$out" "[DATA] AS-09 - [file] \"Tide Times\" by Tide Labs (bundle com.example.tides); languages EN,DE; primary category Weather" "identity, language and category data"
 [ "$(grep -c 'AS-10' <<<"$out")" = 1 ] || fail "exactly one AS-10 line"
 has "$out" "[SKIP] AS-10" "AS-10 is a SKIP"
 has "$out" "SUMMARY PASS=3 FAIL=0 WARN=0 SKIP=1 DATA=3" "apple summary"
