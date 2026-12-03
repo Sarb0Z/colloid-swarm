@@ -595,6 +595,7 @@
   },
   "statusLine": {
     "type": "command",
+    "refreshInterval": 5,
     "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.agents/claude/statusline.sh\" ]||{ d=$PWD;until [ -f \"$d/.agents/claude/statusline.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: relaunch Claude Code from inside the repository\";exit 0;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.agents/claude/statusline.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.agents/claude/statusline.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;exec bash \"$d/.agents/claude/statusline.sh\""
   }
 }

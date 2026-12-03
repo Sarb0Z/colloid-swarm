@@ -129,4 +129,10 @@ out="$(printf '%s' "$payload" | env -i HOME="$scratch/home" PATH="$PATH" CLAUDE_
 [[ "$(plain "$out")" == *"Fable 5.1"* ]] || fail "the statusLine command in settings.json did not draw the strip: $out"
 ok "the statusLine command committed in settings.json draws the strip"
 
+# Claude Code reruns the status line only on events unless refreshInterval is
+# set, so with the lead idle the agent-rates row would stop while agents run.
+refresh="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["statusLine"].get("refreshInterval"))' "$repo/.agents/claude/settings.json")"
+[[ "$refresh" =~ ^[0-9]+$ ]] && (( refresh >= 1 && refresh <= 10 )) || fail "statusLine.refreshInterval is $refresh, not 1-10 s: the agent-rates row stalls while the lead is idle"
+ok "the status line reruns every $refresh s while the lead is idle"
+
 printf 'PASS: status strip\n'
