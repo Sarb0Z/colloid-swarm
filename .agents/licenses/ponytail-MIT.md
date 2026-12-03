@@ -6,14 +6,12 @@ DietrichGebert, under the MIT License below. No upstream file is carried whole.
 
 | Local file | Adapted code | Upstream path |
 | --- | --- | --- |
-| `claude/mods/status-band/hooks/task.ts` | The test-runner pattern (`TEST_COMMAND`), pass or fail from a Bash test run and stale after a later code edit, and the per-task counters: turn cost as the difference from the cost before, a cost below it read as a ledger that started over, agent time as the sum of turn durations | `hooks/band/metrics.ts`, `hooks/band/register.tsx` |
-| `claude/mods/status-band/hooks/register.tsx` | The band drawn at `ui.render` `AbovePrompt` with a button row, and the copy of the task as a Markdown table | `hooks/band/register.tsx`, `hooks/band/metrics.ts` |
+| `hooks/lib/test_runs.py` | The test-runner pattern (`TEST_COMMAND`) and the rule that a Bash test run sets pass or fail and a later code edit makes it stale | `hooks/band/metrics.ts`, `hooks/band/register.tsx` |
 
 Differences from the source: the code-file test keeps only the extensions
-upstream reads definitions from; the band keeps no ledger, board, webhook,
-token count or reuse share; callers open come from `removed-callers.py --json`
-instead of a `git grep` per removed name; the Markdown table holds this band's
-fields.
+upstream reads definitions from; the status strip keeps no ledger, board,
+webhook, token count or reuse share; callers open come from
+`removed-callers.py --json` instead of a `git grep` per removed name.
 
 ## License
 
