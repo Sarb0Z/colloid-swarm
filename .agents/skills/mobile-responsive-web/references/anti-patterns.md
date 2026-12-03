@@ -24,7 +24,7 @@ Fast lookup. If you catch any of these in a diff, fix before shipping.
 | Long JS tasks on main thread | Freezes taps; fails INP | `scheduler.yield()`, code-split, Web Workers |
 | Images without `width`/`height` | CLS; LCP element never reserves space | Always set dimensions or `aspect-*` container |
 | `priority` on every image | Floods connection, delays actual LCP element | `priority` + `fetchPriority='high'` on the LCP image only |
-| Labels visible on mobile forms | Eats vertical room, feels clunky | Hide labels `md:hidden`, use placeholder + icon |
+| Removing form labels with `display: none` (`hidden md:block`) on mobile | Strips the accessible name from screen readers and autofill | Visually hide with `sr-only md:not-sr-only` (or `aria-label`) + placeholder + `aria-hidden` icon (universal) |
 | Small tap targets (< 44 px) | WCAG 2.2 fail, frustrating on touch | `min-h-11` minimum, `min-h-12` preferred |
 | Touch targets < 8 px apart | Mis-taps | `gap-2` minimum between interactive elements |
 | Fixed CTAs without safe-area padding | Clipped by home indicator on notched phones | `pb-[max(env(safe-area-inset-bottom),1rem)]` |

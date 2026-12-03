@@ -42,8 +42,8 @@ item must be verified — not assumed — on a real device or accurate emulator.
 - [ ] Section heading margin: `mb-3 sm:mb-4`.
 - [ ] Card padding: `p-3 sm:p-6`.
 - [ ] Grid gaps: `gap-3 sm:gap-6`.
-- [ ] No horizontal overflow — never mask with `overflow-x: hidden`; find
-      and fix the offending element.
+- [ ] No horizontal overflow on document or main content region (**universal**) — never mask with `overflow-x: hidden`; wrap wide tables in their own `overflow-x: auto` region.
+- [ ] No text clipped at an ancestor's left/right edge without intentional `text-overflow: ellipsis` or scrolling, and no column/input crushed narrower than its word or value (**universal**).
 
 ## Layout & Grids
 
@@ -60,7 +60,7 @@ item must be verified — not assumed — on a real device or accurate emulator.
 
 ## Forms & Inputs
 
-- [ ] Labels hidden on mobile (`hidden md:block`); placeholder + icon used.
+- [ ] Compact mobile inputs keep their accessible name (`sr-only md:not-sr-only` or `aria-label`, never `display: none` stripping the label from the accessibility tree; **universal**).
 - [ ] Input height `min-h-11` (44 px) minimum; `min-h-12` preferred.
 - [ ] Inputs `rounded-xl` for premium feel.
 - [ ] Primary button `w-full` in stacked mobile layouts.
@@ -82,8 +82,9 @@ item must be verified — not assumed — on a real device or accurate emulator.
 
 ## Touch & Pointer
 
-- [ ] Every interactive element ≥ 44 × 44 px (WCAG 2.2 floor 24 px;
-      project standard 48 px).
+- [ ] Every touch/mobile interactive element ≥ 44 × 44 px (WCAG 2.2 floor 24 px;
+      primary touch standard 48 px); compact desktop pointer-fine controls stay
+      ≥ 32–36 px tall with non-overlapping hitboxes (**universal**).
 - [ ] At least 8 px between adjacent targets.
 - [ ] Hover-dependent reveals are also accessible by tap or focus.
 - [ ] `@media (hover: hover)` gates hover-only effects, or Tailwind's
@@ -143,12 +144,13 @@ item must be verified — not assumed — on a real device or accurate emulator.
 - [ ] Screen reader pass (VoiceOver on iOS, TalkBack on Android) —
       landmarks, headings, focus order sensible.
 - [ ] All interactive elements focusable and visible focus ring present.
-- [ ] Colour contrast ≥ 4.5 : 1 for body text, 3 : 1 for large text.
+- [ ] Colour contrast ≥ 4.5 : 1 for body text and every interactive button state (`default`, `hover`, `active`, `selected`, `toggled`), 3 : 1 for large text (**universal**).
 - [ ] Form errors announced and associated via `aria-describedby`.
 
 ## Final Verification
 
-- [ ] Screenshots at 390, 375, 768 (portrait) and 844 × 390 (landscape).
+- [ ] Screenshots at 390, 375, 768 (portrait), 844 × 390 (landscape), and desktop 1366 × 768 / 1440 × 900 (**universal**).
+- [ ] Stressed states verified: all optional columns/feature toggles enabled at once, and every menu/popover/drawer opened (**universal**).
 - [ ] Real-device sanity check (iPhone SE + a modern Android) for at
       least the hero and primary CTA flow.
 - [ ] `bun run typecheck` passes.

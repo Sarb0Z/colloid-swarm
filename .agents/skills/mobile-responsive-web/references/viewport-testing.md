@@ -10,13 +10,15 @@
 
 ## Standard Viewport Sizes
 
-Test at minimum these three viewports:
+Test at minimum this universal viewport matrix (mobile + tablet + desktop):
 
 | Device | Width | Height | Why |
 |--------|-------|--------|-----|
 | iPhone 14 / 15 | 390 | 844 | Most common modern phone |
 | iPhone SE / mini | 375 | 667 | Small phone edge case |
 | iPad Mini | 768 | 1024 | Tablet breakpoint |
+| Compact laptop | 1366 | 768 | Shortest common desktop viewport (universal) |
+| Standard desktop | 1440 | 900 | Primary desktop workspace check (universal) |
 
 ## Screenshot Workflow
 
@@ -150,6 +152,12 @@ at least this set before declaring done:
 7. **Slow 4G + 4× CPU throttle** — Lighthouse mobile audit; median of 5.
 8. **Reduced motion** — OS setting on; non-essential animations suppress.
 9. **Screen reader** — VoiceOver / TalkBack pass for landmarks and focus.
+10. **Stressed interactive states (universal)** — toggle all optional columns,
+    feature chips, and filters ON at once, open every menu/popover/drawer, and
+    confirm zero horizontal overflow, zero clipped/crushed columns or inputs,
+    and ≥ 4.5:1 contrast across button states (use the DOM + contrast audit
+    snippet in the `frontend-design` skill's `references/visual-verification.md`
+    via Playwright MCP `browser_evaluate`).
 
 ## Core Web Vitals During Testing
 

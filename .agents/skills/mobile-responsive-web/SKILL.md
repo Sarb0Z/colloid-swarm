@@ -28,7 +28,7 @@ These bind without exception; [references/modern-css.md](./references/modern-css
 2. **`svh` for heroes, `dvh` for bottom-anchored elements.** Never `100vh` or `min-h-screen`, which overflow behind the iOS address bar.
 3. **Fluid typography through `clamp()`,** not breakpoint ladders. Pair it with `break-words`; never `text-balance` on long headings.
 4. **Container queries for reusable components.** When a card lives in several slots, query its container, not the viewport.
-5. **48 × 48 px touch targets, 8 px spacing.** WCAG 2.2's floor is 24 px; this project's standard is 48 px.
+5. **Touch targets (universal): 44 × 44 px minimum, 48 × 48 px for primary touch controls, 8 px spacing.** WCAG 2.2's floor is 24 px; on coarse-pointer mobile layouts hold 44–48 px. Compact desktop-only pointer-fine controls may sit at 32–36 px tall with non-overlapping hitboxes.
 6. **Hover is not universal.** Gate hover effects with `@media (hover: hover)` or Tailwind `hover:*`, and never hide critical information behind hover.
 7. **Safe-area insets on notched devices.** Pair `viewport-fit=cover` with `env(safe-area-inset-*)` on fixed bars and full-bleed content.
 8. **No input `font-size < 16px`.** iOS Safari zooms on focus below 16 px.
@@ -64,9 +64,9 @@ Work through [references/audit-checklist.md](./references/audit-checklist.md).
 
 Bottom bars, scroll indicators, and sticky CTAs must clear the home indicator through safe-area padding.
 
-### 5. Verify — screenshots and the mandatory scenarios
+### 5. Verify — screenshots, stressed states, and mandatory scenarios
 
-Re-screenshot, then run the mandatory scenarios in [references/viewport-testing.md](./references/viewport-testing.md): portrait, landscape, landscape with keyboard, 200% font scale, notched device, and Slow 4G Lighthouse. Run `bun run typecheck` and `bun run lint`.
+Re-screenshot default and stressed states (all optional columns/toggles enabled, popovers/drawers opened), then run the mandatory scenarios in [references/viewport-testing.md](./references/viewport-testing.md) (universal: desktop `1440×900` / `1366×768`, mobile portrait/landscape, keyboard, 200% font scale, notched device, Slow 4G Lighthouse). Run the project's typecheck and lint (e.g., `bun run typecheck` and `bun run lint` in the Next.js stack).
 
 ## Codebase conventions
 
@@ -121,19 +121,18 @@ Space with `gap-*` on containers, not margins on children.
 ### Form inputs
 
 ```tsx
-// Mobile-premium: label hidden, placeholder + icon
+// Stack-specific (Tailwind/shadcn) — keep the accessible name with sr-only on mobile, never display:none
+<FormLabel className='sr-only md:not-sr-only'>Destination</FormLabel>
 <div className='relative'>
-  <MapPin className='absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 md:hidden' />
+  <MapPin className='absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 md:hidden' aria-hidden='true' />
   <Input
     placeholder='Where do you want to go?'
     className='min-h-11 rounded-xl pl-10 text-base md:text-sm'
   />
 </div>
-
-<FormLabel className='hidden md:block'>Destination</FormLabel>
 ```
 
-`text-base` (16 px) on a mobile input stops iOS zooming on focus.
+`text-base` (16 px) on a mobile input stops iOS zooming on focus (universal). Always retain an accessible label (`sr-only` or `aria-label`) even when a compact search input hides visible label text on mobile (universal).
 
 ### Safe-area insets
 
@@ -170,7 +169,7 @@ z-10    — Card overlays, gradients
 | Trust badge text truncates | Vertical mobile layout, `break-words`, smaller text |
 | Card image collapses when row re-stacks | `aspect-[16/10] md:aspect-auto` |
 | Card reused in narrow + wide slots | Container query (`@container` + `@md:*`) |
-| Search form feels basic | Remove labels, `rounded-xl`, `min-h-11`, hover shadows |
+| Search form feels basic | Compact visual label (`sr-only md:not-sr-only`), `rounded-xl`, `min-h-11`, hover shadows |
 | Menu feels cheap | Full-screen slide-from-right panel, staggered items |
 | Hover tooltip hides mobile info | Make it tap-to-reveal, gate hover with `@media (hover)` |
 | Scroll indicator hidden on light bg | `z-[100]`, strong shadow, solid `bg-white` |

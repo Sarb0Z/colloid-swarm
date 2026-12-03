@@ -126,11 +126,11 @@ Gate visual hover effects and expand touch padding for coarse pointers:
 <Card className='border-0 bg-white/95 shadow-2xl backdrop-blur-xl'>
   <form className='space-y-3'>
     <div className='grid grid-cols-1 gap-3 md:grid-cols-[2fr_1.2fr_1fr_auto] md:gap-4'>
-      {/* Location — label only on desktop */}
+      {/* Location — visually compact on mobile, accessible name retained */}
       <FormItem>
-        <FormLabel className='hidden md:block'>Destination</FormLabel>
+        <FormLabel className='sr-only md:not-sr-only'>Destination</FormLabel>
         <div className='relative'>
-          <MapPin className='absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 md:hidden' />
+          <MapPin className='absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 md:hidden' aria-hidden='true' />
           <LocationAutocomplete
             placeholder='Where do you want to go?'
             className='h-11 rounded-xl'
@@ -138,21 +138,21 @@ Gate visual hover effects and expand touch padding for coarse pointers:
         </div>
       </FormItem>
 
-      {/* Dates — label only on desktop */}
+      {/* Dates — visually compact on mobile, accessible name retained */}
       <FormItem>
-        <FormLabel className='hidden md:block'>Dates</FormLabel>
+        <FormLabel className='sr-only md:not-sr-only'>Dates</FormLabel>
         <Button
           variant='outline'
           className='h-11 w-full justify-start rounded-xl border-border/40'
         >
-          <CalendarIcon className='mr-2.5 h-4 w-4 text-muted-foreground/70' />
+          <CalendarIcon className='mr-2.5 h-4 w-4 text-muted-foreground/70' aria-hidden='true' />
           <span>{value ?? 'Add dates'}</span>
         </Button>
       </FormItem>
 
       {/* Travelers */}
       <FormItem>
-        <FormLabel className='hidden md:block'>Travelers</FormLabel>
+        <FormLabel className='sr-only md:not-sr-only'>Travelers</FormLabel>
         <Input
           type='number'
           leftIcon={<UsersIcon className='h-4 w-4 text-muted-foreground/70' />}
@@ -173,8 +173,8 @@ Gate visual hover effects and expand touch padding for coarse pointers:
 ```
 
 Key principles:
-- Labels hidden on mobile (`hidden md:block`)
-- Icons shown on mobile (`md:hidden`)
+- Labels visually hidden on mobile while preserving accessible names (`sr-only md:not-sr-only`, never `display: none`; universal)
+- Decorative icons shown on mobile with `aria-hidden='true'` (`md:hidden`)
 - `h-11` inputs for touch targets
 - `rounded-xl` for premium feel
 - `cta-glow` class for primary action
