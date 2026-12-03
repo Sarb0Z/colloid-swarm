@@ -285,13 +285,13 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty enforcement hooks, twenty-five skills, and an evidence trail —
+      A hostile-review workflow, thirty-two enforcement hooks, twenty-five skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, Codex and Kimi, and read as instructions on OpenCode and GitHub Copilot.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">15 gates · 7 context injectors · 4 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">30 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">15 gates · 7 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">32 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Six deliberate designs.</span><span class="m-n">6 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">25 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
@@ -6983,7 +6983,7 @@ exit 0
             </article>
             <article class="hook" data-t="gate">
               <div class="top"><span class="id">session-wrap</span><span class="badge gate">gate</span></div>
-              <p class="what">Measures the session's work at each stop (none → trivial → diff → large). On Claude it asks nothing: it writes the owed flags the status band's readout row leads with &mdash; review, suite, report, learning, worklog, cleanup &mdash; each true only while the work is owed. Under Codex and Kimi it offers a clean-up + report wrap and asks the user, full wrap or skip. Fires once per tier crossed; a commit re-arms the ladder.</p>
+              <p class="what">Measures the session's work at each stop (none → trivial → diff → large). On Claude it asks nothing: it writes the owed flags the status strip's readout row leads with &mdash; review, suite, report, learning, worklog, cleanup &mdash; each true only while the work is owed. Under Codex and Kimi it offers a clean-up + report wrap and asks the user, full wrap or skip. Fires once per tier crossed; a commit re-arms the ladder.</p>
               <div class="io"><b>in</b> {transcript, host} &nbsp;→&nbsp; <b>out</b> systemMessage "owed: …" (Claude) | exit 2 question (Codex, Kimi) | exit 0</div>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 673 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-wrap.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: end-of-session wrap-up, gated by magnitude ESCALATION.
@@ -7617,7 +7617,7 @@ if ! record_state &quot;$next_fired&quot; &quot;$next_investigated&quot; &quot;$
   sections=&quot;&quot;
 fi
 
-# Claude Code: no question. The owed flags go to the status band, and one
+# Claude Code: no question. The owed flags go to the status strip, and one
 # systemMessage line shows when the set of flags differs from the last stop of
 # this session. A host that cannot render a systemMessage keeps the question.
 if [[ &quot;$host&quot; == &quot;claude&quot; ]]; then
@@ -8966,6 +8966,476 @@ if __name__ == &quot;__main__&quot;:
     sys.exit(main(sys.argv))
 </code></pre></details>
             </article>
+            <article class="hook" data-t="trail">
+              <div class="top"><span class="id">task-readouts</span><span class="badge trail">trail</span></div>
+              <p class="what">Writes this task&rsquo;s test state and open callers to the status strip. A Bash call that runs a test runner, in a position where its exit status ends the command, writes <code>tests pass</code> or <code>tests fail</code>. An interrupted, timed-out or background run writes nothing. A later code edit by any agent in this checkout turns the readout into <code>tests stale</code>. At the end of a turn, the Python definitions the session removed that are still called or imported show as <code>N callers open</code>. Async; switched off with the strip.</p>
+              <div class="io"><b>in</b> {event, session_id, tool_name, command, files, error} &nbsp;→&nbsp; <b>out</b> .agents/.readout/ tests, callers &nbsp;·&nbsp; exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 150 lines</span></summary><div class="srcpath">.agents/hooks/lib/task_readouts.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;The session&#x27;s `tests` and `callers` readouts, written from hook events.
+
+Usage: task_readouts.py &lt;repo&gt; &lt;ledger-key&gt;      # normalized payload on stdin
+
+`tests` follows the lead&#x27;s own Bash calls (a Bash payload with `agent_id`
+writes nothing):
+  - a test run (test_runs.py) that exits 0 writes `tests pass`; one that exits
+    non-zero writes `tests fail`;
+  - an interrupted run, a run that timed out, a background run, or a response
+    carrying a background task id writes nothing: no result was produced;
+  - an edit of a code file by any agent, in this checkout and outside another
+    worktree, after a test run writes `tests stale`.
+
+`callers` is written at Stop from the session&#x27;s edit ledger
+(`.agents/.wrap-edits-&lt;ledger-key&gt;`, written by edit-record.sh): the `.py`
+files of this tree the session edited go to removed-callers.py, and the result
+is `N callers open`, `callers ?` when that check fails, or an empty strip
+(the readout is cleared) when no removed definition is still called.
+
+The `hooks.status_strip.enabled` toggle off writes nothing. A hook that must
+not block: every failure goes to stderr and the exit status stays 0.
+&quot;&quot;&quot;
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import config  # noqa: E402
+import readout  # noqa: E402
+import test_runs  # noqa: E402
+
+OTHER_TREES = (&quot;.agents/worktrees/&quot;, &quot;.claude/worktrees/&quot;)
+CHECK_TIMEOUT = 60
+
+
+def tests_text(repo, session):
+    &quot;&quot;&quot;The session&#x27;s current `tests` strip, empty when none was written.&quot;&quot;&quot;
+    own = readout.clean_session(session)
+    for record in readout.visible(repo, session):
+        if record.readable and record.name == &quot;tests&quot; and record.session == own:
+            return record.strip
+    return &quot;&quot;
+
+
+def after_bash(repo, session, payload):
+    if payload.get(&quot;run_in_background&quot;) or payload.get(&quot;background_task_id&quot;):
+        return
+    # No result: the person or the Bash time limit ended the run.
+    if payload.get(&quot;is_interrupt&quot;) or payload.get(&quot;interrupted&quot;) or &quot;Command timed out&quot; in (payload.get(&quot;error&quot;) or &quot;&quot;):
+        return
+    command = payload.get(&quot;command&quot;)
+    if not isinstance(command, str) or not test_runs.is_test_run(command):
+        return
+    failed = payload.get(&quot;event&quot;) == &quot;PostToolUseFailure&quot;
+    readout.write(repo, &quot;tests&quot;, strip=&quot;tests fail&quot; if failed else &quot;tests pass&quot;, session=session)
+
+
+def in_this_checkout(repo, name):
+    &quot;&quot;&quot;Whether an edited file lies in this checkout and in no other worktree.&quot;&quot;&quot;
+    absolute = os.path.realpath(name if os.path.isabs(name) else os.path.join(repo, name))
+    relative = os.path.relpath(absolute, os.path.realpath(repo)).replace(os.sep, &quot;/&quot;)
+    return not (relative == &quot;..&quot; or relative.startswith(&quot;../&quot;) or relative.startswith(OTHER_TREES))
+
+
+def after_edit(repo, session, payload):
+    files = [name for name in payload.get(&quot;files&quot;) or [] if isinstance(name, str)]
+    if not any(test_runs.is_code(name) and in_this_checkout(repo, name) for name in files):
+        return
+    if tests_text(repo, session) in (&quot;&quot;, &quot;tests stale&quot;):
+        return
+    readout.write(repo, &quot;tests&quot;, strip=&quot;tests stale&quot;, session=session)
+
+
+def edited_py(repo, key):
+    &quot;&quot;&quot;Absolute paths of the .py files of this tree the session&#x27;s ledger names.&quot;&quot;&quot;
+    try:
+        with open(os.path.join(repo, &quot;.agents&quot;, f&quot;.wrap-edits-{key}&quot;), encoding=&quot;utf-8&quot;) as ledger:
+            lines = ledger.read().splitlines()
+    except FileNotFoundError:
+        return []
+    found = {}
+    for line in lines:
+        _, _, name = line.partition(&quot;\t&quot;)
+        if not name.endswith(&quot;.py&quot;) or name.startswith(OTHER_TREES):
+            continue
+        path = os.path.join(repo, name)
+        if os.path.isfile(path):
+            found[path] = None
+    return list(found)
+
+
+def callers_text(repo, paths):
+    &quot;&quot;&quot;`N callers open`, or &quot;&quot; when none, or `callers ?` when the check fails.&quot;&quot;&quot;
+    try:
+        done = subprocess.run(
+            [sys.executable, os.path.join(HERE, &quot;removed-callers.py&quot;), &quot;--json&quot;, repo],
+            input=&quot;\n&quot;.join(paths) + &quot;\n&quot;, capture_output=True, text=True, timeout=CHECK_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f&quot;task-readouts: removed-callers.py did not run: {error}&quot;, file=sys.stderr)
+        return &quot;callers ?&quot;
+    if done.returncode != 0:
+        print(f&quot;task-readouts: removed-callers.py failed: {done.stderr.strip()}&quot;, file=sys.stderr)
+        return &quot;callers ?&quot;
+    try:
+        answer = json.loads(done.stdout)
+        names, sites = answer[&quot;names&quot;], answer[&quot;sites&quot;]
+        if not isinstance(names, list) or isinstance(sites, bool) or not isinstance(sites, int):
+            raise ValueError(&quot;unexpected shape&quot;)
+    except (ValueError, KeyError, TypeError) as error:
+        print(f&quot;task-readouts: removed-callers.py answered {done.stdout.strip()[:80]!r}: {error}&quot;, file=sys.stderr)
+        return &quot;callers ?&quot;
+    return f&quot;{sites} callers open&quot; if sites &gt; 0 else &quot;&quot;
+
+
+def at_stop(repo, session, key):
+    paths = edited_py(repo, key)
+    if paths:
+        readout.write(repo, &quot;callers&quot;, strip=callers_text(repo, paths), session=session)
+
+
+def main():
+    repo, key = sys.argv[1], sys.argv[2]
+    payload = json.loads(sys.stdin.read() or &quot;{}&quot;)
+    session = payload.get(&quot;session_id&quot;)
+    event, tool = payload.get(&quot;event&quot;), payload.get(&quot;tool_name&quot;)
+    # Test runs and callers follow the lead; an edit by any agent stales `tests`.
+    edit_tool = tool in (&quot;Edit&quot;, &quot;Write&quot;, &quot;MultiEdit&quot;)
+    if (payload.get(&quot;agent_id&quot;) and not edit_tool) or not isinstance(session, str) or not session:
+        return 0
+    if not config.read(config.load(os.path.join(repo, &quot;.agents&quot;, &quot;config.json&quot;)), &quot;hooks.status_strip.enabled&quot;, True):
+        return 0
+    if event == &quot;Stop&quot;:
+        at_stop(repo, session, key)
+    elif tool == &quot;Bash&quot; and event in (&quot;PostToolUse&quot;, &quot;PostToolUseFailure&quot;):
+        after_bash(repo, session, payload)
+    elif edit_tool and event == &quot;PostToolUse&quot;:
+        after_edit(repo, session, payload)
+    return 0
+
+
+if __name__ == &quot;__main__&quot;:
+    try:
+        sys.exit(main())
+    except Exception as error:  # a recorder, never a gate
+        print(f&quot;task-readouts: {type(error).__name__}: {error}; no readout written&quot;, file=sys.stderr)
+        sys.exit(0)
+</code></pre></details>
+            </article>
+            <article class="hook" data-t="trail">
+              <div class="top"><span class="id">agent-rates</span><span class="badge trail">trail</span></div>
+              <p class="what">Puts each running subagent&rsquo;s tokens per second on a row of the status strip, as <code>tok/s strip 61 · reviewer 74</code>. The rate counts only time spent generating: output tokens divided by the time from each reply&rsquo;s API request to its last block, so tool waits and API errors are left out. Fires on a subagent&rsquo;s tool batches at most every 10&nbsp;s, and drops an agent when it stops.</p>
+              <div class="io"><b>in</b> {event, session_id, agent_id, transcript_path} &nbsp;→&nbsp; <b>out</b> .agents/.readout/agent-rates--&lt;session&gt;.json &nbsp;·&nbsp; exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 308 lines</span></summary><div class="srcpath">.agents/hooks/lib/agent_rates.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Tokens per second of each running subagent of a session, for the status strip.
+
+    agent_rates.py &lt;repo&gt; &lt; payload      # the normalized hook payload of agent-rates.sh
+
+A subagent&#x27;s rate is the output tokens of its replies divided by the time it spent
+producing them, tool waits left out, over its whole transcript:
+
+    rate = sum(output_tokens) / sum(reply end - reply start)
+
+Claude Code writes one transcript line per content block of a reply, every line of one
+reply carrying the reply&#x27;s `message.id` and its usage, so each id counts once. A reply
+starts at the `api-request` line just before its first block (the nearest earlier line
+with a timestamp when there is none) and ends at its last block&#x27;s timestamp. A transcript
+is read on from a stored offset, so a refresh costs what the agent wrote since the last.
+
+Running: the agent&#x27;s `meta.json` says it has not finished; its transcript was written
+within the last `RUNNING_SECONDS`; the session transcript holds no verdict on it written
+after the agent&#x27;s last write (agent_verdicts.Parents.told, the notification or `Agent` call
+result the death reader uses; a later write is a resumed agent); and no SubagentStop named
+it, or its transcript has been written since that stop (a resumed agent). The first is the
+only signal Claude Code gives by itself and it lands after SubagentStop, so the stop
+is remembered by the hook. A refresh runs at most every `INTERVAL_SECONDS` per session,
+except at SubagentStop, which always runs. Concurrent hooks take the ledger&#x27;s lock from
+load to save.
+
+Cost per call: a call inside the interval costs one interpreter and one ledger read. A
+refresh stats and reads the `meta.json` of each of the N agents of the session, reads
+only the bytes each transcript gained, and reads the session transcript on from its
+stored offset for verdicts: O(N + new bytes). Refreshes run at most 6 a minute plus one
+per SubagentStop.
+
+The readout `agent-rates` (session-scoped, `stale_after` 120 s) holds one segment:
+`tok/s reviewer 61 · qa-verifier 74`, at most 60 characters; the slowest entries are
+dropped to fit and the segment ends `+N`. It is written empty when no agent runs.
+The state is a ledger in `.agents/.readout/` (`.agent-rates-&lt;session&gt;`), written at every
+refresh, which readout.py&#x27;s prune removes when a week old.
+
+A label is the cell&#x27;s name from its `WORKLOOP CELL BRIEF — &lt;run&gt;/&lt;name&gt;` header, else a
+16-character slug of its description, else its `agentType`; a repeat gets `#2`, `#3`.
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+import agent_activity
+import config
+import agent_records as ar
+import agent_verdicts as av
+import readout
+
+INTERVAL_SECONDS = 10
+RUNNING_SECONDS = 120
+STALE_AFTER = 120
+LABEL_MAX = 16
+TIMESTAMP = re.compile(rb&#x27;&quot;timestamp&quot;:&quot;([^&quot;]+)&quot;&#x27;)
+STOPPING = &quot;SubagentStop&quot;
+# The header a cell or lane&#x27;s brief opens with (workloop_lanes.dispatch_prompt).
+BRIEF_HEADER = re.compile(r&quot;WORKLOOP (?:CELL|WORKER|REVIEWER|QA) BRIEF — (\S+)/(\S+)&quot;)
+
+
+def epoch(stamp: str) -&gt; float:
+    return datetime.fromisoformat(stamp.replace(&quot;Z&quot;, &quot;+00:00&quot;)).timestamp()
+
+
+def new_reading() -&gt; dict:
+    &quot;&quot;&quot;A transcript&#x27;s tallies: the replies closed so far (`tokens`, `secs`), the reply being
+    read (`cur`, which may still gain blocks), the api-request start waiting for its reply
+    (`api`) and the last timestamp seen.&quot;&quot;&quot;
+    return {&quot;offset&quot;: 0, &quot;replies&quot;: 0, &quot;tokens&quot;: 0, &quot;secs&quot;: 0.0, &quot;cur&quot;: None, &quot;api&quot;: None, &quot;last&quot;: None}
+
+
+def read_on(path: Path, state: dict) -&gt; None:
+    &quot;&quot;&quot;Read the complete lines written since `state[&#x27;offset&#x27;]` into the tallies.&quot;&quot;&quot;
+    with open(path, &quot;rb&quot;) as stream:
+        if stream.seek(0, os.SEEK_END) &lt; state[&quot;offset&quot;]:
+            state.update(new_reading())
+        stream.seek(state[&quot;offset&quot;])
+        data = stream.read()
+    end = data.rfind(b&quot;\n&quot;) + 1
+    state[&quot;offset&quot;] += end
+    for line in data[:end].split(b&quot;\n&quot;):
+        is_request = b&#x27;&quot;type&quot;:&quot;api-request&quot;&#x27; in line
+        if not (is_request or b&#x27;&quot;type&quot;:&quot;assistant&quot;&#x27; in line):
+            found = TIMESTAMP.search(line)
+            if found:
+                state[&quot;last&quot;] = found.group(1).decode()
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        stamp = record.get(&quot;timestamp&quot;)
+        if not isinstance(stamp, str):
+            continue
+        if record.get(&quot;type&quot;) == &quot;api-request&quot;:
+            state[&quot;api&quot;] = stamp
+        elif record.get(&quot;type&quot;) == &quot;assistant&quot;:
+            take(state, record, stamp)
+        state[&quot;last&quot;] = stamp
+
+
+def take(state: dict, record: dict, stamp: str) -&gt; None:
+    message = record.get(&quot;message&quot;) or {}
+    if record.get(&quot;isApiErrorMessage&quot;) or message.get(&quot;model&quot;) == &quot;&lt;synthetic&gt;&quot;:
+        # A placeholder for a failed request: it generated nothing, so it opens no reply, and
+        # the request it answers started none.
+        state[&quot;api&quot;] = None
+        return
+    message_id = message.get(&quot;id&quot;)
+    usage = message.get(&quot;usage&quot;) or {}
+    tokens = usage.get(&quot;output_tokens&quot;)
+    if not message_id or not isinstance(tokens, int):
+        return
+    cur = state[&quot;cur&quot;]
+    if cur and cur[&quot;id&quot;] == message_id:
+        cur[&quot;end&quot;] = stamp
+        cur[&quot;tokens&quot;] = max(cur[&quot;tokens&quot;], tokens)
+        return
+    close(state)
+    start = state[&quot;api&quot;] or state[&quot;last&quot;] or stamp
+    state[&quot;api&quot;] = None
+    state[&quot;replies&quot;] += 1
+    state[&quot;cur&quot;] = {&quot;id&quot;: message_id, &quot;start&quot;: start, &quot;end&quot;: stamp, &quot;tokens&quot;: tokens}
+
+
+def close(state: dict) -&gt; None:
+    cur = state[&quot;cur&quot;]
+    if cur:
+        state[&quot;tokens&quot;] += cur[&quot;tokens&quot;]
+        state[&quot;secs&quot;] += max(0.0, epoch(cur[&quot;end&quot;]) - epoch(cur[&quot;start&quot;]))
+        state[&quot;cur&quot;] = None
+
+
+def rate(state: dict) -&gt; int | None:
+    &quot;&quot;&quot;Whole tokens per second over the closed replies and the one being read; None before a reply took time.&quot;&quot;&quot;
+    tokens, secs = state[&quot;tokens&quot;], state[&quot;secs&quot;]
+    cur = state[&quot;cur&quot;]
+    if cur:
+        tokens += cur[&quot;tokens&quot;]
+        secs += max(0.0, epoch(cur[&quot;end&quot;]) - epoch(cur[&quot;start&quot;]))
+    return round(tokens / secs) if secs &gt; 0 else None
+
+
+def slug(text: str) -&gt; str:
+    return re.sub(r&quot;[^a-z0-9]+&quot;, &quot;-&quot;, text.lower()).strip(&quot;-&quot;)[:LABEL_MAX].strip(&quot;-&quot;)
+
+
+def label_of(path: Path, meta: dict) -&gt; str:
+    try:
+        lines = agent_activity.first_text(path).splitlines()
+    except (OSError, ValueError):
+        lines = []
+    name = &quot;&quot;
+    for index in (0, 1):
+        found = BRIEF_HEADER.fullmatch(lines[index].strip()) if index &lt; len(lines) else None
+        if found and (index == 0 or agent_activity.MARKER_LINE.match(lines[0].strip())):
+            name = found.group(2)
+            break
+    return name or slug(meta[&quot;description&quot;]) or meta[&quot;type&quot;]
+
+
+def numbered(labels: list[str]) -&gt; list[str]:
+    &quot;&quot;&quot;Repeats of a label get `#2`, `#3`, in the order given.&quot;&quot;&quot;
+    seen: dict[str, int] = {}
+    out = []
+    for text in labels:
+        seen[text] = seen.get(text, 0) + 1
+        out.append(text if seen[text] == 1 else f&quot;{text}#{seen[text]}&quot;)
+    return out
+
+
+def compose(entries: list[tuple[str, int]]) -&gt; str:
+    &quot;&quot;&quot;`tok/s a 61 · b 74` in the given order; past the segment budget the slowest entries are
+    dropped and the segment ends `+N`.&quot;&quot;&quot;
+    if not entries:
+        return &quot;&quot;
+    keep = list(range(len(entries)))
+    dropped = 0
+    while True:
+        text = &quot;tok/s &quot; + &quot; · &quot;.join(f&quot;{entries[i][0]} {entries[i][1]}&quot; for i in keep)
+        text += f&quot; +{dropped}&quot; if dropped else &quot;&quot;
+        if len(text) &lt;= readout.SEGMENT_MAX or len(keep) == 1:
+            return text
+        keep.remove(min(keep, key=lambda i: (entries[i][1], -i)))
+        dropped += 1
+
+
+def inspect(path: Path, session_folder: str, agent_id: str, parents: av.Parents, now: float) -&gt; tuple[dict | None, bool]:
+    &quot;&quot;&quot;(the agent&#x27;s record for agent_verdicts, whether it is running). The record is None for an
+    agent that has finished or been quiet too long; one a verdict ended is still returned, so
+    Parents.keep holds its verdict.&quot;&quot;&quot;
+    meta = ar.read_meta(path)
+    written = os.stat(path).st_mtime
+    if meta[&quot;finished&quot;] or now - written &gt;= RUNNING_SECONDS:
+        return None, False
+    info = {&quot;transcript&quot;: str(path), &quot;session&quot;: session_folder, &quot;meta&quot;: meta}
+    told = parents.told(agent_id, info)
+    return info, not (told and told[0] &gt;= written)
+
+
+def load(ledger: Path) -&gt; dict:
+    try:
+        data = json.loads(ledger.read_text(encoding=&quot;utf-8&quot;))
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save(ledger: Path, data: dict) -&gt; None:
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=ledger.parent, prefix=&quot;.write-&quot;, suffix=&quot;.tmp&quot;)
+    try:
+        with os.fdopen(handle, &quot;w&quot;, encoding=&quot;utf-8&quot;) as out:
+            json.dump(data, out)
+        os.replace(temp, ledger)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+def agents_folder(transcript_path: str, session: str) -&gt; Path:
+    path = Path(transcript_path)
+    return path.parent if path.parent.name == &quot;subagents&quot; else path.parent / session / &quot;subagents&quot;
+
+
+def throttled(ledger: Path, event: str, now: float) -&gt; bool:
+    return event != STOPPING and now - float(load(ledger).get(&quot;at&quot;, 0)) &lt; INTERVAL_SECONDS
+
+
+def refresh(repo: Path, session: str, event: str, agent_id: str, transcript_path: str, now: float) -&gt; None:
+    ledger = readout.folder(repo) / f&quot;.agent-rates-{readout.clean_session(session)}&quot;
+    if throttled(ledger, event, now):
+        return
+    if not config.read(config.load(str(repo / &quot;.agents&quot; / &quot;config.json&quot;)), &quot;hooks.status_strip.enabled&quot;, True):
+        return
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with agent_activity.state_lock(ledger, fcntl.LOCK_EX):
+        data = load(ledger)
+        # The check again, now that no other hook is between its read and its save.
+        if event != STOPPING and now - float(data.get(&quot;at&quot;, 0)) &lt; INTERVAL_SECONDS:
+            return
+        done = data.get(&quot;done&quot;) if isinstance(data.get(&quot;done&quot;), dict) else {}
+        if event == STOPPING and agent_id:
+            done[agent_id] = now
+        folder = agents_folder(transcript_path, session)
+        parents = av.Parents(data.get(&quot;parents&quot;) if isinstance(data.get(&quot;parents&quot;), dict) else {})
+        kept: dict[str, dict] = {}
+        infos: dict[str, dict] = {}
+        present: set[str] = set()
+        for path in sorted(folder.glob(&quot;agent-*.jsonl&quot;)) if folder.is_dir() else []:
+            aid = path.name[len(&quot;agent-&quot;):-len(&quot;.jsonl&quot;)]
+            present.add(aid)
+            try:
+                if aid in done:
+                    if os.stat(path).st_mtime &lt;= done[aid]:
+                        continue
+                    del done[aid]  # written since its stop: a resumed agent
+                info, alive = inspect(path, folder.parent.name, aid, parents, now)
+                if info is not None:
+                    infos[aid] = info
+                if not alive:
+                    continue
+                old = data.get(&quot;agents&quot;, {}).get(aid) or {&quot;order&quot;: now, &quot;label&quot;: label_of(path, info[&quot;meta&quot;]), **new_reading()}
+                read_on(path, old)
+                kept[aid] = old
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, KeyError) as error:
+                print(f&quot;agent_rates: {path} is skipped: {error}&quot;, file=sys.stderr)
+        ordered = sorted(kept, key=lambda aid: (kept[aid][&quot;order&quot;], aid))
+        labels = numbered([kept[aid][&quot;label&quot;] for aid in ordered])
+        entries = [(label, value) for label, aid in zip(labels, ordered) if (value := rate(kept[aid])) is not None]
+        readout.write(repo, &quot;agent-rates&quot;, strip=compose(entries), session=session, stale_after=STALE_AFTER)
+        data.update(at=now, agents=kept, done={aid: at for aid, at in done.items() if aid in present},
+                    parents=parents.keep(infos, set()))
+        save(ledger, data)
+
+
+def main() -&gt; int:
+    try:
+        payload = json.loads(sys.stdin.read() or &quot;{}&quot;)
+        session = str(payload.get(&quot;session_id&quot;) or &quot;&quot;)
+        if not readout.clean_session(session):
+            return 0
+        repo = Path(sys.argv[1])
+        refresh(repo, session, str(payload.get(&quot;event&quot;) or &quot;&quot;), str(payload.get(&quot;agent_id&quot;) or &quot;&quot;),
+                str(payload.get(&quot;transcript_path&quot;) or &quot;&quot;), time.time())
+    except agent_activity.LockBusy as error:
+        print(f&quot;agent_rates: not refreshed this time: {error}&quot;, file=sys.stderr)
+    except Exception as error:  # a readout must never block the session it describes
+        print(f&quot;agent_rates: {type(error).__name__}: {error}&quot;, file=sys.stderr)
+    return 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main())
+</code></pre></details>
+            </article>
           </div>
         </div>
         <div class="event">
@@ -9122,7 +9592,7 @@ exit 0
         </article>
         <article class="card idea">
           <h3>Triggers, not checklists</h3>
-          <p>On Codex and Kimi the wrap gate asks <b>one question naming the checklist files</b>; the model reads them only if the user opts in. A skipped wrap costs nothing — an inline checklist would cost the full wall of text every turn, used or not. On Claude there is no question: the gate sends the owed flags to the status band above the prompt and one message line, only when the flags changed.</p>
+          <p>On Codex and Kimi the wrap gate asks <b>one question naming the checklist files</b>; the model reads them only if the user opts in. A skipped wrap costs nothing — an inline checklist would cost the full wall of text every turn, used or not. On Claude there is no question: the gate sends the owed flags to the status strip under the prompt and one message line, only when the flags changed.</p>
           <div class="which">session-wrap → diff-wrap.md · report-*.md</div>
         </article>
         <article class="card idea">
@@ -13969,7 +14439,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when this list and CI run different checks or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 103 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 105 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -14001,6 +14471,7 @@ python3 .agents/test-guard-publish.py
 .agents/test-post-edit-check.sh
 .agents/test-provision.sh
 .agents/test-teardown-gate.sh
+.agents/test-task-readouts.sh
 .agents/test-suite-runner.sh
 .agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh
 .agents/test-workloop-inbox.sh
@@ -14035,6 +14506,7 @@ python3 .agents/lint-contract.py
 .agents/test-mcp.sh
 .agents/test-commit-nudge.sh
 .agents/test-fanout-record.sh
+.agents/test-agent-rates.sh
 .agents/test-readout.sh
 .agents/test-revert-check.sh
 python3 .agents/test-hosted-scripts.py
@@ -14552,114 +15024,328 @@ if __name__ == &quot;__main__&quot;:
     sys.exit(main(sys.argv[1:]))
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Mechanical</div><h3>statusline.sh</h3><p>The status line relay for the <code>status-band</code> mod, which draws the status above the prompt: the account, repository, branch and diff on one row, the model, context use and usage limits on the next, a third row only while a unit has written a readout, the owed flags among them, and this task&#x27;s cost, agent time, tests and callers open. While the band runs, the relay hands it Claude Code&#x27;s status JSON and prints nothing; otherwise, or with <code>hooks.status_band.enabled</code> off, the line goes back to the user&#x27;s own.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 102 lines</span></summary><div class="srcpath">.agents/claude/statusline.sh</div><pre><code>#!/bin/bash
-# Claude Code status line: a silent relay for the status band.
-#
-# The band (.agents/claude/mods/status-band) draws the status above the prompt.
-# A mod cannot read four values only this JSON carries (effort, fast mode, the
-# live vim state, lines added and removed), so this script hands the JSON on.
-# The two meet in one per-user folder keyed by session id:
-#
-#   ${TMPDIR:-/tmp}/colloid-status-$USER/&lt;session&gt;.on     the band&#x27;s marker
-#   ${TMPDIR:-/tmp}/colloid-status-$USER/&lt;session&gt;.json   this script&#x27;s copy
-#   ${TMPDIR:-/tmp}/colloid-status-$USER/&lt;session&gt;.nomod  no band came for it
-#
-# With the marker present, the JSON goes to &lt;session&gt;.json and nothing prints.
-# That path runs on every refresh, so it starts no process but mv. Whichever of
-# the band and this script makes the folder makes it 0700; this script writes
-# its own files under umask 077 and
-# leaves the person&#x27;s command the umask it inherited. Without the
-# marker (the band switched off, not loaded, or a Claude Code without mods),
-# the person&#x27;s own user statusLine runs instead, because the project setting
-# would otherwise leave them with nothing.
-#
-# Claude Code runs this before the band&#x27;s session.start writes the marker, and
-# that first line stands until the next refresh. So where the band is
-# installed (.claude/skills/colloid-status-band resolves in this checkout) and
-# no &lt;session&gt;.nomod says it never came, the first run waits for the marker,
-# polling every 0.1 s. Worst case: about 1.6 s added once per session id (15
-# polls of `sleep 0.1`; COLLOID_STATUSLINE_POLLS sets the count, for the tests),
-# after which &lt;session&gt;.nomod makes every later run for that id hand over at
-# once; a marker that appears later still wins.
-#
-# Wired as the project statusLine in .agents/claude/settings.json.
+        <article class="card"><div class="kicker">Mechanical</div><h3>statusline.py</h3><p>The status strip under the prompt, one process per refresh: the account, repository, branch and diff, then the model, context use and usage limits, on one row where the terminal is wide enough and two where it is not. Under them, a row only while a unit has written a readout (the owed flags, this task&#x27;s tests and callers open), and a row of each running agent&#x27;s tokens per second. It shows no cost. With <code>hooks.status_strip.enabled</code> off, the line goes back to the user&#x27;s own.</p>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 316 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Claude Code status line: the strip under the prompt, one process per refresh.
 
-# A user status line that runs this script again would loop; the marker stops
-# the second pass before it waits or writes anything.
-[ -n &quot;${COLLOID_STATUS_DELEGATED:-}&quot; ] &amp;&amp; exit 0
+Usage: statusline.py &lt;repo&gt;   (the status JSON on stdin; statusline.sh calls it)
 
-IFS= read -r -d &#x27;&#x27; input || true
+    ● PERSONAL   claims-app   mvp/roadmap ●3 ↑2   +156 −23   #41 ✓   session name  󰔛 1h12m
+    Fable 5.1 ⚡ high 󰧑  ━━━━┄┄┄┄┄┄ 367K/1M  5h 42% ↻2h10m  7d 18%  style:colloid
+    owed 2  ·  tests pass
+    tok/s reviewer 61 · qa-verifier 74
 
-session=&quot;&quot;
-id_field=&#x27;&quot;session_id&quot;[[:space:]]*:[[:space:]]*&quot;([^&quot;]*)&quot;&#x27;
-[[ $input =~ $id_field ]] &amp;&amp; session=${BASH_REMATCH[1]}
-folder=&quot;${TMPDIR:-/tmp}&quot;
-folder=&quot;${folder%/}/colloid-status-${USER:-}&quot;
-checkout=&quot;${BASH_SOURCE[0]%/*}/../..&quot;
+The identity row and the model row share one line, joined by four spaces, when
+their visible width fits the room $COLUMNS leaves; with no $COLUMNS, or when they do not fit,
+they are two rows. The unit readouts follow on a row of their own
+(hooks/lib/readout.py), and the `agent-rates` readout on one more.
 
-# The folder must be this user&#x27;s own, not a link another user planted in a
-# shared /tmp.
-ours() { [[ -d $folder &amp;&amp; -O $folder &amp;&amp; ! -L $folder ]]; }
+The strip draws no cost. `hooks.status_strip.enabled` (default true) switches
+it off, and then the person&#x27;s own user status line runs instead, because the
+project setting would otherwise leave them with nothing. The badge never names
+an email.
 
-relay() {
-  printf &#x27;%s&#x27; &quot;$input&quot; &gt; &quot;$folder/.$session.$$.tmp&quot; &amp;&amp; mv -f &quot;$folder/.$session.$$.tmp&quot; &quot;$folder/$session.json&quot;
-}
+Claude Code reruns the strip every 5 s (`statusLine.refreshInterval` in
+settings.json), so the agent rates move while the lead is idle: debt:
+status-strip-refresh.
 
-marked() { [[ -f &quot;$folder/$session.on&quot; ]] &amp;&amp; ours; }
+The environment variable COLLOID_STATUSLINE_NOW (epoch seconds) replaces the
+clock, so a test can pin the time the rate-limit reset counts down from.
+&quot;&quot;&quot;
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+from pathlib import Path
 
-# The id names files, so only readout.py&#x27;s id alphabet passes.
-if [[ -n ${USER:-} &amp;&amp; $session =~ ^[A-Za-z0-9_-]+$ ]]; then
-  if marked; then
-    umask 077
-    relay
-    exit 0
-  fi
-  if [[ -e &quot;$checkout/.claude/skills/colloid-status-band&quot; &amp;&amp; ! -e &quot;$folder/$session.nomod&quot; ]]; then
-    # A folder that cannot be made or is not ours (a dangling link, a read-only
-    # TMPDIR) gets no wait: no .nomod could end it, so every refresh would wait.
-    [[ -e $folder || -L $folder ]] || (umask 077; mkdir -p &quot;$folder&quot;) 2&gt;/dev/null
-    if ours; then
-      # Test seam: COLLOID_STATUSLINE_POLLS sets the poll count; a value that is
-      # not a positive whole number is named on stderr and the default is used.
-      polls=&quot;${COLLOID_STATUSLINE_POLLS:-15}&quot;
-      if [[ ! $polls =~ ^[1-9][0-9]*$ ]]; then
-        echo &quot;statusline: COLLOID_STATUSLINE_POLLS must be a positive whole number, got &#x27;$polls&#x27;; using 15&quot; &gt;&amp;2
-        polls=15
-      fi
-      for ((poll = 0; poll &lt; polls; poll++)); do
-        sleep 0.1
-        if marked; then
-          umask 077
-          relay
-          exit 0
-        fi
-      done
-      (umask 077; : &gt; &quot;$folder/$session.nomod&quot;)
-    fi
-  fi
-fi
+R = &quot;\033[0m&quot;
+B = &quot;\033[1m&quot;
 
-# Read with python3, not jq: the person is owed their own status line even on a
-# machine without jq.
-settings=&quot;${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json&quot;
-if ! own=$(python3 - &quot;$settings&quot; &lt;&lt;&#x27;PY&#x27;
-import json, os, sys
-if os.path.exists(sys.argv[1]):
-    with open(sys.argv[1], encoding=&quot;utf-8&quot;) as source:
-        print((json.load(source).get(&quot;statusLine&quot;) or {}).get(&quot;command&quot;, &quot;&quot;))
-PY
-); then
-  printf &#x27;status line: %s is unreadable\n&#x27; &quot;$settings&quot;
-  exit 0
-fi
-[ -n &quot;$own&quot; ] || exit 0
-printf &#x27;%s&#x27; &quot;$input&quot; | COLLOID_STATUS_DELEGATED=1 bash -c &quot;$own&quot;
+
+def colour(rgb):
+    return f&quot;\033[38;2;{rgb}m&quot;
+
+
+# TokyoNight Night
+FG = colour(&quot;192;202;245&quot;)
+DIM = colour(&quot;86;95;137&quot;)
+BLUE = colour(&quot;122;162;247&quot;)
+CYAN = colour(&quot;125;207;255&quot;)
+MAG = colour(&quot;187;154;247&quot;)
+GREEN = colour(&quot;158;206;106&quot;)
+YEL = colour(&quot;224;175;104&quot;)
+ORANGE = colour(&quot;255;158;100&quot;)
+RED = colour(&quot;247;118;142&quot;)
+SEP = f&quot;{DIM}  {R}&quot;
+
+READOUT_SEPARATOR = &quot;  ·  &quot;
+JOIN = &quot;    &quot;
+# Claude Code draws a status row two columns in from the left and truncates it
+# with an ellipsis past COLUMNS minus 4 (probed on 2.1.325): the room a row has.
+MARGIN = 4
+ANSI = re.compile(r&quot;\x1b\[[0-9;]*m&quot;)
+BAR_WIDTH = 10
+DEFAULT_CONTEXT_SIZE = 200000
+
+
+def at(node, *path):
+    for name in path:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(name)
+    return node
+
+
+def text_of(value):
+    &quot;&quot;&quot;The value as jq&#x27;s tostring would print it; null is empty.&quot;&quot;&quot;
+    if value is None:
+        return &quot;&quot;
+    if isinstance(value, bool):
+        return &quot;true&quot; if value else &quot;false&quot;
+    if isinstance(value, float) and value == int(value):
+        return str(int(value))
+    return str(value)
+
+
+def whole(value):
+    &quot;&quot;&quot;The integer part of a numeric field, or None when it is empty or not a number.&quot;&quot;&quot;
+    try:
+        return int(float(text_of(value)))
+    except ValueError:
+        return None
+
+
+def visible_width(row):
+    &quot;&quot;&quot;Columns a row takes: escapes cost nothing, East Asian wide and full-width characters two.&quot;&quot;&quot;
+    return sum(2 if unicodedata.east_asian_width(char) in &quot;WF&quot; else 1 for char in ANSI.sub(&quot;&quot;, row))
+
+
+def columns(environ):
+    value = environ.get(&quot;COLUMNS&quot;, &quot;&quot;)
+    return int(value) if value.isdigit() and int(value) &gt; 0 else None
+
+
+def basename(path):
+    trimmed = path.rstrip(&quot;/&quot;)
+    return trimmed.rsplit(&quot;/&quot;, 1)[-1] if trimmed else (&quot;/&quot; if path else &quot;&quot;)
+
+
+def badge(transcript, environ):
+    &quot;&quot;&quot;`● LABEL`: CLAUDE_PROFILE, else the name of a non-default config folder
+    (~/.claude-&lt;name&gt;) read from the transcript path, or from CLAUDE_CONFIG_DIR
+    when there is no transcript. A name is cut at an `@`, and a profile name
+    the cut empties gives way to the folder name. Magenta for a named folder.&quot;&quot;&quot;
+    named = f&quot;{environ.get(&#x27;HOME&#x27;, &#x27;&#x27;)}/.claude-&quot;
+    folder = &quot;&quot;
+    if transcript.startswith(named) and &quot;/&quot; in transcript[len(named):]:
+        folder = transcript[len(named):].split(&quot;/&quot;, 1)[0]
+    elif transcript == &quot;&quot; and environ.get(&quot;CLAUDE_CONFIG_DIR&quot;, &quot;&quot;).startswith(named):
+        folder = environ[&quot;CLAUDE_CONFIG_DIR&quot;][len(named):]
+    label = environ.get(&quot;CLAUDE_PROFILE&quot;, &quot;&quot;).split(&quot;@&quot;)[0] or folder.split(&quot;@&quot;)[0]
+    if label == &quot;&quot;:
+        return &quot;&quot;
+    shown = re.sub(r&quot;[a-z]+&quot;, lambda low: low.group(0).upper(), label)
+    return f&quot;{MAG if folder else YEL}{B}● {shown}{R}&quot;
+
+
+def git_state(cwd, environ, run):
+    &quot;&quot;&quot;(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one.&quot;&quot;&quot;
+    env = {**environ, &quot;GIT_OPTIONAL_LOCKS&quot;: &quot;0&quot;, &quot;LC_ALL&quot;: &quot;C&quot;}
+    done = run([&quot;git&quot;, &quot;status&quot;, &quot;--porcelain=v2&quot;, &quot;--branch&quot;], cwd=cwd, env=env, capture_output=True, text=True)
+    if done.returncode != 0:
+        return None
+    head, ahead, behind, changed = &quot;&quot;, 0, 0, 0
+    for line in done.stdout.splitlines():
+        if line.startswith(&quot;# branch.head &quot;):
+            head = line[len(&quot;# branch.head &quot;):]
+        elif line.startswith(&quot;# branch.ab &quot;):
+            plus, minus = line[len(&quot;# branch.ab &quot;):].split()
+            ahead, behind = int(plus), -int(minus)
+        elif not line.startswith(&quot;#&quot;):
+            changed += 1
+    if head == &quot;(detached)&quot;:
+        head = run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;], cwd=cwd, env=env, capture_output=True, text=True).stdout.strip()
+    return head, changed, ahead, behind
+
+
+def identity_row(status, environ, run):
+    cwd = text_of(at(status, &quot;workspace&quot;, &quot;current_dir&quot;))
+    added = text_of(at(status, &quot;cost&quot;, &quot;total_lines_added&quot;)) or &quot;0&quot;
+    removed = text_of(at(status, &quot;cost&quot;, &quot;total_lines_removed&quot;)) or &quot;0&quot;
+    pr_number = text_of(at(status, &quot;pr&quot;, &quot;number&quot;))
+    pr_state = text_of(at(status, &quot;pr&quot;, &quot;review_state&quot;))
+    worktree = at(status, &quot;workspace&quot;, &quot;git_worktree&quot;)
+    if worktree is None or worktree is False:
+        worktree = at(status, &quot;worktree&quot;, &quot;name&quot;)
+    worktree = text_of(worktree)
+    session_name = text_of(at(status, &quot;session_name&quot;))
+    duration = whole(at(status, &quot;cost&quot;, &quot;total_duration_ms&quot;))
+    vim = text_of(at(status, &quot;vim&quot;, &quot;mode&quot;))
+
+    shown = badge(text_of(at(status, &quot;transcript_path&quot;)), environ)
+    row = shown
+    if cwd:
+        run_in = cwd if os.path.isdir(cwd) else None
+        row += (SEP if shown else &quot;&quot;) + f&quot;{GREEN} {basename(cwd)}{R}&quot;
+        state = git_state(run_in, environ, run)
+        if state:
+            branch, changed, ahead, behind = state
+            row += f&quot; {MAG} {branch}{R}&quot;
+            if changed:
+                row += f&quot; {YEL}●{changed}{R}&quot;
+            if ahead:
+                row += f&quot; {CYAN}↑{ahead}{R}&quot;
+            if behind:
+                row += f&quot; {ORANGE}↓{behind}{R}&quot;
+    if added != &quot;0&quot; or removed != &quot;0&quot;:
+        row += f&quot;  {DIM}{R} {GREEN}+{added}{R} {RED}−{removed}{R}&quot;
+    if pr_number:
+        pr_colour, pr_icon = {
+            &quot;approved&quot;: (GREEN, &quot;✓&quot;), &quot;changes_requested&quot;: (RED, &quot;✗&quot;), &quot;draft&quot;: (DIM, &quot;◌&quot;),
+        }.get(pr_state, (BLUE, &quot;○&quot;))
+        row += f&quot;{SEP}{pr_colour} #{pr_number} {pr_icon}{R}&quot;
+    if worktree:
+        row += f&quot;{SEP}{CYAN} {worktree}{R}&quot;
+    if session_name:
+        row += f&quot;{SEP}{DIM}{session_name}{R}&quot;
+    if duration is not None and duration &gt; 0:
+        minutes = duration // 60000
+        elapsed = f&quot;{minutes // 60}h{minutes % 60:02d}m&quot; if minutes &gt;= 60 else f&quot;{minutes}m&quot;
+        row += f&quot;{SEP}{DIM}󰔛 {elapsed}{R}&quot;
+    if vim:
+        row += f&quot;{SEP}{BLUE}{B}{vim}{R}&quot;
+    return row
+
+
+def thousands(count):
+    return f&quot;{count / 1000000:.1f}M&quot; if count &gt;= 1000000 else f&quot;{count // 1000}K&quot;
+
+
+def limit(label, used, left):
+    percent = whole(used)
+    shade = RED if percent &gt;= 90 else ORANGE if percent &gt;= 70 else FG
+    row = f&quot;{SEP}{DIM}{label}{R} {shade}{percent}%{R}&quot;
+    return row + (f&quot; {DIM}↻{left}{R}&quot; if left else &quot;&quot;)
+
+
+def model_row(status, now):
+    model = text_of(at(status, &quot;model&quot;, &quot;display_name&quot;)) or &quot;?&quot;
+    effort = text_of(at(status, &quot;effort&quot;, &quot;level&quot;))
+    row = f&quot;{FG}{B}{model}{R}&quot;
+    if effort:
+        row += f&quot; {DIM}⚡{R} {FG}{effort}{R}&quot;
+    if at(status, &quot;thinking&quot;, &quot;enabled&quot;) is True:
+        row += f&quot; {MAG}󰧑{R}&quot;
+    if at(status, &quot;fast_mode&quot;) is True:
+        row += f&quot; {ORANGE}󱐋fast{R}&quot;
+
+    percent = whole(at(status, &quot;context_window&quot;, &quot;used_percentage&quot;))
+    if percent is not None:
+        filled = max(0, min(BAR_WIDTH, percent * BAR_WIDTH // 100))
+        shade = RED if percent &gt;= 85 else ORANGE if percent &gt;= 60 else GREEN
+        usage = at(status, &quot;context_window&quot;, &quot;current_usage&quot;) or {}
+        used = sum(whole(usage.get(key)) or 0 for key in (&quot;input_tokens&quot;, &quot;cache_creation_input_tokens&quot;, &quot;cache_read_input_tokens&quot;))
+        size = whole(at(status, &quot;context_window&quot;, &quot;context_window_size&quot;)) or DEFAULT_CONTEXT_SIZE
+        bar = &quot;━&quot; * filled + &quot;┄&quot; * (BAR_WIDTH - filled)
+        row += f&quot;{SEP}{shade}{bar}{R} {shade}{thousands(used)}{R}{DIM}/{thousands(size)}{R}&quot;
+
+    five_hour = at(status, &quot;rate_limits&quot;, &quot;five_hour&quot;, &quot;used_percentage&quot;)
+    if whole(five_hour) is not None:
+        reset = whole(at(status, &quot;rate_limits&quot;, &quot;five_hour&quot;, &quot;resets_at&quot;))
+        left = &quot;&quot;
+        if reset is not None:
+            seconds = max(0, reset - now)
+            left = f&quot;{seconds // 3600}h{seconds % 3600 // 60:02d}m&quot;
+        row += limit(&quot;5h&quot;, five_hour, left)
+    seven_day = at(status, &quot;rate_limits&quot;, &quot;seven_day&quot;, &quot;used_percentage&quot;)
+    if whole(seven_day) is not None:
+        row += limit(&quot;7d&quot;, seven_day, &quot;&quot;)
+
+    style = text_of(at(status, &quot;output_style&quot;, &quot;name&quot;))
+    if style and style != &quot;default&quot;:
+        row += f&quot;{SEP}{DIM}style:{style}{R}&quot;
+    return row
+
+
+def readout_rows(repo, session):
+    &quot;&quot;&quot;The readouts row and the agent-rates row, each empty when it has nothing to say.&quot;&quot;&quot;
+    sys.path.insert(0, str(repo / &quot;.agents&quot; / &quot;hooks&quot; / &quot;lib&quot;))
+    try:
+        import readout
+        row, rates = readout.strip_rows(repo, session)
+    except Exception as error:
+        print(f&quot;statusline: readout reader failed: {error!r}&quot;, file=sys.stderr)
+        return &quot;readouts: reader failed&quot;, &quot;&quot;
+    return row, rates
+
+
+def drawn(line):
+    return f&quot;{FG}{line.replace(READOUT_SEPARATOR, SEP)}{R}&quot; if line else &quot;&quot;
+
+
+def layout(identity, model, width):
+    &quot;&quot;&quot;One row when identity and model fit `width` together, else two.&quot;&quot;&quot;
+    if identity and model and width is not None and visible_width(identity) + len(JOIN) + visible_width(model) &lt;= width - MARGIN:
+        return [identity + JOIN + model]
+    return [row for row in (identity, model) if row]
+
+
+def draw(status, repo, environ, run, now):
+    rows = layout(identity_row(status, environ, run), model_row(status, now), columns(environ))
+    readouts, rates = readout_rows(repo, text_of(at(status, &quot;session_id&quot;)))
+    rows += [row for row in (drawn(readouts), drawn(rates)) if row]
+    return &quot;&quot;.join(row + &quot;\n&quot; for row in rows)
+
+
+def own_status_line(raw, environ, run):
+    &quot;&quot;&quot;The person&#x27;s own user status line, run on the same JSON; what a switched-off strip shows.&quot;&quot;&quot;
+    # A user status line that runs this script again would loop; the marker
+    # stops the second pass.
+    if environ.get(&quot;COLLOID_STATUS_DELEGATED&quot;):
+        return 0
+    settings = os.path.join(environ.get(&quot;CLAUDE_CONFIG_DIR&quot;) or os.path.join(environ.get(&quot;HOME&quot;, &quot;&quot;), &quot;.claude&quot;), &quot;settings.json&quot;)
+    own = &quot;&quot;
+    try:
+        if os.path.exists(settings):
+            with open(settings, encoding=&quot;utf-8&quot;) as source:
+                own = (json.load(source).get(&quot;statusLine&quot;) or {}).get(&quot;command&quot;, &quot;&quot;)
+    except (OSError, ValueError, AttributeError) as error:
+        print(f&quot;status strip: switched off, and {settings} is unreadable&quot;)
+        print(f&quot;statusline: {error!r}&quot;, file=sys.stderr)
+        return 0
+    if not own:
+        return 0
+    sys.stdout.flush()
+    return run([&quot;bash&quot;, &quot;-c&quot;, own], input=raw, env={**environ, &quot;COLLOID_STATUS_DELEGATED&quot;: &quot;1&quot;}).returncode
+
+
+def main(argv, environ, raw, run):
+    repo = Path(argv[1])
+    sys.path.insert(0, str(repo / &quot;.agents&quot; / &quot;hooks&quot; / &quot;lib&quot;))
+    import config
+    if not config.read(config.load(str(repo / &quot;.agents&quot; / &quot;config.json&quot;)), &quot;hooks.status_strip.enabled&quot;, True):
+        return own_status_line(raw, environ, run)
+    try:
+        status = json.loads(raw)
+    except ValueError as error:
+        print(&quot;status strip: the status JSON is unreadable&quot;)
+        print(f&quot;statusline: {error!r}&quot;, file=sys.stderr)
+        return 0
+    now = int(environ.get(&quot;COLLOID_STATUSLINE_NOW&quot;) or time.time())
+    sys.stdout.buffer.write(draw(status, repo, environ, run, now).encode(&quot;utf-8&quot;))
+    return 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main(sys.argv, dict(os.environ), sys.stdin.buffer.read(), subprocess.run))
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>readout.py</h3><p>One reader for unit readouts, small JSON files in <code>.agents/.readout/</code> with a strip line and a note. The status line, the session-start note and a person all read the same files; a readout past its freshness window shows its age, and an unreadable file is named rather than skipped.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 326 lines</span></summary><div class="srcpath">.agents/hooks/lib/readout.py</div><pre><code>#!/usr/bin/env python3
-&quot;&quot;&quot;One reader for unit readouts: the status band, the session-start note and
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 337 lines</span></summary><div class="srcpath">.agents/hooks/lib/readout.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;One reader for unit readouts: the status strip, the session-start note and
 a person all read the same files.
 
 A readout is one JSON file directly in `.agents/.readout/`:
@@ -14682,6 +15368,10 @@ session-scoped readouts written over 7 days ago, `.write-*.tmp` files over an
 hour old, and any other file whose mtime is over 7 days old, except a `*.lock`
 file, so a unit that keeps a ledger here must touch it at least weekly. Repository-wide
 readouts are never pruned; their writer owns them.
+
+`strip` prints the readouts row and, when the `agent-rates` readout has text, a
+second line holding only that readout (an empty first line when the row itself
+is empty). The row leaves `agent-rates` out; death segments stay on the row.
 
 Strip text has every control character turned into a space. A note keeps its
 newlines, turns other control characters into spaces, and is cut at 12 lines.
@@ -14719,10 +15409,12 @@ PRUNE_SESSION_AFTER = timedelta(days=7)
 PRUNE_FILE_AFTER = timedelta(days=7)
 PRUNE_TEMP_AFTER = timedelta(hours=1)
 SEPARATOR = &quot;  ·  &quot;
-# Readouts that lead the band&#x27;s readout row: the host cuts the row at the
+# Readouts that lead the strip&#x27;s readout row: the host cuts the row at the
 # terminal width, so what must stay visible comes first. Others follow in
 # file-name order.
 STRIP_FIRST = (&quot;owed&quot;,)
+# The one readout the strip draws on a row of its own, under the others.
+RATES = &quot;agent-rates&quot;
 DEFAULT_REPO = str(Path(__file__).resolve().parents[3])
 
 
@@ -14875,16 +15567,21 @@ def death_segments(repo):
     return segments
 
 
-def strip_line(repo, session):
+def segment(readout, now):
+    &quot;&quot;&quot;The strip text of one readout, or None when it has none.&quot;&quot;&quot;
+    if not readout.readable:
+        return f&quot;{readout.name}: unreadable&quot;
+    return cut(readout.strip) + readout.age(now) if readout.strip else None
+
+
+def strip_rows(repo, session):
+    &quot;&quot;&quot;(the readouts row, the agent-rates row), each empty when it has nothing to say.&quot;&quot;&quot;
     now = datetime.now(timezone.utc)
-    segments = []
+    shown = visible(repo, session)
     # sorted is stable, so file-name order holds within each group.
-    for readout in sorted(visible(repo, session), key=lambda r: r.name not in STRIP_FIRST):
-        if not readout.readable:
-            segments.append(f&quot;{readout.name}: unreadable&quot;)
-        elif readout.strip:
-            segments.append(cut(readout.strip) + readout.age(now))
-    return SEPARATOR.join(segments + death_segments(repo))
+    row = [segment(r, now) for r in sorted((r for r in shown if r.name != RATES), key=lambda r: r.name not in STRIP_FIRST)]
+    rates = [segment(r, now) for r in shown if r.name == RATES]
+    return SEPARATOR.join([s for s in row if s] + death_segments(repo)), SEPARATOR.join(s for s in rates if s)
 
 
 def note_text(repo, session):
@@ -14966,9 +15663,9 @@ def main(argv):
         except ValueError as error:
             parser.error(str(error))
     elif args.command == &quot;strip&quot;:
-        line = strip_line(args.repo, args.session)
-        if line:
-            print(line)
+        for line in strip_rows(args.repo, args.session):
+            if line:
+                print(line)
     elif args.command == &quot;note&quot;:
         text = note_text(args.repo, args.session)
         if text:
@@ -16231,7 +16928,7 @@ behavior the reader can observe, then the code that produces it.
 
 Then draft a commit message for the session&#x27;s work in conventional style.
 
-Last, after writing the report, clear the status band&#x27;s `report` flag. On
+Last, after writing the report, clear the status strip&#x27;s `report` flag. On
 Claude Code, run
 `python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`;
 other hosts raise no flag.
@@ -16260,7 +16957,7 @@ Then, for either:
 3. **Ruled out** — dead ends and why, so the next investigator skips them.
 4. **Open questions, risks, and the recommended next step.**
 
-Last, after writing the report, clear the status band&#x27;s `report` flag. On
+Last, after writing the report, clear the status strip&#x27;s `report` flag. On
 Claude Code, run
 `python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`;
 other hosts raise no flag.
@@ -16307,7 +17004,7 @@ Task(subagent_type=&#x27;learning-reporter&#x27;,
 #                      Prompt=&lt;the decision-brief&gt; + &lt;the changed-file list&gt;)
 ```
 
-Last, after giving the report, clear the status band&#x27;s `learning` flag. On
+Last, after giving the report, clear the status strip&#x27;s `learning` flag. On
 Claude Code, run
 `python3 .agents/hooks/lib/owed.py clear learning --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`;
 other hosts raise no flag.
@@ -16466,7 +17163,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 170 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 176 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -16630,6 +17327,12 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — `.agents/iterm/server/signal-proxy/lego.sh:113` names the folder a certificate is put aside in `certificates-&lt;YYYYmmddHHMMSS&gt;`, so two moves in one second collide on `mkdir`. On the server the moves are days apart. `signal-proxy/test.sh` switches back to staging right after a move, so its `--staging --staging-over-production` rows skip off macOS, and on a fast Mac they can still fail now and then (operator&#x27;s choice of 2026-11-28: skip on Linux, no product change).
 - **Trigger** — that row fails on the Mac with `mkdir: …/certificates-…: File exists`, or a real switch on the server runs within a second of a renewal.
 - **Rework** — add the process id to the folder name (`…-$$`); the tests glob `certificates-*`. One line, then drop the skip.
+
+### status-strip-refresh
+
+- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash, `python3` (with the readout and agent-death modules) and one `git status` every 5 s, idle or not, and so does a person&#x27;s own status line when `hooks.status_strip.enabled` is off. One run took about 0.13 s on this repository (ten runs, 1.26 s); 17,280 runs per open session a day. Without it Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
+- **Trigger** — `git status` in a satellite takes over 1 s, several open sessions show in the machine&#x27;s load, or Claude Code offers an event when a readout changes.
+- **Rework** — raise the interval, pass `--untracked-files=no` to the strip&#x27;s `git status`, or cache the git segment for a few seconds keyed by the index&#x27;s modification time; a few lines in `statusline.py`.
 
 ### audit-skills-duplicate-detection
 
@@ -16805,7 +17508,7 @@ task in `breadcrumbs.md`.
             <tr><td>stop_investigate.ratchet_check</td><td>catch silent punts</td><td>true</td></tr>
             <tr><td>learning_report.enabled</td><td>pairing-mode inline reports</td><td>false</td></tr>
             <tr><td>worktree_provision.allow_scripts</td><td>run lifecycle scripts when a cell&#x27;s worktree installs its dependencies</td><td>false</td></tr>
-            <tr><td>status_band.enabled</td><td>the status band above the prompt; off hands the status line back to the user&#x27;s own</td><td>true</td></tr>
+            <tr><td>status_strip.enabled</td><td>the status strip under the prompt and the readouts that feed it; off hands the status line back to the user&#x27;s own</td><td>true</td></tr>
             <tr><td>stack_packs.carrier</td><td>marks the repo that holds every pack</td><td>true (source only)</td></tr>
           </tbody>
         </table>
@@ -17618,7 +18321,7 @@ if __name__ == &quot;__main__&quot;:
     &quot;pre_compact&quot;: {
       &quot;enabled&quot;: true
     },
-    &quot;status_band&quot;: {
+    &quot;status_strip&quot;: {
       &quot;enabled&quot;: true
     },
     &quot;publish_approval&quot;: {
