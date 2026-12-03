@@ -258,58 +258,6 @@ still runs. Both commands run with no login. CI runs them against the Claude Cod
 | --- | --- |
 | `publish-approval` | A dialog before a push, deploy or publish, in every permission mode (see Gating outward mutations) |
 | `inline-thinking` | Claude's thinking summaries in the collapsed transcript, dim and marked `∴`, between the rows they came between; opt-in (below) |
-| `status-band` | The session status above the prompt in place of a status line: the status strip's segments, this task's tests and callers open, its cost where it is billed, and buttons to fold away the readouts and copy the task (below) |
-
-`status-band` draws, above the prompt, what the status strip drew: the account
-badge, project, branch, dirty count, ahead and behind, lines changed, PR,
-worktree, session name, duration and vim state; model, effort, thinking, fast
-mode, the context fill, the 5-hour and 7-day limits and the output style; and
-the unit readouts from `readout.py strip`. Then this task's own state:
-`tests pass`, `fail` or `stale` (after a later code edit) from the last Bash
-command that ran a test runner, and `N callers open`, the call and import sites
-`removed-callers.py --json` finds for the definitions the task's Python edits
-removed (`callers ?` when that check fails). The task's cost and the last
-turn's show only where the session is billed by use: Claude Code reports a
-5-hour or 7-day window to a subscription alone (a gateway's `spend_limit` is
-billed by use and does not count), so once the session has named one the cost
-stays off the band, and a cost that rounds to `$0.00` never shows.
-
-The four groups (identity, model, readouts, task) are items of one wrapping
-line: a terminal of about 160 columns holds identity and model on one row, and
-a narrow one stacks each group on its own. The band sits on a TokyoNight panel
-(`#292e42`) on every surface, so it does not read as transcript and its fixed
-colours keep their contrast on a light ground too; its dim text is drawn in
-`#9099c2` there to stay legible. `One line` folds the readouts away and keeps
-identity, model and the task's state on one row; it shows while there are
-readouts to fold or the band wraps onto more than one row. `Copy` puts the task
-on the clipboard as Markdown, its cost, turns and agent time included. A task
-starts over at session start and at `/clear`.
-
-Four values reach only the `statusLine` command: effort, fast mode, the live
-vim state and the lines changed. `claude/statusline.sh` is therefore a silent
-relay: while the band's marker `<session>.on` stands in
-`${TMPDIR:-/tmp}/colloid-status-$USER/`, it copies the status JSON to
-`<session>.json` there and prints nothing; otherwise the person's own user
-`statusLine` runs. The band writes the marker at session start and at the
-first draw under a new id (`/clear`), once the switch says on and the folder
-is this user's own and no link, before git and the readouts; no draw waits on
-a process. Claude Code runs the status line before that, so where the band is
-installed the relay's first run for a session waits up to about 1.6 s for the
-marker. With none by then (the band switched off, or not loaded) it writes
-`<session>.nomod`, and later runs for that session hand over at once unless
-the marker appears. The folder is mode 700 and the relay writes under
-`umask 077`. Idle, the band
-stats that file every 2 s and starts no process; git (with
-`GIT_OPTIONAL_LOCKS=0`) and the readout reader run when the band opens, at a
-prompt, after a Bash, Edit or Write, and when the relay file changes, at most
-once per 5 s unless it names another folder, and the reader only while
-`.agents/.readout/` exists. The tests state counts a runner only in command
-position whose exit status ends the command: `pytest | tail` and a background
-run leave it as it was.
-The toggle is `hooks.status_band.enabled`, default on; switched off, or where
-the band does not load (`claude -p`, an untrusted folder, a Claude Code without
-mods), the person's own status line shows, and nothing shows for a person who
-has none. Its icons need a Nerd Font.
 
 `inline-thinking` draws what Claude Code shows only in the expanded view
 (`Ctrl+O`, `--verbose`), which also expands every tool call. Each summary goes

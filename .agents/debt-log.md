@@ -163,6 +163,12 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Trigger** — that row fails on the Mac with `mkdir: …/certificates-…: File exists`, or a real switch on the server runs within a second of a renewal.
 - **Rework** — add the process id to the folder name (`…-$$`); the tests glob `certificates-*`. One line, then drop the skip.
 
+### status-strip-refresh
+
+- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash, `python3` (with the readout and agent-death modules) and one `git status` every 5 s, idle or not, and so does a person's own status line when `hooks.status_strip.enabled` is off. One run took about 0.13 s on this repository (ten runs, 1.26 s); 17,280 runs per open session a day. Without it Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
+- **Trigger** — `git status` in a satellite takes over 1 s, several open sessions show in the machine's load, or Claude Code offers an event when a readout changes.
+- **Rework** — raise the interval, pass `--untracked-files=no` to the strip's `git status`, or cache the git segment for a few seconds keyed by the index's modification time; a few lines in `statusline.py`.
+
 ### audit-skills-duplicate-detection
 
 - **Condition** — the three audit skills each carry their own copy of two things. Store-link, header/nav/footer and app-banner detection lives in `seo-geo-growth-audit/scripts/analyze-pages.py` and again in `acquisition-audit/scripts/surfaces.py`; reading a Search Console CSV lives in `seo-geo-growth-audit/scripts/gsc-intent.py` and again in `acquisition-audit/scripts/segments.py`. Each skill must run in a repository that carries no other skill, and the scripts run under `python3 -I`, which drops the script folder from the import path, so they cannot share a module.

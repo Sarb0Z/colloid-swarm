@@ -832,7 +832,7 @@ callers_out '["lib.py"]'
 [[ "$out" == *"total_price"* ]] || fail "callers_check true must restore the advisory, got: $out"
 ok "callers_check false silences the callers advisory, and true restores it"
 
-# --json, as the status band reads it: names and sites, and a failure is no count.
+# --json, as the callers readout reads it: names and sites, and a failure is no count.
 callersfix 12
 rename_total
 out="$(printf '%s/lib.py\n' "$fxproj" | python3 "$fx/.agents/hooks/lib/removed-callers.py" --json "$fxproj")"

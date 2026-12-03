@@ -511,7 +511,7 @@ from a second ledger of ours. It shows one `AGENT DIED:` line per such agent
 at every session start and lead prompt, with the cause, the uncommitted edits
 and the remedy, until the agent is resumed, has left nothing, or
 `workloop.py dismiss <agent id> --reason '<why>'` dismisses that death. The
-status band reads the reader's cache at each refresh and names a lane whose
+status strip reads the reader's cache at each refresh and names a lane whose
 claimant, or a cell whose agent, died (`<run>/<lane> died <cause>`) or is
 parked; it runs no reader. See decision `agent-death-reader`.
 
@@ -586,16 +586,36 @@ at startup and resume, and deleting a cell's line from the live file is the
 manual reset for a cell known to have died that the gate still lists. The
 toggle is `hooks.parallel_writers.enabled`.
 
-The session status draws above the prompt as the `status-band` mod (see Mods
-in `claude/README.md`): the account badge, project, git state, lines changed,
-PR and session; model, effort, the context fill, the rate-limit windows and
-the output style; the unit readouts; and this task's cost, agent time, tests
-and callers open. The badge comes from `CLAUDE_PROFILE` when the launcher
-exports it, else from a `~/.claude-<name>` config folder, and never names an
-email. `claude/statusline.sh`, wired as Claude's project `statusLine`, is the
-band's silent relay: it hands the status JSON to the band and prints nothing
-while the band runs, and runs the person's own user `statusLine` otherwise.
-The toggle is `hooks.status_band.enabled`. See decision `status-band-as-mod`.
+`claude/statusline.sh` is the status strip, wired as Claude's project
+`statusLine`, so it replaces each person's own status line in every scaffold
+repository; it runs `claude/statusline.py`, one process per refresh. The strip
+draws the account badge, project, git state, lines changed, PR and session,
+then model, effort, the context fill, the rate-limit windows and the output
+style: on one row where both fit the terminal less the 4 columns Claude Code
+keeps, on two rows otherwise. Under them come the unit readouts, and under
+those each running agent's tokens per second. It draws no cost. The badge
+comes from `CLAUDE_PROFILE` when the launcher exports it, else from a
+`~/.claude-<name>` config folder, and is cut at `@`, so it never names an
+email. Claude Code reruns it every 5 s (`refreshInterval`), so the agent rates
+move while the lead is idle; one run costs about 0.13 s (debt
+`status-strip-refresh`). Its icons need a Nerd Font.
+
+Two hook policies feed the strip readouts. `task-readouts.sh` writes `tests
+pass` or `tests fail` when the lead's Bash call runs a test runner whose exit
+status ends the command, writes nothing for an interrupted, timed-out or
+background run, and turns the readout to `tests stale` when any agent edits a
+code file in this checkout. At the end of each turn it writes `N callers
+open`, the call and import sites `removed-callers.py` finds for the Python
+definitions the session removed; that needs the session-wrap edit ledger
+(`hooks.session_wrap.enabled`), and a session launched inside a worktree gets
+no callers readout. `agent-rates.sh` writes `tok/s <agent> <n>` for each
+running subagent: its output tokens divided by the time from each reply's API
+request to its last block, so tool waits and API errors count for nothing. It
+runs on a subagent's tool batches at most every 10 s and drops an agent at
+`SubagentStop`. The toggle for the strip and both writers is
+`hooks.status_strip.enabled`; switched off in `policy.json` or `config.json`,
+the strip runs the person's own user `statusLine` instead and the writers
+write nothing. See decision `status-strip-as-statusline-command`.
 
 Codex hashes hook declarations. After changing `.agents/codex/hooks.json` or a
 Codex hook command, inspect it and run:

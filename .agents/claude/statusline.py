@@ -18,6 +18,10 @@ it off, and then the person's own user status line runs instead, because the
 project setting would otherwise leave them with nothing. The badge never names
 an email.
 
+Claude Code reruns the strip every 5 s (`statusLine.refreshInterval` in
+settings.json), so the agent rates move while the lead is idle: debt:
+status-strip-refresh.
+
 The environment variable COLLOID_STATUSLINE_NOW (epoch seconds) replaces the
 clock, so a test can pin the time the rate-limit reset counts down from.
 """
