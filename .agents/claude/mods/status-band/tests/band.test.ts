@@ -169,14 +169,17 @@ const BAND = (bodyColumns = 200) =>
 
 type Node = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 
-/** Each drawn line's runs: a keyed row's Text, its child Texts read as text, colour and weight. */
-function linesOf(tree: unknown): { key: string; runs: Run[] }[] {
-  const found: { key: string; runs: Run[] }[] = []
+/**
+ * Each drawn line's runs: a keyed item's Text, its child Texts read as text,
+ * colour and weight, and `base`, the colour that Text gives runs with none.
+ */
+function linesOf(tree: unknown): { key: string; base: unknown; runs: Run[] }[] {
+  const found: { key: string; base: unknown; runs: Run[] }[] = []
   const walk = (node: unknown) => {
     if (node === null || typeof node !== 'object') return
     const n = node as Node
     const key = n.props?.key
-    if (n.type === 'Box' && typeof key === 'string' && /^(row-[123]|line)$/.test(key)) {
+    if (n.type === 'Box' && typeof key === 'string' && /^(row-[123]|line|task)$/.test(key)) {
       const text = (n.children ?? []).find(child => (child as Node).type === 'Text') as Node | undefined
       const runs = (text?.children ?? []).flatMap(child => {
         const c = child as Node
@@ -185,7 +188,7 @@ function linesOf(tree: unknown): { key: string; runs: Run[] }[] {
         const color = typeof c.props?.color === 'string' ? c.props.color : null
         return [{ text, color, bold: c.props?.bold === true }]
       })
-      found.push({ key, runs: merge(runs) })
+      found.push({ key, base: text?.props?.color, runs: merge(runs) })
       return
     }
     for (const child of n.children ?? []) walk(child)
@@ -217,17 +220,19 @@ test('every capture but the two email badges is compared', async () => {
   expect(compared.length).toBe(49)
 })
 
-// On the terminal's panel the strip's dim #565f89 reads at 2.2:1, so the band
-// draws it as #9099c2 (4.8:1); every other colour is the strip's own.
+// On the band's panel the strip's dim #565f89 reads at 2.2:1, so the band
+// draws it as #9099c2 (4.8:1), and runs with no colour of their own take
+// #c0caf5; every other colour is the strip's own.
 const onPanel = (run: Run): Run => (run.color === DIM ? { ...run, color: '#9099c2' } : run)
 
 for (const { capture, index } of compared) {
   test(`rows 1 to 3 draw as the strip did: ${capture.name}`, async ($, on) => {
     const { ran } = world(on, captureWorld(capture, index))
     const ui = await $.ui.mount(BAND())
-    const drawn = linesOf(await ui.drawn())
+    const drawn = linesOf(await ui.drawn()).filter(row => row.key.startsWith('row-'))
     const expected = capture.rows.map(row => merge(row.map(onPanel))).filter(row => row.length > 0)
-    expect(drawn.filter(row => row.key.startsWith('row-')).map(row => row.runs)).toEqual(expected)
+    expect(drawn.map(row => row.runs)).toEqual(expected)
+    expect(drawn.map(row => row.base)).toEqual(expected.map(() => '#c0caf5'))
     // No readout folder, no reader start.
     if (capture.readouts === null) expect(ran.some(argv => argv.join(' ').includes('readout.py'))).toBe(false)
     await ui.unmount()
@@ -517,7 +522,7 @@ test('the reader gets the relay\'s own session id, and its empty answer draws no
   const { ran } = world(on, { id: 'reader-1', status: { ...STATUS, session_id: 'sess-9' }, git: TRUNK, readouts: { exitCode: 0, stdout: '\n' } })
   const ui = await $.ui.mount(BAND())
   expect(ran).toContainEqual(['python3', '/work/app/.agents/hooks/lib/readout.py', 'strip', '/work/app', 'sess-9'])
-  expect(linesOf(await ui.drawn()).map(row => row.key)).toEqual(['row-1', 'row-2'])
+  expect(linesOf(await ui.drawn()).map(row => row.key)).toEqual(['row-1', 'row-2', 'task'])
   await ui.unmount()
 })
 
@@ -539,6 +544,7 @@ test('a failing test run shows tests fail; a Bash command that runs no tests cha
   const ui = await $.ui.mount(BAND())
   await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(await textOf(ui)).toContain('tests fail')
+  expect(linesOf(await ui.drawn()).find(row => row.key === 'task')?.runs[0]).toEqual({ text: 'tests fail', color: '#f7768e', bold: false })
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   expect(await textOf(ui)).toContain('tests fail')
   await ui.unmount()
@@ -648,6 +654,10 @@ test('a billed turn with no Python edit runs no callers check, and shows its cos
   const text = await textOf(ui)
   expect(text).toContain('$0.25 task')
   expect(text).toContain('last $0.25')
+  expect(linesOf(await ui.drawn()).find(row => row.key === 'task')?.runs).toEqual([
+    { text: '$0.25 task', color: '#c0caf5', bold: false },
+    { text: '  last $0.25', color: '#9099c2', bold: false },
+  ])
   expect(text).not.toMatch(/\bturns?\b/)
   expect(text).not.toContain('agent ')
   await ui.unmount()
@@ -683,6 +693,39 @@ test('on a subscription the engine reports a window before the relay does, and t
   await ui.unmount()
 })
 
+test('a gateway\'s spend limit is billed by use, so the cost still shows', async ($, on) => {
+  world(on, {
+    id: 'sub-6',
+    status: { ...STATUS, rate_limits: null },
+    git: TRUNK,
+    usage: { startedAt: 0, context: { window: 200000 }, rateLimits: [{ kind: 'spend_limit', percentUsed: 40 }], cost: { usd: 1 } },
+  })
+  const ui = await $.ui.mount(BAND())
+  expect(await textOf(ui)).toContain('$2.50 task')
+  await ui.unmount()
+})
+
+test('a subscription\'s first turn shows no cost, though the relay\'s copy and the opening named no window', async ($, on) => {
+  const w: World = { id: 'sub-8', status: { ...STATUS, cost: undefined, rate_limits: null }, git: TRUNK }
+  world(on, w)
+  engine(on, { isError: false, text: '' })
+  const ui = await $.ui.mount(BAND())
+  w.usage = { startedAt: 0, context: { window: 200000 }, rateLimits: [{ kind: 'seven_day', percentUsed: 30 }], cost: { usd: 1.25 } }
+  await $.turn.complete(turn(2000))
+  expect(await textOf(ui)).not.toContain('$')
+  await ui.unmount()
+})
+
+test('a window the engine measures mid-session hides the cost from then on', async ($, on) => {
+  world(on, { id: 'sub-7', status: { ...STATUS, rate_limits: null }, git: TRUNK })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  const ui = await $.ui.mount(BAND())
+  expect(await textOf(ui)).toContain('$2.50 task')
+  await $.session.measure({ context: { window: 200000 }, rateLimits: [{ kind: 'seven_day', percentUsed: 30 }], cost: { usd: 3.5 }, changed: ['rateLimits'] })
+  expect(await textOf(ui)).not.toContain('$')
+  await ui.unmount()
+})
+
 test('a subscription seen once keeps the cost hidden when a later relay copy names no window', async ($, on) => {
   const { put, clock } = world(on, { id: 'sub-4', status: { ...STATUS, rate_limits: SEVEN_DAY }, git: TRUNK })
   const ui = await $.ui.mount(BAND())
@@ -714,7 +757,7 @@ test('Copy carries the cost, turns and agent time on a subscription too', async 
   await ui.unmount()
 })
 
-test('on the terminal the band sits on its panel; on desktop it draws on the surface\'s own ground', async ($, on) => {
+test('the band carries its panel on every surface, its buttons in its own colour', async ($, on) => {
   // Every ground a Box in the drawing asks for.
   const grounds = (tree: unknown): unknown[] => {
     if (tree === null || typeof tree !== 'object') return []
@@ -722,15 +765,25 @@ test('on the terminal the band sits on its panel; on desktop it draws on the sur
     const own = n.type === 'Box' && n.props?.backgroundColor !== undefined ? [n.props.backgroundColor] : []
     return [...own, ...(n.children ?? []).flatMap(grounds)]
   }
-  world(on, { id: 'panel-1', status: STATUS, git: TRUNK })
-  const terminal = await $.ui.mount(BAND())
-  expect(grounds(await terminal.drawn())).toEqual(['#292e42'])
-  await terminal.unmount()
-  const desktop = await $.ui.mount({ ...BAND(), surface: 'desktop' as const })
-  const plain = await desktop.drawn()
-  expect(grounds(plain)).toEqual([])
-  expect(plainText(plain)).toContain('Fable 5.1')
-  await desktop.unmount()
+  // The colour of the Text inside each Button, by the Button's key.
+  const labels = (tree: unknown): Record<string, unknown> => {
+    if (tree === null || typeof tree !== 'object') return {}
+    const n = tree as Node
+    const own: Record<string, unknown> = {}
+    if (n.type === 'Button' && typeof n.props?.key === 'string') {
+      own[n.props.key] = ((n.children ?? []).find(child => (child as Node).type === 'Text') as Node | undefined)?.props?.color
+    }
+    return Object.assign(own, ...(n.children ?? []).map(labels))
+  }
+  world(on, { id: 'panel-1', status: STATUS, git: TRUNK, readouts: { exitCode: 0, stdout: 'owed: suite\n' } })
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND(), surface })
+    const drawn = await ui.drawn()
+    expect(grounds(drawn)).toEqual(['#292e42'])
+    expect(labels(drawn)).toEqual({ fold: '#c0caf5', copy: '#c0caf5' })
+    expect(plainText(drawn)).toContain('Fable 5.1')
+    await ui.unmount()
+  }
 })
 
 test('idle, the band starts no process; a relay write runs git at most once per 5 s unless it names another folder', async ($, on) => {
@@ -773,7 +826,7 @@ test('One line folds the band to one row and Full brings it back', async ($, on)
   expect(folded[0]?.runs.map(run => run.text).join('')).toContain('Fable 5.1')
   expect(await textOf(ui)).toContain('[Full]')
   await ui.press({ key: 'fold' })
-  expect(linesOf(await ui.drawn()).map(row => row.key)).toEqual(['row-1', 'row-2', 'row-3'])
+  expect(linesOf(await ui.drawn()).map(row => row.key)).toEqual(['row-1', 'row-2', 'row-3', 'task'])
   await ui.unmount()
 })
 
@@ -788,6 +841,26 @@ test('folded, the band still offers Full once the readouts it hid are gone', asy
   expect(await textOf(ui)).toContain('[Full]')
   await ui.press({ key: 'fold' })
   expect(await textOf(ui)).not.toContain('[One line]')
+  await ui.unmount()
+})
+
+test('with no readouts, a band too wide for one line still offers One line, which folds it', async ($, on) => {
+  world(on, { id: 'fold-5', status: STATUS, git: TRUNK })
+  const ui = await $.ui.mount(BAND(30))
+  expect(await textOf(ui)).toContain('[One line]')
+  await ui.press({ key: 'fold' })
+  expect(linesOf(await ui.drawn()).map(row => row.key)).toEqual(['line'])
+  await ui.unmount()
+})
+
+test('with an empty identity row, One line still leaves the readouts out', async ($, on) => {
+  // No transcript, folder, profile or counts: the identity row draws nothing.
+  world(on, { id: 'fold-6', status: { model: { display_name: 'Fable 5.1' } }, git: TRUNK, readouts: { exitCode: 0, stdout: 'owed: suite\n' } })
+  const ui = await $.ui.mount(BAND())
+  await ui.press({ key: 'fold' })
+  const text = linesOf(await ui.drawn())[0]?.runs.map(run => run.text).join('') ?? ''
+  expect(text).toContain('Fable 5.1')
+  expect(text).not.toContain('owed')
   await ui.unmount()
 })
 

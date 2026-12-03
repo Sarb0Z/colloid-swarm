@@ -1,4 +1,4 @@
-import type { EngineInterface, Register, RenderElement, ResolveInput } from 'claude-code'
+import type { EngineInterface, Register, RenderElement, ResolveInput, SessionRateLimit } from 'claude-code'
 
 import { DIM, FG, GREEN, RED, YEL, merge, parseGit, stripRows } from './strip'
 import type { Git, Profile, Run } from './strip'
@@ -10,9 +10,9 @@ import type { Task } from './task'
 // leaves in a per-user folder, plus this task's own state.
 //
 // The rows and the task are items of one wrapping line, so a wide terminal
-// holds identity and model on one row and a narrow one stacks them; on the
-// terminal they sit on a panel of their own, which sets them off from the
-// transcript without costing a row.
+// holds identity and model on one row and a narrow one stacks them; they sit
+// on a panel of their own, which sets them off from the transcript without
+// costing a row.
 //
 // The two meet at ${TMPDIR:-/tmp}/colloid-status-$USER/: the band writes
 // <session>.on, and while it stands the relay writes <session>.json and prints
@@ -52,6 +52,11 @@ const PANEL = '#292e42'
 const MUTED = '#9099c2'
 /** Columns between the band's items, wider than the two inside a row. */
 const ITEM_GAP = 4
+/** Columns of panel either side of the band, and between its buttons and the rest. */
+const PAD = 1
+const GAP = 2
+const FOLD = 'One line'
+const COPY = 'Copy'
 
 type Session = {
   readonly id: string
@@ -282,6 +287,7 @@ async function open($: EngineInterface, id: string, decided: Gate): Promise<Sess
     folderRefused: decided.folderRefused,
     subscription: false,
   }
+  noteWindows($, session, usage.rateLimits)
   if (!session.on) {
     // A marker left from a run with the switch on.
     if (!decided.folderRefused) await removeRelayFiles($, decided.folder, id, ['on', 'json'])
@@ -481,11 +487,33 @@ function project(session: Session): string {
   return cwd.replace(/\/+$/, '').split('/').pop() ?? cwd
 }
 
-/** Whether the status names a rate-limit window under `rate_limits`. */
+/** The windows Claude Code reports to a subscription; a gateway's `spend_limit` is billed by use. */
+const SUBSCRIPTION_WINDOWS: readonly string[] = ['five_hour', 'seven_day']
+
+/** Whether the relay's copy names a subscription window under `rate_limits`. */
 function hasWindow(status: Json): boolean {
   const limits = status.rate_limits
-  return limits !== null && typeof limits === 'object' && Object.values(limits).some((window: unknown) => window !== null && typeof window === 'object')
+  if (limits === null || typeof limits !== 'object') return false
+  const named = limits as Json
+  return SUBSCRIPTION_WINDOWS.some(kind => named[kind] !== null && typeof named[kind] === 'object')
 }
+
+/** Marks the session a subscription once the engine reports one of its windows. */
+function noteWindows($: EngineInterface, session: Session, limits: readonly SessionRateLimit[]): void {
+  if (session.subscription || !limits.some(limit => SUBSCRIPTION_WINDOWS.includes(limit.kind))) return
+  session.subscription = true
+  $.ui.invalidate('ui.render')
+}
+
+/** Terminal cells a text takes: two for a wide character (an emoji, CJK), one for the rest. */
+function cells(text: string): number {
+  let count = 0
+  for (const char of text) count += WIDE.test(char) ? 2 : 1
+  return count
+}
+// Emoji drawn as emoji, Hangul jamo, CJK and its punctuation, kana, Yi, Hangul
+// syllables, compatibility ideographs and forms, and the full-width forms.
+const WIDE = /[\p{Emoji_Presentation}\u{1100}-\u{115F}\u{2E80}-\u{303E}\u{3041}-\u{33FF}\u{3400}-\u{4DBF}\u{4E00}-\u{9FFF}\u{A000}-\u{A4CF}\u{AC00}-\u{D7A3}\u{F900}-\u{FAFF}\u{FE30}-\u{FE4F}\u{FF00}-\u{FF60}\u{FFE0}-\u{FFE6}\u{20000}-\u{3FFFD}]/u
 
 const SPACE: Run = { text: '  ', color: DIM, bold: false }
 const ITEM_SPACE: Run = { text: ' '.repeat(ITEM_GAP), color: DIM, bold: false }
@@ -513,12 +541,12 @@ function taskRuns(session: Session): Run[] {
  * One item: its runs on one line, cut at its end. On the panel, runs with no
  * colour of their own take the band's, and dim ones the dim that reads there.
  */
-function line($: EngineInterface, e: ResolveInput, runs: readonly Run[], key: string, onPanel: boolean): RenderElement {
+function line($: EngineInterface, e: ResolveInput, runs: readonly Run[], key: string): RenderElement {
   const { Box, Text } = $.ui.resolve(e)
-  const color = (run: Run) => (onPanel && run.color === DIM ? MUTED : (run.color ?? undefined))
+  const color = (run: Run) => (run.color === DIM ? MUTED : (run.color ?? undefined))
   return (
     <Box key={key} flexShrink={1}>
-      <Text wrap="truncate-end" color={onPanel ? FG : undefined}>
+      <Text wrap="truncate-end" color={FG}>
         {runs.map(part => (
           <Text color={color(part)} bold={part.bold}>
             {part.text}
@@ -599,11 +627,14 @@ export const register: Register = on => {
     await keepMarker($, session)
     if (session.relay === undefined) session.fallback = await fallbackStatus($, session)
     const status = session.relay?.status ?? session.fallback ?? {}
-    // The relay's copy names no window until the status line runs after a
-    // response; the engine's own figures have it as the response lands.
-    if (!session.subscription) session.subscription = hasWindow(status) || (await $.session.usage()).rateLimits.length > 0
-    const rows = stripRows(status, session.profile, session.git, await $.clock.now(), session.readouts).filter(row => row.length > 0)
+    if (!session.subscription && hasWindow(status)) session.subscription = true
+    const strip = stripRows(status, session.profile, session.git, await $.clock.now(), session.readouts)
+    const rows = strip.filter(row => row.length > 0)
     const task = taskRuns(session)
+    // Identity, model and the task, by place: an empty identity never brings the readouts in.
+    const folded = merge(
+      [strip[0] ?? [], strip[1] ?? [], task].filter(part => part.length > 0).flatMap((part, index) => (index === 0 ? part : [ITEM_SPACE, ...part])),
+    )
 
     const toggle = () => {
       session.view = session.view === 'full' ? 'line' : 'full'
@@ -615,43 +646,54 @@ export const register: Register = on => {
       $.ui.toast(done.isCopied ? 'Task copied as Markdown' : `Copy failed: ${done.reason}`)
     }
 
-    const { Box, Button } = $.ui.resolve(e)
-    // The panel only where the band is drawn in cells: another surface draws
-    // its own ground, light or dark.
-    const onPanel = e.surface === 'terminal'
-    const panel = onPanel ? { backgroundColor: PANEL, paddingX: 1 } : {}
-    // Folding hides the readouts and nothing else, so with none it would do
-    // nothing: it shows only when they are there to hide, or to unfold.
-    const canFold = session.view === 'line' || (session.readouts !== null && session.readouts !== '')
-    const controls = [<Button key="copy" plain label="Copy" onPress={copy} />]
-    if (canFold) controls.unshift(<Button key="fold" plain label={session.view === 'full' ? 'One line' : 'Full'} onPress={toggle} />)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    // Folding hides the readouts and stops the wrap: it is offered while either
+    // would change what is drawn, and while folded, to unfold.
+    const room = e.props.bodyColumns - 2 * PAD - GAP - cells(`${FOLD}${' '.repeat(GAP)}${COPY}`)
+    const hasReadouts = (strip[2]?.length ?? 0) > 0
+    const canFold = session.view === 'line' || hasReadouts || cells(folded.map(run => run.text).join('')) > room
+    // A plain Button's label takes the terminal's own colour, which a light profile makes dark on the panel.
+    const button = (key: string, label: string, onPress: () => void | Promise<void>) => (
+      <Button key={key} plain label={label} onPress={onPress}>
+        <Text color={FG}>{label}</Text>
+      </Button>
+    )
+    const controls = [button('copy', COPY, copy)]
+    if (canFold) controls.unshift(button('fold', session.view === 'full' ? FOLD : 'Full', toggle))
     const buttons = (
-      <Box flexShrink={0} gap={2}>
+      <Box flexShrink={0} gap={GAP}>
         {controls}
       </Box>
     )
+    // The band's palette is fixed, so it carries its own ground on every surface.
     if (session.view === 'line') {
-      // Folded: identity, model and the task's state on one line; the readouts wait for Full.
-      const joined = merge([...(rows[0] ?? []), ITEM_SPACE, ...(rows[1] ?? []), ...(task.length > 0 ? [ITEM_SPACE, ...task] : [])])
       return (
-        <Box {...panel} flexDirection="row" gap={2}>
+        <Box backgroundColor={PANEL} paddingX={PAD} flexDirection="row" gap={GAP}>
           <Box flexGrow={1} flexShrink={1}>
-            {line($, e, joined, 'line', onPanel)}
+            {line($, e, folded, 'line')}
           </Box>
           {buttons}
         </Box>
       )
     }
-    const items = rows.map((row, index) => line($, e, row, `row-${index + 1}`, onPanel))
-    if (task.length > 0) items.push(line($, e, task, 'task', onPanel))
+    const items = rows.map((row, index) => line($, e, row, `row-${index + 1}`))
+    if (task.length > 0) items.push(line($, e, task, 'task'))
     return (
-      <Box {...panel} flexDirection="row" gap={2}>
+      <Box backgroundColor={PANEL} paddingX={PAD} flexDirection="row" gap={GAP}>
         <Box flexDirection="row" flexWrap="wrap" flexGrow={1} flexShrink={1} columnGap={ITEM_GAP}>
           {items}
         </Box>
         {buttons}
       </Box>
     )
+  })
+
+  // Rate-limit windows come with a response's headers, before the relay's copy
+  // names them: a subscription is known as the first one lands.
+  on('session.measure', async ($, e, next) => {
+    const measured = await next(e)
+    await afterward($, 'a measurement', session => noteWindows($, session, e.rateLimits))
+    return measured
   })
 
   // A test run sets the state, a later code edit makes it stale; git and the
@@ -681,7 +723,9 @@ export const register: Register = on => {
     const completed = await next(e)
     if (e.agentId !== undefined) return completed
     await afterward($, 'a turn', async session => {
-      session.task = afterTurn(session.task, (await $.session.usage()).cost?.usd, e.durationMs)
+      const usage = await $.session.usage()
+      noteWindows($, session, usage.rateLimits)
+      session.task = afterTurn(session.task, usage.cost?.usd, e.durationMs)
       $.ui.invalidate('ui.render')
       if (session.task.editedPy.length > 0) await checkCallers($, session)
     })

@@ -269,19 +269,21 @@ the unit readouts from `readout.py strip`. Then this task's own state:
 command that ran a test runner, and `N callers open`, the call and import sites
 `removed-callers.py --json` finds for the definitions the task's Python edits
 removed (`callers ?` when that check fails). The task's cost and the last
-turn's show only where the session is billed by use: Claude Code reports
-rate-limit windows to a subscription alone, so once the session has named one
-the cost stays off the band, and a cost that rounds to `$0.00` never shows.
+turn's show only where the session is billed by use: Claude Code reports a
+5-hour or 7-day window to a subscription alone (a gateway's `spend_limit` is
+billed by use and does not count), so once the session has named one the cost
+stays off the band, and a cost that rounds to `$0.00` never shows.
 
 The four groups (identity, model, readouts, task) are items of one wrapping
 line: a terminal of about 160 columns holds identity and model on one row, and
-a narrow one stacks each group on its own. On the terminal the band sits on a
-TokyoNight panel (`#292e42`), so it does not read as transcript, and its dim
-text is drawn in `#9099c2` there to stay legible. `One line` folds the readouts
-away and keeps identity, model and the task's state on one row; it shows only
-while there are readouts to fold. `Copy` puts the task on the clipboard as
-Markdown, its cost, turns and agent time included. A task starts over at
-session start and at `/clear`.
+a narrow one stacks each group on its own. The band sits on a TokyoNight panel
+(`#292e42`) on every surface, so it does not read as transcript and its fixed
+colours keep their contrast on a light ground too; its dim text is drawn in
+`#9099c2` there to stay legible. `One line` folds the readouts away and keeps
+identity, model and the task's state on one row; it shows while there are
+readouts to fold or the band wraps onto more than one row. `Copy` puts the task
+on the clipboard as Markdown, its cost, turns and agent time included. A task
+starts over at session start and at `/clear`.
 
 Four values reach only the `statusLine` command: effort, fast mode, the live
 vim state and the lines changed. `claude/statusline.sh` is therefore a silent
