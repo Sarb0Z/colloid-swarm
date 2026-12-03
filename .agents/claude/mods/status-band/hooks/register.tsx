@@ -2,12 +2,17 @@ import type { EngineInterface, Register, RenderElement, ResolveInput } from 'cla
 
 import { DIM, FG, GREEN, RED, YEL, merge, parseGit, stripRows } from './strip'
 import type { Git, Profile, Run } from './strip'
-import { NEW_TASK, afterBash, afterEdit, afterTurn, callersText, elapsed, markdown, parseCallers, taskCost, usd } from './task'
+import { NEW_TASK, afterBash, afterEdit, afterTurn, billedCost, callersText, markdown, parseCallers } from './task'
 import type { Task } from './task'
 
 // The band above the prompt: the status strip's rows, drawn from the copy of
 // Claude Code's status JSON that .agents/claude/statusline.sh (the relay)
-// leaves in a per-user folder, plus a row of this task's own state.
+// leaves in a per-user folder, plus this task's own state.
+//
+// The rows and the task are items of one wrapping line, so a wide terminal
+// holds identity and model on one row and a narrow one stacks them; on the
+// terminal they sit on a panel of their own, which sets them off from the
+// transcript without costing a row.
 //
 // The two meet at ${TMPDIR:-/tmp}/colloid-status-$USER/: the band writes
 // <session>.on, and while it stands the relay writes <session>.json and prints
@@ -38,6 +43,16 @@ const POLL_MS = 2000
 const GIT_EVERY_MS = 5000
 const READER_FAILED = 'readouts: reader failed'
 
+/**
+ * The panel under the band on the terminal: TokyoNight's highlight ground,
+ * a step above Night's #1a1b26 that still reads at a glance.
+ */
+const PANEL = '#292e42'
+/** The strip's dim on the panel, where #565f89 falls to 2.2:1: this reads at 4.8:1. */
+const MUTED = '#9099c2'
+/** Columns between the band's items, wider than the two inside a row. */
+const ITEM_GAP = 4
+
 type Session = {
   readonly id: string
   /** The session repository: a worktree's main checkout, else the top level. */
@@ -62,6 +77,11 @@ type Session = {
   timer: { cancel: () => void } | undefined
   /** The folder could not be made this user's own: the marker is never written. */
   folderRefused: boolean
+  /**
+   * A rate-limit window was seen, in the relay's copy or the engine's figures:
+   * Claude Code reports them to a subscription alone. Never unset for the id.
+   */
+  subscription: boolean
 }
 
 /** A session id seen, and its opening: under way, done, or failed for good. */
@@ -260,6 +280,7 @@ async function open($: EngineInterface, id: string, decided: Gate): Promise<Sess
     refreshAgain: false,
     timer: undefined,
     folderRefused: decided.folderRefused,
+    subscription: false,
   }
   if (!session.on) {
     // A marker left from a run with the switch on.
@@ -460,32 +481,46 @@ function project(session: Session): string {
   return cwd.replace(/\/+$/, '').split('/').pop() ?? cwd
 }
 
-/** Row 4: what this task cost and did. */
-function taskItems(session: Session): Run[] {
-  const task = session.task
-  const items: Run[] = []
-  const cost = taskCost(task, costNow(session))
-  if (cost !== undefined) items.push({ text: `${usd(cost)} task`, color: FG, bold: false })
-  const last = task.turnCosts[task.turnCosts.length - 1]
-  if (last !== undefined) items.push({ text: `last ${usd(last)}`, color: DIM, bold: false })
-  items.push({ text: `${task.turns} ${task.turns === 1 ? 'turn' : 'turns'}`, color: DIM, bold: false })
-  items.push({ text: `agent ${elapsed(task.busyMs)}`, color: DIM, bold: false })
-  if (task.tests !== 'none') {
-    const color = task.tests === 'pass' ? GREEN : task.tests === 'fail' ? RED : DIM
-    items.push({ text: `tests ${task.tests}`, color, bold: false })
-  }
-  const callers = callersText(task.callers)
-  if (callers !== undefined) items.push({ text: callers, color: YEL, bold: false })
-  return items
+/** Whether the status names a rate-limit window under `rate_limits`. */
+function hasWindow(status: Json): boolean {
+  const limits = status.rate_limits
+  return limits !== null && typeof limits === 'object' && Object.values(limits).some((window: unknown) => window !== null && typeof window === 'object')
 }
 
-function line($: EngineInterface, e: ResolveInput, runs: readonly Run[], key: string): RenderElement {
+const SPACE: Run = { text: '  ', color: DIM, bold: false }
+const ITEM_SPACE: Run = { text: ' '.repeat(ITEM_GAP), color: DIM, bold: false }
+
+/** The task's own item: tests, callers open, and its cost where it is billed; empty when none holds. */
+function taskRuns(session: Session): Run[] {
+  const task = session.task
+  const parts: Run[][] = []
+  if (task.tests !== 'none') {
+    const color = task.tests === 'pass' ? GREEN : task.tests === 'fail' ? RED : DIM
+    parts.push([{ text: `tests ${task.tests}`, color, bold: false }])
+  }
+  const callers = callersText(task.callers)
+  if (callers !== undefined) parts.push([{ text: callers, color: YEL, bold: false }])
+  const cost = billedCost(task, costNow(session), session.subscription)
+  if (cost !== undefined) {
+    const shown: Run[] = [{ text: `${cost.task} task`, color: FG, bold: false }]
+    if (cost.last !== undefined) shown.push(SPACE, { text: `last ${cost.last}`, color: DIM, bold: false })
+    parts.push(shown)
+  }
+  return merge(parts.flatMap((part, index) => (index === 0 ? part : [SPACE, ...part])))
+}
+
+/**
+ * One item: its runs on one line, cut at its end. On the panel, runs with no
+ * colour of their own take the band's, and dim ones the dim that reads there.
+ */
+function line($: EngineInterface, e: ResolveInput, runs: readonly Run[], key: string, onPanel: boolean): RenderElement {
   const { Box, Text } = $.ui.resolve(e)
+  const color = (run: Run) => (onPanel && run.color === DIM ? MUTED : (run.color ?? undefined))
   return (
     <Box key={key} flexShrink={1}>
-      <Text wrap="truncate-end">
+      <Text wrap="truncate-end" color={onPanel ? FG : undefined}>
         {runs.map(part => (
-          <Text color={part.color ?? undefined} bold={part.bold}>
+          <Text color={color(part)} bold={part.bold}>
             {part.text}
           </Text>
         ))}
@@ -564,7 +599,11 @@ export const register: Register = on => {
     await keepMarker($, session)
     if (session.relay === undefined) session.fallback = await fallbackStatus($, session)
     const status = session.relay?.status ?? session.fallback ?? {}
+    // The relay's copy names no window until the status line runs after a
+    // response; the engine's own figures have it as the response lands.
+    if (!session.subscription) session.subscription = hasWindow(status) || (await $.session.usage()).rateLimits.length > 0
     const rows = stripRows(status, session.profile, session.git, await $.clock.now(), session.readouts).filter(row => row.length > 0)
+    const task = taskRuns(session)
 
     const toggle = () => {
       session.view = session.view === 'full' ? 'line' : 'full'
@@ -576,32 +615,41 @@ export const register: Register = on => {
       $.ui.toast(done.isCopied ? 'Task copied as Markdown' : `Copy failed: ${done.reason}`)
     }
 
-    const { Box, Text, Button } = $.ui.resolve(e)
-    const buttons = [
-      <Button key="fold" plain label={session.view === 'full' ? 'One line' : 'Full'} onPress={toggle} />,
-      <Button key="copy" plain label="Copy" onPress={copy} />,
-    ]
+    const { Box, Button } = $.ui.resolve(e)
+    // The panel only where the band is drawn in cells: another surface draws
+    // its own ground, light or dark.
+    const onPanel = e.surface === 'terminal'
+    const panel = onPanel ? { backgroundColor: PANEL, paddingX: 1 } : {}
+    // Folding hides the readouts and nothing else, so with none it would do
+    // nothing: it shows only when they are there to hide, or to unfold.
+    const canFold = session.view === 'line' || (session.readouts !== null && session.readouts !== '')
+    const controls = [<Button key="copy" plain label="Copy" onPress={copy} />]
+    if (canFold) controls.unshift(<Button key="fold" plain label={session.view === 'full' ? 'One line' : 'Full'} onPress={toggle} />)
+    const buttons = (
+      <Box flexShrink={0} gap={2}>
+        {controls}
+      </Box>
+    )
     if (session.view === 'line') {
-      const joined = merge([...(rows[0] ?? []), { text: '  ', color: DIM, bold: false }, ...(rows[1] ?? [])])
+      // Folded: identity, model and the task's state on one line; the readouts wait for Full.
+      const joined = merge([...(rows[0] ?? []), ITEM_SPACE, ...(rows[1] ?? []), ...(task.length > 0 ? [ITEM_SPACE, ...task] : [])])
       return (
-        <Box flexDirection="row" gap={2}>
+        <Box {...panel} flexDirection="row" gap={2}>
           <Box flexGrow={1} flexShrink={1}>
-            {line($, e, joined, 'line')}
+            {line($, e, joined, 'line', onPanel)}
           </Box>
           {buttons}
         </Box>
       )
     }
+    const items = rows.map((row, index) => line($, e, row, `row-${index + 1}`, onPanel))
+    if (task.length > 0) items.push(line($, e, task, 'task', onPanel))
     return (
-      <Box flexDirection="column">
-        {rows.map((row, index) => line($, e, row, `row-${index + 1}`))}
-        <Box key="row-4" flexDirection="row" gap={2}>
-          {taskItems(session).map(item => (
-            <Text color={item.color ?? undefined}>{item.text}</Text>
-          ))}
-          <Box flexGrow={1} />
-          {buttons}
+      <Box {...panel} flexDirection="row" gap={2}>
+        <Box flexDirection="row" flexWrap="wrap" flexGrow={1} flexShrink={1} columnGap={ITEM_GAP}>
+          {items}
         </Box>
+        {buttons}
       </Box>
     )
   })

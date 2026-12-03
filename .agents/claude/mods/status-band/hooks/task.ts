@@ -1,5 +1,5 @@
-// Row 4 of the band: this task's own state, which no status line carries.
-// Pure: no `$`. The test-runner pattern and the per-task counters follow
+// The band's task items and its Copy: this task's own state, which no status
+// line carries. Pure: no `$`. The test-runner pattern and the per-task counters follow
 // ponytail's band (MIT, hooks/band/metrics.ts; .agents/licenses records it).
 
 export type Tests = 'none' | 'pass' | 'fail' | 'stale'
@@ -238,6 +238,23 @@ export const usd = (value: number) => `$${value.toFixed(2)}`
 export function taskCost(task: Task, costNow: number | undefined): number | undefined {
   if (costNow === undefined) return undefined
   return task.startCost === undefined || costNow < task.startCost ? costNow : costNow - task.startCost
+}
+
+/**
+ * The cost the band shows, `$1.25` and the last turn's: none on a subscription,
+ * where it prices nothing the person pays, and none that rounds to $0.00.
+ * Copy's Markdown carries the cost either way.
+ */
+export function billedCost(
+  task: Task,
+  costNow: number | undefined,
+  isSubscription: boolean,
+): { readonly task: string; readonly last: string | undefined } | undefined {
+  if (isSubscription) return undefined
+  const cost = taskCost(task, costNow)
+  if (cost === undefined || usd(cost) === '$0.00') return undefined
+  const last = task.turnCosts[task.turnCosts.length - 1]
+  return { task: usd(cost), last: last === undefined || usd(last) === '$0.00' ? undefined : usd(last) }
 }
 
 export function callersText(callers: Callers): string | undefined {

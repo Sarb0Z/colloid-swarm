@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { isTestRun } from '../hooks/task'
+import { NEW_TASK, billedCost, isTestRun } from '../hooks/task'
 
 // Whether a Bash command's exit status is a test runner's, so the band may
 // read pass or fail from it.
@@ -101,4 +101,29 @@ test('a comment ends at its newline, so the command after it decides', async () 
 test('a quote still open at the end is no test run', async () => {
   expect(isTestRun("pytest -q -k 'login")).toBe(false)
   expect(isTestRun('pytest -m "slow')).toBe(false)
+})
+
+// The cost the band shows: none on a subscription, none that rounds to $0.00.
+
+const BEGAN_AT_ONE = { ...NEW_TASK, startCost: 1, lastCost: 1.75, turnCosts: [0.75] }
+
+test('billed, the task cost and the last turn\'s show', async () => {
+  expect(billedCost(BEGAN_AT_ONE, 2.25, false)).toEqual({ task: '$1.25', last: '$0.75' })
+})
+
+test('on a subscription no cost shows, whatever it came to', async () => {
+  expect(billedCost(BEGAN_AT_ONE, 2.25, true)).toBeUndefined()
+})
+
+test('a task cost under half a cent shows nothing, as $0.00 would say nothing', async () => {
+  expect(billedCost({ ...NEW_TASK, startCost: 1 }, 1.004, false)).toBeUndefined()
+  expect(billedCost({ ...NEW_TASK, startCost: 1 }, 1.006, false)).toEqual({ task: '$0.01', last: undefined })
+})
+
+test('a last turn under half a cent leaves the task cost alone', async () => {
+  expect(billedCost({ ...NEW_TASK, startCost: 1, turnCosts: [0.004] }, 1.5, false)).toEqual({ task: '$0.50', last: undefined })
+})
+
+test('no cost figure at all shows nothing', async () => {
+  expect(billedCost(NEW_TASK, undefined, false)).toBeUndefined()
 })

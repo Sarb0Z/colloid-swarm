@@ -258,20 +258,30 @@ still runs. Both commands run with no login. CI runs them against the Claude Cod
 | --- | --- |
 | `publish-approval` | A dialog before a push, deploy or publish, in every permission mode (see Gating outward mutations) |
 | `inline-thinking` | Claude's thinking summaries in the collapsed transcript, dim and marked `∴`, between the rows they came between; opt-in (below) |
-| `status-band` | The session status above the prompt in place of a status line: the status strip's rows, this task's cost, agent time, tests and callers open, and buttons to fold it to one line and copy the task (below) |
+| `status-band` | The session status above the prompt in place of a status line: the status strip's segments, this task's tests and callers open, its cost where it is billed, and buttons to fold away the readouts and copy the task (below) |
 
 `status-band` draws, above the prompt, what the status strip drew: the account
 badge, project, branch, dirty count, ahead and behind, lines changed, PR,
 worktree, session name, duration and vim state; model, effort, thinking, fast
 mode, the context fill, the 5-hour and 7-day limits and the output style; and
-the unit readouts row from `readout.py strip`. A fourth row is this task's own:
-its cost and the last turn's, turns, agent time, `tests pass`, `fail` or
-`stale` (after a later code edit) from the last Bash command that ran a test
-runner, and `N callers open`, the call and import sites
+the unit readouts from `readout.py strip`. Then this task's own state:
+`tests pass`, `fail` or `stale` (after a later code edit) from the last Bash
+command that ran a test runner, and `N callers open`, the call and import sites
 `removed-callers.py --json` finds for the definitions the task's Python edits
-removed (`callers ?` when that check fails). `One line` folds the band to one
-row and `Copy` puts the task on the clipboard as Markdown. A task starts over
-at session start and at `/clear`.
+removed (`callers ?` when that check fails). The task's cost and the last
+turn's show only where the session is billed by use: Claude Code reports
+rate-limit windows to a subscription alone, so once the session has named one
+the cost stays off the band, and a cost that rounds to `$0.00` never shows.
+
+The four groups (identity, model, readouts, task) are items of one wrapping
+line: a terminal of about 160 columns holds identity and model on one row, and
+a narrow one stacks each group on its own. On the terminal the band sits on a
+TokyoNight panel (`#292e42`), so it does not read as transcript, and its dim
+text is drawn in `#9099c2` there to stay legible. `One line` folds the readouts
+away and keeps identity, model and the task's state on one row; it shows only
+while there are readouts to fold. `Copy` puts the task on the clipboard as
+Markdown, its cost, turns and agent time included. A task starts over at
+session start and at `/clear`.
 
 Four values reach only the `statusLine` command: effort, fast mode, the live
 vim state and the lines changed. `claude/statusline.sh` is therefore a silent
