@@ -64,6 +64,7 @@ python3 .agents/lint-contract.py
 .agents/test-mcp.sh
 .agents/test-commit-nudge.sh
 .agents/test-fanout-record.sh
+.agents/test-agent-rates.sh
 .agents/test-readout.sh
 .agents/test-revert-check.sh
 python3 .agents/test-hosted-scripts.py
