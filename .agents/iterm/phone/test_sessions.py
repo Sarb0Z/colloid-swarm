@@ -11,6 +11,9 @@ Seams:
       and a child started under the name `claude`. Catches a `ps` line read
       wrong on this host. Misses Claude Code's real process tree, which the
       live checkpoint shows.
+  (c) The same two against a stand-in `ps` first on PATH that prints a
+      one-digit day. Catches a start rejoined from its words on any date,
+      where (b) sees the padding only on days 1 to 9. Misses the real `ps`.
 """
 
 import json
@@ -274,6 +277,8 @@ class RealProcesses(unittest.TestCase):
         starts = sessions.process_starts([os.getpid(), child.pid])
         self.assertEqual(list(starts), [os.getpid()])
         self.assertRegex(starts[os.getpid()], r"^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4}$")
+        # The text Claude Code writes as `procStart`, character for character.
+        self.assertEqual(starts[os.getpid()], sessions.process_start.utc_lstart(os.getpid()))
         self.assertEqual(sessions.process_starts([os.getpid()]), starts)
 
     def test_the_claude_process_above_a_hook_is_found_through_a_shell(self):
@@ -295,6 +300,35 @@ class RealProcesses(unittest.TestCase):
 
     def test_a_process_with_no_claude_above_it_has_none(self):
         self.assertIsNone(sessions.claude_process(1))
+
+
+class OneDigitDay(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        fake = os.path.join(folder, "ps")
+        # sessions runs `ps -ww -o <fields> -p <pids>`: the fields are the third argument, the pids
+        # the fifth. Pid 999 gets a start cut short.
+        with open(fake, "w", encoding="utf-8") as script:
+            script.write('#!/bin/sh\n[ "$5" = 999 ] && { echo "  999 Thu Dec  3"; exit 0; }\ncase "$3" in\n'
+                         '  pid=,lstart=) echo " 4242 Thu Dec  3 01:02:03 2026" ;;\n'
+                         '  ppid=,lstart=,comm=) echo "    1 Thu Dec  3 01:02:03 2026 /Applications/Dev Tools/claude " ;;\n'
+                         'esac\n')
+        os.chmod(fake, 0o755)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = folder + os.pathsep + path
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+
+    def test_the_start_keeps_the_space_ps_pads_a_one_digit_day_with(self):
+        self.assertEqual(sessions.process_starts([4242]), {4242: "Thu Dec  3 01:02:03 2026"})
+
+    def test_the_claude_process_keeps_its_start_and_a_command_path_with_a_space(self):
+        self.assertEqual(sessions.claude_process(4242), (4242, "Thu Dec  3 01:02:03 2026"))
+
+    def test_a_line_that_does_not_read_is_an_error_not_a_process_that_ended(self):
+        with self.assertRaises(ValueError) as raised:
+            sessions.process_starts([999])
+        self.assertIn("Thu Dec  3", str(raised.exception))
 
 
 if __name__ == "__main__":

@@ -39,7 +39,10 @@ LIMIT = 50
 PS_SECONDS = 5
 # claude-tab-state and pane-run read `lstart` in this locale and zone, as Claude Code's registry does.
 PS_ENV = {"LC_ALL": "C", "TZ": "UTC"}
-LSTART_WORDS = 5
+# One `ps` line: a first column, `lstart` (five words) and an optional last column. `ps` pads a
+# one-digit day with a space ("Thu Dec  3 …") and Claude Code's `procStart` keeps it, so the start
+# is cut from the line as printed, never rejoined from its words.
+PS_LINE = re.compile(r"\s*(\S+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)(?:\s+(.*?))?\s*")
 
 
 class Full(Exception):
@@ -70,29 +73,37 @@ def read_registry(config_dir: str, pid: int):
 
 
 def _ps(fields: str, pids) -> list:
-    """The words of each line `ps` prints for `pids`. A pid that does not run has no line."""
+    """(first column, start, last column or "") of each line `ps` prints for `pids`; `fields`
+    names one column, `lstart`, and at most one more. A pid that does not run has no line; a
+    line that does not read raises ValueError, so no caller takes its pid for one that ended."""
     out = subprocess.run(["ps", "-ww", "-o", fields, "-p", ",".join(str(pid) for pid in pids)],
                          capture_output=True, text=True, env={**os.environ, **PS_ENV}, timeout=PS_SECONDS)
-    return [line.split() for line in out.stdout.splitlines() if line.strip()]
+    rows = []
+    for line in out.stdout.splitlines():
+        match = PS_LINE.fullmatch(line)
+        if match:
+            rows.append(match.groups(""))
+        elif line.strip():
+            raise ValueError(f"ps printed a line that does not read: {line!r}")
+    return rows
 
 
 def process_starts(pids) -> dict:
     """pid -> the start `ps` gives it, for each of `pids` that runs, in one `ps` call."""
-    return {int(words[0]): " ".join(words[1:1 + LSTART_WORDS]) for words in _ps("pid=,lstart=", pids)}
+    return {int(pid): start for pid, start, _ in _ps("pid=,lstart=", pids)}
 
 
 def claude_process(pid: int):
     """(pid, start) of the nearest `claude` process at or above `pid`, or None. A hook is a
     child of its session's Claude Code, sometimes below a shell that runs the hook command."""
     for _ in range(12):
-        lines = _ps("ppid=,lstart=,comm=", [pid]) if pid > 1 else []
-        if not lines:
+        rows = _ps("ppid=,lstart=,comm=", [pid]) if pid > 1 else []
+        if not rows:
             return None
-        words = lines[0]
-        command = " ".join(words[1 + LSTART_WORDS:])
+        parent, start, command = rows[0]
         if os.path.basename(command) == "claude":
-            return pid, " ".join(words[1:1 + LSTART_WORDS])
-        pid = int(words[0])
+            return pid, start
+        pid = int(parent)
     return None
 
 
