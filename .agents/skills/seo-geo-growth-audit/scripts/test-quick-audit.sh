@@ -97,6 +97,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/old.xml\n"),
                       "/old.xml": ("application/xml", b"", 301, {"Location": "/new.xml"}),
                       "/new.xml": ("application/xml", URLSET % (b"<url><loc>%s/</loc></url>" % base.encode()))}
+        elif MODE == "sitemap-offhost-redirect":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/old.xml\n"),
+                      "/old.xml": ("application/xml", b"", 301, {"Location": "http://localhost:9/new.xml"})}
         elif MODE == "sitemap-loop":
             routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/loop.xml\n"),
                       "/loop.xml": ("application/xml", b"", 301, {"Location": "/loop.xml"})}
@@ -279,17 +282,23 @@ serve robots-301; out="$(audit_live)"
 has "$out" "[PASS] TS-21 - live robots.txt" "robots.txt behind one 301"
 lacks "$out" "[FAIL] TS-21" "robots.txt behind one 301"
 serve robots-loop; out="$(audit_norepo)"
-has "$out" "[WARN] TS-21 - live /robots.txt redirects to another host or more than 5 times" "a redirect loop without a repository"
+has "$out" "[WARN] TS-21 - live /robots.txt redirects more than 5 times - Google follows at least five hops and then treats robots.txt as a 404" "a redirect loop without a repository"
 lacks "$out" "[FAIL] TS-21" "a redirect loop without a repository"
 out="$("$BASH" "$audit" "$(fixture shipsrobots public/robots.txt)" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
-has "$out" "[FAIL] TS-21 - live /robots.txt redirects to another host or more than 5 times" "a redirect loop of a repository that ships robots.txt"
+has "$out" "[FAIL] TS-21 - live /robots.txt redirects more than 5 times" "a redirect loop of a repository that ships robots.txt"
 serve robots-offhost-redirect; out="$(audit_norepo)"
-has "$out" "[WARN] TS-21 - live /robots.txt redirects to another host" "a redirect that leaves the host pair"
+has "$out" "[WARN] TS-21 - live /robots.txt redirects to http://localhost:9/robots.txt, off the audited host pair - not followed by this audit" "a redirect that leaves the host pair"
+out="$("$BASH" "$audit" "$(fixture shipsrobots public/robots.txt)" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
+has "$out" "[WARN] TS-21 - live /robots.txt redirects to http://localhost:9/robots.txt" "an off-pair redirect of a repository that ships robots.txt"
+lacks "$out" "[FAIL] TS-21" "an off-pair redirect is not judged, even when the repository ships robots.txt"
+serve sitemap-offhost-redirect; out="$(audit_live)"
+has "$out" "[WARN] TS-01 - http://127.0.0.1:$(cat "$scratch/port")/old.xml redirects to http://localhost:9/new.xml, off the audited host pair - not followed by this audit" "a named sitemap redirecting off the pair"
+lacks "$out" "[FAIL] TS-01" "a named sitemap redirecting off the pair"
 serve sitemap-301; out="$(audit_live)"
 has "$out" "[PASS] TS-01 - live urlset sitemap with 1 URLs" "a named sitemap behind a 301"
 lacks "$out" "[FAIL] TS-01" "a named sitemap behind a 301"
 serve sitemap-loop; out="$(audit_live)"
-has "$out" "[FAIL] TS-01 - robots.txt names http://127.0.0.1:$(cat "$scratch/port")/loop.xml but it redirects to another host or more than 5 times" "a named sitemap in a redirect loop"
+has "$out" "[FAIL] TS-01 - robots.txt names http://127.0.0.1:$(cat "$scratch/port")/loop.xml but it redirects more than 5 times" "a named sitemap in a redirect loop"
 serve sitemap-relative; out="$(audit_live)"
 has "$out" "[WARN] TS-01 - robots.txt names /sitemap.xml, which Google ignores: a sitemap in robots.txt \"must be a fully qualified URL, including the protocol and host\"" "a relative Sitemap: value"
 has "$out" "[PASS] TS-01 - live urlset sitemap with 1 URLs: http://127.0.0.1:$(cat "$scratch/port")/sitemap.xml" "/sitemap.xml is still probed when robots.txt names only a relative sitemap"

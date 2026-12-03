@@ -82,11 +82,11 @@ fetch_doc() {
 }
 # fetch_doc_chain URL -> fetch_doc's variables for the final response, following up to 5 redirects while the
 # host stays on the audited host pair (Google follows at least five hops). DOC_FINAL is the URL read; DOC_REDIR is
-# "off" for a redirect that leaves the pair and "many" after more than 5 hops, and the variables then describe
-# the last redirect response. Needs sample_hosts (SITE_HOST) to have run.
+# "off" for a redirect that leaves the pair (DOC_REDIR_TO holds its target, never fetched) and "many" after more
+# than 5 hops, and the variables then describe the last redirect response. Needs sample_hosts (SITE_HOST) to have run.
 fetch_doc_chain() {
   local hops=0 loc
-  DOC_FINAL=$1; DOC_REDIR=""
+  DOC_FINAL=$1; DOC_REDIR=""; DOC_REDIR_TO=""
   while :; do
     fetch_doc "$DOC_FINAL"
     case "$DOC_CODE" in 301|302|303|307|308) ;; *) return 0;; esac
@@ -98,7 +98,7 @@ fetch_doc_chain() {
       /*) loc="$(printf '%s' "$DOC_FINAL" | sed -E 's|^([A-Za-z]+://[^/?#]+).*|\1|')$loc";;
       *) loc="$(printf '%s' "$DOC_FINAL" | sed -E 's|[?#].*||; s|/[^/]*$|/|')$loc";;
     esac
-    if [ -z "$(printf '%s\n' "$loc" | on_site "$WORK/loc-off")" ]; then DOC_REDIR=off; return 0; fi
+    if [ -z "$(printf '%s\n' "$loc" | on_site "$WORK/loc-off")" ]; then DOC_REDIR=off; DOC_REDIR_TO=$loc; return 0; fi
     hops=$((hops + 1))
     if [ "$hops" -gt 5 ]; then DOC_REDIR=many; return 0; fi
     DOC_FINAL=$loc
@@ -164,9 +164,10 @@ live_robots() {
   local shipped="${ROBOTS_SHIPPED:-$ROBOTS_ROUTE}" why
   fetch_doc_chain "$BASE_URL/robots.txt"
   if [ "$DOC_RC" = 63 ]; then emit WARN TS-21 "live /robots.txt declares a body over the $((MAX_BODY / 1048576)) MB audit cap - not read"; return 1; fi
-  if [ -n "$DOC_REDIR" ]; then DOC_CODE=redirect; fi
+  if [ -n "$DOC_REDIR" ]; then DOC_CODE=redirect-$DOC_REDIR; fi
   case "$DOC_CODE" in
-    redirect) why="live /robots.txt redirects to another host or more than 5 times - Google treats that as a 404 for robots.txt";;
+    redirect-off) emit WARN TS-21 "live /robots.txt redirects to $DOC_REDIR_TO, off the audited host pair - not followed by this audit; Google follows redirects for robots.txt, so read the target by hand"; return 1;;
+    redirect-many) why="live /robots.txt redirects more than 5 times - Google follows at least five hops and then treats robots.txt as a 404";;
     000) emit WARN TS-21 "live /robots.txt not read (curl exit $DOC_RC) - the fetch did not complete"; return 1;;
     401|403|429) emit WARN TS-21 "live /robots.txt answered $DOC_CODE to the audit client, not read; if Googlebot receives the same, Google treats 401 and 403 as no restrictions and 429 as a server error"; return 1;;
     5??) if [ -n "$DOC_WALL" ]; then emit WARN TS-21 "live /robots.txt blocked to the audit client ($DOC_WALL), not read; if Googlebot receives the same $DOC_CODE, Google stops crawling the site"
@@ -193,7 +194,10 @@ wall_note() { local r="${DOC_WALL#"$DOC_CODE"}"; r="${r#, }"; [ -z "$r" ] || pri
 sitemap_probe() {
   local id
   fetch_doc_chain "$1"; id="d$DOC_SEQ"; SM_XML=""; SM_WHAT=""; SM_FINAL=$DOC_FINAL
-  if [ -n "$DOC_REDIR" ]; then SM_STATE=broken; SM_WHAT="redirects to another host or more than 5 times"; return; fi
+  case "$DOC_REDIR" in
+    off) SM_STATE=offsite; SM_WHAT="redirects to $DOC_REDIR_TO, off the audited host pair"; return;;
+    many) SM_STATE=broken; SM_WHAT="redirects more than 5 times"; return;;
+  esac
   if [ "$DOC_RC" = 63 ]; then SM_STATE=cap; SM_WHAT="declares a body over the $((MAX_BODY / 1048576)) MB audit cap"; return; fi
   case "$DOC_CODE" in
     401|403|429) SM_STATE=blocked; SM_WHAT="answered $DOC_CODE$(wall_note)"; return;;
@@ -489,6 +493,7 @@ else
       blocked) emit WARN TS-01 "$u $SM_WHAT to the audit client, not read";;
       cap) emit WARN TS-01 "$u $SM_WHAT - not read";;
       failed) emit WARN TS-01 "$u not read - $SM_WHAT";;
+      offsite) emit WARN TS-01 "$u $SM_WHAT - not followed by this audit; read the target by hand";;
       broken) if [ "$SM_HOW" = named ]; then emit FAIL TS-01 "robots.txt names $u but it $SM_WHAT"
               elif [ "$SM_STATIC" -gt 0 ] || [ "$SM_ROUTES" -gt 0 ]; then
                 emit FAIL TS-01 "live /sitemap.xml $SM_WHAT - the repository ships a sitemap ($SM_STATIC static file(s), $SM_ROUTES route file(s)) but the live site serves none"
