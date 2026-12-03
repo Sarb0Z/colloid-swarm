@@ -94,7 +94,7 @@ expect() {  # <readout> <expected strip> <what>
 }
 
 expect tests MISSING "no readout before any test run"
-edited /x/a.py; expect tests MISSING "a code edit before any test run writes nothing"
+edited "$fixture/a.py"; expect tests MISSING "a code edit before any test run writes nothing"
 bash_ok "ls"; expect tests MISSING "a command that is no test run writes nothing"
 bash_ok "pytest | tail"; expect tests MISSING "a piped runner writes nothing"
 bash_ok "pytest -q"; expect tests "tests pass" "a passing test run"
@@ -105,11 +105,11 @@ bash_ok "pytest &"; expect tests "tests pass" "a runner sent to the background l
 bash_failed "pytest &"; expect tests "tests pass" "a failure of a backgrounded runner leaves pass alone"
 bash_ok "uv run pytest" ',"backgroundTaskId":"bjf0t61ji"'; expect tests "tests pass" "a response with a background task id writes nothing"
 bash_failed "pytest | tail"; expect tests "tests pass" "a failing pipe leaves pass alone"
-edited /x/notes.md; expect tests "tests pass" "a non-code edit leaves pass alone"
-edited /x/a.py Write; expect tests "tests stale" "a code edit after a test run makes it stale"
-edited /x/b.ts MultiEdit; expect tests "tests stale" "a second edit keeps it stale"
+edited "$fixture/notes.md"; expect tests "tests pass" "a non-code edit leaves pass alone"
+edited "$fixture/a.py" Write; expect tests "tests stale" "a code edit after a test run makes it stale"
+edited "$fixture/b.ts" MultiEdit; expect tests "tests stale" "a second edit keeps it stale"
 bash_failed "npm test"; expect tests "tests fail" "a failure after stale"
-edited /x/a.go; expect tests "tests stale" "a go edit stales a failure"
+edited "$fixture/a.go"; expect tests "tests stale" "a go edit stales a failure"
 
 # A cell's own call writes nothing.
 bash_ok "pytest" >/dev/null; expect tests "tests pass" "reset to pass"
@@ -117,18 +117,43 @@ printf '%s' '{"hook_event_name":"PostToolUseFailure","session_id":"s1","agent_id
   | python3 "$fixture/.agents/claude/normalize-hook.py" task-readouts.sh "$fixture" | bash "$policy"
 expect tests "tests pass" "a call carrying agent_id writes nothing"
 
+# A run with no result leaves the readout alone; a real non-zero exit does not.
+fire "{\"hook_event_name\":\"PostToolUseFailure\",\"session_id\":\"$session\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"pytest\"},\"error\":\"Exit code 130\",\"is_interrupt\":true}"
+expect tests "tests pass" "an interrupted run writes nothing"
+fire "{\"hook_event_name\":\"PostToolUseFailure\",\"session_id\":\"$session\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"pytest\"},\"error\":\"Exit code 143\\nCommand timed out after 1s\",\"is_interrupt\":false}"
+expect tests "tests pass" "a run that timed out writes nothing"
+bash_ok "pytest" ',"interrupted":true'; expect tests "tests pass" "a response flagged interrupted writes nothing"
+bash_failed "pytest"; expect tests "tests fail" "a real non-zero exit still writes tests fail"
+bash_ok "pytest"; expect tests "tests pass" "back to pass"
+
+# An edit by any agent in this checkout makes it stale; one elsewhere does not.
+sub_edit() {  # <file> -> an Edit by a subagent
+  fire "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"$session\",\"agent_id\":\"a1\",\"agent_type\":\"x\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$1\"},\"tool_response\":{}}"
+}
+sub_edit /nowhere/else.py; expect tests "tests pass" "an edit outside the repository changes nothing"
+sub_edit "$fixture/.agents/worktrees/r/l/a.py"; expect tests "tests pass" "an edit in another worktree changes nothing"
+sub_edit "$fixture/pkg/a.py"; expect tests "tests stale" "a subagent's code edit in the checkout makes it stale"
+bash_ok "pytest"; expect tests "tests pass" "back to pass"
+sub_edit "pkg/relative.py"; expect tests "tests stale" "a relative path is read from the checkout"
+
 # Another session is untouched.
 [[ ! -e "$readouts/tests--s2.json" ]] || fail "a session's call wrote another session's readout"
 ok "readouts are session-scoped"
 
 # The switch.
+bash_ok "pytest"; expect tests "tests pass" "reset to pass"
 printf '{"hooks":{"status_strip":{"enabled":false}}}' >"$fixture/.agents/config.json"
 bash_failed "pytest"; expect tests "tests pass" "status_strip off: a failing run writes nothing"
-edited /x/a.py; expect tests "tests pass" "status_strip off: an edit writes nothing"
+edited "$fixture/a.py"; expect tests "tests pass" "status_strip off: an edit writes nothing"
 rm "$fixture/.agents/config.json"
 
-# An unreadable payload must not fail the hook.
+# A payload that is no JSON stops at the bash check; one that passes it and
+# breaks the Python handler is reported on stderr, writes nothing, exits 0.
 printf 'not json' | bash "$policy" && ok "garbage on stdin exits 0"
+printf '%s' '{"event": "PostToolUseFailure", "session_id": "s1", "agent_id": "", "tool_name": "Bash", "command": "pytest", "run_in_background"' \
+  | bash "$policy" 2>"$scratch/stderr" || fail "a truncated payload made the hook fail"
+grep -q "no readout written" "$scratch/stderr" || fail "a truncated payload was not reported on stderr"
+expect tests "tests pass" "a truncated payload writes nothing and is reported"
 
 # ── callers at Stop ──
 git -C "$fixture" init -q
@@ -160,6 +185,18 @@ rm "$fixture/.agents/config.json"
 stop; expect callers "2 callers open" "one import and one call left after a call goes"
 git -C "$fixture" checkout -q pkg/lib.py pkg/use.py
 stop; expect callers "" "the definition restored: callers cleared"
+
+# The ledger is edit-record.sh's own: an edit it records is the one the Stop
+# reads, so a drift between its key and this policy's fails here.
+cp "$repo/.agents/hooks/policy/edit-record.sh" "$fixture/.agents/hooks/policy/"
+cp "$repo/.agents/hooks/lib/payload.py" "$fixture/.agents/hooks/lib/"
+rm -f "$ledger"
+printf 'def keep():\n    return 2\n' >"$fixture/pkg/lib.py"
+printf '%s' "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"$session\",\"cwd\":\"$fixture\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$fixture/pkg/lib.py\"},\"tool_response\":{}}" \
+  | CLAUDE_PROJECT_DIR="$fixture" python3 "$fixture/.agents/claude/normalize-hook.py" edit-record.sh "$fixture" \
+  | bash "$fixture/.agents/hooks/policy/edit-record.sh" 2>"$scratch/stderr"
+[[ -f "$ledger" ]] || fail "edit-record.sh wrote no ledger at the key this policy reads"
+stop; expect callers "3 callers open" "an edit recorded by edit-record.sh reaches the Stop"
 printf 'def keep():\n    return 2\n' >"$fixture/pkg/lib.py"
 rm -rf "$fixture/.git"
 stop; expect callers "callers ?" "a failing check writes callers ?"

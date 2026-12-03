@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
 # Engine-agnostic policy: the status strip's `tests` and `callers` readouts.
 #
-# Input (stdin JSON): {"project_dir", "event", "session_id", "transcript_path",
-#   "agent_id", "tool_name", "command", "run_in_background", "files",
-#   "tool_response", "background_task_id", "error"}
+# Input (stdin JSON): {"project_dir", "event", "session_id", "agent_id",
+#   "tool_name", "command", "run_in_background", "files", "background_task_id",
+#   "interrupted", "is_interrupt", "error"}
 # Output: none; the readouts are files (hooks/lib/readout.py). Never a gate:
 # every failure is reported on stderr and the exit status is 0.
 #
-#   PostToolUse / PostToolUseFailure on Bash  a test run writes `tests pass` or
-#                                             `tests fail`
-#   PostToolUse on Edit|Write|MultiEdit       a code file after a test run
-#                                             writes `tests stale`
+#   PostToolUse / PostToolUseFailure on Bash  the lead's test run writes
+#                                             `tests pass` or `tests fail`
+#   PostToolUse on Edit|Write|MultiEdit       any agent's code edit in this
+#                                             checkout after a test run writes
+#                                             `tests stale`
 #   Stop (async)                              the session's edited .py files go
 #                                             to removed-callers.py; `callers`
 #   Rules and the readout texts: hooks/lib/task_readouts.py. Toggle:
 #   hooks.status_strip.enabled.
 #
-# This script runs on every Bash and editor call of the lead, so it leaves
-# before any python when the call cannot matter: a subagent's call, a command
-# with no runner word, an edit of a file that is not code or before any test
-# run, a Stop with no edit ledger. Only a call that can matter starts python.
+# Cost: the adapter's normalizer is python and runs on every call the
+# registration matches, so every Bash and editor call pays that start; the
+# registrations are async to keep it off the turn. This script itself leaves
+# before starting python when the call cannot matter: a subagent's Bash call, a
+# command with no runner word, an edit of a file that is not code or before any
+# test run, a Stop with no edit ledger. Only a call that can matter starts a
+# second python.
 
 set -uo pipefail
 
@@ -32,18 +36,22 @@ field() {  # <name> -> the string value of a top-level field, up to its closing 
   printf '%s' "${rest%%\"*}"
 }
 
-[[ "$payload" == *'"agent_id": ""'* ]] || exit 0
 session="$(field session_id)"
 [[ -n "$session" ]] || exit 0
 
-# The ledger key edit-record.sh uses: cksum of the session id.
+# The pre-filter below reads two names it does not own: the ledger key is
+# edit-record.sh's (cksum of the session id, around its line 59), and the
+# readout file name is readout.py's (`tests--<readout.clean_session>.json`).
+# test-task-readouts.sh runs edit-record.sh into the Stop, so a drifted key fails.
 key="$(printf '%s' "$session" | cksum | tr -d ' ')"
 
 case "$payload" in
   *'"event": "Stop"'*)
+    [[ "$payload" == *'"agent_id": ""'* ]] || exit 0
     [[ -f "$repo/.agents/.wrap-edits-$key" ]] || exit 0
     ;;
   *'"tool_name": "Bash"'*)
+    [[ "$payload" == *'"agent_id": ""'* ]] || exit 0
     command="${payload#*\"command\": \"}"
     command="${command%%\", \"run_in_background\"*}"
     [[ "$command" =~ test|jest|rspec|phpunit|suite|check-all ]] || exit 0

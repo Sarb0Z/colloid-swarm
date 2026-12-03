@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Which Bash commands are test runs, and which files are code.
 
-A test run is a command whose exit status is a test runner's: a runner in
-command position whose status reaches the end, through `&&` alone. A runner
+A test run is a command whose exit status is that of the `&&` chain ending in
+a runner in command position: the chain's status reaches the end through `&&`
+alone, so `cd missing && pytest` reads as a failure although no test ran. A runner
 piped into another command (`pytest | tail`), sent to the background (`&`), or
 followed by more after `;`, `||` or a newline leaves the status to something
 else, and so does a runner word anywhere else (`uv pip install pytest`,

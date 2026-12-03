@@ -3,13 +3,14 @@
 
 Usage: task_readouts.py <repo> <ledger-key>      # normalized payload on stdin
 
-`tests` follows the lead's own Bash calls (a payload with `agent_id` writes
-nothing):
-  - a test run (test_runs.py) that exits 0 writes `tests pass`; one that fails
-    writes `tests fail`;
-  - a background run, or a response carrying a background task id, writes
-    nothing: its exit status is not known yet;
-  - an edit of a code file after a test run writes `tests stale`.
+`tests` follows the lead's own Bash calls (a Bash payload with `agent_id`
+writes nothing):
+  - a test run (test_runs.py) that exits 0 writes `tests pass`; one that exits
+    non-zero writes `tests fail`;
+  - an interrupted run, a run that timed out, a background run, or a response
+    carrying a background task id writes nothing: no result was produced;
+  - an edit of a code file by any agent, in this checkout and outside another
+    worktree, after a test run writes `tests stale`.
 
 `callers` is written at Stop from the session's edit ledger
 (`.agents/.wrap-edits-<ledger-key>`, written by edit-record.sh): the `.py`
@@ -37,17 +38,18 @@ CHECK_TIMEOUT = 60
 
 def tests_text(repo, session):
     """The session's current `tests` strip, empty when none was written."""
-    path = readout.folder(repo) / f"tests--{readout.clean_session(session)}.json"
-    try:
-        with open(path, encoding="utf-8") as source:
-            record = json.load(source)
-    except FileNotFoundError:
-        return ""
-    return str(record.get("strip") or "") if isinstance(record, dict) else ""
+    own = readout.clean_session(session)
+    for record in readout.visible(repo, session):
+        if record.readable and record.name == "tests" and record.session == own:
+            return record.strip
+    return ""
 
 
 def after_bash(repo, session, payload):
     if payload.get("run_in_background") or payload.get("background_task_id"):
+        return
+    # No result: the person or the Bash time limit ended the run.
+    if payload.get("is_interrupt") or payload.get("interrupted") or "Command timed out" in (payload.get("error") or ""):
         return
     command = payload.get("command")
     if not isinstance(command, str) or not test_runs.is_test_run(command):
@@ -56,9 +58,16 @@ def after_bash(repo, session, payload):
     readout.write(repo, "tests", strip="tests fail" if failed else "tests pass", session=session)
 
 
+def in_this_checkout(repo, name):
+    """Whether an edited file lies in this checkout and in no other worktree."""
+    absolute = os.path.realpath(name if os.path.isabs(name) else os.path.join(repo, name))
+    relative = os.path.relpath(absolute, os.path.realpath(repo)).replace(os.sep, "/")
+    return not (relative == ".." or relative.startswith("../") or relative.startswith(OTHER_TREES))
+
+
 def after_edit(repo, session, payload):
     files = [name for name in payload.get("files") or [] if isinstance(name, str)]
-    if not any(test_runs.is_code(name) for name in files):
+    if not any(test_runs.is_code(name) and in_this_checkout(repo, name) for name in files):
         return
     if tests_text(repo, session) in ("", "tests stale"):
         return
@@ -117,16 +126,18 @@ def main():
     repo, key = sys.argv[1], sys.argv[2]
     payload = json.loads(sys.stdin.read() or "{}")
     session = payload.get("session_id")
-    if payload.get("agent_id") or not isinstance(session, str) or not session:
+    event, tool = payload.get("event"), payload.get("tool_name")
+    # Test runs and callers follow the lead; an edit by any agent stales `tests`.
+    edit_tool = tool in ("Edit", "Write", "MultiEdit")
+    if (payload.get("agent_id") and not edit_tool) or not isinstance(session, str) or not session:
         return 0
     if not config.read(config.load(os.path.join(repo, ".agents", "config.json")), "hooks.status_strip.enabled", True):
         return 0
-    event, tool = payload.get("event"), payload.get("tool_name")
     if event == "Stop":
         at_stop(repo, session, key)
     elif tool == "Bash" and event in ("PostToolUse", "PostToolUseFailure"):
         after_bash(repo, session, payload)
-    elif tool in ("Edit", "Write", "MultiEdit") and event == "PostToolUse":
+    elif edit_tool and event == "PostToolUse":
         after_edit(repo, session, payload)
     return 0
 

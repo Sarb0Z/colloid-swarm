@@ -158,19 +158,21 @@ def normalize(payload, policy, repo):
     elif policy == "task-readouts.sh":
         # A test run's outcome (PostToolUse or PostToolUseFailure), the files
         # an edit wrote, and the Stop that settles `callers`. A call that moved
-        # to the background carries `backgroundTaskId` in its response.
+        # to the background carries `backgroundTaskId` in its response, and one
+        # that was stopped carries `interrupted` there or `is_interrupt` on the
+        # failure. The response's own text is never passed.
         out["event"] = payload.get("hook_event_name", "")
         out["session_id"] = payload.get("session_id", "")
-        out["transcript_path"] = payload.get("transcript_path", "")
         out["agent_id"] = payload.get("agent_id") or ""
         out["tool_name"] = payload.get("tool_name") or ""
         out["command"] = tool_input.get("command", "") if isinstance(tool_input.get("command"), str) else ""
         out["run_in_background"] = bool(tool_input.get("run_in_background"))
         out["files"] = write_targets.named(tool_input)
         response = payload.get("tool_response")
-        out["tool_response"] = response_text(response)
         task_id = response.get("backgroundTaskId") if isinstance(response, dict) else ""
         out["background_task_id"] = task_id if isinstance(task_id, str) else ""
+        out["interrupted"] = isinstance(response, dict) and response.get("interrupted") is True
+        out["is_interrupt"] = payload.get("is_interrupt") is True
         error = payload.get("error")
         out["error"] = error if isinstance(error, str) else ""
     elif policy == "session-wrap.sh":
