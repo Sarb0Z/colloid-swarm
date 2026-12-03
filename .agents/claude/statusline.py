@@ -9,7 +9,7 @@ Usage: statusline.py <repo>   (the status JSON on stdin; statusline.sh calls it)
     tok/s reviewer 61 · qa-verifier 74
 
 The identity row and the model row share one line, joined by four spaces, when
-their visible width fits $COLUMNS; with no $COLUMNS, or when they do not fit,
+their visible width fits the room $COLUMNS leaves; with no $COLUMNS, or when they do not fit,
 they are two rows. The unit readouts follow on a row of their own
 (hooks/lib/readout.py), and the `agent-rates` readout on one more.
 
@@ -52,6 +52,9 @@ SEP = f"{DIM}  {R}"
 
 READOUT_SEPARATOR = "  ·  "
 JOIN = "    "
+# Claude Code draws a status row two columns in from the left and truncates it
+# with an ellipsis past COLUMNS minus 4 (probed on 2.1.325): the room a row has.
+MARGIN = 4
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 BAR_WIDTH = 10
 DEFAULT_CONTEXT_SIZE = 200000
@@ -254,7 +257,7 @@ def drawn(line):
 
 def layout(identity, model, width):
     """One row when identity and model fit `width` together, else two."""
-    if identity and model and width is not None and visible_width(identity) + len(JOIN) + visible_width(model) <= width:
+    if identity and model and width is not None and visible_width(identity) + len(JOIN) + visible_width(model) <= width - MARGIN:
         return [identity + JOIN + model]
     return [row for row in (identity, model) if row]
 

@@ -36,12 +36,14 @@ plain() { printf '%s' "$1" | sed -E $'s/\x1b\\[[0-9;]*m//g'; }
 
 # --- width: identity and model share a row only where their width fits -------
 # " plain" is 6 columns and "Fable 5.1" 9, so with four spaces between them the
-# one-row form is 19 columns wide.
+# one-row form is 19 columns wide. Claude Code pads a row two columns on the left
+# and truncates what passes COLUMNS minus 4 (probed on 2.1.325), so the row joins
+# from COLUMNS=23.
 payload="{\"workspace\":{\"current_dir\":\"$scratch/work/plain\"},\"model\":{\"display_name\":\"Fable 5.1\"}}"
 mkdir -p "$scratch/work/plain"
-strip_run "$payload" COLUMNS=19
+strip_run "$payload" COLUMNS=23
 [[ "$(plain "$out")" == " plain    Fable 5.1" ]] || fail "at exactly the joined width the rows were not joined: $(plain "$out")"
-strip_run "$payload" COLUMNS=18
+strip_run "$payload" COLUMNS=22
 [[ "$(plain "$out")" == $' plain\nFable 5.1' ]] || fail "one column short of the joined width the rows were not split: $(plain "$out")"
 strip_run "$payload"
 [[ "$(plain "$out")" == $' plain\nFable 5.1' ]] || fail "with no COLUMNS the rows were not two: $(plain "$out")"
@@ -49,12 +51,12 @@ strip_run "$payload" COLUMNS=wide
 [[ "$(plain "$out")" == $' plain\nFable 5.1' ]] || fail "a COLUMNS that is no number did not give two rows: $(plain "$out")"
 ok "identity and model join with four spaces at exactly the joined width, and are two rows below it, without COLUMNS, or with a bad one"
 
-# East Asian wide characters count 2: "日本" is 4 columns, so the joined row is 5 + 4 + 9 = 18 wide.
+# East Asian wide characters count 2: "日本" is 4 columns, so the joined row is 5 + 4 + 9 = 18 wide, joined from COLUMNS=22.
 mkdir -p "$scratch/work/日本"
 payload="{\"workspace\":{\"current_dir\":\"$scratch/work/日本\"},\"model\":{\"display_name\":\"Fable 5.1\"}}"
-strip_run "$payload" COLUMNS=17
+strip_run "$payload" COLUMNS=21
 [[ "$(plain "$out")" == $' 日本\nFable 5.1' ]] || fail "a wide-character name was counted one column each: $(plain "$out")"
-strip_run "$payload" COLUMNS=18
+strip_run "$payload" COLUMNS=22
 [[ "$(plain "$out")" == " 日本    Fable 5.1" ]] || fail "a wide-character name at its exact width was not joined: $(plain "$out")"
 ok "East Asian wide characters count two columns in the width rule"
 
