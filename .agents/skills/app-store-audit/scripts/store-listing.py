@@ -24,6 +24,7 @@ import urllib.request
 from collections import Counter
 from datetime import date, datetime
 from html.parser import HTMLParser
+from typing import NoReturn
 
 USER_AGENT = "app-store-audit/1.0 (+store-listing.py)"
 TIMEOUT_SECONDS = 20
@@ -44,7 +45,9 @@ PLAY_TITLE_MAX = 30
 PLAY_SHORT_MAX = 80
 PLAY_FULL_MAX = 4000
 
-KEYWORD_FILLER = ("the", "to", "and", "a", "of", "for")
+# Apple's keyword help names "the" and "to" as filler words; the others are this skill's working rule.
+KEYWORD_FILLER_APPLE = ("the", "to")
+KEYWORD_FILLER_WORKING = ("and", "of", "for")
 KEYWORD_GENERIC = ("app", "game")
 PLAY_RANKING_PHRASES = ("app of the year", "best of play", "popular")
 PLAY_SHORT_TERMS = (
@@ -155,11 +158,13 @@ def apple_record_checks(report, label, record, today):
     pads = len(record.get("ipadScreenshotUrls") or [])
     shots = "%s%d iPhone and %d iPad screenshots" % (prefix, phones, pads)
     if phones < APPLE_SEARCH_SCREENSHOTS:
-        report.line("WARN", "AS-06", "%s; search results show up to %d, so the iPhone set "
-                    "is short" % (shots, APPLE_SEARCH_SCREENSHOTS))
-    else:
-        report.line("PASS", "AS-06", "%s (search results show up to %d)"
+        report.line("WARN", "AS-06", "%s; Apple shows up to %d screenshots or previews in "
+                    "search results depending on platform, orientation and whether a preview "
+                    "exists, so this set may leave the result short - read it as a searcher would"
                     % (shots, APPLE_SEARCH_SCREENSHOTS))
+    else:
+        report.line("PASS", "AS-06", "%s (Apple shows up to %d in search results, depending "
+                    "on platform, orientation and previews)" % (shots, APPLE_SEARCH_SCREENSHOTS))
     rating, count = record.get("averageUserRating"), record.get("userRatingCount")
     if rating is None or count is None:
         report.line("DATA", "AS-07", prefix + "no rating in this storefront")
@@ -287,9 +292,12 @@ def keyword_hygiene(report, args):
     generic = [t for t in terms if t.lower() in KEYWORD_GENERIC]
     if generic:
         found.append("generic term: %s" % ", ".join(generic))
-    filler = [t for t in terms if t.lower() in KEYWORD_FILLER]
+    filler = [t for t in terms if t.lower() in KEYWORD_FILLER_APPLE]
     if filler:
         found.append("filler word: %s" % ", ".join(filler))
+    filler = [t for t in terms if t.lower() in KEYWORD_FILLER_WORKING]
+    if filler:
+        found.append("filler word (working rule): %s" % ", ".join(filler))
     special = [t for t in terms if "#" in t or "@" in t]
     if special:
         found.append("special character (# or @): %s" % ", ".join(special))
@@ -461,13 +469,13 @@ def run_play_lint(args, report):
 # ------------------------------------------------------------------ entry
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message) -> NoReturn:
         self.print_usage(sys.stderr)
         sys.stderr.write("%s: error: %s\n" % (self.prog, message))
         raise SystemExit(2)
 
 
-def read_file(parser, path, binary):
+def read_file(parser: argparse.ArgumentParser, path, binary):
     try:
         with open(path, "rb") as handle:
             data = handle.read()
