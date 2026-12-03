@@ -56,6 +56,9 @@ jobs:
       - name: Status line relay
         run: .agents/test-statusline.sh
 
+      - name: Agent rates readout
+        run: .agents/test-agent-rates.sh
+
       - name: Readout reader
         run: .agents/test-readout.sh
 
