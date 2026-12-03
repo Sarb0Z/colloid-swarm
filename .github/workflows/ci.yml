@@ -110,6 +110,9 @@ jobs:
       - name: Teardown gate policy
         run: .agents/test-teardown-gate.sh
 
+      - name: Task readouts policy
+        run: .agents/test-task-readouts.sh
+
       - name: Session-end policy
         run: .agents/test-session-end.sh
 

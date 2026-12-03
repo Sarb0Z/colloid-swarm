@@ -155,6 +155,24 @@ def normalize(payload, policy, repo):
         out["files"] = write_targets.named(tool_input)
         out["command"] = tool_input.get("command", "") if isinstance(tool_input.get("command"), str) else ""
         out["tool_response"] = response_text(payload.get("tool_response"))
+    elif policy == "task-readouts.sh":
+        # A test run's outcome (PostToolUse or PostToolUseFailure), the files
+        # an edit wrote, and the Stop that settles `callers`. A call that moved
+        # to the background carries `backgroundTaskId` in its response.
+        out["event"] = payload.get("hook_event_name", "")
+        out["session_id"] = payload.get("session_id", "")
+        out["transcript_path"] = payload.get("transcript_path", "")
+        out["agent_id"] = payload.get("agent_id") or ""
+        out["tool_name"] = payload.get("tool_name") or ""
+        out["command"] = tool_input.get("command", "") if isinstance(tool_input.get("command"), str) else ""
+        out["run_in_background"] = bool(tool_input.get("run_in_background"))
+        out["files"] = write_targets.named(tool_input)
+        response = payload.get("tool_response")
+        out["tool_response"] = response_text(response)
+        task_id = response.get("backgroundTaskId") if isinstance(response, dict) else ""
+        out["background_task_id"] = task_id if isinstance(task_id, str) else ""
+        error = payload.get("error")
+        out["error"] = error if isinstance(error, str) else ""
     elif policy == "session-wrap.sh":
         out["stop_hook_active"] = bool(payload.get("stop_hook_active", False))
         out["transcript_path"] = payload.get("transcript_path", "")
