@@ -14,11 +14,21 @@ starts at the `api-request` line just before its first block (the nearest earlie
 with a timestamp when there is none) and ends at its last block's timestamp. A transcript
 is read on from a stored offset, so a refresh costs what the agent wrote since the last.
 
-Running: the agent's `meta.json` says it has not finished, the session transcript holds
-no verdict on it (agent_verdicts.Parents.told, the rule the death reader uses), nothing
-named it in a SubagentStop, and its transcript was written within the last
-`RUNNING_SECONDS`. A refresh runs at most every `INTERVAL_SECONDS` per session, except at
-SubagentStop, which drops the stopping agent and always runs.
+Running: the agent's `meta.json` says it has not finished; its transcript was written
+within the last `RUNNING_SECONDS`; the session transcript holds no verdict on it written
+after the agent's last write (agent_verdicts.Parents.told, the notification or `Agent` call
+result the death reader uses; a later write is a resumed agent); and no SubagentStop named
+it, or its transcript has been written since that stop (a resumed agent). The first is the
+only signal Claude Code gives by itself and it lands after SubagentStop, so the stop
+is remembered by the hook. A refresh runs at most every `INTERVAL_SECONDS` per session,
+except at SubagentStop, which always runs. Concurrent hooks take the ledger's lock from
+load to save.
+
+Cost per call: a call inside the interval costs one interpreter and one ledger read. A
+refresh stats and reads the `meta.json` of each of the N agents of the session, reads
+only the bytes each transcript gained, and reads the session transcript on from its
+stored offset for verdicts: O(N + new bytes). Refreshes run at most 6 a minute plus one
+per SubagentStop.
 
 The readout `agent-rates` (session-scoped, `stale_after` 120 s) holds one segment:
 `tok/s reviewer 61 · qa-verifier 74`, at most 60 characters; the slowest entries are
@@ -32,6 +42,7 @@ A label is the cell's name from its `WORKLOOP CELL BRIEF — <run>/<name>` heade
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -42,6 +53,7 @@ from datetime import datetime
 from pathlib import Path
 
 import agent_activity
+import config
 import agent_records as ar
 import agent_verdicts as av
 import readout
@@ -52,6 +64,8 @@ STALE_AFTER = 120
 LABEL_MAX = 16
 TIMESTAMP = re.compile(rb'"timestamp":"([^"]+)"')
 STOPPING = "SubagentStop"
+# The header a cell or lane's brief opens with (workloop_lanes.dispatch_prompt).
+BRIEF_HEADER = re.compile(r"WORKLOOP (?:CELL|WORKER|REVIEWER|QA) BRIEF — (\S+)/(\S+)")
 
 
 def epoch(stamp: str) -> float:
@@ -62,7 +76,7 @@ def new_reading() -> dict:
     """A transcript's tallies: the replies closed so far (`tokens`, `secs`), the reply being
     read (`cur`, which may still gain blocks), the api-request start waiting for its reply
     (`api`) and the last timestamp seen."""
-    return {"offset": 0, "tokens": 0, "secs": 0.0, "cur": None, "api": None, "last": None}
+    return {"offset": 0, "replies": 0, "tokens": 0, "secs": 0.0, "cur": None, "api": None, "last": None}
 
 
 def read_on(path: Path, state: dict) -> None:
@@ -97,6 +111,11 @@ def read_on(path: Path, state: dict) -> None:
 
 def take(state: dict, record: dict, stamp: str) -> None:
     message = record.get("message") or {}
+    if record.get("isApiErrorMessage") or message.get("model") == "<synthetic>":
+        # A placeholder for a failed request: it generated nothing, so it opens no reply, and
+        # the request it answers started none.
+        state["api"] = None
+        return
     message_id = message.get("id")
     usage = message.get("usage") or {}
     tokens = usage.get("output_tokens")
@@ -110,6 +129,7 @@ def take(state: dict, record: dict, stamp: str) -> None:
     close(state)
     start = state["api"] or state["last"] or stamp
     state["api"] = None
+    state["replies"] += 1
     state["cur"] = {"id": message_id, "start": start, "end": stamp, "tokens": tokens}
 
 
@@ -137,10 +157,16 @@ def slug(text: str) -> str:
 
 def label_of(path: Path, meta: dict) -> str:
     try:
-        bound = agent_activity.cell_binding(path)
+        lines = agent_activity.first_text(path).splitlines()
     except (OSError, ValueError):
-        bound = None
-    return (bound[1] if bound else "") or slug(meta["description"]) or meta["type"]
+        lines = []
+    name = ""
+    for index in (0, 1):
+        found = BRIEF_HEADER.fullmatch(lines[index].strip()) if index < len(lines) else None
+        if found and (index == 0 or agent_activity.MARKER_LINE.match(lines[0].strip())):
+            name = found.group(2)
+            break
+    return name or slug(meta["description"]) or meta["type"]
 
 
 def numbered(labels: list[str]) -> list[str]:
@@ -169,17 +195,17 @@ def compose(entries: list[tuple[str, int]]) -> str:
         dropped += 1
 
 
-def running(path: Path, session_folder: str, agent_id: str, parents: av.Parents, now: float):
-    """The agent's meta when it is running, else None."""
+def inspect(path: Path, session_folder: str, agent_id: str, parents: av.Parents, now: float) -> tuple[dict | None, bool]:
+    """(the agent's record for agent_verdicts, whether it is running). The record is None for an
+    agent that has finished or been quiet too long; one a verdict ended is still returned, so
+    Parents.keep holds its verdict."""
     meta = ar.read_meta(path)
-    if meta["finished"] or now - os.stat(path).st_mtime >= RUNNING_SECONDS:
-        return None
+    written = os.stat(path).st_mtime
+    if meta["finished"] or now - written >= RUNNING_SECONDS:
+        return None, False
     info = {"transcript": str(path), "session": session_folder, "meta": meta}
     told = parents.told(agent_id, info)
-    # A verdict newer than the agent's last write ends it; a later write is a resumed agent.
-    if told and told[0] >= os.stat(path).st_mtime:
-        return None
-    return meta
+    return info, not (told and told[0] >= written)
 
 
 def load(ledger: Path) -> dict:
@@ -209,39 +235,57 @@ def agents_folder(transcript_path: str, session: str) -> Path:
     return path.parent if path.parent.name == "subagents" else path.parent / session / "subagents"
 
 
+def throttled(ledger: Path, event: str, now: float) -> bool:
+    return event != STOPPING and now - float(load(ledger).get("at", 0)) < INTERVAL_SECONDS
+
+
 def refresh(repo: Path, session: str, event: str, agent_id: str, transcript_path: str, now: float) -> None:
     ledger = readout.folder(repo) / f".agent-rates-{readout.clean_session(session)}"
-    data = load(ledger)
-    if event != STOPPING and now - float(data.get("at", 0)) < INTERVAL_SECONDS:
+    if throttled(ledger, event, now):
         return
-    done = set(data.get("done", []))
-    if event == STOPPING and agent_id:
-        done.add(agent_id)
-    folder = agents_folder(transcript_path, session)
-    parents = av.Parents(data.setdefault("parents", {}))
-    kept: dict[str, dict] = {}
-    for path in sorted(folder.glob("agent-*.jsonl")) if folder.is_dir() else []:
-        aid = path.name[len("agent-"):-len(".jsonl")]
-        if aid in done:
-            continue
-        try:
-            meta = running(path, folder.parent.name, aid, parents, now)
-            if meta is None:
+    if not config.read(config.load(str(repo / ".agents" / "config.json")), "hooks.status_strip.enabled", True):
+        return
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with agent_activity.state_lock(ledger, fcntl.LOCK_EX):
+        data = load(ledger)
+        # The check again, now that no other hook is between its read and its save.
+        if event != STOPPING and now - float(data.get("at", 0)) < INTERVAL_SECONDS:
+            return
+        done = data.get("done") if isinstance(data.get("done"), dict) else {}
+        if event == STOPPING and agent_id:
+            done[agent_id] = now
+        folder = agents_folder(transcript_path, session)
+        parents = av.Parents(data.get("parents") if isinstance(data.get("parents"), dict) else {})
+        kept: dict[str, dict] = {}
+        infos: dict[str, dict] = {}
+        present: set[str] = set()
+        for path in sorted(folder.glob("agent-*.jsonl")) if folder.is_dir() else []:
+            aid = path.name[len("agent-"):-len(".jsonl")]
+            present.add(aid)
+            try:
+                if aid in done:
+                    if os.stat(path).st_mtime <= done[aid]:
+                        continue
+                    del done[aid]  # written since its stop: a resumed agent
+                info, alive = inspect(path, folder.parent.name, aid, parents, now)
+                if info is not None:
+                    infos[aid] = info
+                if not alive:
+                    continue
+                old = data.get("agents", {}).get(aid) or {"order": now, "label": label_of(path, info["meta"]), **new_reading()}
+                read_on(path, old)
+                kept[aid] = old
+            except FileNotFoundError:
                 continue
-            old = data.get("agents", {}).get(aid) or {"order": now, "label": label_of(path, meta), **new_reading()}
-            read_on(path, old)
-            kept[aid] = old
-        except FileNotFoundError:
-            continue
-        except (OSError, ValueError, KeyError) as error:
-            print(f"agent_rates: {path} is skipped: {error}", file=sys.stderr)
-    ordered = sorted(kept, key=lambda aid: (kept[aid]["order"], aid))
-    labels = numbered([kept[aid]["label"] for aid in ordered])
-    entries = [(label, value) for label, aid in zip(labels, ordered) if (value := rate(kept[aid])) is not None]
-    strip = compose(entries)
-    readout.write(repo, "agent-rates", strip=strip, session=session, stale_after=STALE_AFTER)
-    data.update(at=now, agents=kept, done=sorted(done & {p.name[6:-6] for p in folder.glob("agent-*.jsonl")}) if folder.is_dir() else [])
-    save(ledger, data)
+            except (OSError, ValueError, KeyError) as error:
+                print(f"agent_rates: {path} is skipped: {error}", file=sys.stderr)
+        ordered = sorted(kept, key=lambda aid: (kept[aid]["order"], aid))
+        labels = numbered([kept[aid]["label"] for aid in ordered])
+        entries = [(label, value) for label, aid in zip(labels, ordered) if (value := rate(kept[aid])) is not None]
+        readout.write(repo, "agent-rates", strip=compose(entries), session=session, stale_after=STALE_AFTER)
+        data.update(at=now, agents=kept, done={aid: at for aid, at in done.items() if aid in present},
+                    parents=parents.keep(infos, set()))
+        save(ledger, data)
 
 
 def main() -> int:
@@ -253,6 +297,8 @@ def main() -> int:
         repo = Path(sys.argv[1])
         refresh(repo, session, str(payload.get("event") or ""), str(payload.get("agent_id") or ""),
                 str(payload.get("transcript_path") or ""), time.time())
+    except agent_activity.LockBusy as error:
+        print(f"agent_rates: not refreshed this time: {error}", file=sys.stderr)
     except Exception as error:  # a readout must never block the session it describes
         print(f"agent_rates: {type(error).__name__}: {error}", file=sys.stderr)
     return 0

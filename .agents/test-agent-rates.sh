@@ -46,7 +46,8 @@ if verb == "agent":
     aid, kind, desc, *rest = args
     finished = (rest[0] if rest else "") == "finished"
     brief = rest[1] if len(rest) > 1 else "do a thing"
-    meta = {"agentType": kind, "description": desc, "requestShape": "background", "toolUseId": "toolu_" + aid}
+    shape = rest[2] if len(rest) > 2 else "background"
+    meta = {"agentType": kind, "description": desc, "requestShape": shape, "toolUseId": "toolu_" + aid}
     if finished:
         meta["finished"] = True
     open(f"{subs}/agent-{aid}.meta.json", "w").write(json.dumps(meta))
@@ -60,6 +61,19 @@ elif verb == "reply":
         out.append(line({"type": "assistant", "timestamp": stamp(ago),
                          "message": {"id": msg, "usage": {"output_tokens": int(tokens)}, "content": [{"type": "thinking"}]}}))
     open(f"{subs}/agent-{aid}.jsonl", "a").write("".join(out))
+elif verb == "error":
+    # The placeholder Claude Code writes for a failed request.
+    aid, ago = args
+    open(f"{subs}/agent-{aid}.jsonl", "a").write(line({
+        "type": "assistant", "timestamp": stamp(ago), "isApiErrorMessage": True,
+        "message": {"id": "0b9d1c2e-0000-4000-8000-000000000000", "model": "<synthetic>",
+                    "usage": {"output_tokens": 0}, "content": [{"type": "text"}]}}))
+elif verb == "result":
+    # A foreground agent's verdict: its Agent call's result in the session transcript.
+    aid, status = args
+    open(f"{subs}/../../{sys.argv[1].split('/')[-2]}.jsonl", "a").write(line({
+        "type": "user", "timestamp": stamp(0), "toolUseResult": {"agentId": aid, "status": status},
+        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_" + aid}]}}))
 elif verb == "note":
     aid, status = args
     open(f"{subs}/../../{sys.argv[1].split('/')[-2]}.jsonl", "a").write(line({
@@ -83,7 +97,7 @@ except FileNotFoundError:
     print("<no readout>")
 PY
 }
-dbg() { cat "$subs"/agent-a1.jsonl | head -5 >&2; cat "$work"/.agents/.readout/.agent-rates-* >&2; }
+dbg() { cat "$work"/.agents/.readout/.agent-rates-* >&2 || true; }
 expect() {  # <description> <expected strip>
   local got; got="$(strip)"
   [[ "$got" == "$2" ]] || { dbg; fail "$1: expected '$2', got '$got'"; }
@@ -157,6 +171,67 @@ got="$(strip)"
 [[ "$got" != *"f1-long"* && "$got" == *"f6-long"* ]] || fail "budget: the slowest must go and the fastest stay: '$got'"
 ok "the 60-character budget drops the slowest and ends +N ($got)"
 
+# 6b. Lane, reviewer and QA cells carry their own brief headers; each names its label.
+rm -f "$subs"/agent-*; unthrottle
+fx agent g1 general-purpose "x" "" "WORKLOOP WORKER BRIEF — strip-return/lane-one"; fx reply g1 m1 20 200 10
+fx agent g2 reviewer "x" "" "WORKLOOP REVIEWER BRIEF — strip-return/lane-two"; fx reply g2 m1 20 200 10
+fx agent g3 qa-verifier "x" "" "WORKLOOP QA BRIEF — strip-return/lane-three"; fx reply g3 m1 20 200 10
+run
+expect "worker, reviewer and QA brief headers name the label" "tok/s lane-one 20 · lane-two 20 · lane-three 20"
+
+# 6c. An API-error placeholder opens no reply: 100 tokens over 2 s stay 50 tok/s after an error
+# record 30 s later (booked as a reply it would read 100 / 32 = 3).
+rm -f "$subs"/agent-*; unthrottle
+fx agent h1 reviewer "Errors"; fx reply h1 m1 60 100 58; fx error h1 20
+run
+expect "an API-error placeholder books no generation time" "tok/s errors 50"
+
+# 6d. A reply split across two reads: the second read finds the reply's later block and the
+# api-request start the first read took.
+rm -f "$subs"/agent-*; unthrottle
+fx agent i1 reviewer "Split"; fx reply i1 m1 30 200 28
+run
+expect "first read of a reply" "tok/s split 100"
+fx reply i1 m1 - 200 24
+unthrottle_keep
+run
+# 200 tokens over about 6 s (the two stamps are taken a moment apart): 31 to 33, where a lost start reads 100 or more.
+got="$(strip)"
+[[ "$got" =~ ^"tok/s split "(31|32|33)$ ]] || fail "a reply continued after the offset lost its start: '$got'"
+ok "a reply continued after the offset keeps its start ($got)"
+
+# 6e. A foreground agent's verdict is its Agent call's result in the session transcript.
+rm -f "$subs"/agent-*; unthrottle
+fx agent j1 reviewer "Foreground one" "" "do a thing" foreground; fx reply j1 m1 20 200 10
+fx agent j2 reviewer "Foreground two" "" "do a thing" foreground; fx reply j2 m1 20 200 10
+fx result j1 completed
+run
+expect "a foreground agent whose call returned is not running" "tok/s foreground-two 20"
+
+# 6f. A resumed agent: a write after its verdict, or after its SubagentStop, brings it back.
+python3 - "$subs/agent-j1.jsonl" <<'PY'
+import os, sys, time
+os.utime(sys.argv[1], (time.time() + 5, time.time() + 5))
+PY
+unthrottle
+run
+expect "a write after the verdict brings the agent back" "tok/s foreground-one 20 · foreground-two 20"
+run SubagentStop j2
+expect "SubagentStop drops the agent" "tok/s foreground-one 20"
+python3 - "$subs/agent-j2.jsonl" <<'PY'
+import os, sys, time
+os.utime(sys.argv[1], (time.time() + 5, time.time() + 5))
+PY
+unthrottle_keep
+run
+expect "a write after its SubagentStop brings the agent back" "tok/s foreground-one 20 · foreground-two 20"
+
+# 6g. Two hooks at once keep the SubagentStop drop: the stop is not undone by a batch's save.
+touch "$subs/agent-j1.jsonl"
+unthrottle_keep
+( run PostToolBatch & run SubagentStop j1 & wait )
+expect "concurrent hooks keep the drop" "tok/s foreground-two 20"
+
 # 7. The switch: off, nothing is written.
 rm -rf "$work/.agents/.readout"
 printf '{"hooks":{"status_strip":{"enabled":false}}}' > "$work/.agents/config.json"
@@ -182,5 +257,12 @@ fx agent r1 reviewer "Real one"
 cp "$real" "$subs/agent-r1.jsonl"
 run
 expect "a real transcript matches the jq rate to the whole tok/s ($want)" "tok/s real-one $want"
+[[ "$want" == 101 ]] || fail "the real transcript's jq rate is $want, not 101"
+python3 - "$work/.agents/.readout/.agent-rates-$sess" <<'PY' || fail "the real transcript's replies or tokens are not 17 and 23,050"
+import json, sys
+a = json.load(open(sys.argv[1]))["agents"]["r1"]
+assert (a["replies"], a["tokens"] + a["cur"]["tokens"]) == (17, 23050), a
+PY
+ok "the real transcript holds 17 replies and 23,050 tokens"
 
 echo "all agent-rates checks passed"
