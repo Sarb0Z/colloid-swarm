@@ -479,7 +479,7 @@ Scoped instructions load on demand and are not restated here. Read `.agents/AGEN
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Loads on demand</div><h3>frontend.md</h3><p>Rules the contract does not carry, because most sessions never touch a screen. Globbed to <code>*.tsx</code>, <code>*.jsx</code>, <code>*.vue</code>, <code>*.svelte</code>, <code>*.css</code>, <code>*.scss</code>, <code>*.html</code> — they arrive when an agent opens one of those and cost nothing when it does not.</p><div class="foot">Claude reads <code>paths:</code> · Copilot reads <code>applyTo:</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 32 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre><code>---
 applyTo: &#x27;**/*.tsx,**/*.jsx,**/*.vue,**/*.svelte,**/*.css,**/*.scss,**/*.html&#x27;
 trigger: glob
 globs: &#x27;**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.css, **/*.scss, **/*.html&#x27;
@@ -497,8 +497,12 @@ paths:
 
 ## Business Invariants
 - Design like Steve Jobs: scannable, visually harmonious, frictionless. Typography, spacing, hierarchy, and micro-interactions are load-bearing, not decorative.
-- Render and inspect the output itself before presenting it, and fix collisions, clipping, and readability first.
-- When the user supplies a reference, match its quality before showing yours.
+- Prioritize visual affordances and layout structure over explanatory text. Cut taglines, helper prose, and secondary labels that repeat what a visual element already communicates; if a screen needs prose to make sense, fix the layout. Field labels, accessible names, error and empty-state messages, and required money or legal disclosures stay.
+- Do not make a page bland: pages, cards, tables, and views must not read as plain white boxes only. Use icons and purposeful complementing color to carry hierarchy, status, or focus; color never decorates alone.
+- Every rendered text element and interactive button state (default, hover, active, selected, toggled) must meet a contrast ratio of at least 4.5:1 for normal text (3:1 for large text). Never ship light text on a light fill or dark text on a dark fill.
+- No dead or silently inert controls: if a control is visible and enabled, clicking it must produce a visible effect (or auto-enable the mode/overlay it depends on) rather than appearing broken.
+- Render and inspect the output itself at desktop and mobile widths before presenting it — in both its default state and stressed states (all optional columns/toggles enabled, menus/popovers/drawers opened). Fix collisions, clipping, crushed columns, and readability first.
+- When the user supplies a reference or competitor, click through every interactive surface (menus, popovers, row actions, settings, and live result states) rather than relying on a static landing screenshot, and match its usability bar before showing yours.
 - Nothing internal reaches a user surface: no raw ids, fixture or test-vendor values, seed or loader names, or codenames. The one visible placeholder is the user&#x27;s copy (root `AGENTS.md`, Copy in the user&#x27;s voice).
 - Playwright MCP is the only browser surface. Route every browser task through it — a local dev server, a static file, or a public page — along with layout inspection, screenshots, responsive checks, interaction tests, and any page `WebFetch` cannot parse.
 
@@ -10487,49 +10491,187 @@ Surfaces: &lt;sites, apps, listings, profiles, lists&gt; | Inputs received: &lt;
 This skill decides fit and checks the joins. It does not audit a website&#x27;s crawlability or content (`seo-geo-growth-audit`), a store listing (`app-store-audit`), or a market&#x27;s size and competitors (`market-researcher`), and it does not run campaigns, write posts, or contact anyone. Paid acquisition is covered as a question of fit and measurement only.
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Craft</div><h3>frontend-design</h3><p>Distinctive, production-grade UI that avoids generic AI aesthetics. This page ran on it.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 42 lines</span></summary><div class="srcpath">.agents/skills/frontend-design/SKILL.md</div><pre><code>---
+        <article class="card"><div class="kicker">Craft</div><h3>frontend-design</h3><p>Production-grade web UI across product tools and editorial pages: scannability, control selection, worst-case layout resilience, and Playwright DOM/contrast verification.</p>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 180 lines</span></summary><div class="srcpath">.agents/skills/frontend-design/SKILL.md</div><pre><code>---
 name: frontend-design
-description: Create distinctive, production-grade frontend interfaces with high design quality. Use this skill when the user asks to build web components, pages, artifacts, posters, or applications (examples include websites, landing pages, dashboards, React components, HTML/CSS layouts, or when styling/beautifying any web UI). Generates creative, polished code and UI design that avoids generic AI aesthetics.
+description: &gt;
+  Designs, builds, and refines production-grade web interfaces — both repeat-use
+  product UI (web apps, tools, editors, dashboards, data tables, settings) and
+  editorial or marketing pages. Enforces scannability, clear hierarchy, native
+  and purposeful controls, layout resilience under real data, and pre-ship
+  browser DOM and visual verification. Use when creating, redesigning, styling,
+  or polishing any web component, page, or application.
 license: Complete terms in LICENSE.txt
 ---
 
-This skill guides creation of distinctive, production-grade frontend interfaces that avoid generic &quot;AI slop&quot; aesthetics. Implement real working code with exceptional attention to aesthetic details and creative choices.
+&gt; **Notice of modification (Apache 2.0 §4(b)):** This file was modified on
+&gt; 2026-12-03 from the original Apache-2.0 `frontend-design` skill to add
+&gt; product/tool UI craft, interactive reference auditing, control selection, and
+&gt; pre-ship DOM/visual verification. See `LICENSE.txt` and
+&gt; `.agents/licenses/frontend-design-NOTICE.md`.
 
-The user provides frontend requirements: a component, page, application, or interface to build. They may include context about the purpose, audience, or technical constraints.
+# Frontend Design
 
-## Design Thinking
+Build interfaces that hold up after a thousand real uses, not only in a first
+screenshot. Choose the right surface mode first, design from the user&#x27;s task
+instead of generic defaults, and verify the rendered DOM and visuals in a real
+browser before reporting done.
 
-Before coding, understand the context and commit to a bold aesthetic direction:
-- **Purpose**: What problem does this interface solve? Who uses it?
-- **Tone**: Pick an extreme: brutally minimal, maximalist chaos, retro-futuristic, organic/natural, luxury/refined, playful/toy-like, editorial/magazine, brutalist/raw, art deco/geometric, soft/pastel, industrial/utilitarian, etc. There are so many flavors to choose from. Use these for inspiration but design one that is true to the aesthetic direction.
-- **Constraints**: Technical requirements (framework, performance, accessibility).
-- **Differentiation**: What makes this unforgettable? What&#x27;s the one thing someone will remember?
+## 1. Choose the Surface Mode First
 
-Choose a clear conceptual direction and execute it with precision. Bold maximalism and refined minimalism both work - the key is intentionality, not intensity.
+Most frontend failures come from applying marketing-poster instincts to
+repeat-use tools (or vice versa). Declare which mode governs the screen before
+writing CSS or markup:
 
-Then implement working code (HTML/CSS/JS, React, Vue, etc.) that is:
-- Production-grade and functional
-- Visually striking and memorable
-- Cohesive with a clear aesthetic point-of-view
-- Meticulously refined in every detail
+| Mode | Use for | Guiding priorities |
+| --- | --- | --- |
+| **Product / Tool UI** (default for apps) | Web apps, calculators, editors, dashboards, admin panels, data tables, settings, forms | Restraint, instant scannability (3-second comprehension), high signal-to-noise, keyboard speed, resilient density, zero decorative clutter |
+| **Marketing / Editorial** | Landing pages, launch sites, campaigns, posters, storytelling pages | Expressive typography, distinctive art direction, focal visual storytelling, deliberate negative space, high-impact entrance motion |
 
-## Frontend Aesthetics Guidelines
+Never apply poster gimmicks (diagonal grids, noise overlays, glowing orbs,
+floating decorative backgrounds, theatrical multi-second reveals) to a Product /
+Tool UI. Never ship a bland wall of identical white boxes on either mode.
 
-Focus on:
-- **Typography**: Choose fonts that are beautiful, unique, and interesting. Avoid generic fonts like Arial and Inter; opt instead for distinctive choices that elevate the frontend&#x27;s aesthetics; unexpected, characterful font choices. Pair a distinctive display font with a refined body font.
-- **Color &amp; Theme**: Commit to a cohesive aesthetic. Use CSS variables for consistency. Dominant colors with sharp accents outperform timid, evenly-distributed palettes.
-- **Motion**: Use animations for effects and micro-interactions. Prioritize CSS-only solutions for HTML. Use Motion library for React when available. Focus on high-impact moments: one well-orchestrated page load with staggered reveals (animation-delay) creates more delight than scattered micro-interactions. Use scroll-triggering and hover states that surprise.
-- **Spatial Composition**: Unexpected layouts. Asymmetry. Overlap. Diagonal flow. Grid-breaking elements. Generous negative space OR controlled density.
-- **Backgrounds &amp; Visual Details**: Create atmosphere and depth rather than defaulting to solid colors. Add contextual effects and textures that match the overall aesthetic. Apply creative forms like gradient meshes, noise textures, geometric patterns, layered transparencies, dramatic shadows, decorative borders, custom cursors, and grain overlays.
+## 2. Intent &amp; Reference Audit Before Coding
 
-Treat the generic-AI-aesthetic set as off the palette: overused font families (Inter, Roboto, Arial, system fonts), cliched color schemes (particularly purple gradients on white backgrounds), predictable layouts and component patterns, and cookie-cutter design that lacks context-specific character.
+Before editing markup or CSS, pin down four specifics:
 
-Interpret creatively and make unexpected choices that feel genuinely designed for the context. No design should be the same. Vary between light and dark themes, different fonts, different aesthetics — fresh choices each generation rather than converging on a house favorite (Space Grotesk, for example).
+1. **Human and verb:** Who opens this screen, and what one job must they finish
+   in the fewest clicks? That job owns the primary focal area.
+2. **Surface and density:** Pick an explicit spacing base (`4px` or `8px`) and
+   density (`compact workbench` vs `airy review`), and hold it consistently.
+3. **Interactive reference click-through (mandatory when a reference or
+   competitor is given):** Open it in Playwright MCP and **click through every
+   interactive surface** — topbar menus, table overflow (`≡` / `⋯`) menus,
+   per-row action (`⋮`) menus, settings popovers/modals, mobile drawer/tabs, and
+   a live active result state. Never rely on a static landing screenshot alone.
+   Record what makes the reference fast to operate repeatedly, not just how it
+   looks at rest.
+4. **Reuse what exists:** Inspect the repository&#x27;s existing tokens, component
+   primitives, and CSS conventions first. Prefer native HTML (`&lt;button&gt;`, `&lt;a&gt;`,
+   `&lt;dialog&gt;`) and installed headless primitives over hand-rolled `&lt;div&gt;`
+   controls.
 
-Match implementation complexity to the aesthetic vision. Maximalist designs need elaborate code with extensive animations and effects. Minimalist or refined designs need restraint, precision, and careful attention to spacing, typography, and subtle details. Elegance comes from executing the vision well.
+## 3. Product UI Craft &amp; Scannability
 
-Commit fully to the distinctive vision and execute it without hedging.
+For Product / Tool UI, every pixel must earn its place:
+
+- **One focal area per screen:** The primary workspace (canvas, editor, table,
+  or chart) dominates. Secondary panels (summary, history, inspector, detail
+  lists) live in collapsible side drawers or dedicated tabs — never stacked
+  beneath the main view leaving a huge empty half-page beside them.
+- **Cut explanatory prose:** Remove taglines, helper paragraphs, and labels that
+  merely narrate what a control already communicates. Replace prose with icons,
+  compact badges, status dots, and clear layout structure. Keep field labels,
+  accessible names, error/empty states, and required money or legal disclosures.
+- **Self-explanatory top-level triggers:** Group controls into clear, labeled
+  menus with meaningful icons — and show the active value on the trigger when it
+  matters (e.g., `[Ruler] mm ▾` rather than an opaque gear icon hiding units,
+  solver settings, and project actions together). Never ship awkward nested
+  `&quot;Options&quot;` → `&quot;More options&quot;` drawers buried at the bottom of a sidebar.
+- **Control selection ladder:**
+  - **2–4 mutually exclusive choices** → segmented control or toggle chips, not
+    a native `&lt;select&gt;` inside a popover (OS `&lt;select&gt;` menus break visual
+    cohesion and cover neighboring controls).
+  - **Spatial / multi-edge properties** (e.g., 4-side borders, margins, trim,
+    banding) → compact visual mini-diagram control + popover, not 4 separate
+    table columns of checkboxes.
+  - **Frequent 2–3 state cell toggles** (e.g., orientation, priority, status) →
+    1-click cycle button, not a wide dropdown inside a narrow grid cell.
+  - **Wide tables inside a narrow pane** → enforce strict column `min-width` so
+    numbers and values never crush into 1-character slivers; pair with a
+    resizable pane handle, auto-sizing, or an explicit horizontal scroll region.
+- **No dead or silently inert controls:** Every visible enabled control must
+  produce an immediate visible effect. If a stepper (`&lt;` / `&gt;`) depends on an
+  overlay or mode checkbox, clicking the stepper auto-enables that overlay or
+  keeps the stepper visibly disabled with clear state.
+- **Stable dynamic readouts:** Avoid free-floating text strings that jump
+  horizontally as numbers update. Put live stats inside structured pills, cards,
+  or aligned inspector rows with `font-variant-numeric: tabular-nums`.
+
+For full control matrices, anti-patterns, and worst-case data stress fixtures,
+read [references/product-ui-patterns.md](./references/product-ui-patterns.md).
+
+## 4. Visual Foundations, States &amp; Motion
+
+- **Hierarchy through weight, contrast, and space — not size mush:** Use a
+  deliberate type ratio (`~1.2` for compact tools, `~1.25` for standard product
+  UI) and 3–4 text levels (primary, secondary, tertiary, muted). Tighten letter
+  spacing slightly on large headings; use `tabular-nums` on every counter,
+  price, dimension, or table column.
+- **Color discipline (~60/30/10):** Dominant neutral canvas, subtle tonal
+  elevation for working surfaces, and one purposeful primary accent plus
+  semantic colors (success, warning, destructive). Color communicates status,
+  selection, or focus — never unmotivated decoration. Keep surfaces in one
+  neutral temperature; shift lightness or subtle shadows for elevation.
+- **Contrast floor (non-negotiable):** Every visible text element and every
+  interactive button state (`default`, `hover`, `active`, `selected`, `toggled`,
+  `focus`) must meet **≥ 4.5:1** contrast for normal text (**≥ 3:1** for large
+  text ≥ 18pt / 14pt bold). Never rely on CSS inheritance that can pair white
+  text with a white/light surface on an active or toggled pill.
+- **Borders and radii:** Use low-opacity neutral borders (`rgba`) that structure
+  without shouting; keep concentric radii on nested containers
+  (`outerRadius = innerRadius + padding`).
+- **Complete states:** Every interactive element defines default, hover, active
+  (`scale(0.97)` where tactile feedback fits), visible keyboard focus ring, and
+  disabled states. Every data view defines loading, empty, error, and populated
+  states.
+- **Hit areas:** At least `44×44px` on touch/mobile (`48×48px` for primary touch
+  controls) with `≥ 8px` gap between adjacent targets; compact desktop-only
+  pointer-fine controls stay `≥ 32px` tall with generous padding and zero
+  overlapping hitboxes.
+- **Purposeful motion:** Animate `transform` and `opacity` only (`&lt; 300ms`,
+  strong ease-out such as `cubic-bezier(0.23, 1, 0.32, 1)`, never `transition:
+  all`, never `scale(0)`). Actions repeated 100+ times/day (keyboard shortcuts,
+  grid cell edits, command palettes) get **no animation**. Always honor
+  `prefers-reduced-motion`.
+
+## 5. Marketing &amp; Editorial Surfaces
+
+When the mode is **Marketing / Editorial**, commit to a clear, domain-grounded
+point of view instead of generic templates:
+
+- Pair a characterful display typeface with a readable body face (avoid generic
+  defaults when setting a brand direction).
+- Compose with clear visual rhythm: strong focal hero, deliberate section
+  pacing, purposeful imagery or diagrams, and restrained accents rather than
+  cliché purple-gradient-on-white SaaS templates.
+- Concentrate motion on high-impact moments (crisp entrance stagger, scroll
+  reveals honoring reduced motion) rather than noisy hover gimmicks everywhere.
+- All contrast, zero-overflow, responsive, and browser-verification rules in
+  Sections 4 and 6 still bind without exception.
+
+## 6. Pre-Ship Visual &amp; DOM Verification (Mandatory)
+
+A default-state screenshot alone misses the bugs users hit in minute two. Before
+reporting any UI change done, render it via **Playwright MCP** and verify:
+
+1. **Both viewports:** Desktop (`1440×900` and `1366×768`) and mobile
+   (`390×844`), plus `200%` text zoom on key flows.
+2. **Stressed states — not only defaults:**
+   - Toggle **all optional columns, feature chips, and filters ON at once**.
+   - Open **every dropdown, popover, modal, and side drawer**.
+   - Test **worst-case realistic data** (long names/labels, 4–5 digit numbers,
+     0 items, 1 item, many rows) and verify every interactive state (active,
+     selected, error).
+3. **Run the automated DOM + contrast audit** in
+   [references/visual-verification.md](./references/visual-verification.md) via
+   Playwright MCP `browser_evaluate` (checks horizontal overflow, clipped text,
+   crushed narrow columns / mid-word breaks, select padding, and computed
+   text-to-background contrast ≥ 4.5:1), then capture and inspect screenshots
+   with `browser_take_screenshot`.
+4. **Fix every failure before showing the user** — zero console errors, zero
+   white-on-white or low-contrast controls, zero crushed/clipped labels, zero
+   dead controls.
+
+## Resources
+
+- [references/product-ui-patterns.md](./references/product-ui-patterns.md) —
+  Control-selection matrix, workspace layout patterns, AI-slop anti-patterns,
+  and worst-case data stress catalog.
+- [references/visual-verification.md](./references/visual-verification.md) —
+  Stack-agnostic Playwright MCP `browser_evaluate` DOM layout and contrast audit
+  recipe and pre-ship verification protocol.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>workloop</h3><p>Picks the shape of a delegation before anything is dispatched: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off. Where writers work at once, the controller holds lane ownership, evidence, review references, and the QA completion gate in ignored runtime state, so an interrupted run resumes instead of restarting.</p>
@@ -11166,7 +11308,7 @@ once the blind work is done.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>qa-verifier</h3><p>Executes focused scenarios against changed observable behavior and reports evidence, failures, and the coverage it did not reach. Runs beside the code review, briefed with the ask, the acceptance and the test suite, never the diff; reads the environment&#x27;s log through <code>access.py logs</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 46 lines</span></summary><div class="srcpath">.agents/skills/qa-verifier/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 52 lines</span></summary><div class="srcpath">.agents/skills/qa-verifier/SKILL.md</div><pre><code>---
 name: qa-verifier
 description: Verify changed observable behavior with focused executable scenarios, evidence, failures, and coverage gaps. Use after implementation when a change affects API, UI, data flow, integration, or a high-stakes claim.
 ---
@@ -11202,16 +11344,22 @@ that environment, the report says so under `COVERAGE GAPS`.
 Route applicable scenarios through
 identity, API or data validation, state and retry, UI, navigation and
 accessibility, and integration failure, each on its own axis, never folded into
-one generic edge case. It returns `SCENARIOS`, `EXECUTED`, `FAILURES`,
-`COVERAGE GAPS`, `TORN DOWN`, and `STILL UP`. A passing command proves only its
-scenario; keep that boundary in the handoff.
+one generic edge case. On the UI axis, exercise real browser views at desktop
+(`1440×900` / `1366×768`) and mobile (`390×844`) with menus, popovers, and
+drawers opened and optional columns or feature toggles enabled — checking zero
+console errors, zero horizontal overflow, zero clipped text or crushed inputs,
+and readable contrast (≥ 4.5:1) across button states. It returns `SCENARIOS`,
+`EXECUTED`, `FAILURES`, `COVERAGE GAPS`, `TORN DOWN`, and `STILL UP`. A passing
+command proves only its scenario; keep that boundary in the handoff.
 
 Before returning, the verifier must close the browsers and background processes
 it started and must name under `STILL UP` anything left running: ten live
 browser contexts hold the machine&#x27;s memory until it restarts.
 
 A failure returns to the implementer, and QA reruns the failed scenario. If a
-surface cannot run, state the exact blocker and withhold &quot;verified&quot;.
+surface cannot run (including a blocked or timed-out browser tool), state the
+exact blocker under `COVERAGE GAPS` and withhold &quot;verified&quot; for every acceptance
+line that surface owns.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>pentesting</h3><p>The adversarial complement to <code>security-audit</code>: assumes the codebase is hostile and asks what an attacker tries first. Fans out recon on distinct surfaces, hand-verifies the load-bearing finding, then chains them.</p>
@@ -12799,7 +12947,7 @@ If any of the three is missing, skip the entry. Write it as a `### &lt;id&gt;` h
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Craft</div><h3>mobile-responsive-web</h3><p>Mobile-first correctness with a premium feel: viewport units, container queries, fluid type, touch targets, safe-area insets, Core Web Vitals, and mandatory real-device testing.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 213 lines</span></summary><div class="srcpath">.agents/skills/mobile-responsive-web/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 212 lines</span></summary><div class="srcpath">.agents/skills/mobile-responsive-web/SKILL.md</div><pre><code>---
 name: mobile-responsive-web
 description: &gt;
   Makes web pages and components fully mobile responsive, with a premium,
@@ -12829,7 +12977,7 @@ These bind without exception; [references/modern-css.md](./references/modern-css
 2. **`svh` for heroes, `dvh` for bottom-anchored elements.** Never `100vh` or `min-h-screen`, which overflow behind the iOS address bar.
 3. **Fluid typography through `clamp()`,** not breakpoint ladders. Pair it with `break-words`; never `text-balance` on long headings.
 4. **Container queries for reusable components.** When a card lives in several slots, query its container, not the viewport.
-5. **48 × 48 px touch targets, 8 px spacing.** WCAG 2.2&#x27;s floor is 24 px; this project&#x27;s standard is 48 px.
+5. **Touch targets (universal): 44 × 44 px minimum, 48 × 48 px for primary touch controls, 8 px spacing.** WCAG 2.2&#x27;s floor is 24 px; on coarse-pointer mobile layouts hold 44–48 px. Compact desktop-only pointer-fine controls may sit at 32–36 px tall with non-overlapping hitboxes.
 6. **Hover is not universal.** Gate hover effects with `@media (hover: hover)` or Tailwind `hover:*`, and never hide critical information behind hover.
 7. **Safe-area insets on notched devices.** Pair `viewport-fit=cover` with `env(safe-area-inset-*)` on fixed bars and full-bleed content.
 8. **No input `font-size &lt; 16px`.** iOS Safari zooms on focus below 16 px.
@@ -12865,9 +13013,9 @@ Work through [references/audit-checklist.md](./references/audit-checklist.md).
 
 Bottom bars, scroll indicators, and sticky CTAs must clear the home indicator through safe-area padding.
 
-### 5. Verify — screenshots and the mandatory scenarios
+### 5. Verify — screenshots, stressed states, and mandatory scenarios
 
-Re-screenshot, then run the mandatory scenarios in [references/viewport-testing.md](./references/viewport-testing.md): portrait, landscape, landscape with keyboard, 200% font scale, notched device, and Slow 4G Lighthouse. Run `bun run typecheck` and `bun run lint`.
+Re-screenshot default and stressed states (all optional columns/toggles enabled, popovers/drawers opened), then run the mandatory scenarios in [references/viewport-testing.md](./references/viewport-testing.md) (universal: desktop `1440×900` / `1366×768`, mobile portrait/landscape, keyboard, 200% font scale, notched device, Slow 4G Lighthouse). Run the project&#x27;s typecheck and lint (e.g., `bun run typecheck` and `bun run lint` in the Next.js stack).
 
 ## Codebase conventions
 
@@ -12922,19 +13070,18 @@ Space with `gap-*` on containers, not margins on children.
 ### Form inputs
 
 ```tsx
-// Mobile-premium: label hidden, placeholder + icon
+// Stack-specific (Tailwind/shadcn) — keep the accessible name with sr-only on mobile, never display:none
+&lt;FormLabel className=&#x27;sr-only md:not-sr-only&#x27;&gt;Destination&lt;/FormLabel&gt;
 &lt;div className=&#x27;relative&#x27;&gt;
-  &lt;MapPin className=&#x27;absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 md:hidden&#x27; /&gt;
+  &lt;MapPin className=&#x27;absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 md:hidden&#x27; aria-hidden=&#x27;true&#x27; /&gt;
   &lt;Input
     placeholder=&#x27;Where do you want to go?&#x27;
     className=&#x27;min-h-11 rounded-xl pl-10 text-base md:text-sm&#x27;
   /&gt;
 &lt;/div&gt;
-
-&lt;FormLabel className=&#x27;hidden md:block&#x27;&gt;Destination&lt;/FormLabel&gt;
 ```
 
-`text-base` (16 px) on a mobile input stops iOS zooming on focus.
+`text-base` (16 px) on a mobile input stops iOS zooming on focus (universal). Always retain an accessible label (`sr-only` or `aria-label`) even when a compact search input hides visible label text on mobile (universal).
 
 ### Safe-area insets
 
@@ -12971,7 +13118,7 @@ z-10    — Card overlays, gradients
 | Trust badge text truncates | Vertical mobile layout, `break-words`, smaller text |
 | Card image collapses when row re-stacks | `aspect-[16/10] md:aspect-auto` |
 | Card reused in narrow + wide slots | Container query (`@container` + `@md:*`) |
-| Search form feels basic | Remove labels, `rounded-xl`, `min-h-11`, hover shadows |
+| Search form feels basic | Compact visual label (`sr-only md:not-sr-only`), `rounded-xl`, `min-h-11`, hover shadows |
 | Menu feels cheap | Full-screen slide-from-right panel, staggered items |
 | Hover tooltip hides mobile info | Make it tap-to-reveal, gate hover with `@media (hover)` |
 | Scroll indicator hidden on light bg | `z-[100]`, strong shadow, solid `bg-white` |
@@ -15674,7 +15821,7 @@ global edge case is insufficient:
 - identity: unauthenticated, wrong-role/tenant, expiry, replay;
 - API/data: omitted, null, malformed, impossible range, duplicate, ordering;
 - state: retry, idempotency, concurrency, partial failure, recovery;
-- UI: empty/loading/error, keyboard/focus/labels, navigation/back/refresh;
+- UI: empty/loading/error, keyboard/focus/labels, navigation/back/refresh, desktop (`1440×900`/`1366×768`) + mobile (`390×844`) with menus/popovers/drawers opened and optional columns/toggles enabled (zero console errors, zero horizontal overflow, zero clipped text or crushed inputs, ≥ 4.5:1 button/text contrast);
 - integration: unavailable, timeout, rate limit, malformed response.
 
 Given review findings to disprove instead, each finding is one scenario: try to
