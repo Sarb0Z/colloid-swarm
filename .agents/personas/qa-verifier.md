@@ -22,7 +22,7 @@ global edge case is insufficient:
 - identity: unauthenticated, wrong-role/tenant, expiry, replay;
 - API/data: omitted, null, malformed, impossible range, duplicate, ordering;
 - state: retry, idempotency, concurrency, partial failure, recovery;
-- UI: empty/loading/error, keyboard/focus/labels, navigation/back/refresh;
+- UI: empty/loading/error, keyboard/focus/labels, navigation/back/refresh, desktop (`1440×900`/`1366×768`) + mobile (`390×844`) with menus/popovers/drawers opened and optional columns/toggles enabled (zero console errors, zero horizontal overflow, zero clipped text or crushed inputs, ≥ 4.5:1 button/text contrast);
 - integration: unavailable, timeout, rate limit, malformed response.
 
 Given review findings to disprove instead, each finding is one scenario: try to

@@ -34,13 +34,19 @@ that environment, the report says so under `COVERAGE GAPS`.
 Route applicable scenarios through
 identity, API or data validation, state and retry, UI, navigation and
 accessibility, and integration failure, each on its own axis, never folded into
-one generic edge case. It returns `SCENARIOS`, `EXECUTED`, `FAILURES`,
-`COVERAGE GAPS`, `TORN DOWN`, and `STILL UP`. A passing command proves only its
-scenario; keep that boundary in the handoff.
+one generic edge case. On the UI axis, exercise real browser views at desktop
+(`1440×900` / `1366×768`) and mobile (`390×844`) with menus, popovers, and
+drawers opened and optional columns or feature toggles enabled — checking zero
+console errors, zero horizontal overflow, zero clipped text or crushed inputs,
+and readable contrast (≥ 4.5:1) across button states. It returns `SCENARIOS`,
+`EXECUTED`, `FAILURES`, `COVERAGE GAPS`, `TORN DOWN`, and `STILL UP`. A passing
+command proves only its scenario; keep that boundary in the handoff.
 
 Before returning, the verifier must close the browsers and background processes
 it started and must name under `STILL UP` anything left running: ten live
 browser contexts hold the machine's memory until it restarts.
 
 A failure returns to the implementer, and QA reruns the failed scenario. If a
-surface cannot run, state the exact blocker and withhold "verified".
+surface cannot run (including a blocked or timed-out browser tool), state the
+exact blocker under `COVERAGE GAPS` and withhold "verified" for every acceptance
+line that surface owns.
