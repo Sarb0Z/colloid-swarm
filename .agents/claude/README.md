@@ -160,7 +160,11 @@ The executable writes `{"appendSystemPrompt": ..., "managedSettings": ...}` to
 stdout. `appendSystemPrompt` is the only key that adds text to the system
 prompt without a command-line flag. Claude Code accepts this key from helper
 stdout only, and rejects it in a static managed payload. `device/` holds that
-kit and `install-device-policy.sh` installs it.
+kit and `install-device-policy.sh` installs it. The managed settings also set
+`permissions.defaultMode` to `auto`, so every session starts in auto mode
+instead of reaching it through plan mode on the Shift+Tab cycle; Claude Code
+ignores `auto` as a project setting's `defaultMode` (`sessions-start-in-auto`
+in `.agents/decisions.md`).
 
 One machine can limit one signed-in account more than the others. A
 machine-local file, `~/.config/claude-policy/account-limits.json` by default

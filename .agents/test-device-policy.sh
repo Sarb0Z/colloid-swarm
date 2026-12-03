@@ -51,6 +51,8 @@ if document.get("appendSystemPrompt", "").strip() != style:
 ask = document.get("managedSettings", {}).get("permissions", {}).get("ask", [])
 if ask != settings["permissions"]["ask"]:
     problems.append("the payload ask list has drifted from settings.json")
+if document.get("managedSettings", {}).get("permissions", {}).get("defaultMode") != "auto":
+    problems.append("the payload does not start sessions in auto mode")
 # A static managed payload rejects these keys; only helper stdout carries them.
 forbidden = {"appendSystemPrompt", "claudeMd", "policyHelper", "policyHelpers",
              "path", "script", "interpreter", "timeoutMs", "refreshIntervalMs",
@@ -108,6 +110,7 @@ import json, sys
 document = json.load(sys.stdin)
 assert document["appendSystemPrompt"].strip()
 assert "Artifact" in document["managedSettings"]["permissions"]["ask"]
+assert document["managedSettings"]["permissions"]["defaultMode"] == "auto"
 print(document["managedSettings"].get("deniedModels"))'
 denied() {  # denied <home> [<config dir>] : print the payload's deniedModels
   if [ $# -eq 2 ]; then

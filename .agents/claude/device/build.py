@@ -9,7 +9,8 @@ the Codex developer instructions carry, so every tier says one thing.
 `test-guard-publish.py` already holds to the guard's plain forms in both
 directions, and so does `includeGitInstructions`: the style sets when to
 commit, so the host's own git section, which says otherwise, is off in every
-repository the appended style reaches.
+repository the appended style reaches. `permissions.defaultMode` starts every
+session in auto mode (see `DEFAULT_MODE`).
 
 An optional account-limits file adds managed settings for named signed-in
 accounts, such as `{"guest@example.com": {"deniedModels": ["fable"]}}`. It is
@@ -38,6 +39,11 @@ ENVELOPE_KEYS = {"managedSettings", "claudeMd", "appendSystemPrompt"}
 # refused, so a typo cannot build a payload that restricts nothing, and an
 # entry cannot replace a shared key such as `permissions` wholesale.
 ACCOUNT_KEYS = {"deniedModels"}
+# Shift+Tab reaches auto only through plan mode, and a press during a turn hands
+# the model plan mode's "MUST NOT make any edits" reminder before the exit
+# arrives, so sessions start in auto instead. Claude Code ignores "auto" as a
+# project setting's defaultMode; the managed tier is where it takes effect.
+DEFAULT_MODE = "auto"
 # The email is a file name the helper looks up, so it may not name a path or
 # a hidden file, which the helper never serves.
 EMAIL = re.compile(r"[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(\.[a-z0-9-]+)+")
@@ -59,7 +65,8 @@ def payload():
     if settings.get("includeGitInstructions") is not False:
         raise SystemExit("build: settings.json must set includeGitInstructions to false")
     return {"appendSystemPrompt": prose,
-            "managedSettings": {"permissions": {"ask": ask}, "includeGitInstructions": False}}
+            "managedSettings": {"permissions": {"ask": ask, "defaultMode": DEFAULT_MODE},
+                                "includeGitInstructions": False}}
 
 
 def account_limits(path):

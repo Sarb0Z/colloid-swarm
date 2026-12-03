@@ -28,7 +28,7 @@ selects the profile, labels it, and applies the device policy to it.
 | Workspace launcher | `~/.local/bin/tdev` | Starts a workspace in a folder. One flag per named profile selects the launcher. No flag selects the default launcher. |
 | Tab state | `~/.local/bin/claude-tab-state` | Records the profile of each iTerm2 tab. Its `ACCOUNTS` table maps a profile name to its launcher letter. |
 | Cache refresh | `~/.local/bin/claude-refresh-cache.sh` and a LaunchAgent in `~/Library/LaunchAgents` | Refreshes the extra-model list of every profile each Monday at 10:00. |
-| Device policy | `/Library/Application Support/ClaudeCode` | Applies one policy to every session, with extra limits for chosen sign-ins. |
+| Device policy | `/Library/Application Support/ClaudeCode` | Applies one policy to every session, with extra limits for chosen sign-ins. The policy starts every session in auto mode. |
 | Account limits | `~/.config/claude-policy/account-limits.json` | A machine-local file. It denies models to chosen sign-ins. It must not be committed. |
 
 ## Parts in this repository
