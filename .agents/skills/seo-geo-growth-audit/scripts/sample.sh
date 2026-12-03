@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# sample.sh — sampled-page checks, sourced by quick-audit.sh after its LIVE section.
+# sample.sh — sampled-page checks, sourced by quick-audit.sh before its STACK section: LIVE uses page_blocked and
+# on_site, and the SAMPLE section calls sample_section.
 # Shares quick-audit.sh's emit, fetch_page, row_field, sitemap_locs, the DOC_* helpers, and its
 # BASE_URL, SAMPLE_N, MAX_LINKS, MAX_BODY, WORK, PAGES, STOP, HERE, ROBOTS, SM_OK_URLS (the on-site sitemaps
 # LIVE read, in order), PLATFORM.

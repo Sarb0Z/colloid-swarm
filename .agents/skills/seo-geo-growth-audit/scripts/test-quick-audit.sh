@@ -16,6 +16,7 @@ ok() { printf 'ok    %s\n' "$*"; }
 cat >"$scratch/server.py" <<'PY'
 import http.server
 import sys
+import time
 
 MODE = sys.argv[1]
 INDEX = ("text/html; charset=utf-8", b'<!doctype html>\n<html><head><title>App</title><meta property="og:image" content="/public/preview.png"></head><body></body></html>\n')
@@ -52,6 +53,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(send_body=False)
 
     def reply(self, send_body):
+        try:
+            self.answer(send_body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the audit client gave up on a request the "hang" mode stalled
+
+    def answer(self, send_body):
+        if MODE == "hang" and self.path in ("/robots.txt", "/sitemap.xml"):
+            time.sleep(6)
         base = "http://%s:%d" % self.server.server_address
         routes = {}
         hostpart = base[len("http:"):].encode()
@@ -78,6 +87,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: http://localhost:9/off.xml\n")}
         elif MODE == "sitemap-403":
             routes = {"/sitemap.xml": (TEXT, b"no\n", 403)}
+        elif MODE == "robots-301":
+            routes = {"/robots.txt": (TEXT, b"", 301, {"Location": "/real-robots.txt"}), "/real-robots.txt": (TEXT, b"User-agent: *\nAllow: /\n")}
+        elif MODE == "robots-loop":
+            routes = {"/robots.txt": (TEXT, b"", 301, {"Location": "/robots.txt"})}
+        elif MODE == "robots-offhost-redirect":
+            routes = {"/robots.txt": (TEXT, b"", 301, {"Location": "http://localhost:9/robots.txt"})}
+        elif MODE == "sitemap-301":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/old.xml\n"),
+                      "/old.xml": ("application/xml", b"", 301, {"Location": "/new.xml"}),
+                      "/new.xml": ("application/xml", URLSET % (b"<url><loc>%s/</loc></url>" % base.encode()))}
+        elif MODE == "sitemap-loop":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: " + base.encode() + b"/loop.xml\n"),
+                      "/loop.xml": ("application/xml", b"", 301, {"Location": "/loop.xml"})}
+        elif MODE == "sitemap-relative":
+            routes = {"/robots.txt": (TEXT, b"User-agent: *\nAllow: /\nSitemap: /sitemap.xml\n"),
+                      "/sitemap.xml": ("application/xml", URLSET % (b"<url><loc>%s/</loc></url>" % base.encode()))}
         elif MODE in ROBOTS_MODES:
             routes = {"/robots.txt": ROBOTS_MODES[MODE]}
         elif MODE == "og-protocol-relative":
@@ -198,7 +223,7 @@ has "$out" "[WARN] TS-01 - live /sitemap.xml lists no <loc> entries" "empty site
 has "$out" "[WARN] TS-21 - live /robots.txt -> 200 with an empty body" "empty robots.txt"
 has "$out" "[WARN] GE-01 - live /llms.txt -> 404" "missing llms.txt"
 has "$out" "[WARN] TS-13 - homepage probe ended at" "homepage probe that reached a 404"
-ok "an empty sitemap and an empty robots.txt fail; a missing llms.txt warns; a homepage that 404s is reported"
+ok "an empty sitemap, an empty robots.txt and a missing llms.txt warn; a homepage that 404s is reported"
 
 serve badchild; out="$(audit_live)"
 has "$out" "[PASS] TS-01 - live sitemap index with 1 children" "sitemap index"
@@ -246,9 +271,35 @@ has "$out" "[WARN] TS-21 - live /robots.txt answered 429 to the audit client, no
 serve robots-500; out="$(audit_live)"
 has "$out" "[FAIL] TS-21 - live /robots.txt -> 500 - Google stops crawling the site" "500 robots.txt"
 serve robots-503; out="$(audit_live)"
-has "$out" "[WARN] TS-21 - live /robots.txt blocked to the audit client (503), not read" "503 robots.txt is a bot wall"
+has "$out" "[WARN] TS-21 - live /robots.txt blocked to the audit client (503), not read; if Googlebot receives the same 503, Google stops crawling the site" "503 robots.txt is a bot wall"
 lacks "$out" "[FAIL] TS-21" "503 robots.txt is a bot wall"
 ok "robots.txt reads by status: 4xx is a warning unless the repository ships one, 401/403/429 and a walled 5xx are not read, a plain 5xx fails"
+
+serve robots-301; out="$(audit_live)"
+has "$out" "[PASS] TS-21 - live robots.txt" "robots.txt behind one 301"
+lacks "$out" "[FAIL] TS-21" "robots.txt behind one 301"
+serve robots-loop; out="$(audit_norepo)"
+has "$out" "[WARN] TS-21 - live /robots.txt redirects to another host or more than 5 times" "a redirect loop without a repository"
+lacks "$out" "[FAIL] TS-21" "a redirect loop without a repository"
+out="$("$BASH" "$audit" "$(fixture shipsrobots public/robots.txt)" "http://127.0.0.1:$(cat "$scratch/port")" --timeout 3)"
+has "$out" "[FAIL] TS-21 - live /robots.txt redirects to another host or more than 5 times" "a redirect loop of a repository that ships robots.txt"
+serve robots-offhost-redirect; out="$(audit_norepo)"
+has "$out" "[WARN] TS-21 - live /robots.txt redirects to another host" "a redirect that leaves the host pair"
+serve sitemap-301; out="$(audit_live)"
+has "$out" "[PASS] TS-01 - live urlset sitemap with 1 URLs" "a named sitemap behind a 301"
+lacks "$out" "[FAIL] TS-01" "a named sitemap behind a 301"
+serve sitemap-loop; out="$(audit_live)"
+has "$out" "[FAIL] TS-01 - robots.txt names http://127.0.0.1:$(cat "$scratch/port")/loop.xml but it redirects to another host or more than 5 times" "a named sitemap in a redirect loop"
+serve sitemap-relative; out="$(audit_live)"
+has "$out" "[WARN] TS-01 - robots.txt names /sitemap.xml, which Google ignores: a sitemap in robots.txt \"must be a fully qualified URL, including the protocol and host\"" "a relative Sitemap: value"
+has "$out" "[PASS] TS-01 - live urlset sitemap with 1 URLs: http://127.0.0.1:$(cat "$scratch/port")/sitemap.xml" "/sitemap.xml is still probed when robots.txt names only a relative sitemap"
+lacks "$out" "another host" "a relative sitemap is not another host"
+serve hang; out="$("$BASH" "$audit" --no-repo "http://127.0.0.1:$(cat "$scratch/port")" --timeout 1)"
+has "$out" "[WARN] TS-21 - live /robots.txt not read (curl exit 28)" "a robots.txt fetch that times out"
+has "$out" "[WARN] TS-01 - http://127.0.0.1:$(cat "$scratch/port")/sitemap.xml not read - could not be fetched (curl exit 28)" "a sitemap fetch that times out"
+lacks "$out" "[FAIL] TS-21" "a timed-out robots.txt"
+lacks "$out" "[FAIL] TS-01" "a timed-out sitemap"
+ok "robots.txt and sitemaps are read through up to 5 redirects on the host pair; a loop or an off-host redirect, a relative Sitemap: value and a timeout each read by their own verdict"
 
 serve sitemap-elsewhere; out="$(audit_live)"
 has "$out" "[PASS] TS-01 - live urlset sitemap with 1 URLs: http://127.0.0.1:$(cat "$scratch/port")/maps/site.xml" "a sitemap named in robots.txt outside /sitemap.xml"
