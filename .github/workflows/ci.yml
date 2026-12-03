@@ -53,7 +53,7 @@ jobs:
       - name: Skill format link rules
         run: .agents/test-lint-skills.sh
 
-      - name: Status line relay
+      - name: Status strip
         run: .agents/test-statusline.sh
 
       - name: Agent rates readout

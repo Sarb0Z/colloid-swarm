@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Firing tests for the status line relay: with the band's marker it copies the
-# status JSON to the band's file and prints nothing, starting no process but
-# mv; without it, the person's own status line runs once, never loops, and a
-# missing jq, an unreadable settings.json or an id that is no file name changes
-# nothing about that.
+# Firing tests for the status strip (.agents/claude/statusline.sh): every
+# segment, colour and rule the golden captures pin; the join of identity and
+# model on one row where the width fits; the readouts row and the agent-rates
+# row; and the switch, which hands the line to the person's own status line.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,230 +11,128 @@ trap 'rm -rf "$scratch"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 
+# Seam: the strip's own output against every golden capture, at no width and at
+# a wide one. Catches a changed segment, colour, join or badge rule; misses
+# Claude Code's own placement of the strip under the prompt.
+python3 "$repo/.agents/claude/statusline-golden/check.py" "$repo" || fail "the strip differs from its golden captures"
+ok "the strip matches every golden capture with no COLUMNS, and joined at a wide terminal"
+
 fixture="$scratch/repo"
-mkdir -p "$fixture/.agents/claude"
-cp "$repo/.agents/claude/statusline.sh" "$fixture/.agents/claude/"
-relay="$fixture/.agents/claude/statusline.sh"
-tmp="$scratch/tmp"
-folder="$tmp/colloid-status-tester"
-mkdir -p "$folder"
-chmod 700 "$folder"
+mkdir -p "$fixture/.agents/claude" "$fixture/.agents/hooks/lib" "$scratch/home" "$scratch/own" "$scratch/work"
+cp "$repo/.agents/claude/statusline.sh" "$repo/.agents/claude/statusline.py" "$fixture/.agents/claude/"
+cp "$repo/.agents/hooks/lib/config.py" "$repo/.agents/hooks/lib/readout.py" "$fixture/.agents/hooks/lib/"
+strip="$fixture/.agents/claude/statusline.sh"
 own="$scratch/own"
-mkdir -p "$own"
 calls="$scratch/calls"
 
-# A trailing newline and a backslash: the copy must keep every byte.
-payload='{"session_id":"sess-1","model":{"display_name":"Fable 5.1"},"note":"a\\b"}
-'
-relay_run() {  # [VAR=value ...] -> runs the relay on $payload; sets out, err
-  out="$(printf '%s' "$payload" | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED HOME="$scratch" USER=tester \
-    TMPDIR="$tmp/" CLAUDE_CONFIG_DIR="$own" "$@" "$(command -v bash)" "$relay" 2>"$scratch/err")"
+# strip_run <json> [VAR=value ...]: runs the strip; sets out and err.
+strip_run() {
+  local json="$1"; shift
+  out="$(printf '%s' "$json" | env -i HOME="$scratch/home" PATH="$PATH" CLAUDE_CONFIG_DIR="$own" LC_ALL=C \
+    COLLOID_STATUSLINE_NOW=1764300000 "$@" bash "$strip" 2>"$scratch/err")"
   err="$(cat "$scratch/err")"
 }
+plain() { printf '%s' "$1" | sed -E $'s/\x1b\\[[0-9;]*m//g'; }
+
+# --- width: identity and model share a row only where their width fits -------
+# " plain" is 6 columns and "Fable 5.1" 9, so with four spaces between them the
+# one-row form is 19 columns wide. Claude Code pads a row two columns on the left
+# and truncates what passes COLUMNS minus 4 (probed on 2.1.325), so the row joins
+# from COLUMNS=23.
+payload="{\"workspace\":{\"current_dir\":\"$scratch/work/plain\"},\"model\":{\"display_name\":\"Fable 5.1\"}}"
+mkdir -p "$scratch/work/plain"
+strip_run "$payload" COLUMNS=23
+[[ "$(plain "$out")" == " plain    Fable 5.1" ]] || fail "at exactly the joined width the rows were not joined: $(plain "$out")"
+strip_run "$payload" COLUMNS=22
+[[ "$(plain "$out")" == $' plain\nFable 5.1' ]] || fail "one column short of the joined width the rows were not split: $(plain "$out")"
+strip_run "$payload"
+[[ "$(plain "$out")" == $' plain\nFable 5.1' ]] || fail "with no COLUMNS the rows were not two: $(plain "$out")"
+strip_run "$payload" COLUMNS=wide
+[[ "$(plain "$out")" == $' plain\nFable 5.1' ]] || fail "a COLUMNS that is no number did not give two rows: $(plain "$out")"
+ok "identity and model join with four spaces at exactly the joined width, and are two rows below it, without COLUMNS, or with a bad one"
+
+# East Asian wide characters count 2: "日本" is 4 columns, so the joined row is 5 + 4 + 9 = 18 wide, joined from COLUMNS=22.
+mkdir -p "$scratch/work/日本"
+payload="{\"workspace\":{\"current_dir\":\"$scratch/work/日本\"},\"model\":{\"display_name\":\"Fable 5.1\"}}"
+strip_run "$payload" COLUMNS=21
+[[ "$(plain "$out")" == $' 日本\nFable 5.1' ]] || fail "a wide-character name was counted one column each: $(plain "$out")"
+strip_run "$payload" COLUMNS=22
+[[ "$(plain "$out")" == " 日本    Fable 5.1" ]] || fail "a wide-character name at its exact width was not joined: $(plain "$out")"
+ok "East Asian wide characters count two columns in the width rule"
+
+# --- the readouts row, then the agent-rates row ------------------------------
+payload="{\"session_id\":\"sess-1\",\"workspace\":{\"current_dir\":\"$scratch/work/plain\"},\"model\":{\"display_name\":\"Fable 5.1\"}}"
+python3 "$fixture/.agents/hooks/lib/readout.py" write owed --repo "$fixture" --session sess-1 --strip "2 replies owed"
+python3 "$fixture/.agents/hooks/lib/readout.py" write agent-rates --repo "$fixture" --session sess-1 --strip "tok/s reviewer 61"
+strip_run "$payload" COLUMNS=200
+[[ "$(plain "$out")" == $' plain    Fable 5.1\n2 replies owed\ntok/s reviewer 61' ]] || fail "rows were not identity+model, readouts, agent-rates: $(plain "$out")"
+python3 "$fixture/.agents/hooks/lib/readout.py" write agent-rates --repo "$fixture" --session sess-1 --strip ""
+strip_run "$payload" COLUMNS=200
+[[ "$(plain "$out")" == $' plain    Fable 5.1\n2 replies owed' ]] || fail "an emptied agent-rates readout still drew a row: $(plain "$out")"
+rm "$fixture/.agents/.readout/owed--sess-1.json"
+python3 "$fixture/.agents/hooks/lib/readout.py" write agent-rates --repo "$fixture" --session sess-1 --strip "tok/s reviewer 61"
+strip_run "$payload" COLUMNS=200
+[[ "$(plain "$out")" == $' plain    Fable 5.1\ntok/s reviewer 61' ]] || fail "agent-rates alone did not draw one row under the strip: $(plain "$out")"
+ok "the readouts row follows identity and model, and agent-rates draws a row of its own only while it has text"
+
+# --- no cost, no relay files ---------------------------------------------------
+payload="{\"cost\":{\"total_cost_usd\":3.25,\"total_duration_ms\":4320000},\"workspace\":{\"current_dir\":\"$scratch/work/plain\"},\"model\":{\"display_name\":\"Fable 5.1\"}}"
+mkdir -p "$scratch/tmp"
+strip_run "$payload" TMPDIR="$scratch/tmp/" USER=tester
+[[ "$out" != *'$'* && "$out" != *3.25* && "$out" != *turns* && "$out" != *Copy* ]] || fail "the strip drew a cost, turns or a Copy button: $out"
+[[ -z "$(ls -A "$scratch/tmp")" ]] || fail "the strip wrote files in TMPDIR: $(ls -A "$scratch/tmp")"
+ok "the strip draws no cost and writes no relay files"
+
+# --- the switch ----------------------------------------------------------------
 printf '{"statusLine": {"type": "command", "command": "cat >/dev/null; echo own >> %s; echo own-line"}}\n' "$calls" > "$own/settings.json"
-
-mode_of() { python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$1"; }
-
-# With the marker: the exact bytes, nothing printed, only mv on PATH, and a
-# copy only its owner reads.
-touch "$folder/sess-1.on"
-bin="$scratch/bin"
-mkdir -p "$bin"
-ln -s "$(command -v mv)" "$bin/mv"
-relay_run PATH="$bin"
-[[ -z "$out" && -z "$err" ]] || fail "with the marker the relay printed or failed: out=$out err=$err"
-cmp -s <(printf '%s' "$payload") "$folder/sess-1.json" || fail "the copy differs from stdin: $(od -c "$folder/sess-1.json" | head -5)"
-[[ ! -e "$calls" ]] || fail "with the marker the person's own line still ran"
-[[ -z "$(find "$folder" -name '*.tmp')" ]] || fail "the relay left a temporary file: $(ls -A "$folder")"
-[[ "$(mode_of "$folder/sess-1.json")" == 0o600 ]] || fail "the copy is readable beyond its owner: $(mode_of "$folder/sess-1.json")"
-ok "with the marker the relay writes stdin byte for byte as 0600, prints nothing, and starts no process but mv"
-
-# Without the marker: the person's own line, once.
-rm "$folder/sess-1.on" "$folder/sess-1.json"
-relay_run
-[[ "$out" == "own-line" && "$(grep -c own "$calls")" == 1 ]] || fail "without the marker the person's own line did not run once: $out"
-[[ ! -e "$folder/sess-1.json" ]] || fail "without the marker the relay wrote the band's file"
-ok "without the marker the person's own status line runs once and nothing is written"
-
-# An id that is not a file name: nothing written, even beside a marker it names.
-rm -f "$calls"
-mkdir -p "$folder/a"
-touch "$tmp/x.on" "$folder/a/b.on" "$folder/...on"
-for id in '../x' 'a/b' '..'; do
-  payload="{\"session_id\":\"$id\"}"
-  relay_run
-  [[ "$out" == "own-line" ]] || fail "session_id $id did not hand over to the person's own line: $out"
-done
-[[ -z "$(find "$tmp" -name '*.json')" ]] || fail "an id holding / or .. wrote a file: $(find "$tmp" -name '*.json')"
-rm -r "$tmp/x.on" "$folder/a" "$folder/...on"
-payload='{"session_id":"sess-1"}'
-ok "a session_id holding / or .. writes nothing and hands over to the person's own line"
-
-# A folder that is a link, or not this user's, is never written through.
-mv "$folder" "$tmp/real"
-ln -s "$tmp/real" "$folder"
-touch "$tmp/real/sess-1.on"
-relay_run
-[[ "$out" == "own-line" && ! -e "$tmp/real/sess-1.json" ]] || fail "the relay wrote through a linked folder: $out"
-rm "$folder"
-mv "$tmp/real" "$folder"
-rm "$folder/sess-1.on"
-ok "a linked runtime folder is not written through"
+printf '%s\n' '{"hooks": {"status_strip": {"enabled": false}}}' > "$fixture/.agents/config.json"
+strip_run "$payload"
+[[ "$out" == "own-line" && "$(grep -c own "$calls")" == 1 ]] || fail "switched off, the person's own line did not run once: $out"
+rm "$calls"
+ok "hooks.status_strip.enabled false hands the line to the person's own status line, once"
 
 printf '%s\n' '{}' > "$own/settings.json"
-relay_run
-[[ -z "$out" ]] || fail "with no status line of the person's, it drew: $out"
-ok "with no status line of the person's, it draws nothing"
+strip_run "$payload"
+[[ -z "$out" ]] || fail "switched off with no status line of the person's, it drew: $out"
+ok "switched off with no status line of the person's, it draws nothing"
 
 # A person's status line that is this script must not recurse; the alarm turns
 # a loop into a failure instead of a hung test.
-printf '{"statusLine": {"type": "command", "command": "bash %s"}}\n' "$relay" > "$own/settings.json"
+printf '{"statusLine": {"type": "command", "command": "bash %s"}}\n' "$strip" > "$own/settings.json"
 out="$(printf '%s' "$payload" \
-  | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED HOME="$scratch" USER=tester TMPDIR="$tmp" CLAUDE_CONFIG_DIR="$own" \
-    perl -e 'alarm 10; exec @ARGV' bash "$relay")" \
+  | env -i HOME="$scratch/home" PATH="$PATH" CLAUDE_CONFIG_DIR="$own" perl -e 'alarm 10; exec @ARGV' bash "$strip")" \
   || fail "a status line that runs this script looped or failed"
 [[ -z "$out" ]] || fail "a status line that runs this script drew: $out"
 ok "a status line that runs this script stops on the second pass"
 
-# A machine with no jq: everything the relay needs except jq.
+# A machine with no jq: the strip needs none.
 nojq="$scratch/nojq"
 mkdir -p "$nojq"
-for tool in bash cat python3 mv; do ln -s "$(command -v "$tool")" "$nojq/$tool"; done
-printf '%s\n' '{"statusLine": {"type": "command", "command": "cat >/dev/null; echo own-line"}}' > "$own/settings.json"
-out="$(printf '%s' "$payload" | env -i HOME="$scratch" USER=tester TMPDIR="$tmp" PATH="$nojq" CLAUDE_CONFIG_DIR="$own" "$nojq/bash" "$relay")"
-[[ "$out" == "own-line" ]] || fail "without jq the person's own status line did not run: $out"
-ok "on a machine without jq the person's own status line still draws"
+for tool in bash cat python3 git dirname; do ln -s "$(command -v "$tool")" "$nojq/$tool"; done
+rm "$fixture/.agents/config.json"
+out="$(printf '%s' "$payload" | env -i HOME="$scratch/home" PATH="$nojq" CLAUDE_CONFIG_DIR="$own" "$nojq/bash" "$strip")"
+[[ "$(plain "$out")" == *"Fable 5.1"* ]] || fail "without jq the strip did not draw: $out"
+ok "on a machine without jq the strip still draws"
 
 printf '%s\n' '{"statusLine": ' > "$own/settings.json"
-relay_run
-[[ "$out" == "status line: $own/settings.json is unreadable" ]] || fail "a malformed user settings.json was not reported: $out"
+printf '%s\n' '{"hooks": {"status_strip": {"enabled": false}}}' > "$fixture/.agents/config.json"
+strip_run "$payload"
+[[ "$out" == "status strip: switched off, and $own/settings.json is unreadable" ]] || fail "a malformed user settings.json was not reported: $out"
 [[ "$err" == *JSONDecodeError* ]] || fail "the parse error did not reach stderr: $err"
-ok "a malformed user settings.json is named on the line"
+rm "$fixture/.agents/config.json"
+ok "switched off, a malformed user settings.json is named on the line"
 
-# The committed wiring, not just the script: the command string from settings.json
-# resolves the script through the launch folder (CLAUDE_PROJECT_DIR) first.
-printf '%s\n' '{"statusLine": {"type": "command", "command": "cat >/dev/null; echo own-line"}}' > "$own/settings.json"
-touch "$folder/sess-1.on"
-wired="$(jq -r '.statusLine.command' "$repo/.agents/claude/settings.json")"
-out="$(printf '%s' '{"session_id":"sess-1","wired":true}' \
-  | env -u CLAUDE_PROFILE HOME="$scratch" USER=tester TMPDIR="$tmp" CLAUDE_CONFIG_DIR="$own" CLAUDE_PROJECT_DIR="$fixture" bash -c "$wired")"
-[[ -z "$out" && "$(cat "$folder/sess-1.json")" == *'"wired":true'* ]] || fail "the statusLine command in settings.json did not relay: $out"
-ok "the statusLine command committed in settings.json relays the status"
+# The committed wiring, not just the script: the command string from
+# settings.json finds the script through the launch folder (CLAUDE_PROJECT_DIR).
+wired="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["statusLine"]["command"])' "$repo/.agents/claude/settings.json")"
+out="$(printf '%s' "$payload" | env -i HOME="$scratch/home" PATH="$PATH" CLAUDE_CONFIG_DIR="$own" CLAUDE_PROJECT_DIR="$fixture" LC_ALL=C bash -c "$wired")"
+[[ "$(plain "$out")" == *"Fable 5.1"* ]] || fail "the statusLine command in settings.json did not draw the strip: $out"
+ok "the statusLine command committed in settings.json draws the strip"
 
-# --- the first run of a session waits for the band's marker -----------------
-# A checkout with the band installed: its skills link resolves.
-banded="$scratch/banded"
-mkdir -p "$banded/.agents/claude" "$banded/.agents/claude/mods/status-band/.claude-plugin" "$banded/.claude/skills"
-cp "$repo/.agents/claude/statusline.sh" "$banded/.agents/claude/"
-ln -s ../../.agents/claude/mods/status-band "$banded/.claude/skills/colloid-status-band"
-waited=0
-# polls: COLLOID_STATUSLINE_POLLS for the next banded_run; empty leaves the
-# production count of 15 (about 1.5 s). A row that asserts "did not wait" sets
-# 100 (a 10 s wait), so a relay that wrongly waits takes 10 s and its 5 s bound
-# holds with 3.5 s of slack over the 1.5 s production wait.
-polls=
-banded_run() {  # <session> -> sets out, waited (seconds, to the tenth)
-  local start="$EPOCHREALTIME"
-  out="$(printf '{"session_id":"%s"}' "$1" | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED -u COLLOID_STATUSLINE_POLLS \
-    ${polls:+COLLOID_STATUSLINE_POLLS="$polls"} HOME="$scratch" USER=tester \
-    TMPDIR="${band_tmp:-$tmp}" CLAUDE_CONFIG_DIR="$own" bash "$banded/.agents/claude/statusline.sh" 2>"$scratch/banded.err")"
-  waited="$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]), 1))' "$start" "$EPOCHREALTIME")"
-}
-slower() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2"; }
+# Claude Code reruns the status line only on events unless refreshInterval is
+# set, so with the lead idle the agent-rates row would stop while agents run.
+refresh="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["statusLine"].get("refreshInterval"))' "$repo/.agents/claude/settings.json")"
+[[ "$refresh" =~ ^[0-9]+$ ]] && (( refresh >= 1 && refresh <= 10 )) || fail "statusLine.refreshInterval is $refresh, not 1-10 s: the agent-rates row stalls while the lead is idle"
+ok "the status line reruns every $refresh s while the lead is idle"
 
-polls=100
-( sleep 0.4; touch "$folder/late.on" ) &
-banded_run late
-wait
-polls=
-[[ -z "$out" && -f "$folder/late.json" ]] || fail "a marker that appeared mid-wait did not take the line: out=$out"
-slower "$waited" 0.3 && ! slower "$waited" 5 || fail "the run did not end soon after the marker appeared, within a 10 s window: ${waited}s"
-ok "a marker that appears while the first run waits takes the line: nothing printed, the JSON written"
-
-banded_run absent
-[[ "$out" == "own-line" && -f "$folder/absent.nomod" && ! -e "$folder/absent.json" ]] \
-  || fail "with no marker the wait did not end in the person's line and a .nomod: out=$out $(ls -A "$folder")"
-# The seam is unset, so this is the production wait: 1.5 s, bounded on both
-# sides (3.5 s is 2 s of slack over it; a default of 60 polls takes 6 s).
-slower "$waited" 1.4 && ! slower "$waited" 3.5 || fail "the person's line did not come after the production wait of about 1.5 s: ${waited}s"
-ok "with no marker the first run waits about 1.5 s, writes <id>.nomod and draws the person's line"
-
-polls=100
-banded_run absent
-[[ "$out" == "own-line" ]] || fail "a run after .nomod did not draw the person's line: $out"
-! slower "$waited" 5 || fail "a run after .nomod waited again: ${waited}s"
-ok "a later run for that id sees <id>.nomod and hands over with no wait"
-
-touch "$folder/absent.on"
-banded_run absent
-[[ -z "$out" && -f "$folder/absent.json" ]] || fail "a marker beside .nomod did not win: out=$out"
-ok "a marker that appears after <id>.nomod still wins"
-
-rm "$banded/.claude/skills/colloid-status-band"
-banded_run nolink
-[[ "$out" == "own-line" && ! -e "$folder/nolink.nomod" ]] || fail "with no band link the relay did not hand over at once: out=$out"
-! slower "$waited" 5 || fail "with no band link the relay waited: ${waited}s"
-ok "a checkout without the band hands over with no wait"
-
-# A folder that is a dangling link, or a TMPDIR that cannot be written, never
-# gets a .nomod, so the relay must not wait at all.
-ln -s ../../.agents/claude/mods/status-band "$banded/.claude/skills/colloid-status-band"
-band_tmp="$scratch/tmp-dangling"
-mkdir -p "$band_tmp"
-ln -s "$scratch/nowhere" "$band_tmp/colloid-status-tester"
-banded_run dangling
-[[ "$out" == "own-line" ]] || fail "a dangling-link folder did not hand over to the person's line: $out"
-! slower "$waited" 5 || fail "a dangling-link folder made the relay wait: ${waited}s"
-banded_run dangling
-! slower "$waited" 5 || fail "a dangling-link folder made the second run wait: ${waited}s"
-ok "a dangling-link relay folder hands over with no wait"
-
-band_tmp="$scratch/tmp-readonly"
-mkdir -p "$band_tmp"
-chmod 500 "$band_tmp"
-banded_run readonly
-[[ "$out" == "own-line" ]] || fail "a read-only TMPDIR did not hand over to the person's line: $out"
-! slower "$waited" 5 || fail "a read-only TMPDIR made the relay wait: ${waited}s"
-banded_run readonly
-! slower "$waited" 5 || fail "a read-only TMPDIR made the second run wait: ${waited}s"
-chmod 700 "$band_tmp"
-band_tmp=""
-ok "a read-only TMPDIR hands over with no wait"
-
-# No relay folder yet, under a TMPDIR not yet created: the relay makes both, the
-# folder 0700 whatever the caller's umask, waits, and records .nomod.
-band_tmp="$scratch/tmp-fresh/not-yet"
-polls=
-banded_run fresh
-[[ "$out" == "own-line" && -f "$band_tmp/colloid-status-tester/fresh.nomod" ]] \
-  || fail "with no folder the relay did not make it and record .nomod: out=$out"
-[[ "$(mode_of "$band_tmp/colloid-status-tester")" == 0o700 ]] \
-  || fail "the folder the relay made is readable beyond its owner: $(mode_of "$band_tmp/colloid-status-tester")"
-slower "$waited" 1.4 && ! slower "$waited" 3.5 || fail "with no folder the relay did not wait the production 1.5 s for the band: ${waited}s"
-band_tmp=""
-ok "with no relay folder the relay makes it 0700, waits, and records .nomod"
-
-# A seam value that is not a positive whole number falls back to the production
-# wait and is named on stderr.
-polls=x
-banded_run badpolls
-polls=
-[[ "$out" == "own-line" && -f "$folder/badpolls.nomod" ]] || fail "a bad COLLOID_STATUSLINE_POLLS broke the relay: out=$out"
-slower "$waited" 1.4 && ! slower "$waited" 3.5 || fail "a bad COLLOID_STATUSLINE_POLLS did not fall back to the production wait: ${waited}s"
-grep -qF "COLLOID_STATUSLINE_POLLS must be a positive whole number, got 'x'; using 15" "$scratch/banded.err" \
-  || fail "a bad COLLOID_STATUSLINE_POLLS was not named on stderr: $(cat "$scratch/banded.err")"
-ok "a bad COLLOID_STATUSLINE_POLLS is named on stderr and the production wait applies"
-
-# The relay's umask 077 stays its own: the person's command inherits the caller's.
-printf '%s\n' '{"statusLine": {"type": "command", "command": "cat >/dev/null; umask"}}' > "$own/settings.json"
-out="$(umask 022; printf '%s' '{"session_id":"umask-1"}' | env -u CLAUDE_PROFILE -u COLLOID_STATUS_DELEGATED HOME="$scratch" USER=tester \
-  TMPDIR="$tmp" CLAUDE_CONFIG_DIR="$own" bash "$relay")"
-[[ "$out" == "0022" ]] || fail "the person's own command did not run under the inherited umask: $out"
-ok "the person's own status line command runs under the umask it inherited"
-
-# The person's line running this script again stops before any wait.
-start="$EPOCHREALTIME"
-out="$(printf '{"session_id":"loop"}' | env HOME="$scratch" USER=tester TMPDIR="$tmp" COLLOID_STATUS_DELEGATED=1 COLLOID_STATUSLINE_POLLS=100 bash "$banded/.agents/claude/statusline.sh")"
-waited="$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]), 1))' "$start" "$EPOCHREALTIME")"
-[[ -z "$out" ]] && ! slower "$waited" 5 || fail "the second pass waited or drew: ${waited}s $out"
-ok "the second pass of a looping status line stops before any wait"
+printf 'PASS: status strip\n'
