@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
-"""Capture the status strip's own output as the band's expected values.
+"""Check the status strip against its golden captures.
 
-Usage: capture.py <statusline.sh> <out.ts>
+Usage: check.py <repo>
 
-Runs a copy of the strip script given (the bash status strip this band
-replaced; `git show 36a3177:.agents/claude/statusline.sh` holds it) once per
-fixture below, in throwaway git repositories, with `date` pinned to NOW, and
-writes every capture to <out.ts>: the fixture's inputs, the strip's raw bytes,
-and the same output split into runs of one colour and weight per row.
+`expected.json` holds, for each fixture below, the bytes the strip drew
+without a terminal width: one capture per segment and value class, taken from
+the bash strip that drew them before the status band (git 36a3177). The two
+e-mail fixtures expect the badge cut at `@` (the badge never names an email).
 
-For every input the band reads from outside itself, the capture records what
-the real tool answered in the same state, so the band's tests replay real
-answers rather than invented ones: `git status --porcelain=v2 --branch` (and
-`git rev-parse --short HEAD` on a detached head) in the fixture's folder, and
-`readout.py strip` in the fixture's checkout when its readout folder exists.
+Each fixture runs the strip of <repo> in throwaway git repositories with the
+clock pinned to NOW, twice: with no COLUMNS, where the output must equal the
+capture, and with a COLUMNS far wider than any fixture, where the identity row
+and the model row must come out joined by four spaces and every later row
+unchanged. A mismatch prints both and the check exits 1.
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -27,12 +25,14 @@ from pathlib import Path
 NOW = 1764300000
 HOME = "/Users/fixture"
 MODEL = {"display_name": "Fable 5.1"}
+WIDE = "1000"
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
     "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
     "GIT_AUTHOR_DATE": "2025-11-28T00:00:00Z", "GIT_COMMITTER_DATE": "2025-11-28T00:00:00Z",
     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
 }
+BROKEN_READER = "raise RuntimeError('the reader is broken')\n"
 
 
 def fixtures():
@@ -100,10 +100,10 @@ def fixtures():
                                       rate_limits={"five_hour": {"used_percentage": 42, "resets_at": NOW + 7800},
                                                    "seven_day": {"used_percentage": 18}},
                                       output_style={"name": "colloid"}), {}, "app", None),
-        # Badge names that hold an @: the band cuts them there (acceptance 2).
+        # Badge names that hold an @ are cut there.
         ("email in CLAUDE_PROFILE", status(), {"CLAUDE_PROFILE": "me@example.com"}, "plain", None),
         ("email in a folder name", status(transcript_path=f"{HOME}/.claude-a@b.io/projects/p/s.jsonl"), {}, "plain", None),
-        # Row 3: the readout folder in the checkout running the strip.
+        # The readout rows: the readout folder in the checkout running the strip.
         ("readouts: no folder", status(session_id="sess-1"), {}, "plain", "none"),
         ("readouts: empty folder", status(session_id="sess-1"), {}, "plain", "empty"),
         ("readouts: one repository-wide, another session's hidden", status(), {}, "plain", "global"),
@@ -117,7 +117,7 @@ def fixtures():
 def run(argv, cwd=None, env=None, check=True):
     done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True)
     if check and done.returncode != 0:
-        raise SystemExit(f"capture: {argv} failed: {done.stderr}")
+        raise SystemExit(f"check: {argv} failed: {done.stderr}")
     return done
 
 
@@ -157,11 +157,13 @@ def make_folders(root):
     git(root / "app", "fetch", "-q")
 
 
-def make_checkout(root, strip, repo):
+def make_checkout(root, repo):
+    """A checkout holding only what the strip reads from its own repository."""
     checkout = root / "checkout"
     (checkout / ".agents/claude").mkdir(parents=True)
     (checkout / ".agents/hooks/lib").mkdir(parents=True)
-    shutil.copy(strip, checkout / ".agents/claude/statusline.sh")
+    for script in ("statusline.sh", "statusline.py"):
+        shutil.copy(repo / ".agents/claude" / script, checkout / ".agents/claude" / script)
     for lib in ("config.py", "readout.py"):
         shutil.copy(repo / ".agents/hooks/lib" / lib, checkout / ".agents/hooks/lib" / lib)
     return checkout
@@ -188,119 +190,57 @@ def set_readouts(checkout, kind):
         write("second", "back\\slash")
 
 
-def segments(raw):
-    """The strip's output as rows of runs: text, colour (#rrggbb or None), bold."""
-    rows = []
-    for line in raw.split("\n")[:-1] if raw.endswith("\n") else raw.split("\n"):
-        runs, color, bold = [], None, False
-        for part in re.split(r"(\x1b\[[0-9;]*m)", line):
-            code = re.fullmatch(r"\x1b\[([0-9;]*)m", part)
-            if code:
-                params = code.group(1)
-                if params in ("0", ""):
-                    color, bold = None, False
-                elif params == "1":
-                    bold = True
-                elif params.startswith("38;2;"):
-                    r, g, b = (int(x) for x in params.split(";")[2:5])
-                    color = f"#{r:02x}{g:02x}{b:02x}"
-                else:
-                    raise SystemExit(f"capture: an escape the parser does not know: {params!r}")
-            elif part:
-                if runs and runs[-1]["color"] == color and runs[-1]["bold"] == bold:
-                    runs[-1]["text"] += part
-                else:
-                    runs.append({"text": part, "color": color, "bold": bold})
-        rows.append(runs)
-    return rows
-
-
-def git_answers(folder):
-    """What the band's git commands answer in the folder, by argv joined with spaces."""
-    answers = {}
-    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
-    status = run(["git", "status", "--porcelain=v2", "--branch"], cwd=folder, env=env, check=False)
-    answers["git status --porcelain=v2 --branch"] = {"exitCode": status.returncode, "stdout": status.stdout,
-                                                    "stderr": status.stderr.replace(str(folder.parent), "/fixture")}
-    if "# branch.head (detached)" in status.stdout:
-        short = run(["git", "rev-parse", "--short", "HEAD"], cwd=folder, env=env)
-        answers["git rev-parse --short HEAD"] = {"exitCode": 0, "stdout": short.stdout, "stderr": ""}
-    return answers
+def joined(raw):
+    """What the strip must draw at a wide terminal: rows 1 and 2 on one line."""
+    lines = raw.split("\n")
+    return "\n".join([lines[0] + "    " + lines[1], *lines[2:]])
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: capture.py <statusline.sh> <out.ts>")
-    strip, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
-    repo = Path(__file__).resolve().parents[6]
-    scratch = Path(tempfile.mkdtemp(prefix="status-band-capture."))
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: check.py <repo>")
+    repo = Path(sys.argv[1]).resolve()
+    expected = json.loads((Path(__file__).resolve().parent / "expected.json").read_text(encoding="utf-8"))
+    scratch = Path(tempfile.mkdtemp(prefix="statusline-golden."))
+    failures = 0
     try:
         root = scratch / "fixture"
         root.mkdir()
-        bin_dir = scratch / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "date").write_text(f"#!/bin/sh\necho {NOW}\n")
-        (bin_dir / "date").chmod(0o755)
         make_folders(root)
-        checkout = make_checkout(scratch, strip, repo)
-        jq = shutil.which("jq")
-        if jq is None:
-            raise SystemExit("capture: the strip needs jq on PATH")
-        path = f"{bin_dir}:{Path(jq).parent}:/usr/bin:/bin"
-        captures = []
+        checkout = make_checkout(scratch, repo)
+        path = f"{Path(sys.executable).parent}:{Path(shutil.which('git')).parent}:/usr/bin:/bin"
+        seen = set()
         for name, status, env, folder, readout in fixtures():
+            seen.add(name)
             status = json.loads(json.dumps(status))
             status["workspace"]["current_dir"] = str(root / folder)
             set_readouts(checkout, readout or "none")
             reader = checkout / ".agents/hooks/lib/readout.py"
             kept = reader.read_text()
             if readout == "failed":
-                reader.write_text("import sys\nsys.exit(3)\n")
+                reader.write_text(BROKEN_READER)
             payload = json.dumps(status)
-            env_run = {"HOME": HOME, "PATH": path, "GIT_CEILING_DIRECTORIES": str(scratch), "LC_ALL": "C", **env}
-            raw = subprocess.run(["bash", str(checkout / ".agents/claude/statusline.sh")], input=payload,
-                                 env=env_run, capture_output=True, text=True)
-            if raw.returncode != 0 or raw.stderr:
-                raise SystemExit(f"capture: the strip failed on {name!r}: {raw.stderr}")
-            answers = git_answers(root / folder) if folder != "plain" else {}
-            reader_answer = None
-            if readout not in (None, "none"):
-                done = subprocess.run(["python3", str(reader), "strip", str(checkout), status.get("session_id", "")],
-                                      capture_output=True, text=True)
-                reader_answer = {"exitCode": done.returncode, "stdout": done.stdout}
+            base = {"HOME": HOME, "PATH": path, "GIT_CEILING_DIRECTORIES": str(scratch), "LC_ALL": "C",
+                    "COLLOID_STATUSLINE_NOW": str(NOW), **env}
+            for width, want in ((None, expected[name]), (WIDE, joined(expected[name]))):
+                env_run = {**base, **({"COLUMNS": width} if width else {})}
+                done = subprocess.run(["bash", str(checkout / ".agents/claude/statusline.sh")], input=payload,
+                                      env=env_run, capture_output=True, text=True)
+                # A broken reader is the one fixture that must name its cause on stderr.
+                stderr_ok = "readout reader failed" in done.stderr if readout == "failed" else not done.stderr
+                if done.returncode != 0 or not stderr_ok or done.stdout != want:
+                    failures += 1
+                    print(f"FAIL: {name} (COLUMNS={width or 'unset'})\n  want {want!r}\n  got  {done.stdout!r}\n  exit {done.returncode} {done.stderr}",
+                          file=sys.stderr)
             reader.write_text(kept)
-            shown = json.loads(payload.replace(str(root), "/fixture"))
-            captures.append({
-                "name": name,
-                "status": shown,
-                "env": {"HOME": HOME, **env},
-                "now": NOW * 1000,
-                "git": answers if folder != "plain" else None,
-                "readouts": None if readout in (None, "none") else {"answer": reader_answer},
-                "raw": raw.stdout,
-                "rows": segments(raw.stdout),
-            })
-        body = json.dumps(captures, indent=2, ensure_ascii=False)
-        out.write_text(
-            "// Generated by capture.py from the bash status strip; do not edit by hand.\n"
-            "// Each capture holds a fixture's inputs, the strip's raw output and its runs.\n\n"
-            "export type Run = { text: string; color: string | null; bold: boolean }\n"
-            "export type Answer = { exitCode: number; stdout: string; stderr?: string }\n"
-            "export type Capture = {\n"
-            "  name: string\n"
-            "  status: Record<string, unknown>\n"
-            "  env: Record<string, string>\n"
-            "  now: number\n"
-            "  git: Record<string, Answer> | null\n"
-            "  readouts: { answer: Answer | null } | null\n"
-            "  raw: string\n"
-            "  rows: Run[][]\n"
-            "}\n\n"
-            f"export const CAPTURES: readonly Capture[] = {body}\n",
-            encoding="utf-8")
+        if seen != set(expected):
+            failures += 1
+            print(f"FAIL: expected.json and the fixtures differ: {sorted(seen ^ set(expected))}", file=sys.stderr)
+        print(f"{len(seen)} captures, each at two widths: {'FAIL' if failures else 'ok'}")
     finally:
         shutil.rmtree(scratch)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
