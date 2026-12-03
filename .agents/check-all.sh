@@ -90,6 +90,9 @@ python3 .agents/test-sources-matcher.py
 python3 .agents/test-relink-sessions.py
 python3 .agents/test-proxy-names.py
 .agents/skills/seo-geo-growth-audit/scripts/test-site-tools.sh
+.agents/skills/app-store-audit/scripts/test-store-listing.sh
+.agents/skills/acquisition-audit/scripts/test-surfaces.sh
+.agents/skills/acquisition-audit/scripts/test-segments.sh
 python3 .agents/check-test-isolation.py
 python3 .agents/check-layout.py
 python3 .agents/lint-breadcrumbs.py

@@ -71,6 +71,15 @@ jobs:
       - name: SEO audit comparison and search-status tools
         run: .agents/skills/seo-geo-growth-audit/scripts/test-site-tools.sh
 
+      - name: App store listing reader and linter
+        run: .agents/skills/app-store-audit/scripts/test-store-listing.sh
+
+      - name: Acquisition surfaces reader
+        run: .agents/skills/acquisition-audit/scripts/test-surfaces.sh
+
+      - name: Acquisition traffic segments
+        run: .agents/skills/acquisition-audit/scripts/test-segments.sh
+
       - name: Breadcrumb shape
         run: python3 .agents/lint-breadcrumbs.py
 
