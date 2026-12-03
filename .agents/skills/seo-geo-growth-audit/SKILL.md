@@ -179,7 +179,7 @@ A finding closes only when live behavior changes:
 4. Re-measure a performance fix in PageSpeed Insights: lab data first, then watch field data over the following weeks.
 5. Watch an AI-visibility fix over the following weeks in Search Console's generative AI performance report and in Bing Webmaster Tools' AI Performance report (GE-16).
 6. Close a click-rate or near-page-one fix (SI-03, SI-04) by re-running `gsc-intent.py` on an export of the same length after the change has been live that long; a new title showing in curl only proves the change shipped.
-7. After a batch of fixes, re-run `quick-audit.sh`, save it, and run `compare-audits.sh` against the baseline: every fixed check appears under IMPROVED, and nothing new appears under WORSENED or NO LONGER VERIFIED.
+7. After a batch of fixes, re-run `quick-audit.sh`, save it, and run `compare-audits.sh` against the baseline: every fixed check appears under IMPROVED, and nothing new appears under WORSENED or NO LONGER VERIFIED. Read GONE CHECKS too: a per-page check that had nothing to compare prints no line at all, so a check that stopped running shows there, not as a failure.
 8. Append each closure to the report's verification log with its evidence.
 
 ## Scope boundaries

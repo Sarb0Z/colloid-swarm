@@ -39,7 +39,7 @@ the page, on the day.
 
 Each vendor's words on its own numbers, so the report can label them.
 
-| Tool | What it estimates, in its words | Connect (*reported*) |
+| Tool | What it estimates, in its words (*reported*, except Ahrefs and Majestic, read as raw text) | Connect (*reported*) |
 |------|----------------------------------|----------------------|
 | Ahrefs | Keyword Difficulty "represents an estimation of how hard it would be to rank", from the referring domains of the top 10 pages; Domain Rating "is a relative metric by definition" | API v3 on paid plans; hosted MCP server `https://api.ahrefs.com/mcp/mcp` (OAuth); Ahrefs Webmaster Tools is free for a verified site |
 | Semrush | Traffic "comes from our panel of over 200 million real, anonymized internet users", processed into an "estimation"; Toxicity Score from its own "Toxic Markers" | API by units; MCP server `https://mcp.semrush.com/v2/mcp` |

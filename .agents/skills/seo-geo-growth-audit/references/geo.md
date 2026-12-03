@@ -1,6 +1,6 @@
 # Layer 3 — GEO (Generative Engine Optimization)
 
-Visibility in AI answers. Google's AI Overviews and AI Mode draw on the ordinary Search index: a page needs to be indexed and snippet-eligible, nothing more, and Google states that it ignores llms.txt and AI-specific markup. Other engines (ChatGPT, Claude, Perplexity, Copilot, Meta AI) run their own crawlers or a partner index. So the levers are: decide crawler access per crawler class, keep the controls that remove a site from AI features in the state you intend, publish entity facts consistently, and measure AI visibility where the engines report it.
+Visibility in AI answers. Google's AI Overviews and AI Mode draw on the ordinary Search index: a page needs to be indexed and snippet-eligible, and the site must be "included in Search generative AI features in Search Console" (GE-15); beyond that Google states that it ignores llms.txt and AI-specific markup. Other engines (ChatGPT, Claude, Perplexity, Copilot, Meta AI) run their own crawlers or a partner index. So the levers are: decide crawler access per crawler class, keep the controls that remove a site from AI features in the state you intend, publish entity facts consistently, and measure AI visibility where the engines report it.
 
 ## Contents
 
