@@ -6,9 +6,9 @@ and the terms that limit collecting them. The website's tools are listed in the
 `app-store-audit`'s; this file covers the rest and the rules common to all
 three, and does not repeat their rows.
 
-Rows marked *reported* were read on 2026-12-02 through a summarising fetch or
-an archive copy and not re-read as raw text: confirm on the vendor's page
-before relying on one. Prices, quotas and plans change.
+A cell marked *reported* came through a summarising fetch or an archive copy on
+2026-12-02 and was not confirmed as page text: confirm it on the vendor's page
+before relying on it. Prices, quotas and plans change.
 
 ## Checks
 
@@ -32,7 +32,7 @@ before relying on one. Prices, quotas and plans change.
 | Lane | Source | What it gives | Limits stated by the provider |
 |------|--------|---------------|-------------------------------|
 | Any site lane | Google Analytics Data API, or an export | Sessions and conversions by channel, source, landing page, device, country | Demographic dimensions are withheld under thresholds; an official MCP server exists (`github.com/googleanalytics/google-analytics-mcp`, read-only scope by default) |
-| Any site lane | PostHog, Plausible, Matomo, Mixpanel, Amplitude | The same from the product's own analytics; PostHog has a built-in "AI" channel (*reported*) | Hosted MCP servers for PostHog (`https://mcp.posthog.com/mcp`), Plausible (`https://plausible.io/mcp`), Mixpanel and Amplitude (*reported*) |
+| Any site lane | PostHog, Plausible, Matomo, Mixpanel, Amplitude | The same from the product's own analytics; PostHog has a built-in "AI" channel (*reported*) | Hosted MCP servers for PostHog (`https://mcp.posthog.com/mcp`) and Plausible (`https://plausible.io/mcp`, "read-only access to your analytics"); Mixpanel and Amplitude document MCP servers too (*reported*) |
 | Local | Business Profile performance | Views on Maps and Search, calls, direction requests, website clicks | API access needs Google's approval; no query or country split |
 | Video | YouTube Analytics | Traffic sources of the owner's channel | The public Data API allows about 100 searches a day by default |
 | Communities | Analytics referrals by host; GitHub's repository traffic | Visits each community sends; for a repository, views, clones and "top 10 referrers over the last 14 days" | Reddit: developer tools not for commercial use "without first getting our permission"; Product Hunt's API "must not be used for commercial purposes" by default; Hacker News's public API has "no rate limit" and Y Combinator's terms forbid scraping the site (*reported*) |
@@ -43,10 +43,10 @@ before relying on one. Prices, quotas and plans change.
 
 ## Third-party, modelled
 
-| Tool | How its numbers are made, in its words (*reported*) | Use here |
-|------|------------------------------------------------------|----------|
-| Similarweb | Extrapolates from sites' own analytics and device panels "using AI algorithms" | Another company's traffic mix by channel, as context for a lane's fit |
-| SparkToro | "Figures are model estimates, not exact counts"; behaviour "from Clickstream panel data" | Where an audience spends time, as a lead to check, never as a segment size |
+| Tool | How its numbers are made, in its words | Use here |
+|------|----------------------------------------|----------|
+| Similarweb | "We extrapolate the tens of billions of digital signals gathered each day", from website and app owners, a contributors network, public data and partnerships (*reported*: an archive copy of 2026-11-29) | Another company's traffic mix by channel, as context for a lane's fit |
+| SparkToro | Its API documentation calls its figures "model estimates, not exact counts" | Where an audience spends time, as a lead to check, never as a segment size |
 | Semrush, Ahrefs | Traffic and keyword figures are estimates (see the site skill's registry) | Competitors' search footprint |
 | AI-answer trackers (Peec AI, Profound, Otterly.AI) | A sample of prompts each vendor runs; Peec says answers "naturally vary day to day" | Whether the brand is mentioned at all for a set of prompts, with the date and the tool named |
 | Sensor Tower, AppTweak and other store tools | Modelled downloads and keyword volumes (see `app-store-audit`'s registry) | Competitors' store footprint |
@@ -62,4 +62,6 @@ before relying on one. Prices, quotas and plans change.
 - G2 community guidelines (read 2026-12-02): https://legal.g2.com/community-guidelines
 - LinkedIn page statistics (read 2026-12-02): https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/page-statistics
 - Bing's AI Performance report (read 2026-12-02): https://blogs.bing.com/webmaster/2026/2/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview/
-- Reported 2026-12-02, not re-read: https://api.producthunt.com/v2/docs, https://github.com/HackerNews/API, https://www.ycombinator.com/legal/, https://docs.github.com/en/rest/metrics/traffic, https://docs.x.com/x-api/getting-started/pricing, https://developers.facebook.com/docs/instagram-platform/insights, https://posthog.com/docs/model-context-protocol, https://posthog.com/docs/web-analytics/dashboard, https://plausible.io/docs/mcp, https://docs.mixpanel.com/docs/mcp, https://amplitude.com/docs/amplitude-ai/amplitude-mcp, https://learn.microsoft.com/en-us/clarity/third-party-integrations/clarity-mcp-server, https://www.similarweb.com/corp/ourdata/, https://sparktoro.com/api/docs, https://docs.peec.ai, https://support.google.com/a/answer/81126, https://senders.yahooinc.com/best-practices/
+- MCP server pages, each endpoint string found on the page by the lead on 2026-12-03 and the surrounding text read by a researcher on 2026-12-02: https://posthog.com/docs/model-context-protocol, https://plausible.io/docs/mcp
+- Read by a researcher as page text on 2026-12-02: https://sparktoro.com/api/docs, https://docs.peec.ai/intro-to-peec-ai
+- Reported (a summarising fetch on 2026-12-02, or the archive copy named): https://api.producthunt.com/v2/docs, https://github.com/HackerNews/API, https://www.ycombinator.com/legal/, https://docs.github.com/en/rest/metrics/traffic, https://docs.x.com/x-api/getting-started/pricing, https://developers.facebook.com/docs/instagram-platform/insights, https://posthog.com/docs/web-analytics/dashboard, https://docs.mixpanel.com/docs/mcp, https://amplitude.com/docs/amplitude-ai/amplitude-mcp, https://learn.microsoft.com/en-us/clarity/third-party-integrations/clarity-mcp-server (its AI visibility tools), https://www.similarweb.com/corp/ourdata/ (archive copy of 2026-11-29), https://support.google.com/a/answer/81126, https://senders.yahooinc.com/best-practices/

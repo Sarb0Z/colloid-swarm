@@ -22,18 +22,17 @@ owner exports; it grades nothing.
 | SG-09 | Each target segment is checked against the observed list: reached (it shows in the data), not reached (no observed traffic resembles it), or not measurable with the exports at hand. An observed segment no one targets is listed too | The gap table in the report; each "not reached" becomes a lane question (LN-*) or an owner decision |
 | SG-10 | Each segment the business keeps has a place to land and a way to count: the page or store listing that answers it (in its language, for its device), the message it should read there, the action that counts as conversion, and the lanes where it looks (`lanes.md`) | A segment with no landing surface, or one landing on the homepage by default, is a finding |
 | SG-11 | Dependence on one source is stated: the share of clicks from the top country, the top channel and the top five queries. It is a finding only against the owner's stated goals (a local business should be concentrated; a global one should not), which is this skill's working rule | SG-01 and SG-04 lines |
-| SG-12 | Audience figures from tools are labelled by how they are made: Google Analytics withholds rows for demographic dimensions (age, gender, interests) under thresholds it sets; audience-research tools publish "model estimates, not exact counts" (SparkToro's wording, reported 2026-12-02) | The report names the tool and the date beside any audience figure (`tools.md`) |
+| SG-12 | Audience figures from tools are labelled by how they are made: Google Analytics withholds rows for demographic dimensions (age, gender, interests) under thresholds it sets; audience-research tools publish "model estimates, not exact counts" (SparkToro's API documentation, read 2026-12-02) | The report names the tool and the date beside any audience figure (`tools.md`) |
 
 ## Sources
 
-Read 2026-12-02 by researchers who quoted the providers' pages, and not
-re-read by the lead; the one line that says "reported" (SG-12) came through a
-summarising fetch. A statement older than six months is re-opened before it
-decides a P0 or P1 finding (working rule).
+Read 2026-12-02 as page text by researchers who quoted the providers' pages,
+and not re-read by the lead. A statement older than six months is re-opened
+before it decides a P0 or P1 finding (working rule).
 
 - Search Console data limits and dropped rows: https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data
 - Search Console dimensions: https://developers.google.com/webmaster-tools/v1/searchanalytics/query
 - Anonymised queries: https://support.google.com/webmasters/answer/12917991
 - Google Analytics dimensions: https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema
 - Google Analytics thresholds: https://support.google.com/analytics/answer/2799357
-- SparkToro on its figures (reported): https://sparktoro.com/api/docs
+- SparkToro on its figures: https://sparktoro.com/api/docs
