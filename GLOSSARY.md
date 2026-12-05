@@ -85,3 +85,17 @@ _Avoid_: peer review, iTerm2 review, auto review
 **Open gate**:
 A gate or ruling a session leaves waiting on the operator: a `needs_confirmation:` line in its final message, or a question it asks through the host's question tool that is not yet answered.
 _Avoid_: open decision (an operator ruling a breadcrumb waits on), pending confirmation
+
+## Testing
+
+**Sanctioned test**:
+A test the operator approved as encoding behaviour they care about. Changing or deleting one needs the operator's OK, and its failure is always a defect.
+_Avoid_: golden test, protected test, canonical test, frozen test
+
+**Disposable test**:
+Any test that is not sanctioned: written by an agent, and open to pruning or rewriting in a cleanup.
+_Avoid_: agent test, scratch test, temporary test
+
+**Quarantined test**:
+A sanctioned test the operator let stop blocking until a stated expiry date. It still runs, and its failures are still defects.
+_Avoid_: skipped test, muted test, ignored test
