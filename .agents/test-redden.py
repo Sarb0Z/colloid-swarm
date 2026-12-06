@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Tests for redden.py on fixture repositories: every case of the reddening
+check's acceptance row, the two exit-2 states, the scratch copy's removal and
+the dependency folders linked into it."""
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+SCRIPT = HERE / "redden.py"
+
+# Clear GIT_DIR and the other GIT_* variables so a run inside `git rebase -x` acts on the fixtures, not on the
+# repository being rebased.
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+ENV.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+           GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+           GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+os.environ.clear()
+os.environ.update(ENV)
+
+failures = 0
+
+
+def check(name, got, want):
+    global failures
+    if got == want:
+        print(f"ok {name}")
+    else:
+        failures += 1
+        print(f"FAIL {name}: got {got!r}, want {want!r}")
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def write(repo, rel, text, mode=None):
+    path = pathlib.Path(repo, rel)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def commit(repo, message):
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+POLICY = {
+    "tests": {
+        "files": ["**/test-*.sh", "**/test-*.py", "**/test-*.rb"],
+        "support": ["helpers/**"],
+        "run": {"**/*.sh": "bash {path}", "**/*.py": "python3 {path}"},
+    }
+}
+SUM_BROKEN = 'echo $(( $1 - $2 ))\n'
+SUM_FIXED = 'echo $(( $1 + $2 ))\n'
+SUM_TEST = 'test "$(bash lib/add.sh 2 3)" = 5\n'
+
+
+def fixture(tmp, policy=POLICY):
+    repo = tempfile.mkdtemp(dir=tmp, prefix="repo.")
+    git(repo, "init", "-q", "-b", "main")
+    if policy is not None:
+        write(repo, ".agents/policy.json", policy if isinstance(policy, str) else json.dumps(policy))
+    write(repo, ".gitignore", "node_modules/\n")
+    write(repo, "lib/add.sh", SUM_BROKEN)
+    write(repo, "helpers/h.sh", "HELPER=old\n")
+    write(repo, "tests/test-old.sh", 'test "$(bash lib/add.sh 0 0)" = 0\n')
+    write(repo, "tests/test-old2.sh", 'test 1 = 1\n')
+    return repo
+
+
+def run(repo, base, *extra, tmp):
+    env = dict(os.environ, TMPDIR=tmp)
+    done = subprocess.run([sys.executable, str(SCRIPT), base, *extra], cwd=repo,
+                          capture_output=True, text=True, env=env)
+    return done.returncode, done.stdout.splitlines(), done.stderr.strip()
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = os.path.realpath(tmp)
+    scratch_root = os.path.join(tmp, "scratch")
+    os.makedirs(scratch_root)
+
+    # --- the main fixture: one fix commit carrying every kind of test
+    repo = fixture(tmp)
+    # An ignored dependency folder in the checkout, to be linked into the copy.
+    write(repo, "node_modules/marker", "x\n")
+    base = commit(repo, "base")
+
+    write(repo, "lib/add.sh", SUM_FIXED)
+    write(repo, "helpers/h.sh", "HELPER=new\n")
+    write(repo, "lib/newmod.py", "VALUE = 7\n")
+    write(repo, "tests/test-red.sh", SUM_TEST)
+    write(repo, "tests/test-vacuous.sh", "test 1 = 1\n")
+    write(repo, "tests/test-broken.sh", 'echo "boom: the test is broken" >&2\nexit 1\n')
+    write(repo, "tests/test-case.rb", "puts 1\n")
+    write(repo, "tests/test-old.sh", 'test "$(bash lib/add.sh 0 0)" = 0\n' + SUM_TEST)
+    write(repo, "tests/test-old2.sh", 'test 1 = 1\ntest 2 = 2\n')
+    write(repo, "tests/test-helper-fix.sh", '. helpers/h.sh\ntest "$HELPER" = new\n' + SUM_TEST)
+    write(repo, "tests/test-helper-only.sh", '. helpers/h.sh\ntest "$HELPER" = new\n')
+    write(repo, "tests/test-newmod.py", 'import sys\nsys.path.insert(0, "lib")\nimport newmod\nassert newmod.VALUE == 7\n')
+    write(repo, "tests/test-missing.sh", "this-command-does-not-exist-xyz\n")
+    write(repo, "tests/test-deps.sh", "test -f node_modules/marker\n")
+    write(repo, "tests/test-slow.sh", "sleep 20\n")
+    commit(repo, "fix with tests")
+
+    code, out, err = run(repo, base, "--timeout", "3", tmp=scratch_root)
+    got = {line.split(" ")[-1] if not ":" in line else line.split(":")[0].split(" ")[-1]: line for line in out}
+    check("exit code", code, 0)
+    check("added test failing without the fix reddens", got.get("tests/test-red.sh"), "reddened tests/test-red.sh")
+    check("added test passing without the fix still passes", got.get("tests/test-vacuous.sh"), "still passes tests/test-vacuous.sh")
+    check("test failing before the revert",
+          got.get("tests/test-broken.sh"), "fails before revert tests/test-broken.sh: boom: the test is broken")
+    check("test with no template", got.get("tests/test-case.rb"), "no run template tests/test-case.rb")
+    check("regression case added to an existing file reddens", got.get("tests/test-old.sh"), "reddened tests/test-old.sh")
+    check("case added to an existing file that passes", got.get("tests/test-old2.sh"),
+          "still passes (changed file) tests/test-old2.sh")
+    check("support helper changed, the fix matters", got.get("tests/test-helper-fix.sh"), "reddened tests/test-helper-fix.sh")
+    check("support helper changed, the fix does not matter", got.get("tests/test-helper-only.sh"),
+          "still passes tests/test-helper-only.sh")
+    check("test of a module the diff added runs against it", got.get("tests/test-newmod.py"), "still passes tests/test-newmod.py")
+    missing = got.get("tests/test-missing.sh", "")
+    check("bash exit 127 is inconclusive", missing.startswith("inconclusive tests/test-missing.sh: "), True)
+    check("main checkout's dependency folder is linked in", got.get("tests/test-deps.sh"), "still passes tests/test-deps.sh")
+    slow = got.get("tests/test-slow.sh", "")
+    check("a test over the timeout is inconclusive", slow, "inconclusive tests/test-slow.sh: timed out after 3s")
+    check("one line per changed test file", len(out), 12)
+    check("scratch copy is removed", os.listdir(scratch_root), [])
+    check("the checkout is untouched", git(repo, "status", "--porcelain"), "")
+
+    # --- the import-error pattern for Python output
+    write(repo, "tests/test-import.py", "import no_such_module_xyz\n")
+    commit(repo, "import test")
+    code, out, err = run(repo, "HEAD~1", tmp=scratch_root)
+    check("Python ImportError is inconclusive",
+          [l for l in out if l.startswith("inconclusive tests/test-import.py: ")] != [], True)
+
+    # --- no test changed
+    write(repo, "lib/add.sh", SUM_FIXED + "# note\n")
+    commit(repo, "no tests")
+    code, out, err = run(repo, "HEAD~1", tmp=scratch_root)
+    check("no test files changed", (code, out), (0, ["no test files changed"]))
+
+    # --- not configured: no policy.json, and a policy without tests.files
+    for name, policy in (("no policy.json", None), ("no tests key", {"owed": {}}), ("empty tests.files", {"tests": {"files": []}})):
+        bare = fixture(tmp, policy)
+        first = commit(bare, "base")
+        write(bare, "tests/test-new.sh", "true\n")
+        commit(bare, "test")
+        code, out, err = run(bare, first, tmp=scratch_root)
+        check(f"not configured ({name})", (code, out, err), (2, [], "tests.files is not configured in .agents/policy.json"))
+
+    # --- unreadable policy
+    broken = fixture(tmp, "{not json")
+    first = commit(broken, "base")
+    write(broken, "tests/test-new.sh", "true\n")
+    commit(broken, "test")
+    code, out, err = run(broken, first, tmp=scratch_root)
+    check("unreadable policy exits 2", (code, out, "unreadable" in err or "not valid JSON" in err), (2, [], True))
+
+    # --- help text names the file-granularity gap
+    helped = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
+    check("help names the file-granularity gap", "the unit is the file" in helped.stdout.lower(), True)
+    check("scratch copy is removed after every run", os.listdir(scratch_root), [])
+
+sys.exit(1 if failures else 0)

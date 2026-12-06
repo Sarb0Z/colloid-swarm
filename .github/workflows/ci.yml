@@ -190,6 +190,12 @@ jobs:
       - name: Untrusted-content note policy
         run: .agents/test-untrusted-content.sh
 
+      - name: Reddening check
+        run: python3 .agents/test-redden.py
+
+      - name: Churn report
+        run: python3 .agents/test-churn-report.py
+
       - name: Wait gate
         run: python3 .agents/test-wait-gate.py
 

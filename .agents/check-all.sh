@@ -82,6 +82,8 @@ python3 .agents/test-tests-policy.py
 python3 .agents/test-browser-sync.py
 .agents/test-style-inject.sh
 .agents/test-permissions.sh
+python3 .agents/test-redden.py
+python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
 .agents/test-untrusted-content.sh
 .agents/test-review-contract.sh
