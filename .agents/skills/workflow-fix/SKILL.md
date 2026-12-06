@@ -22,4 +22,4 @@ metadata:
 
 ## Done when
 
-- The red command passes, the root cause is fixed once in the code its callers share or in the one caller that must differ, and Build's rows from Implement and test onward have run at the same stakes.
+- Every row its stakes mark has run: the root cause is fixed once in the code its callers share or in the one caller that must differ; the red command now passes, or, where none could be built, the `diagnosing-bugs` loop's original repro no longer reproduces; and Build's rows from Implement and test onward have run at the same stakes.

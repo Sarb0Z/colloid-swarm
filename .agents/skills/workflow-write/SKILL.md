@@ -33,4 +33,4 @@ description: "Write workflow: documents, reports, assets. Load before its first 
 
 ## Done when
 
-- The operator approved the format, every claim, link and path is checked against its source, and the placeholders for the user's voice are listed in one question.
+- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, and the placeholders for the user's voice are listed in one question.

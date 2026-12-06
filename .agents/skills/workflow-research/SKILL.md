@@ -34,4 +34,4 @@ description: "Research workflow: analyses, experiments, replications and literat
 
 ## Done when
 
-- `make reproduce` rebuilds every result from the raw data, the results' hostile review is settled, and the report carries its counts from commands and a `needs_confirmation:` line for each item the operator must supply.
+- Every row its stakes mark has run: the source data is copied verbatim with its sha256, agent-written numerical code is checked before its numbers are trusted, and the report carries its counts from commands and a `needs_confirmation:` line for each item the operator must supply.

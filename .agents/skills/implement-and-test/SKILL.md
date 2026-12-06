@@ -23,4 +23,4 @@ The root `AGENTS.md` holds the rest of how a change is tested, for every workflo
 
 ## Done when
 
-- Each named seam has its test, or none by the budget above, each slice's test passes beside its implementation, and the checks the root's Verification rule names have run.
+- The change has run for real; at Standard and Critical, each named seam also has its test, or none by the budget above, and each slice's test passes beside its implementation.

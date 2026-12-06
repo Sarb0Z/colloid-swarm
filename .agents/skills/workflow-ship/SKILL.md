@@ -22,4 +22,4 @@ description: "Ship workflow: commit, push, sync, merge to a branch, deploy, rele
 
 ## Done when
 
-- Each approved action ran once, its result is verified where it runs, and the report states the suite's result on the pushed tree or that the repository declares none.
+- Every row its stakes mark has run: each outward action ran on its own approval and its result is verified where it runs, and a push's report states the suite's result on the tree it pushed, or that the repository declares none.

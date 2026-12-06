@@ -10,7 +10,7 @@ metadata:
 ## When
 
 - **Covers.** Edits to the scaffold and transplants of it into satellites. Read `.agents/AGENTS.md` first.
-- **Stakes.** Guard and gate hooks and the contract files (the root `AGENTS.md`, `.agents/AGENTS.md`, the workflow skills, `.agents/lenses.md`, the hostile-review contract) are critical; every other scaffold change is standard.
+- **Stakes.** Guard and gate hooks and the contract files (the root `AGENTS.md`, `.agents/AGENTS.md`, the workflow skills, `implement-and-test`, the playbooks, `.agents/lenses.md`, the hostile-review contract) are critical; every other scaffold change is standard.
 
 ## Steps by stakes
 
