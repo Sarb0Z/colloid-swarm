@@ -285,13 +285,13 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-two enforcement hooks, twenty-five skills, and an evidence trail —
+      A hostile-review workflow, thirty-three enforcement hooks, twenty-five skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, Codex and Kimi, and read as instructions on OpenCode and GitHub Copilot.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">15 gates · 7 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">32 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">15 gates · 8 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">33 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Six deliberate designs.</span><span class="m-n">6 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">25 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
@@ -347,7 +347,7 @@
             <li>Delegation earns its handoff cost chiefly on large units — feature implementation, research, QA, planning — and wherever parallelism, context isolation, or independent verification does.</li>
             <li>Bounded, well-specified work (clear input, output, and acceptance) goes to the lowest capability tier that can solve and verify it</li>
             <li>Complex or critical work — an architecture, a defect that survived two fixes — goes to frontier from the start, not after a cheaper tier fails.</li>
-            <li>Hostile review of the plan; settle every P0 and P1 before code</li>
+            <li>Hostile review of the plan; settle every blocking and serious finding before code</li>
             <li>Code review of each delivered scope, over all its chunks; a chunk gets no reviewer of its own</li>
             <li>A handoff states decisions, paths, and one next step; a result that changed state carries a runnable acceptance.</li>
           </ul>
@@ -408,7 +408,7 @@ The most frequent workflows carry their steps here; the rest live in playbooks. 
 | Grill and model the domain (`grill-me`) | — | — | Yes |
 | Research: a findings table (`.agents/playbooks/plan-research.md`) of each claim the plan will act on, with its `path:line` or command output and whether it was `observed` or `inferred` | — | Yes, by the lead | Yes, by a fresh read-only cell |
 | Plan from the findings, stating as fact only claims marked `observed` and turning the rest into a probe or a question: affected modules, constraints, the one or two options worth weighing, an `Acceptance:` block of numbered observable behaviours, each with its expected value, in the lane brief or the first message when no plan file is written, and a `Lenses:` block giving one line to each Plan lens below the plan can exhibit and `n/a` to the rest | — | Yes | Yes |
-| Hostile review of the plan; settle every `P0` and `P1` before code | — | Yes | Yes |
+| Hostile review of the plan; settle every blocking and serious finding before code | — | Yes | Yes |
 | Stop and report: no code in the unit before the operator&#x27;s OK on its plan | — | — | Yes |
 | **Delegate** implementation and tests to medium cells, one writer per tree; research to researcher cells | — | When the unit is large | Yes |
 | Implement and test (below) | Run it once, for real | Yes | Yes |
@@ -481,7 +481,7 @@ Before any commit, fixup, or rebase, follow `.agents/playbooks/commits.md`: comm
 
 Lead with the answer. After a change that made a non-obvious choice, add one `★ Insight` block of two or three facts specific to it — the trade-off, the repository constraint, the code that applies it — and none after routine work. At a genuine decision in business logic, error behaviour, an algorithm, data shape, user experience, or architecture, offer the user a 5–10 line contribution with the recommended default, and finish that default when they decline or do not answer. End a final message to the operator with one or two lines on what you skipped or did not check and any risk, before any `needs_confirmation:` line, or none when nothing was skipped and no risk stands; a report whose form a contract or brief fixes closes by that form. Preserve decisions, evidence, risks, failures, and next actions; cut repetition and padding. Cite requested research. Report counts only from a command. Estimate in tokens — context and output budget, such as &quot;~30k tokens&quot; or &quot;a few hundred lines&quot; — never in wall-clock time. Name things in the user&#x27;s words, the code&#x27;s identifiers, the business domain, or plain language — never in terms coined while reasoning; a question that asks the user to decide reads cold, saying what each option concretely changes. Expand only for security warnings, destructive confirmations, multi-step sequences, or competing readings of the request.
 
-The user directs the work and knows the product but not the implementation, so a bare repository name carries nothing. The first time a response uses a file, module, function, flag, hook, persona, severity code, or abbreviation, say in the same sentence what it does or governs, and state a consequence as observable behavior before its mechanism. A name the user supplied needs no gloss.
+The user directs the work and knows the product but not the implementation, so a bare repository name carries nothing. The first time a response uses a file, module, function, flag, hook, persona, or abbreviation, say in the same sentence what it does or governs, and state a consequence as observable behavior before its mechanism. A name the user supplied needs no gloss. Call each piece of work by what it is or does. When a label helps — a numbered slice, a lane, an item, a finding — put it in brackets after the plain name every time it appears, second and later mentions and labels copied from a document included: &quot;fix the expired-approval finding (F1)&quot;, not &quot;fix F1&quot;; &quot;once the approval gate (5b) merges&quot;, not &quot;once 5b merges&quot;. Before sending, read the reply once for a label standing alone, lists and next steps included, and put its plain name in front of it. A question may show its place in a series; no later message cites a decision by its number.
 
 Scoped instructions load on demand and are not restated here. Read `.agents/AGENTS.md` before editing the scaffold or this file, whose wording its Writing contract language section governs, and the local `AGENTS.md` before working in any subtree.
 </code></pre></details>
@@ -1117,6 +1117,63 @@ the URLs you used.
 EOF
 
 printf &#x27;%s&#x27; &quot;$body&quot; | python3 &quot;$lib/emit-context.py&quot; UserPromptSubmit
+exit 0
+</code></pre></details>
+            </article>
+            <article class="hook" data-t="context">
+              <div class="top"><span class="id">label-warn</span><span class="badge context">context</span></div>
+              <p class="what">Names the bare labels &mdash; &ldquo;5a&rdquo;, &ldquo;lane H&rdquo;, &ldquo;R9&rdquo; &mdash; that the session&rsquo;s previous reply used without saying what they are, when the operator next writes. Warns, never blocks; labels the operator wrote and fixed formats are exempt.</p>
+              <div class="io"><b>in</b> {prompt, transcript_path} &nbsp;→&nbsp; <b>out</b> additionalContext | ∅ &nbsp;·&nbsp; exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 51 lines</span></summary><div class="srcpath">.agents/hooks/policy/label-warn.sh</div><pre><code>#!/usr/bin/env bash
+# Engine-agnostic policy: when the operator next writes, tell the session which
+# bare labels its previous reply used (&quot;lane H&quot;, &quot;5a&quot;, &quot;R9&quot;) — coded names that
+# say nothing to a reader. A UserPromptSubmit *context* policy, never a gate:
+# additionalContext lands before the model answers and blocks nothing.
+#
+# The previous reply is read from the session transcript (Claude Code only;
+# Codex transcripts are not read). The operator&#x27;s own prompt exempts labels it
+# uses itself.
+#
+# Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;prompt&quot;: &quot;...&quot;, &quot;transcript_path&quot;: &quot;...&quot;}
+# Output (STDOUT): a JSON object carrying hookSpecificOutput.additionalContext,
+#   or nothing. Always exit 0; a failure is reported on stderr.
+set -uo pipefail
+
+repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
+lib=&quot;$repo/.agents/hooks/lib&quot;
+enabled=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$repo/.agents/config.json&quot; hooks.label_warn.enabled=true)&quot;
+[[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
+
+scratch=&quot;$(mktemp -d)&quot; || { echo &quot;label-warn.sh: cannot make a scratch folder&quot; &gt;&amp;2; exit 0; }
+trap &#x27;rm -rf &quot;$scratch&quot;&#x27; EXIT
+
+# The last field keeps its newlines, so the prompt goes last.
+parsed=&quot;$(python3 &quot;$lib/payload.py&quot; transcript_path prompt)&quot;
+transcript=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;1p&#x27;)&quot;
+printf &#x27;%s\n&#x27; &quot;$parsed&quot; | tail -n +2 &gt; &quot;$scratch/prompt&quot;
+[[ -n &quot;$transcript&quot; &amp;&amp; -f &quot;$transcript&quot; ]] || exit 0
+# A background task&#x27;s notification arrives as a prompt the operator did not write.
+[[ &quot;$(head -c 19 &quot;$scratch/prompt&quot;)&quot; == &quot;&lt;task-notification&gt;&quot; ]] &amp;&amp; exit 0
+
+# The host may already have written the new prompt&#x27;s row; the reply judged is
+# the one before it, and the prompt that reply answered is the operator&#x27;s too.
+if ! python3 &quot;$lib/last-message.py&quot; &quot;$transcript&quot; --skip-prompt-file &quot;$scratch/prompt&quot; \
+    --opening-prompt-file &quot;$scratch/opening&quot; &gt; &quot;$scratch/reply&quot; 2&gt;&quot;$scratch/err&quot;; then
+  echo &quot;label-warn.sh: last-message.py failed: $(cat &quot;$scratch/err&quot;)&quot; &gt;&amp;2
+  exit 0
+fi
+cat &quot;$scratch/prompt&quot; &quot;$scratch/opening&quot; &gt; &quot;$scratch/prompts&quot;
+if ! python3 &quot;$lib/bare-labels.py&quot; --prompt-file &quot;$scratch/prompts&quot; &lt; &quot;$scratch/reply&quot; &gt; &quot;$scratch/labels&quot; 2&gt;&quot;$scratch/err&quot;; then
+  echo &quot;label-warn.sh: bare-labels.py failed: $(cat &quot;$scratch/err&quot;)&quot; &gt;&amp;2
+  exit 0
+fi
+[[ -s &quot;$scratch/labels&quot; ]] || exit 0
+
+names=&quot;$(head -n 8 &quot;$scratch/labels&quot; | paste -sd &#x27;,&#x27; - | sed &#x27;s/,/, /g&#x27;)&quot;
+extra=$(( $(wc -l &lt; &quot;$scratch/labels&quot;) - 8 ))
+(( extra &gt; 0 )) &amp;&amp; names=&quot;$names and $extra more&quot;
+printf &#x27;Your previous reply used these labels without saying what they are: %s. Name each thing in plain words, with any label in brackets after it.&#x27; &quot;$names&quot; \
+  | python3 &quot;$lib/emit-context.py&quot; UserPromptSubmit
 exit 0
 </code></pre></details>
             </article>
@@ -6857,7 +6914,7 @@ esac
               <div class="top"><span class="id">stop-investigate</span><span class="badge gate">gate</span></div>
               <p class="what">Blocks the hand-back when the last message hedges ("I can't"), declares work out of scope, or disclaims ownership of code it touched.</p>
               <div class="io"><b>in</b> {transcript} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 122 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 124 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: block end-of-turn when the last assistant
 # message hedges, declares the task out of scope, or disclaims ownership
 # of code it touched.
@@ -6873,7 +6930,9 @@ esac
 #
 # They read different text. A hedge is a way of ending, so it is judged on the
 # last message alone: a mid-turn question the model then answered itself is
-# not a punt. A provenance claim is a way of moving on, so it is judged on the
+# not a punt. When the host sends no last message, `last-message.py` supplies
+# the turn&#x27;s last assistant text, which is an earlier message when the turn
+# ended on a tool call. A provenance claim is a way of moving on, so it is judged on the
 # whole turn: &quot;those six are pre-existing&quot; lands in the middle of a long turn,
 # the model pushes and carries on, and the final message is about something
 # else entirely. Read from the transcript when the host names one; fall back
@@ -10509,10 +10568,10 @@ Treat these as presumptive blockers unless the author can justify them clearly:
 If those conditions are not met, leave explicit, actionable feedback and push for a cleaner decomposition.
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Growth</div><h3>seo-geo-growth-audit</h3><p>Discoverability audit of the deployed site: technical SEO, structured data, GEO/AI-search, Core Web Vitals, attribution — scored, with P0–P3 fixes.</p>
+        <article class="card"><div class="kicker">Growth</div><h3>seo-geo-growth-audit</h3><p>Discoverability audit of the deployed site: technical SEO, structured data, GEO/AI-search, Core Web Vitals, attribution — scored, with fixes ranked blocking, serious, worth doing and marginal.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 187 lines</span></summary><div class="srcpath">.agents/skills/seo-geo-growth-audit/SKILL.md</div><pre><code>---
 name: seo-geo-growth-audit
-description: &quot;Audits and improves the discoverability of the deployed website a codebase drives: technical SEO (crawling, indexing state, sitemaps, robots, canonicals, metadata), structured data, AI-search visibility (GEO: crawler policy, entity signals, llms.txt), Core Web Vitals, images and video, local-business and online-shop rules, analytics and UTM attribution, search intent and keyword cannibalization, backlinks without toxicity scores, and growth systems (content, programmatic SEO, lead capture). Audits code and the live site together and delivers an evidenced report, a P0-P3 fix plan, fixes, and their verification. Use for an SEO, GEO, or growth audit, a pre-launch check, a traffic drop, flat organic traffic, a site move, or AI search visibility. Trigger phrases: SEO audit, traffic drop, keyword cannibalization, llms.txt, sitemap problems, Core Web Vitals. For app store listings use app-store-audit; for audience segments, channel fit and cross-property links use acquisition-audit.&quot;
+description: &quot;Audits and improves the discoverability of the deployed website a codebase drives: technical SEO (crawling, indexing state, sitemaps, robots, canonicals, metadata), structured data, AI-search visibility (GEO: crawler policy, entity signals, llms.txt), Core Web Vitals, images and video, local-business and online-shop rules, analytics and UTM attribution, search intent and keyword cannibalization, backlinks without toxicity scores, and growth systems (content, programmatic SEO, lead capture). Audits code and the live site together and delivers an evidenced report, a ranked fix plan, fixes, and their verification. Use for an SEO, GEO, or growth audit, a pre-launch check, a traffic drop, flat organic traffic, a site move, or AI search visibility. Trigger phrases: SEO audit, traffic drop, keyword cannibalization, llms.txt, sitemap problems, Core Web Vitals. For app store listings use app-store-audit; for audience segments, channel fit and cross-property links use acquisition-audit.&quot;
 metadata:
   version: &quot;3.0&quot;
 context: fork
@@ -10549,7 +10608,7 @@ Audit progress:
 - [ ] 7. Layer 6: growth systems (content / PSEO / leads / search intent / links / media / local / shop)
 - [ ] 8. Write the report (template below)
 - [ ] 9. Confirm the fix plan with the user
-- [ ] 10. Implement P0-first, verify each fix live
+- [ ] 10. Implement blocking fixes first, verify each fix live
 ```
 
 **Step 0 — Fingerprint.** Identify the framework and router, rendering model (SSG, ISR, or SSR), hosting and CDN (which decide where redirects and bot rules live), and the production BASE_URL, asking the user when it is not obvious. Then search the repository for existing SEO documentation (`grep -ril &quot;seo\|checklist&quot; --include=&quot;*.md&quot; .`), read everything it finds, and defer to its page-type-specific rules. Ask the owner for Search Console&#x27;s Performance and Links exports and for the phrase each key page should answer, and start the report&#x27;s Target phrases table with each phrase&#x27;s source (`references/search-intent.md`, Inputs).
@@ -10574,7 +10633,7 @@ Save the output beside the report as `&lt;date&gt;-quick-audit.txt`: it is the b
 
 Capture the output: its `[FAIL]` and `[WARN]` lines with check IDs are the first evidence, and SUMMARY maps failed IDs to the reference file to load. The script degrades gracefully: without a BASE_URL or network it runs static checks only, and findings never affect its exit code.
 
-**Steps 2-7 — Layer passes.** Work the layers in order, each building on the last. Load one reference file at a time, run its checks against repository and live site, and record each finding with evidence and a P0-P3 tier.
+**Steps 2-7 — Layer passes.** Work the layers in order, each building on the last. Load one reference file at a time, run its checks against repository and live site, and record each finding with evidence and a priority (Blocking, Serious, Worth doing or Marginal).
 
 | Pass | Layer | Key question | Load | Skip when |
 |------|-------|--------------|------|-----------|
@@ -10604,10 +10663,10 @@ Which outside tools can supply evidence for a layer, and how each one&#x27;s num
 
 Assign every finding one tier, by criterion, not by category:
 
-- **P0 — blocks indexing or measurement entirely.** Fix immediately. Examples: robots.txt disallowing Googlebot, or answering 5xx (TS-21); a homepage or site-wide `noindex` on a public site (TS-46); no HTTPS or an untrusted certificate (TS-23); analytics not firing at all; lead form not persisting leads; soft-404s on real pages. A missing robots.txt or a missing sitemap is not in this tier: Google reads the first as no restrictions and does not require the second (TS-21, TS-01); a sitemap or robots.txt the repository ships that the live site does not serve is P1.
-- **P1 — indexed but underperforming.** Fix this sprint. Examples: no structured data on key templates; missing or unresolvable OG images; LCP &gt; 4s; zero funnel events behind a loaded analytics vendor; thin pages indexed without quality gates; client-rendered public routes that serve one shared title and canonical; a page other sites link to answering 404 (OL-03); paid links without `rel=&quot;sponsored&quot;` (OL-02).
-- **P2 — compounding growth infrastructure.** Fix this quarter. Examples: no content freshness pipeline; no RUM/CWV monitoring; attribution not persisted to the datastore; missing PSEO layer where combinations exist; no partial-lead capture; low click rates and near-page-one pages left unworked (SI-03, SI-04).
-- **P3 — marginal or speculative.** Backlog. Examples: llms.txt and llms-full.txt (Google Search ignores them; useful only for other consumers); dynamic OG image generation; server-side tag manager.
+- **Blocking — blocks indexing or measurement entirely.** Fix immediately. Examples: robots.txt disallowing Googlebot, or answering 5xx (TS-21); a homepage or site-wide `noindex` on a public site (TS-46); no HTTPS or an untrusted certificate (TS-23); analytics not firing at all; lead form not persisting leads; soft-404s on real pages. A missing robots.txt or a missing sitemap is not in this tier: Google reads the first as no restrictions and does not require the second (TS-21, TS-01); a sitemap or robots.txt the repository ships that the live site does not serve is Serious.
+- **Serious — indexed but underperforming.** Fix this sprint. Examples: no structured data on key templates; missing or unresolvable OG images; LCP &gt; 4s; zero funnel events behind a loaded analytics vendor; thin pages indexed without quality gates; client-rendered public routes that serve one shared title and canonical; a page other sites link to answering 404 (OL-03); paid links without `rel=&quot;sponsored&quot;` (OL-02).
+- **Worth doing — compounding growth infrastructure.** Fix this quarter. Examples: no content freshness pipeline; no RUM/CWV monitoring; attribution not persisted to the datastore; missing PSEO layer where combinations exist; no partial-lead capture; low click rates and near-page-one pages left unworked (SI-03, SI-04).
+- **Marginal — speculative.** Backlog. Examples: llms.txt and llms-full.txt (Google Search ignores them; useful only for other consumers); dynamic OG image generation; server-side tag manager.
 
 A question only the owner can settle — a content gap (SI-05), which of two competing pages to keep (SI-02), whether to disavow (OL-04) — takes no tier: it goes under &quot;Owner decisions&quot; with its evidence.
 
@@ -10619,7 +10678,7 @@ Stack: &lt;framework/router/CDN&gt; | Base URL: &lt;url&gt; | Quick-audit: &lt;P
 Motion: &lt;M-id per template, e.g. M3 location pages + M5 checkout&gt; | Revenue split: &lt;share per motion, from the owner&gt;
 
 ## Scorecard
-| Layer | Verdict | P0 | P1 | Top issue |
+| Layer | Verdict | Blocking | Serious | Top issue |
 |-------|---------|----|----|-----------|
 | Technical SEO | red/amber/green | n | n | &lt;one line&gt; |
 | Structured data | ... | | | |
@@ -10639,13 +10698,13 @@ Motion: &lt;M-id per template, e.g. M3 location pages + M5 checkout&gt; | Revenu
 |------|--------|------|--------|
 
 ## Findings
-### [P0] &lt;CHECK-ID&gt; &lt;title&gt;
+### [Blocking] &lt;title&gt; (&lt;CHECK-ID&gt;)
 - Evidence: &lt;file:line or URL + observed value&gt;
 - Impact: &lt;what it costs while broken&gt;
 - Fix: &lt;specific change&gt;
 - Verify: &lt;command or URL that proves the fix&gt;
 
-(repeat per finding, ordered P0 -&gt; P3)
+(repeat per finding, ordered Blocking to Marginal)
 
 ## Owner decisions
 (one per question only the owner can settle: the check ID, the evidence with its source and date, the options)
@@ -10769,10 +10828,10 @@ The two fetching modes read public data only: Apple&#x27;s lookup API (at most 1
 
 ## Priority matrix
 
-- **P0 — risks removal, or the app cannot be found at all.** Text the store&#x27;s policy forbids (Google: repetitive or irrelevant keywords &quot;can … result in app suspension&quot;; Apple rejects trademarked terms and competing app names in keywords); a field over its limit; the app missing from a storefront the business sells in; on Android, a crash or ANR rate past the thresholds at which Google says an app is &quot;likely to be less discoverable&quot; (GP-13).
-- **P1 — found, but leaving reach or conversion unused.** An empty subtitle or short description; keyword bytes spent on duplicates of the name, plurals or filler (AS-04); fewer than three screenshots where three show in search results; a top storefront with no localization; no campaign links on the owner&#x27;s own channels, so installs cannot be traced (AM-03).
-- **P2 — compounding work.** No product page optimization or store listing experiment ever run; no custom product pages or custom store listings for distinct audiences; reviews unanswered; no rating prompt at a moment of success.
-- **P3 — marginal.** In-app events polish, featuring nominations, promotional text.
+- **Blocking — risks removal, or the app cannot be found at all.** Text the store&#x27;s policy forbids (Google: repetitive or irrelevant keywords &quot;can … result in app suspension&quot;; Apple rejects trademarked terms and competing app names in keywords); a field over its limit; the app missing from a storefront the business sells in; on Android, a crash or ANR rate past the thresholds at which Google says an app is &quot;likely to be less discoverable&quot; (GP-13).
+- **Serious — found, but leaving reach or conversion unused.** An empty subtitle or short description; keyword bytes spent on duplicates of the name, plurals or filler (AS-04); fewer than three screenshots where three show in search results; a top storefront with no localization; no campaign links on the owner&#x27;s own channels, so installs cannot be traced (AM-03).
+- **Worth doing — compounding work.** No product page optimization or store listing experiment ever run; no custom product pages or custom store listings for distinct audiences; reviews unanswered; no rating prompt at a moment of success.
+- **Marginal.** In-app events polish, featuring nominations, promotional text.
 
 A choice only the owner can make (which term leads the name, which storefronts to localize, whether to reset a rating) takes no tier: it goes under &quot;Owner decisions&quot; with its evidence.
 
@@ -10783,7 +10842,7 @@ A choice only the owner can make (which term leads the name, which storefronts t
 Apps: &lt;App Store ID, storefronts read&gt; | &lt;Play package, locales read&gt; | Inputs received: &lt;list&gt; | Not received: &lt;list&gt;
 
 ## Scorecard
-| Area | Verdict | P0 | P1 | Top issue |
+| Area | Verdict | Blocking | Serious | Top issue |
 |------|---------|----|----|-----------|
 | App Store listing | red/amber/green or not run | n | n | &lt;one line&gt; |
 | Google Play listing | ... | | | |
@@ -10796,7 +10855,7 @@ Apps: &lt;App Store ID, storefronts read&gt; | &lt;Play package, locales read&gt
 |------|------------------|----------------|-------------------|--------------------|
 
 ## Findings
-### [P0] &lt;CHECK-ID&gt; &lt;title&gt;
+### [Blocking] &lt;title&gt; (&lt;CHECK-ID&gt;)
 - Evidence: &lt;script line, owner-supplied value with date, or listing URL and what it shows&gt;
 - Rule: &lt;the store&#x27;s statement, quoted, or &quot;working rule&quot;&gt;
 - Fix: &lt;the change, as a draft for the owner&gt;
@@ -10896,7 +10955,7 @@ Its `[DATA]` lines are evidence, not verdicts. Build the observed segment table 
 
 **Step 6 — Tools.** Load [references/tools.md](references/tools.md) before quoting any figure the product&#x27;s own data did not produce, and to tell the owner which missing first-party source would change a &quot;not measured&quot; verdict.
 
-**Step 7 — Report.** Fill the template. When `seo-geo-growth-audit` or `app-store-audit` also ran, this report is the combined one: their scorecards become lane rows and their findings join one P0-P3 list, each keeping its check ID.
+**Step 7 — Report.** Fill the template. When `seo-geo-growth-audit` or `app-store-audit` also ran, this report is the combined one: their scorecards become lane rows and their findings join one list ranked Blocking, Serious, Worth doing, Marginal, each keeping its check ID.
 
 **Step 8 — Approval.** Present the plan; change nothing before the owner agrees. Profiles, listings, emails and anything published under the brand are the owner&#x27;s to change.
 
@@ -10904,10 +10963,10 @@ Its `[DATA]` lines are evidence, not verdicts. Build the observed segment table 
 
 ## Priority matrix
 
-- **P0 — a fitting lane is broken at the door, or a rule is being broken.** A store link, profile link or deep link that fails or opens the wrong app or market; a lane the business depends on with no measurement at all; bought or gated reviews, unqualified paid links, a network of domains built to rank, automated activity a platform forbids.
-- **P1 — reach or evidence is being lost.** A target segment with no landing surface (SG-10); a fitting lane the site never links to or from; store and profile links without campaign parameters (XL-02, XL-18); `sameAs` and the visible profiles disagreeing (XL-06); a lane judged &quot;working&quot; on a third-party estimate.
-- **P2 — untested fit.** A lane that fits and has never been tried; segments observed but not served in their language or on their device; no convention for campaign names (MS-01).
-- **P3 — marginal.** Profiles on platforms the segments do not use; feeds; polish.
+- **Blocking — a fitting lane is broken at the door, or a rule is being broken.** A store link, profile link or deep link that fails or opens the wrong app or market; a lane the business depends on with no measurement at all; bought or gated reviews, unqualified paid links, a network of domains built to rank, automated activity a platform forbids.
+- **Serious — reach or evidence is being lost.** A target segment with no landing surface (SG-10); a fitting lane the site never links to or from; store and profile links without campaign parameters (XL-02, XL-18); `sameAs` and the visible profiles disagreeing (XL-06); a lane judged &quot;working&quot; on a third-party estimate.
+- **Worth doing — untested fit.** A lane that fits and has never been tried; segments observed but not served in their language or on their device; no convention for campaign names (MS-01).
+- **Marginal.** Profiles on platforms the segments do not use; feeds; polish.
 
 A choice only the owner can make (which segments to pursue, which lanes to drop, whether to merge domains) takes no tier: it goes under &quot;Owner decisions&quot; with its evidence.
 
@@ -10926,11 +10985,11 @@ Surfaces: &lt;sites, apps, listings, profiles, lists&gt; | Inputs received: &lt;
 |---------|--------------------|--------------------------------|---------------|----------|------------|-----|
 
 ## Lane matrix
-| Lane | Verdict (working · fits, untested · does not fit · not measured) | Evidence (source, period, number) | P0 | P1 | Top issue | Depth from |
+| Lane | Verdict (working · fits, untested · does not fit · not measured) | Evidence (source, period, number) | Blocking | Serious | Top issue | Depth from |
 |------|------|----------|----|----|-----------|------------|
 
 ## Findings
-### [P0] &lt;CHECK-ID&gt; &lt;title&gt;
+### [Blocking] &lt;title&gt; (&lt;CHECK-ID&gt;)
 - Evidence: &lt;script line, export row, or URL and what it shows&gt;
 - Rule: &lt;the platform&#x27;s statement, quoted, or &quot;working rule&quot;&gt;
 - Fix: &lt;the change, and who owns it&gt;
@@ -11371,12 +11430,12 @@ checkout&#x27;s installs falls under `workloop.disk_floor_gb` (default 10, in
 by an active lane, or kept for its ignored files.
 
 ```sh
-.agents/workloop.py init slice-3b --objective &#x27;Persist parsed 835 claims&#x27; \
+.agents/workloop.py init persist-claims --objective &#x27;Persist parsed 835 claims&#x27; \
   --acceptance &#x27;database, parser, and browser scenarios pass&#x27; \
   --verify &#x27;pnpm test --filter api&#x27; --base HEAD --supervised
-.agents/workloop.py add-lane slice-3b persistence --worker implementer \
+.agents/workloop.py add-lane persist-claims persistence --worker implementer \
   --path apps/api --path tests/api
-.agents/workloop.py brief slice-3b persistence --role worker
+.agents/workloop.py brief persist-claims persistence --role worker
 ```
 
 A lane&#x27;s worktree lives at `.agents/worktrees/&lt;run&gt;/&lt;lane&gt;` inside the
@@ -11463,9 +11522,9 @@ current branches, and refuses one whose branch moved after its accepted
 review: `submit` it again. It merges in dependency order.
 
 ```sh
-.agents/workloop.py init slice-3b --objective &#x27;...&#x27; --acceptance &#x27;...&#x27; \
+.agents/workloop.py init persist-claims --objective &#x27;...&#x27; --acceptance &#x27;...&#x27; \
   --verify &#x27;uv run pytest&#x27; --shared pyproject.toml --shared docs/index.md
-.agents/workloop.py share slice-3b uv.lock --rebuild &#x27;uv lock&#x27;
+.agents/workloop.py share persist-claims uv.lock --rebuild &#x27;uv lock&#x27;
 ```
 
 `--verify` must be a test command. `init` refuses one the destructive or publish
@@ -11501,13 +11560,13 @@ report written in another project. An accept names the commit it reviewed,
 `--tip &lt;sha&gt;`, which the reviewer brief prints; it is refused when the lane
 moved past that commit, so the lane re-submits and the new commits are
 reviewed. For
-a P0 or a path conflict, the lead runs `attention`, delivers the printed prompt,
+a blocking finding or a path conflict, the lead runs `attention`, delivers the printed prompt,
 and records the cell&#x27;s acknowledgement before the correction cycle.
 
 ```sh
-.agents/workloop.py attention slice-3b persistence --severity P0 \
-  --message &#x27;Path ownership conflicts with ingest lane.&#x27; --reference &#x27;&lt;existing-review-report&gt;#p0&#x27;
-.agents/workloop.py ack slice-3b persistence --agent persistence-worker
+.agents/workloop.py attention persist-claims persistence --severity blocking \
+  --message &#x27;Path ownership conflicts with ingest lane.&#x27; --reference &#x27;&lt;existing-review-report&gt;#path-conflict&#x27;
+.agents/workloop.py ack persist-claims persistence --agent persistence-worker
 ```
 
 **One review round per wave.** A multi-lane wave gets one review round that
@@ -11516,9 +11575,9 @@ lane&#x27;s reviewer dispatch (`brief --role reviewer` reprints one), with the
 lane&#x27;s start point and the `git diff &lt;start&gt;..&lt;tip&gt;` command. Each lane&#x27;s
 `review` cites its section of the one report, and `review` copies that report
 into the run&#x27;s `.workloop/reviews/`, so the reference outlives the worktree.
-A P2 finding is filed, never reopened:
-`review --result reopen` takes `--severity P0` or `P1` explicitly, and a P2
-there, or an `attention --severity P2` on a lane in review, is refused, so
+A minor finding is filed, never reopened:
+`review --result reopen` takes `--severity blocking` or `serious` explicitly, and a minor one
+there, or an `attention --severity minor` on a lane in review, is refused, so
 accept the lane and file it. Reopen verdicts are counted, not submissions: a
 re-submit a peer&#x27;s commit forced, or an attention cycle, spends no round. A
 review after a lane&#x27;s fourth reopen verdict is refused unless
@@ -11538,13 +11597,13 @@ that lane&#x27;s next submission, QA, and completion until the recipient&#x27;s 
 claimant acknowledges it, and the sender cannot acknowledge its own message.
 
 ```sh
-.agents/workloop.py send slice-3b --from-lane parser --to-lane persistence \
+.agents/workloop.py send persist-claims --from-lane parser --to-lane persistence \
   --agent parser-worker --kind finding --message &#x27;Validate duplicate claim IDs.&#x27; \
-  --reference docs/reviews/slice-3b.md#duplicate-ids --requires-ack
-.agents/workloop.py inbox slice-3b persistence
-.agents/workloop.py ack-message slice-3b persistence &lt;message-id&gt; --agent persistence-worker
-.agents/workloop.py heartbeat slice-3b persistence --agent persistence-worker
-.agents/workloop.py watch slice-3b --stale-seconds 900
+  --reference docs/reviews/persist-claims.md#duplicate-ids --requires-ack
+.agents/workloop.py inbox persist-claims persistence
+.agents/workloop.py ack-message persist-claims persistence &lt;message-id&gt; --agent persistence-worker
+.agents/workloop.py heartbeat persist-claims persistence --agent persistence-worker
+.agents/workloop.py watch persist-claims --stale-seconds 900
 ```
 
 Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears
@@ -11572,7 +11631,7 @@ reviewed; one awaiting acknowledgement is never archived, and it blocks
 completion until the claimant answers it.
 
 ```sh
-.agents/workloop.py archive slice-3b
+.agents/workloop.py archive persist-claims
 ```
 
 ## Integrate, land and close
@@ -11588,9 +11647,9 @@ source branch that moved since reports `integration:base-moved`.
 
 ```sh
 # the reviewer and the QA cell go out together once every lane is submitted
-.agents/workloop.py qa slice-3b --evidence &#x27;Playwright and service tests passed&#x27;
-.agents/workloop.py integrate slice-3b
-.agents/workloop.py land slice-3b
+.agents/workloop.py qa persist-claims --evidence &#x27;Playwright and service tests passed&#x27;
+.agents/workloop.py integrate persist-claims
+.agents/workloop.py land persist-claims
 ```
 
 `land &lt;run&gt;` needs the checkout on the run&#x27;s source branch with no uncommitted
@@ -13051,7 +13110,7 @@ Research progress:
 - [ ] 5. Tier 3 sweep: what the literature says (mechanism, failure modes)
 - [ ] 6. Tier 4 sweep: what users say (gaps, drivers, switching triggers)
 - [ ] 7. Market structure: size and its basis, pricing bands, underserved segments
-- [ ] 8. Chase every [S] claim to its primary source
+- [ ] 8. Chase every (secondary) claim to its primary source
 - [ ] 9. Write up: graded claims, named gaps, folklore flagged
 - [ ] 10. Close with what transfers, what does not, and which constraints moved
 - [ ] 11. File the report in `.agents/knowledge/research/`
@@ -13131,12 +13190,12 @@ Size, price, and segments. All three ride the same tiers and the same grading, a
 
 #### Sizing the market
 
-Market size, growth rate, and segment breakdown ride the same tiers but are the **most folklore-prone class of claim in this skill**: a single paid industry report is summarised by a dozen blogs, and the summaries cite each other until the number looks like consensus. Treat every headline TAM as `[?]` until the primary is open.
+Market size, growth rate, and segment breakdown ride the same tiers but are the **most folklore-prone class of claim in this skill**: a single paid industry report is summarised by a dozen blogs, and the summaries cite each other until the number looks like consensus. Treat every headline TAM as `(unverified: unchecked)` until the primary is open.
 
 | Want | Go to | Grade reality |
 |---|---|---|
-| Market size, CAGR | The report&#x27;s own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `[S]` at best, and often `[?]` |
-| Segment breakdown | Public filings and earnings decks of listed players | `[P]`, and usually the only honest segment numbers available |
+| Market size, CAGR | The report&#x27;s own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `(secondary)` at best, and often `(unverified)` |
+| Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only honest segment numbers available |
 | Growth direction | Funding rounds, job-posting volume, new entrants | Directional evidence, never a size figure |
 
 State the **basis and the geography** of every size number. The basis is top-down from an analyst&#x27;s total or bottom-up from price × observable users; the two disagree routinely, and a report that does not say which it used cannot be verified. Geography matters because &quot;$4.2B market&quot; is a different claim for global, US, and EMEA, and the folklore chain this section exists to break routinely launders one into another. A figure with neither is unverifiable twice over. A paywalled primary is itself a finding: *&quot;figure traces to a paid report; methodology not public&quot;* is worth more than repeating the number.
@@ -13145,7 +13204,7 @@ State the **basis and the geography** of every size number. The basis is top-dow
 
 Tier 1 collects the numbers off the pricing page; the structure behind them is the finding.
 
-- **The list price is not the paid price.** Annual discounts, promotional rates, and negotiated enterprise deals all sit below the published figure, and in B2B the published figure may be fiction. Treat a pricing page as `[P]` for *what they advertise* and `[?]` for *what anyone pays*.
+- **The list price is not the paid price.** Annual discounts, promotional rates, and negotiated enterprise deals all sit below the published figure, and in B2B the published figure may be fiction. Treat a pricing page as `(primary)` for *what they advertise* and `(unverified)` for *what anyone pays*.
 - **The paywall boundary is a statement of belief.** The free tier is the acquisition strategy; the first thing behind the wall is what the vendor believes is worth money. That boundary moves more than prices do — track where it has moved.
 - **Model distribution is a category convention.** Count how many competitors price per seat, per usage, flat, or hybrid. A convention is what buyers are set up to approve; deviating from it carries a real cost and needs a reason stronger than &quot;ours is fairer&quot;.
 - **Bands, not points.** Where does the category cluster at the low, mid, and premium ends, and what capability marks each jump? A recommendation is a band plus the differentiator that justifies sitting where it sits.
@@ -13173,21 +13232,21 @@ Grade every claim inline: the habit forces a provenance check per claim instead 
 
 | Mark | Means |
 |---|---|
-| `[P]` | Primary: official docs, company blog, filing, peer-reviewed paper, the API reference itself |
-| `[S]` | Credible secondary: a reporter or practitioner who cites their source |
-| `[?]` | Unverified. **Do not build on.** Always say which kind: `[?] unchecked` — nobody looked yet; or `[?] no primary` — someone looked and none exists |
-| `[A]` | Our own analysis. No source claims it; we inferred it from the graded claims around it. Say what it rests on |
-| `[M]` | Measured here: a command the author ran and whose output they read. Name the command, the version, and the machine |
+| `(primary)` | Primary: official docs, company blog, filing, peer-reviewed paper, the API reference itself |
+| `(secondary)` | Credible secondary: a reporter or practitioner who cites their source |
+| `(unverified: …)` | Unverified. **Do not build on.** Always say which kind: `(unverified: unchecked)` — nobody looked yet; or `(unverified: no primary)` — someone looked and none exists |
+| `(our analysis)` | Our own analysis. No source claims it; we inferred it from the graded claims around it. Say what it rests on |
+| `(measured here)` | Measured here: a command the author ran and whose output they read. Name the command, the version, and the machine |
 
-`[A]` exists because in-house judgement has nowhere else to go. It is not `[P]` or `[S]`, since nobody published it, and it is not `[?]`, which says *do not build on*, while a write-up&#x27;s conclusions are exactly what the reader must build on. Unmarked, analysis borrows the authority of the graded rows beside it; marked `[S]`, it impersonates a source. Mark it, and the reader can weigh it.
+`(our analysis)` exists because in-house judgement has nowhere else to go. It is not `(primary)` or `(secondary)`, since nobody published it, and it is not `(unverified)`, which says *do not build on*, while a write-up&#x27;s conclusions are exactly what the reader must build on. Unmarked, analysis borrows the authority of the graded rows beside it; marked `(secondary)`, it impersonates a source. Mark it, and the reader can weigh it.
 
-`[M]` is first-party evidence, not inference: it outranks `[A]` and sits beside `[P]` for what it observed, but holds only for the version and environment that produced it. A measurement left as `[A]` reads as a guess; one left unmarked borrows a vendor&#x27;s authority it never had.
+`(measured here)` is first-party evidence, not inference: it outranks `(our analysis)` and sits beside `(primary)` for what it observed, but holds only for the version and environment that produced it. A measurement left as `(our analysis)` reads as a guess; one left unmarked borrows a vendor&#x27;s authority it never had.
 
-The two kinds of `[?]` are opposite objects, and one mark hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or quietly re-added.
+The two kinds of `(unverified)` are opposite objects, and one word hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or quietly re-added.
 
-**Provenance is not confidence.** The researcher contract already returns `conf: high|med|low`, which tracks corroboration; this mark tracks where the claim came from. They are different axes, and both belong on the line. A number repeated by six independent secondaries with no primary behind it is high-agreement folklore — high `conf`, still `[?]`, and the most dangerous shape a finding takes.
+**Provenance is not confidence.** The researcher contract already returns `conf: high|med|low`, which tracks corroboration; this mark tracks where the claim came from. They are different axes, and both belong on the line. A number repeated by six independent secondaries with no primary behind it is high-agreement folklore — high `conf`, still `(unverified: no primary)`, and the most dangerous shape a finding takes.
 
-A sweep in which everything comes out `[S]` is not finished. Open the source each `[S]` claims to quote. Either it says what was claimed — promote the claim to `[P]` — or it does not, which is a finding:
+A sweep in which everything comes out `(secondary)` is not finished. Open the source each one claims to quote. Either it says what was claimed — promote the claim to `(primary)` — or it does not, which is a finding:
 
 &gt; &quot;Leagues → +25% lesson completion&quot; is uncited folklore. The company blog
 &gt; confirms completions rose but publishes no percentage. Do not use it.
@@ -13203,7 +13262,7 @@ The structure, with sections adapted to the subject:
 Which sections are solid, which are thin. Up front, not buried.
 
 ## &lt;Target 1&gt; — &lt;in-segment, or the analogue&#x27;s source domain&gt;
-Mechanics in tables, numbers not adjectives. [P]/[S]/[?] on every claim.
+Mechanics in tables, numbers not adjectives. A source mark (primary, secondary, unverified) on every claim.
 URLs inline. For an out-of-segment analogue, name the domain it came
 from and how far the analogy stretches.
 
@@ -13294,7 +13353,7 @@ Kimi receives `prompt=&#x27;[stamp] + [brief]&#x27;`. Kimi CLI also exposes `Age
 
 **A cell that stalls waiting for a hand-off.** A researcher that decomposes its job and waits for input that is never coming waits forever and delivers nothing. The cell contract already forbids it to dispatch, so the recovery is the lead&#x27;s: **resume the stalled cell with the instruction it is missing — *&quot;you are the only agent on this; compile from your own work&quot;* — rather than restarting it.** A restart discards everything it had found. Fan-out makes a stall more likely, not less, because one is easy to miss among cells that returned.
 
-**Laundering secondary into primary.** A blog citing &quot;their data&quot; is `[S]`. It becomes `[P]` on opening their post and seeing the number there.
+**Laundering secondary into primary.** A blog citing &quot;their data&quot; is `(secondary)`. It becomes `(primary)` on opening their post and seeing the number there.
 
 **Equal weight to unequal sources.** Rendering a meta-analysis and a listicle in the same voice is the most damaging act a report commits.
 
@@ -13904,8 +13963,8 @@ def parser() -&gt; argparse.ArgumentParser:
     share = sub.add_parser(&quot;share&quot;, help=&quot;declare a repository path every lane may edit without owning it, optionally rebuilt once at integrate&quot;); share.add_argument(&quot;run&quot;); share.add_argument(&quot;path&quot;); share.add_argument(&quot;--rebuild&quot;, help=&quot;command that regenerates the path (a lockfile, generated code): lane merges take the path from the base and integrate runs this once over the merged tree before the install; &#x27;&#x27; clears it&quot;); share.set_defaults(func=cmd_share)
     claim = sub.add_parser(&quot;claim&quot;); claim.add_argument(&quot;run&quot;); claim.add_argument(&quot;lane&quot;); claim.add_argument(&quot;--agent&quot;, required=True); claim.set_defaults(func=cmd_claim)
     submit = sub.add_parser(&quot;submit&quot;); submit.add_argument(&quot;run&quot;); submit.add_argument(&quot;lane&quot;); submit.add_argument(&quot;--evidence&quot;, required=True); submit.set_defaults(func=cmd_submit)
-    review = sub.add_parser(&quot;review&quot;); review.add_argument(&quot;run&quot;); review.add_argument(&quot;lane&quot;); review.add_argument(&quot;--reference&quot;, required=True); review.add_argument(&quot;--result&quot;, choices=(&quot;accept&quot;, &quot;reopen&quot;), required=True); review.add_argument(&quot;--severity&quot;, choices=(&quot;P0&quot;, &quot;P1&quot;, &quot;P2&quot;), help=&quot;required with --result reopen&quot;); review.add_argument(&quot;--tip&quot;, help=&quot;required with --result accept: the commit the review read, as the reviewer brief names it&quot;); review.add_argument(&quot;--ruling&quot;, help=&quot;the operator&#x27;s words authorising a review after the lane&#x27;s fourth reopen verdict&quot;); review.add_argument(&quot;--message&quot;, default=&quot;review requested a correction&quot;); review.set_defaults(func=cmd_review)
-    attention = sub.add_parser(&quot;attention&quot;); attention.add_argument(&quot;run&quot;); attention.add_argument(&quot;lane&quot;); attention.add_argument(&quot;--severity&quot;, choices=(&quot;P0&quot;, &quot;P1&quot;, &quot;P2&quot;), required=True); attention.add_argument(&quot;--message&quot;, required=True); attention.add_argument(&quot;--reference&quot;, default=&quot;&quot;); attention.set_defaults(func=cmd_attention)
+    review = sub.add_parser(&quot;review&quot;); review.add_argument(&quot;run&quot;); review.add_argument(&quot;lane&quot;); review.add_argument(&quot;--reference&quot;, required=True); review.add_argument(&quot;--result&quot;, choices=(&quot;accept&quot;, &quot;reopen&quot;), required=True); review.add_argument(&quot;--severity&quot;, choices=(&quot;blocking&quot;, &quot;serious&quot;, &quot;minor&quot;), help=&quot;required with --result reopen&quot;); review.add_argument(&quot;--tip&quot;, help=&quot;required with --result accept: the commit the review read, as the reviewer brief names it&quot;); review.add_argument(&quot;--ruling&quot;, help=&quot;the operator&#x27;s words authorising a review after the lane&#x27;s fourth reopen verdict&quot;); review.add_argument(&quot;--message&quot;, default=&quot;review requested a correction&quot;); review.set_defaults(func=cmd_review)
+    attention = sub.add_parser(&quot;attention&quot;); attention.add_argument(&quot;run&quot;); attention.add_argument(&quot;lane&quot;); attention.add_argument(&quot;--severity&quot;, choices=(&quot;blocking&quot;, &quot;serious&quot;, &quot;minor&quot;), required=True); attention.add_argument(&quot;--message&quot;, required=True); attention.add_argument(&quot;--reference&quot;, default=&quot;&quot;); attention.set_defaults(func=cmd_attention)
     ack = sub.add_parser(&quot;ack&quot;); ack.add_argument(&quot;run&quot;); ack.add_argument(&quot;lane&quot;); ack.add_argument(&quot;--agent&quot;, required=True); ack.set_defaults(func=cmd_ack)
     stale = sub.add_parser(&quot;release-stale&quot;); stale.add_argument(&quot;run&quot;); stale.add_argument(&quot;lane&quot;); stale.add_argument(&quot;--reason&quot;, required=True); stale.set_defaults(func=cmd_release_stale)
     qa = sub.add_parser(&quot;qa&quot;); qa.add_argument(&quot;run&quot;); qa.add_argument(&quot;--evidence&quot;, required=True); qa.set_defaults(func=cmd_qa)
@@ -14439,7 +14498,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when this list and CI run different checks or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 105 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 106 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -14518,6 +14577,7 @@ python3 .agents/test-lsp.py
 python3 .agents/test-guard-destructive.py
 python3 .agents/test-save-reply.py
 .agents/test-done-prime.sh
+.agents/test-label-warn.sh
 python3 .agents/test-browser-sync.py
 .agents/test-style-inject.sh
 .agents/test-permissions.sh
@@ -16737,8 +16797,8 @@ any thin brief or decision not tied to code. Return only the output path and the
 number of decisions covered; delegate nothing.
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Wrap</div><h3>hostile-review.md</h3><p>The reviewer contract, sent verbatim with the artifact: review it against the repository, not its own claims, with <b>no praise, filler, or invented findings</b>. A theoretical finding cannot exceed P2, so a speculative note cannot block the round. At Critical stakes a disprove pass sends each inspection-only P0 or P1 to a QA cell that tries to reproduce it; each round ends in a review record carrying a <code>Covers:</code> line for the commit range it read. Run at the plan and at each delivered scope.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 143 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
+        <article class="card"><div class="kicker">Wrap</div><h3>hostile-review.md</h3><p>The reviewer contract, sent verbatim with the artifact: review it against the repository, not its own claims, with <b>no praise, filler, or invented findings</b>. A theoretical finding cannot exceed minor, so a speculative note cannot block the round. At Critical stakes a disprove pass sends each inspection-only blocking or serious finding to a QA cell that tries to reproduce it; each round ends in a review record carrying a <code>Covers:</code> line for the commit range it read. Run at the plan and at each delivered scope.</p>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 144 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
 
 Dispatch the independent `reviewer` cell for the plan before implementation and
 the diff after it. Supply the ask verbatim, the plan, and one immutable artifact:
@@ -16790,20 +16850,21 @@ scarce, privileged, or irreversible actions, none, or unknown&gt;`. Do not infer
 runtime effect from source. Follow with one numbered list using this exact
 decision schema, ordered by cost to leave:
 
-`[P0|P1|P2 / &lt;class&gt;] &lt;file:line|artifact:section&gt; — evidence:&lt;reproduced|live|inspection|theoretical&gt;; recurrence:&lt;observed:evidence|not-found:sources|unknown:gap&gt;; trigger:&lt;state or event&gt;; risk:&lt;worst credible consequence&gt;; fix:&lt;narrow correction&gt;; next:&lt;operation and authorization&gt;; residual:&lt;remaining uncertainty&gt;; cost:&lt;implementation/review cost&gt;; recommendation:&lt;fix|accept|defer|redesign|stop&gt;`
+`[blocking|serious|minor / &lt;class&gt;] &lt;file:line|artifact:section&gt; — evidence:&lt;reproduced|live|inspection|theoretical&gt;; recurrence:&lt;observed:evidence|not-found:sources|unknown:gap&gt;; trigger:&lt;state or event&gt;; risk:&lt;worst credible consequence&gt;; fix:&lt;narrow correction&gt;; next:&lt;operation and authorization&gt;; residual:&lt;remaining uncertainty&gt;; cost:&lt;implementation/review cost&gt;; recommendation:&lt;fix|accept|defer|redesign|stop&gt;`
 
 Each finding states the rule or invariant the artifact breaks, not a
 description of what the code does.
 
-`P0` and `P1` block the round. The artifact does not proceed until the lead
-adopts, declines, or escalates each one. `P2` does not block. File it and
-continue. Fix a `P2` only when the lead already changes that code.
+Blocking and serious findings block the round. The artifact does not proceed
+until the lead adopts, declines, or escalates each one. A minor finding does
+not block. File it and continue. Fix a minor finding only when the lead already
+changes that code.
 
 Severity states the worst credible consequence. It does not state your
-confidence. A finding with `evidence:theoretical` must not exceed `P2`.
+confidence. A finding with `evidence:theoretical` must not exceed minor.
 
 A review that finds nothing is a result. Write `FINDINGS: none` in place of the
-list. Do not add a `P2` observation to a clean review. A finding you cannot
+list. Do not add a minor observation to a clean review. A finding you cannot
 defend costs the lead more time than it saves.
 
 Name groups worked and skipped, and each lens that produced a finding. Close
@@ -16835,8 +16896,8 @@ lane, both ends commit hashes of at least seven hexadecimal digits: `owed.py`
 reads it to tell which content of a critical-path file a review covered, and a
 record covers a file only when its range touched the file. A record end that
 is not a hash, such as `HEAD` or a branch name, or that git cannot resolve,
-covers nothing. After folding a round&#x27;s `P1` and `P2` fixes the lead moves the
-record&#x27;s tip to the new commit; a `P0` fix gets a new round and its own
+covers nothing. After folding a round&#x27;s serious and minor fixes the lead moves the
+record&#x27;s tip to the new commit; a blocking fix gets a new round and its own
 record. Create no second
 review ledger beside it. A recurrence claim must cite the current rounds or explicit Git,
 breadcrumb, or debt evidence; otherwise report `not-found` with the consulted
@@ -16849,8 +16910,8 @@ lists the changes.
 Do not repeat a completed review in the active context while the ask, plan, and
 artifact are unchanged and every finding is dispositioned. A changed artifact
 or new evidence reopens review. Review a slice one time. A fix re-enters review
-only when it resolves a `P0`, or when it lands in a subsystem the round did not
-cover. A `P2` fix does not reopen a round. When the same class recurs,
+only when it resolves a blocking finding, or when it lands in a subsystem the round did not
+cover. A minor fix does not reopen a round. When the same class recurs,
 identify the shared subsystem and compare cumulative patch complexity
 with redesign; separate deadline containment from the long-term architecture.
 After three rounds where the same shape returns, stop patching and bring that
@@ -16860,14 +16921,14 @@ Code review runs at the boundary of a delivered scope, over all its chunks; a
 chunk gets no reviewer of its own. A multi-lane wave gets one review round,
 over every lane&#x27;s diff from the start point its reviewer brief names, and one
 report with a section per lane that each lane&#x27;s `workloop review` cites; every
-reviewer of the round, an axis reviewer included, reads every lane. The controller refuses to reopen a lane for a `P2`, and a lane&#x27;s
+reviewer of the round, an axis reviewer included, reads every lane. The controller refuses to reopen a lane for a minor finding, and a lane&#x27;s
 review after its fourth reopen verdict without the operator&#x27;s ruling; a
 re-submit a peer&#x27;s commit forced spends no round.
 
 ## Disprove pass
 
 A code review at Critical stakes adds one pass after the reviewers return and
-before the lead&#x27;s dispositions. Send each `P0` or `P1` whose evidence is
+before the lead&#x27;s dispositions. Send each blocking or serious finding whose evidence is
 `inspection` to a QA cell, a generic one when the probe must write files, with
 the finding line, the artifact&#x27;s commit or pasted diff, and the run commands,
 not the reviewer&#x27;s reasoning. The cell tries to reproduce or refute the
@@ -16878,7 +16939,7 @@ commit, or the pasted diff applied to its base there. It returns per finding
 go beside the finding into the dispositions, and `unverified` stays blocking
 as `confirmed` does. A `refuted` finding is declined only by citing that
 command and output, after the lead reruns it. Every `refuted` or `unverified`
-`P0` or `P1` goes to the operator&#x27;s walk-through with its command, so the
+blocking or serious finding goes to the operator&#x27;s walk-through with its command, so the
 operator sees every blocking finding. The code review, its axis reviewers
 where the work splits by axis, and this pass count as one round.
 </code></pre></details>
@@ -17365,7 +17426,7 @@ never append a second entry for the same question.
           <div class="kicker">Folder · observations</div>
           <h3>knowledge/</h3>
           <p>Dated observations from outside the repository, such as a competitor&#x27;s pricing page or what a customer said, which an agent cannot rebuild from the code. <code>research/</code> holds graded summaries and <code>transcripts/</code> raw human material; SessionStart shows the index as date, kind and subject.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 103 lines</span></summary><div class="srcpath">.agents/knowledge/README.md</div><pre><code># `knowledge/` — dated observations from outside the repository
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 104 lines</span></summary><div class="srcpath">.agents/knowledge/README.md</div><pre><code># `knowledge/` — dated observations from outside the repository
 
 The knowledge store holds what an agent cannot re-derive by reading this
 repository. Everything here is an **observation**: a thing that was true on a
@@ -17421,7 +17482,8 @@ source: &lt;url, or who was in the room&gt;
 ```
 
 A `research` entry uses the write-up structure in the `market-researcher`
-skill, including its `[P]`/`[S]`/`[?]`/`[A]`/`[M]` grade on every claim. A
+skill, including its source mark (primary, secondary, unverified, our analysis or
+measured here) on every claim. A
 `transcript` entry adds a `participants:` field and carries the raw text below.
 
 Never revise an entry to match later facts. Write a new entry and let the index
@@ -18182,7 +18244,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 150 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 153 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;genome_stamping&quot;: true,
     &quot;default_register&quot;: &quot;panspermia&quot;,
@@ -18272,6 +18334,9 @@ if __name__ == &quot;__main__&quot;:
       &quot;enabled&quot;: true
     },
     &quot;done_prime&quot;: {
+      &quot;enabled&quot;: true
+    },
+    &quot;label_warn&quot;: {
       &quot;enabled&quot;: true
     },
     &quot;ui_gate&quot;: {

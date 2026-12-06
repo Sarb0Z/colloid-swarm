@@ -37,6 +37,7 @@ MANIFEST = {
     "session-wrap":      ".agents/hooks/policy/session-wrap.sh",
     "pre-compact":       ".agents/hooks/policy/pre-compact.sh",
     "done-prime":        ".agents/hooks/policy/done-prime.sh",
+    "label-warn":        ".agents/hooks/policy/label-warn.sh",
     "guard-publish":     ".agents/hooks/lib/guard-publish.py",
     "denied-tool":       ".agents/hooks/policy/denied-tool.sh",
     "keychain-notice":   ".agents/hooks/policy/keychain-notice.sh",
