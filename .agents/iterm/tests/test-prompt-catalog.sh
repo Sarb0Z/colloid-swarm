@@ -66,6 +66,7 @@ Workflow · Operate
 Workflow · Build
 Workflow · Fix
 Workflow · Write
+Workflow · Research
 Workflow · Spec
 Workflow · Scaffold
 Workflow · Verify
@@ -111,7 +112,7 @@ eq "apply: names in menu order, the operator's first, the stale entry gone" "$EX
 eq "apply: the operator's prompts are unchanged, unknown field included" \
   '{"name": "Default", "uuid": "5B0C0E4E-0000-4000-8000-000000000001", "text": "Review this.\nBe terse."} {"name": "Mine · ünïcode", "uuid": "5B0C0E4E-0000-4000-8000-000000000002", "text": "#! inline\nmy own", "extra": 1}' \
   "$(stored | python3 -c 'import json,sys; p=json.load(sys.stdin); print(json.dumps(p[0], ensure_ascii=False), json.dumps(p[1], ensure_ascii=False))')"
-eq "apply: every other entry has name, uuid, text and a prefixed id of its own" "22 22 True" \
+eq "apply: every other entry has name, uuid, text and a prefixed id of its own" "23 23 True" \
   "$(stored | python3 -c 'import json,sys; g=json.load(sys.stdin)[2:]; ids=[p["uuid"] for p in g]; print(len(g), len(set(ids)), all(sorted(p)==["name","text","uuid"] and p["uuid"].startswith("colloid-prompt:") for p in g))')"
 eq "workflow entry: inline, ending with the task line" "#! inline${nl}Workflow: Build.${nl}<replace this line with the task>" "$(text_of 'Workflow · Build')"
 eq "playbook entry" "#! inline playbook=learning-report${nl}Follow .agents/playbooks/learning-report.md." "$(text_of 'Playbook · learning-report')"
@@ -124,6 +125,9 @@ eq "skill that writes a report file: inline" "#! inline skill=security-audit${nl
 eq "catalog.json: the background skills are the two that only read and return findings" \
   '{"review-animations": "sonnet", "web-design-guidelines": "sonnet"}' \
   "$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["background_skills"], sort_keys=True))' "$IT/catalog.json")"
+eq "catalog.json: every workflow of the root's routing table, in its order" \
+  "$(python3 -c 'import re,sys; t=open(sys.argv[1]).read().split("\n| Workflow |",1)[1].split("\n\n",1)[0]; print(" ".join(re.findall(r"^\| ([A-Z][a-z]+) \|", t, re.M)))' "$IT/../../AGENTS.md")" \
+  "$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["workflows"]))' "$IT/catalog.json")"
 eq "user skill: inline" "#! inline skill=user-one${nl}Use the user-one skill: read its SKILL.md and follow it." "$(text_of 'Skill · user-one')"
 [[ $out == *"to restore it: defaults write $DOM CodeReviewSavedPrompts -data"*"$EXPORTS/$TODAY.json"* ]] && ok "apply: prints the restore command" || bad "apply output: $out"
 
