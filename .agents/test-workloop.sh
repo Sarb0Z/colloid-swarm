@@ -1091,7 +1091,8 @@ mkdir -p "$gd/docs/g"; printf 'g\n' >> "$gd/src/app.txt"; printf 'r\n' > "$gd/do
 expect 'a minor finding is filed, not reopened' "${tool[@]}" review gate g --reference docs/g/r.md#p2 --result reopen --severity minor
 expect 'needs --severity' "${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen
 expect 'a minor finding is filed, not reopened' "${tool[@]}" attention gate g --severity minor --message m
-if "${tool[@]}" review gate g --reference docs/g/r.md#p3 --result reopen --severity P0 2>/dev/null; then fail 'a retired severity code was accepted'; fi
+rc=0; retired="$("${tool[@]}" review gate g --reference docs/g/r.md#p3 --result reopen --severity P0 2>&1)" || rc=$?
+[[ "$rc" == 2 && "$retired" == *"invalid choice"* ]] || fail "a retired severity code must be refused as an invalid choice (exit $rc): $retired"
 "${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen --severity serious --message m
 "${tool[@]}" ack gate g --agent g; "${tool[@]}" submit gate g --evidence two
 "${tool[@]}" attention gate g --severity serious --message 'look again'

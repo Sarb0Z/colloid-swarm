@@ -567,7 +567,7 @@ def run(text: str) -> None:
 
 
 def probe() -> None:
-    """First probe: what a workgroup peer inherits, and whether iTerm2 lists it beside the Chat session."""
+    """Probe: what a workgroup peer inherits, and whether iTerm2 lists it beside the Chat session."""
     say(f"folder: {os.getcwd()}")
     say(f"ITERM_SESSION_ID: {os.environ.get('ITERM_SESSION_ID', '(not set)')}")
     say(f"PATH: {os.environ.get('PATH', '(not set)')}")

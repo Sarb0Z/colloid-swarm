@@ -112,7 +112,7 @@ Market size, growth rate, and segment breakdown ride the same tiers but are the 
 
 | Want | Go to | Grade reality |
 |---|---|---|
-| Market size, CAGR | The report's own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `(secondary)` at best, and often `(unverified)` |
+| Market size, CAGR | The report's own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `(secondary)` at best, and often `(unverified: no primary)` |
 | Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only honest segment numbers available |
 | Growth direction | Funding rounds, job-posting volume, new entrants | Directional evidence, never a size figure |
 
@@ -122,7 +122,7 @@ State the **basis and the geography** of every size number. The basis is top-dow
 
 Tier 1 collects the numbers off the pricing page; the structure behind them is the finding.
 
-- **The list price is not the paid price.** Annual discounts, promotional rates, and negotiated enterprise deals all sit below the published figure, and in B2B the published figure may be fiction. Treat a pricing page as `(primary)` for *what they advertise* and `(unverified)` for *what anyone pays*.
+- **The list price is not the paid price.** Annual discounts, promotional rates, and negotiated enterprise deals all sit below the published figure, and in B2B the published figure may be fiction. Treat a pricing page as `(primary)` for *what they advertise* and `(unverified: no primary)` for *what anyone pays*.
 - **The paywall boundary is a statement of belief.** The free tier is the acquisition strategy; the first thing behind the wall is what the vendor believes is worth money. That boundary moves more than prices do — track where it has moved.
 - **Model distribution is a category convention.** Count how many competitors price per seat, per usage, flat, or hybrid. A convention is what buyers are set up to approve; deviating from it carries a real cost and needs a reason stronger than "ours is fairer".
 - **Bands, not points.** Where does the category cluster at the low, mid, and premium ends, and what capability marks each jump? A recommendation is a band plus the differentiator that justifies sitting where it sits.

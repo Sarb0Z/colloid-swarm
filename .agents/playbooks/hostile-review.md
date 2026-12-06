@@ -136,9 +136,9 @@ finding by running something — a test, a script, a request — in a scratch
 folder under `$TMPDIR`, outside the checkout: a `git worktree add` of that
 commit, or the pasted diff applied to its base there. It returns per finding
 `confirmed`, `refuted` or `unverified`, with the command and its output. The pass never removes a finding: its label, command and output
-go beside the finding into the dispositions, and `unverified` stays blocking
-as `confirmed` does. A `refuted` finding is declined only by citing that
+go beside the finding into the dispositions, and `unverified` keeps blocking the
+round as `confirmed` does. A `refuted` finding is declined only by citing that
 command and output, after the lead reruns it. Every `refuted` or `unverified`
 blocking or serious finding goes to the operator's walk-through with its command, so the
-operator sees every blocking finding. The code review, its axis reviewers
+operator sees every finding that blocks the round. The code review, its axis reviewers
 where the work splits by axis, and this pass count as one round.
