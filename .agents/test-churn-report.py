@@ -71,6 +71,8 @@ with tempfile.TemporaryDirectory() as tmp:
     repo = os.path.join(tmp, "repo")
     os.makedirs(repo)
     git(repo, "init", "-q", "-b", "main")
+    # A repository that writes diffs without a/ and b/ prefixes.
+    git(repo, "config", "diff.noprefix", "true")
     policy(repo)
     write(repo, "src/old.sh", [f"old{i}" for i in range(1, 5)])
     commit(repo, "2026-08-01", "base")
@@ -105,7 +107,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     code, out, err = run(repo, "--period", "30")
     check("exit code", code, 0)
-    check("period line", out[0], "test churn: 10 test lines added 2026-10-09..2026-11-08 (30 days); each is followed for 28 days after it was added")
+    check("period line", out[0], "test churn (first-parent history; work inside merged branches counts at the merge): 10 test lines added 2026-10-09..2026-11-08 (30 days); each is followed for 28 days after it was added")
     check("28-day share and the preceding period", out[1],
           "28-day churn: 40% (4 of 10); preceding period 2026-09-09..2026-10-09: 20% (1 of 5)")
     check("14-day share and the preceding period", out[2],

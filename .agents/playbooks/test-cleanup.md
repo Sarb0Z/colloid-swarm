@@ -75,10 +75,19 @@ only for a named reason; list the reason beside every candidate:
 ## 5. Plant bugs
 
 Before a candidate stays on the list, plant a bug in the code it covers and
-run the candidate alone:
+run the candidate alone. Plant it in a scratch worktree, never in the
+checkout:
 
-- By hand: change one condition or constant in the covered code, run the
-  candidate, and restore the file from a copy.
+```sh
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/cleanup.XXXXXX")"
+git worktree add --detach "$scratch/tree" HEAD
+```
+
+Link the checkout's `node_modules` and `.venv` into it when the tests need
+them. Remove it when step 5 ends: `git worktree remove --force "$scratch/tree"`.
+
+- By hand: change one condition or constant in the covered code inside the
+  scratch worktree, and run the candidate there.
 - With a tool: when `tests.mutation_command` is set, `.agents/churn-report.py`
   runs it over the non-test lines changed in the period and prints its score.
 

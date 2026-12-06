@@ -67,7 +67,10 @@ def fixture(tmp, policy=POLICY):
     git(repo, "init", "-q", "-b", "main")
     if policy is not None:
         write(repo, ".agents/policy.json", policy if isinstance(policy, str) else json.dumps(policy))
-    write(repo, ".gitignore", "node_modules/\n")
+    write(repo, ".gitignore", "node_modules/\n__pycache__/\n")
+    write(repo, ".agents/check-env.sh",
+          '#!/usr/bin/env bash\nmkdir -p "$2"\necho "unset FIXTURE_SECRET"\necho "FIXTURE_MARK=on"\n')
+    write(repo, "lib/ret.py", "def f():\n    return 1\n")
     write(repo, "lib/add.sh", SUM_BROKEN)
     write(repo, "helpers/h.sh", "HELPER=old\n")
     write(repo, "tests/test-old.sh", 'test "$(bash lib/add.sh 0 0)" = 0\n')
@@ -108,9 +111,14 @@ with tempfile.TemporaryDirectory() as tmp:
     write(repo, "tests/test-missing.sh", "this-command-does-not-exist-xyz\n")
     write(repo, "tests/test-deps.sh", "test -f node_modules/marker\n")
     write(repo, "tests/test-slow.sh", "sleep 20\n")
+    write(repo, "tests/test-print.py", 'print("ModuleNotFoundError is handled below")\n')
+    write(repo, "tests/test-bashimp.sh", 'echo "ImportError: not python" >&2\nexit 1\n')
+    write(repo, "tests/test-env.sh", 'test -z "${FIXTURE_SECRET:-}" && test "$FIXTURE_MARK" = on\n')
     commit(repo, "fix with tests")
 
+    os.environ["FIXTURE_SECRET"] = "leak"
     code, out, err = run(repo, base, "--timeout", "3", tmp=scratch_root)
+    del os.environ["FIXTURE_SECRET"]
     got = {line.split(" ")[-1] if not ":" in line else line.split(":")[0].split(" ")[-1]: line for line in out}
     check("exit code", code, 0)
     check("added test failing without the fix reddens", got.get("tests/test-red.sh"), "reddened tests/test-red.sh")
@@ -130,9 +138,23 @@ with tempfile.TemporaryDirectory() as tmp:
     check("main checkout's dependency folder is linked in", got.get("tests/test-deps.sh"), "still passes tests/test-deps.sh")
     slow = got.get("tests/test-slow.sh", "")
     check("a test over the timeout is inconclusive", slow, "inconclusive tests/test-slow.sh: timed out after 3s")
-    check("one line per changed test file", len(out), 12)
+    check("error text in a passing Python run is not inconclusive", got.get("tests/test-print.py"), "still passes tests/test-print.py")
+    check("error text from a non-Python template is not inconclusive", got.get("tests/test-bashimp.sh"),
+          "fails before revert tests/test-bashimp.sh: ImportError: not python")
+    check("tests run in check-env.sh's environment", got.get("tests/test-env.sh"), "still passes tests/test-env.sh")
+    check("one line per changed test file", len(out), 15)
     check("scratch copy is removed", os.listdir(scratch_root), [])
     check("the checkout is untouched", git(repo, "status", "--porcelain"), "")
+
+    # --- a fix of the same size, run quickly: bytecode compiled from the fixed
+    # file in the first run must not serve the reverted one in the second.
+    quick = fixture(tmp)
+    first = commit(quick, "base")
+    write(quick, "lib/ret.py", "def f():\n    return 2\n")
+    write(quick, "tests/test-ret.py", 'import sys\nsys.path.insert(0, "lib")\nimport ret\nassert ret.f() == 2\n')
+    commit(quick, "same-size fix")
+    code, out, err = run(quick, first, tmp=scratch_root)
+    check("a same-size fix reddens, not served from stale bytecode", out, ["reddened tests/test-ret.py"])
 
     # --- the import-error pattern for Python output
     write(repo, "tests/test-import.py", "import no_such_module_xyz\n")

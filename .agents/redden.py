@@ -119,12 +119,31 @@ def first_error_line(text, code):
     return lines[-1] if lines else f"exit {code}"
 
 
-def run_test(copy, template, path, timeout):
+def test_environment(copy, home):
+    """The environment tests run in: check-env.sh's, when the tree has one (a
+    temporary home holding only a git identity, no token), else the caller's.
+    Bytecode is never written, so a run cannot serve a stale module to the next."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    script = os.path.join(copy, ".agents", "check-env.sh")
+    if os.path.isfile(script):
+        done = subprocess.run(["bash", script, "print", home], capture_output=True, text=True, timeout=120)
+        if done.returncode != 0:
+            raise RuntimeError(f"check-env.sh print failed: {done.stderr.strip()}")
+        for line in done.stdout.splitlines():
+            if line.startswith("unset "):
+                env.pop(line[len("unset "):].strip(), None)
+            elif "=" in line:
+                name, value = line.split("=", 1)
+                env[name] = value
+    return env
+
+
+def run_test(copy, template, path, timeout, env):
     """(exit code, output) of one test run in the copy; code None on a timeout."""
     # The path is substituted after splitting, so a space in it stays one word.
     argv = [part.replace("\0", path) for part in shlex.split(template.replace("{path}", "\0"))]
     try:
-        done = subprocess.run(argv, cwd=copy, capture_output=True, timeout=timeout)
+        done = subprocess.run(argv, cwd=copy, capture_output=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     except OSError as error:
@@ -132,8 +151,14 @@ def run_test(copy, template, path, timeout):
     return done.returncode, (done.stdout + done.stderr).decode(errors="replace")
 
 
-def inconclusive(code, text):
-    return code is None or code in INCONCLUSIVE_CODES or bool(INCONCLUSIVE_TEXT.search(text))
+def inconclusive(code, text, template):
+    """A run that could not judge: a timeout, a shell that found no command, or
+    a failing Python run whose output names an import or syntax error. Error
+    text in a passing run, or from another language, proves nothing."""
+    if code is None or code in INCONCLUSIVE_CODES:
+        return True
+    is_python = any(os.path.basename(word).startswith("python") for word in shlex.split(template))
+    return is_python and code != 0 and bool(INCONCLUSIVE_TEXT.search(text))
 
 
 def restore_base(copy, base, paths):
@@ -163,13 +188,14 @@ def check(tree, base, timeout):
     scratch = tempfile.mkdtemp(prefix="redden.")
     try:
         copy = make_copy(tree, scratch)
+        env = test_environment(copy, os.path.join(scratch, "home"))
         for path in tests:
             template = policy.run_template(path)
             if template is None:
                 results[path] = f"no run template {path}"
                 continue
-            code, text = run_test(copy, template, path, timeout)
-            if inconclusive(code, text):
+            code, text = run_test(copy, template, path, timeout, env)
+            if inconclusive(code, text, template):
                 results[path] = f"inconclusive {path}: {first_error_line(text, code)}"
             elif code != 0:
                 results[path] = f"fails before revert {path}: {first_error_line(text, code)}"
@@ -185,10 +211,13 @@ def check(tree, base, timeout):
             and not policy.is_dependency(p)
         )
         restore_base(copy, base, revert)
+        # Whatever the first runs left (caches, build output) must not serve
+        # the second; the linked dependency folders stay.
+        git(copy, "clean", "-fdxq", "-e", "node_modules", "-e", ".venv")
 
         for path, template in pending:
-            code, text = run_test(copy, template, path, timeout)
-            if inconclusive(code, text):
+            code, text = run_test(copy, template, path, timeout, env)
+            if inconclusive(code, text, template):
                 results[path] = f"inconclusive {path}: {first_error_line(text, code)}"
             elif code != 0:
                 results[path] = f"reddened {path}"

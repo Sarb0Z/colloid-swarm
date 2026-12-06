@@ -160,7 +160,7 @@ def parse(stream, wanted, formatter_commits):
 
 def read_history(tree, pathspecs, wanted, formatter_commits):
     command = ["git", "-c", "core.quotepath=false", "-C", tree, "log", "--first-parent", "-m",
-               "--reverse", "--topo-order", "--find-renames", "--no-color", "--no-ext-diff",
+               "--reverse", "--topo-order", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff",
                "--unified=0", "--format=" + COMMIT_MARK + "%H\t%ct\t%s", "-p", "--", *pathspecs]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                           errors="surrogateescape") as proc:
@@ -261,7 +261,7 @@ def report(tree, period, as_of):
     now = window_stats(history, is_test, start, end)
     prev = window_stats(history, is_test, before, start)
 
-    print(f"test churn: {now['added']} test lines added {day(start)}..{day(end)} ({period} days); "
+    print(f"test churn (first-parent history; work inside merged branches counts at the merge): {now['added']} test lines added {day(start)}..{day(end)} ({period} days); "
           f"each is followed for 28 days after it was added")
     for days in (28, 14):
         print(f"{days}-day churn: {percent(now[days], now['added'])} ({now[days]} of {now['added']}); "
