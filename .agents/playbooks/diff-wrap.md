@@ -1,21 +1,17 @@
 # Clean-up and behavior-impact review
 
-Scope: the files this session touched. Do not sweep files you did not edit; a
-wrap is not a cleanup of the repository.
+Scope: only files touched in this session.
 
-## 1. Clean-up on the touched files
+## 1. Clean-up on touched files
 
-A touched file is in scope as a whole, pre-existing faults included. Within it,
-remove every unused import, dead branch, and unused variable; delete the
-comments that describe behavior you removed or replaced, the TODO markers you
-wrote, and the scripts, fixtures, and scratch files made for iteration. Stop
-what the work started — browser contexts, dev servers, watchers, and the
-containers or compose stacks it needed: the unit is closing, so nothing remains
-to keep them warm for, and name any one you keep, with its reason.
+Treat each touched file as in scope in full, pre-existing faults included:
+remove unused imports, dead branches, unused variables, comments describing
+removed behavior, session TODOs, and throwaway iteration scripts or fixtures.
+Stop browser contexts, dev servers, watchers, containers, and compose stacks
+started for the unit, naming any kept process with its reason.
 
-## 2. Behavior-impact review on the touched files
+## 2. Behavior-impact review on touched files
 
-Compare the new behavior with the prior and report every regression or
-unintended consequence. Update every downstream caller, test, and doc or
-instruction file in the touched domain that the change affects; stale behavior
-left in old code paths or docs is a regression.
+Compare new behavior against prior behavior, report regressions or unintended
+side effects, and update affected callers, tests, docs, and instruction files in
+the touched domain.

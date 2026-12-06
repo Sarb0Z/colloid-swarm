@@ -1,35 +1,28 @@
-# Pairing mode — a learning report for the junior
+# Pairing mode: learning report for the junior
 
-You are pair-coding with a junior who learns by reviewing, and you turned this
-mode on deliberately. Produce the report inline, in this turn. It is a
-deliverable separate from the wrap: the "full wrap, or skip?" choice does not
-govern it. Produce it even when the user skips the wrap; only a direct "skip
-the report too" cancels it.
+Produce this inline learning report in the current turn even if the user skips
+the session wrap (cancel only on an explicit "skip the report too").
 
-Distill the session's engineering decisions and pair each with the real code
-that embodies it, so the reasoning reads against the lines that prove it. Each
-section carries, in order:
+Pair each engineering decision from the session with the lines of code that
+implement it, using these fields in order:
 
-- **Decision** — one line: what was chosen.
-- **Why** — the tradeoff and the alternative you rejected; the *why* a cold
-  reader could not recover from the diff alone.
-- **The code** — a fenced excerpt of the real lines, headed with `file:line`
-  and lifted from the diff or a tracked file; never an excerpt you wish were
-  there.
-- **How it works** — the load-bearing mechanics, tied to lines in the excerpt.
-- **Pattern** — name the reusable pattern ("fail-open guard", "throttle keyed
-  by session"); the name is what lets the reader recognize it next time.
-- **Recognition cue** — one line: "When you next see X, reach for Y."
+- **Decision**: one line stating what was chosen.
+- **Why**: the tradeoff and rejected alternative that a cold reader could not
+  infer from the diff alone.
+- **The code**: a fenced excerpt from the diff or a tracked file, headed with
+  `file:line`.
+- **How it works**: mechanics tied to specific lines in the excerpt.
+- **Pattern**: the reusable pattern name ("fail-open guard", "session-keyed
+  throttle").
+- **Recognition cue**: one line ("When you next see X, reach for Y.").
 
-Keep it scannable, and lead each section with its decision in bold. A decision
-you cannot tie to real code goes under a short "Open for discussion" trailer;
-never fabricate an excerpt to fill the template.
+Lead each section with its bold decision; place decisions with no code excerpt
+under "Open for discussion" and never fabricate an excerpt. Keep live teaching (`★ Insight` blocks and
+5–10 line contribution offers from `AGENTS.md` §Communication) separate from
+this post-hoc report.
 
-Live teaching follows the Insight and contribution sentences of the root
-`AGENTS.md`'s Communication section; keep it separate from this post-hoc report.
-
-Do not write a file. When the user asks to persist the report to
-`docs/learning/` instead, delegate it:
+Write no file unless the user asks to save the report under `docs/learning/`, in
+which case delegate:
 
 ```
 Task(subagent_type='learning-reporter',
@@ -38,11 +31,10 @@ Task(subagent_type='learning-reporter',
 #                      Prompt=<the decision-brief> + <the changed-file list>)
 ```
 
-Last, after giving the report, clear the status strip's `learning` flag. On
-Claude Code, run
-`python3 .agents/hooks/lib/owed.py clear learning --session "$CLAUDE_CODE_SESSION_ID"`;
+After delivering the report on Claude Code, clear the status strip's `learning`
+flag (`python3 .agents/hooks/lib/owed.py clear learning --session "$CLAUDE_CODE_SESSION_ID"`);
 other hosts raise no flag.
 <!-- colloid-only -->
 
-The reporter is exempt from genome stamping; prepend no stamp.
+`learning-reporter` is exempt from genome stamping; prepend no stamp.
 <!-- /colloid-only -->

@@ -1,11 +1,8 @@
 # Breadcrumb burndown
 
-`breadcrumbs.md` is a queue. A queue that only grows is a list, and the
-SessionStart hook shows ten of it. This playbook drains the queue.
-
-Run it when the operator asks, or when the count has grown for several sessions
-with nothing coming out. It is its own unit of work with its own budget; never
-fold it into the change that happened to add the last line.
+Drain `.agents/breadcrumbs.md` as a standalone unit of work when the operator
+asks or when entries accumulate across several sessions without removals. Keep
+it separate from feature commits.
 
 ## Open with the count
 
@@ -13,49 +10,35 @@ fold it into the change that happened to add the last line.
 grep -c '^- ' .agents/breadcrumbs.md
 ```
 
-That number is the receipt, before and after; report both. A burndown that
-cannot state what it removed did not happen.
+Record the count before and after the burndown.
 
 ## Classify every line
 
-Read the whole file once. Give each line exactly one disposition, with one line
-of reasoning. Classify from the line alone — a breadcrumb states its own case,
-and opening the code for all of them costs more than the queue is worth. Open
-the code only for what you are about to fix.
+Read the file once and assign each entry one disposition with a one-line reason
+from its text alone, opening source files only for items you are about to fix:
 
-| Disposition | Meaning | Where it goes |
+| Disposition | Meaning | Action |
 |---|---|---|
-| **Fix now** | Bounded work, and the line still describes the tree | Its own change; the line comes out with the fix |
-| **Convert** | Not work but a standing tradeoff — a condition, a trigger, a rework cost | A `### <id>` entry in `debt-log.md`; the line comes out |
-| **Delete** | Already done, no longer true, or refused | Straight out, with the reason in the burndown report |
-| **Escalate** | The line names an open operator decision | Stays, and the report asks the question |
+| **Fix now** | Bounded work that still applies to the tree | Ship in its own verified commit and delete the entry |
+| **Convert** | Standing tradeoff (condition, trigger, rework cost) | Move to `### <id>` in `debt-log.md` and delete the entry |
+| **Delete** | Done, obsolete, or declined | Remove and list the reason in the report |
+| **Escalate** | Open operator decision | Keep and ask the concrete question in the report |
 
-Three of these remove the line. "Escalate" is the only disposition that leaves
-one behind, and it must carry the question the operator has to answer — a line
-that has been re-read for months without a question attached is a **delete**,
-not an escalation.
+Delete stale entries that carry no operator question; convert or escalate
+unbounded items instead of annotating them in place.
 
-A line that would be fixed but is not bounded is not a fix: convert it or
-escalate it, and never leave it as a breadcrumb with a note.
+## One fix per commit
 
-## One fix, one change
+Land each **Fix now** item in its own verified commit, removing its breadcrumb
+in that same commit so fixes remain reviewable and revertible.
 
-Every **fix now** ships as its own change with its own verification. A burndown
-that lands twelve unrelated fixes in one commit cannot be reviewed and cannot be
-reverted. The line comes out in the same change as the fix, never before it.
+## Group recurring entries by root cause
 
-## A pattern across lines indicts a rule
-
-Several lines describing the same defect in different places are not N fixes.
-Name the rule, the missing test, or the shape that produced them, fix that, and
-close every line it covers in one change that cites the cause. Recurring
-breadcrumbs are the cheapest evidence the scaffold generates about itself:
-group the file by the path each line names, and a path holding many lines is
-describing a shape rather than a backlog.
+When multiple breadcrumbs hit the same path or defect class, fix the shared
+rule, missing test, or module design once and close all covered entries in that
+commit.
 
 ## Close with the count
 
-Report the starting count, the count now, and the per-disposition tally, each
-from a command, then what is left and why: the escalations, with their
-questions. An operator reading only the last paragraph must learn what they now
-have to decide.
+Report command-verified before/after counts, per-disposition tallies, and every
+remaining escalation question at the end of the message.

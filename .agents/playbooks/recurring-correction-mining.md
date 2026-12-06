@@ -4,13 +4,9 @@ An operator who types the same correction twice has found a defect the scaffold
 let through. Prose that failed once fails again: the 2026-08-21 corpus
 (`knowledge/research/2026-08-21-session-corrections-mined.md`) found eleven of
 thirteen correction classes already covered by a written rule, with corrections
-continuing through every one. This playbook turns the transcripts into the
-cheapest evidence the scaffold generates about itself, and encodes each finding
-at the lowest rung that holds.
+continuing through every one. This playbook mines transcripts and encodes each recurring finding at the lowest layer that holds.
 
-Run it when the operator asks, or when the same complaint arrives in a third
-session. It is its own unit of work, never folded into the change that
-prompted it. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21,
+Run it as a standalone unit when the operator asks or when the same complaint arrives in a third session. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21,
 119 verified corrections in 13 classes, which produced `done-prime.sh`,
 `ui-gate.sh` and six contract edits.
 
@@ -22,22 +18,16 @@ prompted it. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21,
   discard them by hand. Codex re-indexed Claude history on 2026-08-03, so
   de-duplicate on text before counting, and treat any host split across that
   date as unreliable.
-- **Filter.** A keyword pass is a candidate generator, not a classifier.
-  Expect precision near 30%; verify each candidate against the turn before
-  it, which must show the agent behavior being corrected. Cap per-turn text
-  and say so: long turns are undercounted.
+- **Filter.** Treat keyword hits (~30% precision) as candidates; verify each against the preceding turn, which must show the corrected agent behavior. Cap per-turn text and say so: long turns are undercounted.
 - **Landing dates.** `git log -S'<phrase>'` dates every rule the corpus might
   have been answered by. A correction made before its rule landed is not
   evidence against the rule.
 
-Reconstruct from the transcript's own user messages, never from a summary of
-them. Quote verbatim, with project and date.
+Reconstruct from the transcript's verbatim user messages (omitting summaries), with project and date.
 
 ## Classify every correction
 
-Give each verified correction exactly one disposition, with one line of
-reasoning. Group first: a class is the unit, not the sentence, and a class
-needs at least two corrections in separate sessions.
+Group into classes (>=2 sessions per class) and assign each verified correction one disposition with one line of reasoning:
 
 | Disposition | Meaning | Where it goes |
 |---|---|---|
@@ -46,11 +36,7 @@ needs at least two corrections in separate sessions.
 | **Already covered** | A gate or rule landed and no correction postdates it | Nothing; record the landing date as the receipt |
 | **One-off** | A single session, or operator taste that did not repeat | Dropped, and counted |
 
-Order of preference is gate, then contract edit. A class with a rule that
-corrections outlived is a **gate**, not a stronger sentence: rewriting the
-prose a second time is the failure this playbook exists to stop. A class whose
-rule exists and whose corrections all predate it is **already covered**, however
-loud the quotes.
+Prefer gates over contract edits. Encode any class whose prose rule failed to stop repeats as a **gate** instead of rewriting the prose; mark classes whose corrections all predate their rule **already covered**.
 
 Weigh each proposed gate against the harness before building it: a regex that
 fires on 19% of prompts is noise, one that fires on 7% is a reminder. Measure

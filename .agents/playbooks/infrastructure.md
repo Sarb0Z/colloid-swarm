@@ -1,16 +1,14 @@
 # Infrastructure as code
 
-Read before changing hosted, production, or staging state. The root
-`AGENTS.md` section "Changes live in the repository" owns the rule; this file
-carries its detail.
+Read before changing hosted, production, or staging state (`AGENTS.md` §Changes
+live in the repository).
 
-Hosting settings, environment-variable declarations, auth configuration, secret
-names, DNS, schema, and seed data are declared in the repository and applied by
-committed code: a CI workflow, or a committed plan/apply tool that reports drift
-before it changes anything and is safe to rerun. State is then reproducible
-after loss, auditable in Git, and comparable across environments.
+Declare hosting settings, environment variables, auth config, secret names, DNS,
+schemas, and seed data in the repository and apply them via committed code (CI
+workflow or idempotent plan/apply tool that reports drift before mutating) so
+state stays reproducible, auditable, and comparable across environments.
 
-A dashboard edit or a script outside the repository is diagnosis or containment
-only; its declaration and apply path land in the repository in the same
-session. Secret values stay in the secret store or a gitignored env file; the
-repository names each secret and where it comes from.
+Limit dashboard edits and ad-hoc scripts to diagnosis or containment, landing
+the repository declaration and apply path in the same session. Keep secret
+values in the secret store or gitignored env files; commit only secret names and
+sources.
