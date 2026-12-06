@@ -90,6 +90,9 @@
     "done_prime": {
       "enabled": true
     },
+    "label_warn": {
+      "enabled": true
+    },
     "ui_gate": {
       "enabled": true
     },

@@ -202,6 +202,11 @@ def normalize(payload, policy, repo):
         out["host"] = "claude"
     elif policy in ("research-prime.sh", "done-prime.sh"):
         out["prompt"] = payload.get("prompt", "")
+    elif policy == "label-warn.sh":
+        out["prompt"] = payload.get("prompt", "")
+        # The previous reply is read from the session transcript.
+        out["transcript_path"] = payload.get("transcript_path") or ""
+        out["session_id"] = payload.get("session_id", "")
     elif policy == "ui-gate.sh":
         out["event"] = payload.get("hook_event_name", "")
         out["session_id"] = payload.get("session_id", "")
