@@ -80,15 +80,23 @@ SEPARATOR = "\n\x1e\n"
 TURN_ROWS = ("user", "assistant")
 
 
-def read_turn(path, newest_only=False):
-    """Return (turn_id, texts): the current turn's assistant texts, newest first.
+def read_turn(path, newest_only=False, skip_prompt=None):
+    """Return (turn_id, texts, prompt): the current turn's assistant texts,
+    newest first, and the text of the typed row that opened it ("" when the
+    transcript holds none).
 
-    With newest_only the read stops at the first assistant row that has text,
-    so the cost is the size of that reply rather than of the turn. A turn with
+    With skip_prompt, a typed user row at the very end of the transcript whose
+    text equals it is the prompt being submitted right now, which the host may
+    have written before running its hooks; it is skipped, so the turn judged is
+    the one that prompt follows.
+
+    With newest_only only the first assistant row that has text is kept. A turn with
     no assistant text yields an empty list, never an earlier turn's reply.
     """
     texts = []
     turn_id = "start"
+    prompt = ""
+    newest_row = True
     for raw in lines_reversed(path):
         raw = raw.strip()
         if not raw:
@@ -105,16 +113,19 @@ def read_turn(path, newest_only=False):
         if not isinstance(message, dict):
             continue
         role = message.get("role")
+        at_end, newest_row = newest_row, False
         if role == "user" and typed_by_user(message):
+            if (at_end and skip_prompt is not None
+                    and (text_of(message) or "").strip() == skip_prompt.strip()):
+                continue
+            prompt = text_of(message) or ""
             turn_id = str(row.get("uuid") or row.get("timestamp") or "start")
             break
         if role == "assistant":
             found = text_of(message)
-            if found:
+            if found and not (newest_only and texts):
                 texts.append(found)
-                if newest_only:
-                    break
-    return turn_id, texts
+    return turn_id, texts, prompt
 
 
 def main():
@@ -125,7 +136,7 @@ def main():
     if len(args) != 1:
         raise SystemExit("turn-text.py: usage: turn-text.py [--turn-id] <transcript-path>")
     try:
-        turn_id, turn = read_turn(args[0])
+        turn_id, turn, _ = read_turn(args[0])
     except OSError:
         return 0
     if with_id:

@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Print the current turn's last assistant message in a JSONL transcript.
 
-Usage: last-message.py <transcript-path>
+Usage: last-message.py <transcript-path> [--skip-prompt-file <path>] [--opening-prompt-file <path>]
+
+--skip-prompt-file names a file holding the prompt being submitted: when the
+transcript already ends on that typed row, it is skipped, so the reply judged
+is the one before it. --opening-prompt-file receives the text of the typed row
+the judged reply answered.
 
 The Stop payload carries `last_assistant_message` on most engines, and a
 UserPromptSubmit payload carries no reply at all; this reads the reply from a
@@ -14,7 +19,7 @@ which this does not read, so they print nothing.
 
 The file is read from the end through turn-text.py's reader, which also defines
 what a turn is (user rows, sidechain and api-request-blob rows skipped), so the
-cost is the size of the last reply, not of the session.
+cost is the size of the current turn, not of the session.
 """
 
 import importlib.util
@@ -31,12 +36,25 @@ def reader():
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("last-message.py: usage: last-message.py <transcript-path>")
+    args = sys.argv[1:]
+    options = {"--skip-prompt-file": None, "--opening-prompt-file": None}
+    while len(args) >= 3 and args[-2] in options:
+        options[args[-2]] = args[-1]
+        args = args[:-2]
+    if len(args) != 1:
+        raise SystemExit("last-message.py: usage: last-message.py <transcript-path> "
+                         "[--skip-prompt-file <path>] [--opening-prompt-file <path>]")
+    skip = None
     try:
-        _, texts = reader().read_turn(sys.argv[1], newest_only=True)
+        if options["--skip-prompt-file"]:
+            with open(options["--skip-prompt-file"], encoding="utf-8") as handle:
+                skip = handle.read()
+        _, texts, opening = reader().read_turn(args[0], newest_only=True, skip_prompt=skip)
     except OSError:
         return 0
+    if options["--opening-prompt-file"]:
+        with open(options["--opening-prompt-file"], "w", encoding="utf-8") as handle:
+            handle.write(opening)
     print(texts[0] if texts else "")
     return 0
 
