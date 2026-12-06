@@ -5,17 +5,18 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # mcp.py rewrites every host's generated files under the root it sits in, so it
 # runs on a fixture copy and the checkout's own files stay untouched. The small
-# inputs and plugins/, which mcp.py writes into, are copied; every other entry
-# directly under .agents/ is linked, since
+# inputs are copied, and plugins/, which mcp.py generates and git does not
+# track, is a folder of the fixture's own; every other entry directly under
+# .agents/ is linked, since
 # mcp.py checks that the commands the registry names exist. Only .agents/* is
 # linked: a registry command or cwd outside .agents/ or under worktrees is
 # missing in the fixture, and mcp.py then fails with "missing repository-owned".
 fixture="$(mktemp -d)"
 stripped=""
 trap 'rm -rf "$fixture" "$stripped"' EXIT
-mkdir -p "$fixture/.agents/claude" "$fixture/.agents/codex" "$fixture/.claude" "$fixture/.kimi"
+mkdir -p "$fixture/.agents/claude" "$fixture/.agents/codex" "$fixture/.agents/plugins" "$fixture/.claude" "$fixture/.kimi"
 cp "$repo"/.agents/mcp*.py "$fixture/.agents/"
-cp -R "$repo/.agents/lib" "$repo/.agents/personas" "$repo/.agents/plugins" "$fixture/.agents/"
+cp -R "$repo/.agents/lib" "$repo/.agents/personas" "$fixture/.agents/"
 cp "$repo/.agents/mcp.json" "$repo/.agents/policy.json" "$fixture/.agents/"
 [[ -f "$repo/.agents/config.json" ]] && cp "$repo/.agents/config.json" "$fixture/.agents/"
 cp "$repo/.agents/codex/config.toml" "$fixture/.agents/codex/"
