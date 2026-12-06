@@ -143,6 +143,9 @@
     "status_strip": {
       "enabled": true
     },
+    "qa_fingerprint": {
+      "enabled": true
+    },
     "publish_approval": {
       "enabled": true
     },

@@ -255,6 +255,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent main qa-fingerprint.sh"
+          },
+          {
+            "type": "command",
             "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 2;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" parallel-writers-gate.sh"
           }
         ]
@@ -456,6 +460,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent main qa-fingerprint.sh"
+          },
+          {
+            "type": "command",
             "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" parallel-writers-gate.sh"
           }
         ]
@@ -539,6 +547,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent main qa-fingerprint.sh"
+          },
+          {
+            "type": "command",
             "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent main research-prime.sh"
           },
           {
@@ -557,6 +569,15 @@
       }
     ],
     "PostToolUseFailure": [
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent main qa-fingerprint.sh"
+          }
+        ]
+      },
       {
         "matcher": "Bash",
         "hooks": [
@@ -592,6 +613,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent main qa-fingerprint.sh"
+          },
+          {
+            "type": "command",
             "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent subagent workloop-inbox.sh"
           },
           {
@@ -616,6 +641,10 @@
     "StopFailure": [
       {
         "hooks": [
+          {
+            "type": "command",
+            "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent subagent qa-fingerprint.sh"
+          },
           {
             "type": "command",
             "command": "d=$CLAUDE_PROJECT_DIR;[ -f \"$d/.claude/hooks/adapter.sh\" ]||{ d=$PWD;until [ -f \"$d/.claude/hooks/adapter.sh\" ];do [ \"$d\" ]||{ echo \"guards unavailable: no .claude/hooks/adapter.sh in the launch folder ($CLAUDE_PROJECT_DIR) or at or above $PWD; relaunch Claude Code from inside the repository\" >&2;exit 1;};d=${d%/*};done;};o=$d;case $d in */.claude/worktrees/*) [ -f \"${d%%/.claude/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.claude/worktrees/*};; */.agents/worktrees/*) [ -f \"${d%%/.agents/worktrees/*}/.claude/hooks/adapter.sh\" ]&&d=${d%%/.agents/worktrees/*};;esac;export CLAUDE_PROJECT_DIR=\"$d\" COLLOID_HOOK_LAUNCH=\"$o\";exec bash \"$d/.claude/hooks/adapter.sh\" --agent subagent parallel-writers-gate.sh"
