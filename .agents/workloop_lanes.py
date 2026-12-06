@@ -14,6 +14,7 @@ import workloop_git as wg
 import workloop_main as wm
 from workloop_paths import (
     BRIEF_FOLDER,
+    IMPLEMENT_AND_TEST,
     WORKING_PRACTICE,
     WORKTREES,
     canonical_reference,
@@ -23,6 +24,7 @@ from workloop_paths import (
     reference_roots,
     review_start,
     scratch_line,
+    skill_body,
     source_branch,
     start_point,
     uncommitted_owned,
@@ -407,6 +409,7 @@ def dispatch_prompt(state: Path, run_name: str, run: dict, lane_name: str, lane:
         *([f"Exclusive: {', '.join(lane['exclusive'])} — held while this lane is active and freed at submit; the lead dispatches the next holder, and what you started stays until reap or teardown."] if lane.get("exclusive") else []),
         *([scratch_line(run, run_name, lane_name if role == "worker" else f"{lane_name}-qa"),
            WORKING_PRACTICE.read_text().strip()] if role in {"worker", "qa"} else []),
+        *([skill_body(IMPLEMENT_AND_TEST)] if role == "worker" else []),
         f"Progress: {command} heartbeat {run_name} {lane_name} --agent <AGENT_ID> --progress '<what is running, e.g. e2e 12/40>' — a lane that is slow reads as slow, not dead.",
         "Preserve unrelated work. Record executable evidence before handoff." if role == "qa" else "Do not edit outside owned or shared paths. Preserve unrelated work. Record executable evidence before handoff.",
         # A reviewer closes with its contract's AMBIGUITY and HANDOFF lines.

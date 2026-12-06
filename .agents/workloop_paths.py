@@ -17,6 +17,9 @@ WORKTREES = ".agents/worktrees"
 BRIEF_FOLDER = ".workloop"
 # How a writing or QA cell tests, waits and edits; a worker's and a QA brief carry it.
 WORKING_PRACTICE = Path(__file__).resolve().parent / "skills/workloop/working-practice.md"
+# How a writer implements and tests a change; a worker's brief carries its body after the working practice, which
+# takes it to hosts that never load a skill on a persona's behalf.
+IMPLEMENT_AND_TEST = Path(__file__).resolve().parent / "skills/implement-and-test/SKILL.md"
 # Folders the system clears on its own, which once took a run's lanes with them.
 TEMPORARY_ROOTS = tuple({Path("/tmp"), Path("/private/tmp"), Path(tempfile.gettempdir()).resolve()})
 
@@ -34,6 +37,17 @@ def scratch_line(run: dict, run_name: str, cell: str) -> str:
     (root / ".gitignore").write_text("*\n")
     return (f"Scratch: {folder} — yours alone: keep there anything the lead may read later, and make throwaway "
             f"folders with mktemp -d {folder}/tmp.XXXXXX, never under $TMPDIR.")
+
+
+def skill_body(path: Path) -> str:
+    """A SKILL.md without its frontmatter: the text a brief carries."""
+    text = path.read_text()
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end < 0:
+            fail(f"{path}: its frontmatter never closes")
+        text = text[end + 5:]
+    return text.strip()
 
 
 def normalize_path(value: str) -> str:
@@ -164,21 +178,29 @@ def start_point(run: dict, lane_name: str, head: str) -> str:
     history with `head` beyond the lane's base marks such a rebase, and the
     newest of those merge-bases is where this lane's own commits begin. A
     merge-base counts only when the sibling is in review or reviewed and
-    everything it adds past the base lies inside its own paths: otherwise the
-    rebase would launder a change the sibling was never allowed to make.
+    everything added past the base lies inside the paths of that sibling or of
+    another sibling in review or reviewed whose tip the merge-base contains,
+    which admits a sibling itself rebased onto a reviewed sibling. A file
+    outside all of them refuses the merge-base: otherwise the rebase would
+    launder a change no sibling was allowed to make.
     """
     repo, base = Path(run["repo"]), lane_base(run, head)
+    tips = {
+        name: tip for name, other in run["lanes"].items()
+        if name != lane_name and other.get("branch") and other["state"] in ("review", "reviewed")
+        and (tip := wg.branch_tip(repo, other["branch"]))
+    }
     candidates: set[str] = set()
-    for name, other in run["lanes"].items():
-        tip = wg.branch_tip(repo, other["branch"]) if name != lane_name and other.get("branch") else None
-        point = wg.merge_base(repo, head, tip) if tip else None
+    for name, tip in tips.items():
+        point = wg.merge_base(repo, head, tip)
         # A sibling built on top of this lane merges at this lane's head; that
         # says nothing about where this lane's own work began.
-        if (
-            point and point not in (base, head) and wg.is_ancestor(repo, base, point)
-            and other["state"] in ("review", "reviewed")
-            and all(lane_allows(run, other, path) for path in map(normalize_path, wg.committed_files(repo, base, point)))
-        ):
+        if not point or point in (base, head) or not wg.is_ancestor(repo, base, point):
+            continue
+        chain = [run["lanes"][other] for other, other_tip in tips.items()
+                 if other == name or (wg.is_ancestor(repo, other_tip, point) and not wg.is_ancestor(repo, other_tip, base))]
+        if all(any(lane_allows(run, lane, path) for lane in chain)
+               for path in map(normalize_path, wg.committed_files(repo, base, point))):
             candidates.add(point)
     newest = [point for point in candidates if all(wg.is_ancestor(repo, other, point) for other in candidates)]
     return newest[0] if newest else base

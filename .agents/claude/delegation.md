@@ -35,9 +35,11 @@ in `.codex/agents/*.toml` and `.agents/codex/README.md`.
 - Background agents out past your turn are watched by the loop the workloop
   skill's "Peer messages and supervision" section tells you to schedule.
 - A writing or QA cell works by `.agents/skills/workloop/working-practice.md`:
-  how it tests, starts servers, waits and edits. `brief` writes it into a
-  lane's `.workloop/BRIEF.md` and prints a dispatch prompt (the header line and
-  the path to read) to paste unchanged, `implementer` and `qa-verifier` carry it, and the lead pastes it into a
+  how it tests, starts servers, waits and edits. A writing cell also works by
+  the `implement-and-test` skill: evidence, seams and the test budget. `brief`
+  writes what the role needs into a lane's `.workloop/BRIEF.md` and prints a
+  dispatch prompt (the header line and the path to read) to paste unchanged,
+  `implementer` and `qa-verifier` carry it, and the lead pastes it into a
   generic cell's prompt.
 - A generic cell is `general-purpose` with an explicit model; a named persona
   fixes model and effort in its frontmatter, so use one when effort must be

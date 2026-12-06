@@ -1,7 +1,15 @@
-# Workflow: Verify
+---
+name: workflow-verify
+description: "Verify workflow: QA of a deployed or built artifact. Load before its first step."
+---
 
-QA of a deployed or built artifact against the environment the user reaches,
-not a local stand-in; it changes nothing there.
+# Verify
+
+## When
+
+- **Covers.** QA of a deployed or built artifact against the environment the user reaches, not a local stand-in; it changes nothing there.
+
+## Steps by stakes
 
 | Step | Standard | Critical |
 |---|---|---|
@@ -11,3 +19,7 @@ not a local stand-in; it changes nothing there.
 | Writes against a live system need the operator's approval first, one scope each | Yes | Yes |
 | Report passes, failures, and coverage gaps; a failure goes to Fix, not into the report as a workaround | Yes | Yes |
 | A second, independent cell reproduces each high-stakes claim | — | Yes |
+
+## Done when
+
+- Each named claim has a pass with its evidence, a failure handed to Fix, or a coverage gap, and every cell closed what it started.

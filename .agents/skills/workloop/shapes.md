@@ -2,7 +2,8 @@
 
 Each example answers the guide's six questions in `SKILL.md`, then shows the
 dispatch. Briefs are abridged to their fields; a writing or QA cell's brief
-also carries `working-practice.md` verbatim. For a lane, `brief` writes the
+also carries `working-practice.md` verbatim, and a writing cell's carries the
+`implement-and-test` skill's body beside it. For a lane, `brief` writes the
 brief to `.workloop/BRIEF.md` in its worktree and prints a two-line dispatch
 prompt (the header, then the path to read); that prompt is what the lead
 dispatches.
@@ -34,6 +35,7 @@ Acceptance: pnpm vitest run apps/web/src/pages/reports
 Returns: RESULT / ACCEPTANCE / BOUNDARY.
 Stop and report if: the export needs a new API field.
 <working-practice.md>
+<the implement-and-test skill's body>
 ```
 
 The writer edits the main tree as a one-writer run. The lead records it with
