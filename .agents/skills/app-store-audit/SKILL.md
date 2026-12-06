@@ -67,10 +67,10 @@ The two fetching modes read public data only: Apple's lookup API (at most 10 sto
 
 ## Priority matrix
 
-- **P0 — risks removal, or the app cannot be found at all.** Text the store's policy forbids (Google: repetitive or irrelevant keywords "can … result in app suspension"; Apple rejects trademarked terms and competing app names in keywords); a field over its limit; the app missing from a storefront the business sells in; on Android, a crash or ANR rate past the thresholds at which Google says an app is "likely to be less discoverable" (GP-13).
-- **P1 — found, but leaving reach or conversion unused.** An empty subtitle or short description; keyword bytes spent on duplicates of the name, plurals or filler (AS-04); fewer than three screenshots where three show in search results; a top storefront with no localization; no campaign links on the owner's own channels, so installs cannot be traced (AM-03).
-- **P2 — compounding work.** No product page optimization or store listing experiment ever run; no custom product pages or custom store listings for distinct audiences; reviews unanswered; no rating prompt at a moment of success.
-- **P3 — marginal.** In-app events polish, featuring nominations, promotional text.
+- **Blocking — risks removal, or the app cannot be found at all.** Text the store's policy forbids (Google: repetitive or irrelevant keywords "can … result in app suspension"; Apple rejects trademarked terms and competing app names in keywords); a field over its limit; the app missing from a storefront the business sells in; on Android, a crash or ANR rate past the thresholds at which Google says an app is "likely to be less discoverable" (GP-13).
+- **Serious — found, but leaving reach or conversion unused.** An empty subtitle or short description; keyword bytes spent on duplicates of the name, plurals or filler (AS-04); fewer than three screenshots where three show in search results; a top storefront with no localization; no campaign links on the owner's own channels, so installs cannot be traced (AM-03).
+- **Worth doing — compounding work.** No product page optimization or store listing experiment ever run; no custom product pages or custom store listings for distinct audiences; reviews unanswered; no rating prompt at a moment of success.
+- **Marginal.** In-app events polish, featuring nominations, promotional text.
 
 A choice only the owner can make (which term leads the name, which storefronts to localize, whether to reset a rating) takes no tier: it goes under "Owner decisions" with its evidence.
 
@@ -81,7 +81,7 @@ A choice only the owner can make (which term leads the name, which storefronts t
 Apps: <App Store ID, storefronts read> | <Play package, locales read> | Inputs received: <list> | Not received: <list>
 
 ## Scorecard
-| Area | Verdict | P0 | P1 | Top issue |
+| Area | Verdict | Blocking | Serious | Top issue |
 |------|---------|----|----|-----------|
 | App Store listing | red/amber/green or not run | n | n | <one line> |
 | Google Play listing | ... | | | |
@@ -94,7 +94,7 @@ Apps: <App Store ID, storefronts read> | <Play package, locales read> | Inputs r
 |------|------------------|----------------|-------------------|--------------------|
 
 ## Findings
-### [P0] <CHECK-ID> <title>
+### [Blocking] <title> (<CHECK-ID>)
 - Evidence: <script line, owner-supplied value with date, or listing URL and what it shows>
 - Rule: <the store's statement, quoted, or "working rule">
 - Fix: <the change, as a draft for the owner>

@@ -53,7 +53,7 @@ BRIEF_SUFFIXES = {"worker": "", "reviewer": "-reviewer", "qa": "-qa"}
 READ_ONLY = "READ-ONLY — this lane works in the checkout itself; read it and write nothing."
 # Reopen verdicts a lane takes before its next review needs the operator's ruling.
 MAX_REVIEW_ROUNDS = 4
-P2_REFUSAL = "a P2 is filed, not reopened: accept the lane and file the finding"
+MINOR_REFUSAL = "a minor finding is filed, not reopened: accept the lane and file the finding"
 
 
 def cmd_claim(args: argparse.Namespace) -> None:
@@ -180,9 +180,9 @@ def cmd_review(args: argparse.Namespace) -> None:
             fail(f"lane is {lane['state']}, not awaiting final review")
         if args.result == "reopen":
             if not args.severity:
-                fail("--result reopen needs --severity P0 or P1")
-            if args.severity == "P2":
-                fail(P2_REFUSAL)
+                fail("--result reopen needs --severity blocking or serious")
+            if args.severity == "minor":
+                fail(MINOR_REFUSAL)
         # A round is a reopen verdict (ruling R10): a re-submit a peer's commit
         # forced, or an attention cycle, is no review finding and spends none.
         reopens = sum(1 for entry in lane["review_refs"] if entry["result"] == "reopen")
@@ -258,15 +258,15 @@ def cmd_attention(args: argparse.Namespace) -> None:
         lane = lane_of(run, args.lane)
         if lane["state"] not in {"active", "review", "reopened"}:
             fail(f"lane is {lane['state']}; attention applies only to live work")
-        if args.severity == "P2" and lane["state"] == "review":
-            fail(P2_REFUSAL)
+        if args.severity == "minor" and lane["state"] == "review":
+            fail(MINOR_REFUSAL)
         reference = canonical_reference(args.reference, reference_roots(run, lane)) if args.reference else ""
         lane["attention"] = {"severity": args.severity, "message": args.message, "reference": reference}
         record(args.run, run, "attention", args.lane, args.severity + ": " + args.message, args.event_id)
     print("\n".join((
         f"WORKLOOP ATTENTION — {args.run}/{args.lane} [{args.severity}]",
         args.message,
-        f"Pause this lane if it is a P0 or ownership conflict. Inspect {reference or 'the workloop state'}.",
+        f"Pause this lane if it is a blocking finding or ownership conflict. Inspect {reference or 'the workloop state'}.",
         f"Acknowledge with: .agents/workloop.py ack {args.run} {args.lane} --agent <agent-id>",
         "This prompt is for the lead to deliver; workloop does not claim to interrupt a provider.",
     )))

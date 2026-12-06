@@ -63,7 +63,7 @@ Its `[DATA]` lines are evidence, not verdicts. Build the observed segment table 
 
 **Step 6 — Tools.** Load [references/tools.md](references/tools.md) before quoting any figure the product's own data did not produce, and to tell the owner which missing first-party source would change a "not measured" verdict.
 
-**Step 7 — Report.** Fill the template. When `seo-geo-growth-audit` or `app-store-audit` also ran, this report is the combined one: their scorecards become lane rows and their findings join one P0-P3 list, each keeping its check ID.
+**Step 7 — Report.** Fill the template. When `seo-geo-growth-audit` or `app-store-audit` also ran, this report is the combined one: their scorecards become lane rows and their findings join one list ranked Blocking, Serious, Worth doing, Marginal, each keeping its check ID.
 
 **Step 8 — Approval.** Present the plan; change nothing before the owner agrees. Profiles, listings, emails and anything published under the brand are the owner's to change.
 
@@ -71,10 +71,10 @@ Its `[DATA]` lines are evidence, not verdicts. Build the observed segment table 
 
 ## Priority matrix
 
-- **P0 — a fitting lane is broken at the door, or a rule is being broken.** A store link, profile link or deep link that fails or opens the wrong app or market; a lane the business depends on with no measurement at all; bought or gated reviews, unqualified paid links, a network of domains built to rank, automated activity a platform forbids.
-- **P1 — reach or evidence is being lost.** A target segment with no landing surface (SG-10); a fitting lane the site never links to or from; store and profile links without campaign parameters (XL-02, XL-18); `sameAs` and the visible profiles disagreeing (XL-06); a lane judged "working" on a third-party estimate.
-- **P2 — untested fit.** A lane that fits and has never been tried; segments observed but not served in their language or on their device; no convention for campaign names (MS-01).
-- **P3 — marginal.** Profiles on platforms the segments do not use; feeds; polish.
+- **Blocking — a fitting lane is broken at the door, or a rule is being broken.** A store link, profile link or deep link that fails or opens the wrong app or market; a lane the business depends on with no measurement at all; bought or gated reviews, unqualified paid links, a network of domains built to rank, automated activity a platform forbids.
+- **Serious — reach or evidence is being lost.** A target segment with no landing surface (SG-10); a fitting lane the site never links to or from; store and profile links without campaign parameters (XL-02, XL-18); `sameAs` and the visible profiles disagreeing (XL-06); a lane judged "working" on a third-party estimate.
+- **Worth doing — untested fit.** A lane that fits and has never been tried; segments observed but not served in their language or on their device; no convention for campaign names (MS-01).
+- **Marginal.** Profiles on platforms the segments do not use; feeds; polish.
 
 A choice only the owner can make (which segments to pursue, which lanes to drop, whether to merge domains) takes no tier: it goes under "Owner decisions" with its evidence.
 
@@ -93,11 +93,11 @@ Surfaces: <sites, apps, listings, profiles, lists> | Inputs received: <exports, 
 |---------|--------------------|--------------------------------|---------------|----------|------------|-----|
 
 ## Lane matrix
-| Lane | Verdict (working · fits, untested · does not fit · not measured) | Evidence (source, period, number) | P0 | P1 | Top issue | Depth from |
+| Lane | Verdict (working · fits, untested · does not fit · not measured) | Evidence (source, period, number) | Blocking | Serious | Top issue | Depth from |
 |------|------|----------|----|----|-----------|------------|
 
 ## Findings
-### [P0] <CHECK-ID> <title>
+### [Blocking] <title> (<CHECK-ID>)
 - Evidence: <script line, export row, or URL and what it shows>
 - Rule: <the platform's statement, quoted, or "working rule">
 - Fix: <the change, and who owns it>

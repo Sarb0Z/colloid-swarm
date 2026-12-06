@@ -110,7 +110,7 @@ curl -s "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=$BASE_UR
 ## Sources
 
 Read 2026-12-03 unless noted. A statement older than six months is re-opened
-before it decides a P0 or P1 finding (this skill's working rule).
+before it decides a blocking or serious finding (this skill's working rule).
 
 - Font loading and `font-display`: https://web.dev/articles/font-best-practices
 - Chrome UX Report API (key, quota, percentiles): https://developer.chrome.com/docs/crux/api and https://developer.chrome.com/docs/crux/methodology (eligibility, read by a researcher 2026-12-02)

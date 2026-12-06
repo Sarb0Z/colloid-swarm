@@ -27,7 +27,7 @@ only with its source and date.
 ## Sources
 
 Read 2026-12-03 by the lead as raw page text. A statement older than six months
-is re-opened before it decides a P0 or P1 finding (this skill's working rule).
+is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - LocalBusiness markup (updated 2026-09-08): https://developers.google.com/search/docs/appearance/structured-data/local-business
 - Self-serving reviews (updated 2026-09-08): https://developers.google.com/search/docs/appearance/structured-data/review-snippet

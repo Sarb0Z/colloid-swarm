@@ -40,7 +40,7 @@ Review data is biased in specific, correctable ways. Correct for them or the "ga
 
 ## Why it is unfixed
 
-Assign a cause and find evidence for it. Grade the cause `[P]`/`[S]`/`[?]` like any other claim — this is where invented explanations creep in most easily, because a plausible story is always available.
+Assign a cause and find evidence for it. Grade the cause (primary, secondary or unverified) like any other claim — this is where invented explanations creep in most easily, because a plausible story is always available.
 
 | Cause | Signal | Opportunity for us? |
 |---|---|---|
@@ -108,7 +108,7 @@ Architecture inference is speculation until it is evidenced. Cheap checks:
 - **Support docs stating limits** ("maximum 500 items") — implementation constraints surfaced as policy
 - **Changelog velocity per area** — see above
 
-Grade the conclusion. An architectural story with no evidence is `[?]`, however well it explains the symptom — a good explanation that nothing checked is the most dangerous output of this method, because it is confident, specific, and actionable.
+Grade the conclusion. An architectural story with no evidence is `(unverified: unchecked)`, however well it explains the symptom — a good explanation that nothing checked is the most dangerous output of this method, because it is confident, specific, and actionable.
 
 Report the rival explanations that survived alongside the favoured one. "Most likely X, though Y is not excluded" is a more useful finding than a false single answer, and it tells the reader what evidence would settle it.
 
@@ -138,4 +138,4 @@ Confirm all four:
 |---|---|---|---|---|---|
 | One line | Frequency + source | Which competitors | Cause + grade | Real / trap / conditional | Rough |
 
-Every "why unfixed" carries evidence or is marked `[?]` as a hypothesis. An ungraded causal story is the most dangerous object this method can produce: it is confident, it is actionable, and nothing checked it.
+Every "why unfixed" carries evidence or is marked `(unverified: unchecked)` as a hypothesis. An ungraded causal story is the most dangerous object this method can produce: it is confident, it is actionable, and nothing checked it.

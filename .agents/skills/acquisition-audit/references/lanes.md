@@ -59,7 +59,7 @@ Read 2026-12-02 by researchers who quoted the pages, and not re-read by the
 lead; the two rows that say "reported" (LN-18's FTC rule, LN-19) came through
 a summarising fetch. The lead read the Search Console inclusion sentence on
 Google's guide as quoted by the code reviewer on 2026-12-03. A statement older
-than six months is re-opened before it decides a P0 or P1 finding (working
+than six months is re-opened before it decides a blocking or serious finding (working
 rule).
 
 - Google's link spam policy, widgets, `rel` values: https://developers.google.com/search/docs/essentials/spam-policies and https://developers.google.com/search/docs/crawling-indexing/qualify-outbound-links

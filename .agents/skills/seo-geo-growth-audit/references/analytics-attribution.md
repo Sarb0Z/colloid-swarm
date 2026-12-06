@@ -58,7 +58,7 @@ Measurement infrastructure: tag loading that protects performance, an event laye
 
 | ID | Check | Verify by |
 |----|-------|-----------|
-| AA-22 | A site with a conversion goal (signup, install, lead magnet, purchase) and no measurement at all is a P0 finding, not "not applicable" | Grep for any analytics client, server-side event, or CDN beacon; walk the main conversion and ask what records it |
+| AA-22 | A site with a conversion goal (signup, install, lead magnet, purchase) and no measurement at all is a blocking finding, not "not applicable" | Grep for any analytics client, server-side event, or CDN beacon; walk the main conversion and ask what records it |
 | AA-23 | Every conversion path fires its event: paid, free, $0 after a promo code, redirect returns, and webhook-only completions | List the paths from the checkout and signup code; trigger each in a test environment (real failure mode: purchase steps never fired for checkouts a promo code discounted to $0) |
 | AA-24 | A server-side conversion (measurement-protocol purchase, webhook-driven signup) carries the browser's analytics client or session ID, captured on the page and passed through checkout metadata, so it joins the visitor's session | Read the server event payload; an ID minted by the payment provider puts the funnel before the purchase under a different identity |
 | AA-25 | Links in product-sent emails that bring people back or invite others (share a report, invite a colleague, activation emails) carry a source or campaign parameter | Grep the mailer templates' link builders; without it, invite-driven signups report as direct |
