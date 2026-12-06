@@ -31,6 +31,7 @@ python3 .agents/test-guard-publish.py
 .agents/test-provision.sh
 .agents/test-teardown-gate.sh
 .agents/test-task-readouts.sh
+.agents/test-qa-fingerprint.sh
 .agents/test-suite-runner.sh
 .agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh
 .agents/test-workloop-inbox.sh

@@ -121,6 +121,28 @@ def normalize(payload, policy, repo):
         # the cell's whole reply, stays out of the payload.
         response = payload.get("tool_response")
         out["agent_status"] = response.get("status", "") if isinstance(response, dict) else ""
+    elif policy == "qa-fingerprint.sh":
+        # A QA dispatch's prompt and `tool_use_id` (PreToolUse), its status
+        # (PostToolUse), a stopped cell's `task_id` (in tool_input), a dead
+        # cell's `agent_id` (StopFailure), and a task notification's prompt
+        # (UserPromptSubmit) with the transcript path that locates each cell's
+        # `subagents/agent-<id>.meta.json`.
+        out["event"] = payload.get("hook_event_name", "")
+        out["session_id"] = payload.get("session_id", "")
+        out["agent_id"] = payload.get("agent_id") or ""
+        out["tool_name"] = payload.get("tool_name") or ""
+        out["tool_input"] = tool_input
+        out["tool_use_id"] = payload.get("tool_use_id") or ""
+        out["transcript_path"] = payload.get("transcript_path") or ""
+        out["cwd"] = payload.get("cwd") or ""
+        prompt = payload.get("prompt")
+        out["prompt"] = prompt if isinstance(prompt, str) else ""
+        response = payload.get("tool_response")
+        out["agent_status"] = response.get("status", "") if isinstance(response, dict) else ""
+        # The launch response names the background cell, which a stop event
+        # later names back.
+        started = response.get("agentId") if isinstance(response, dict) else ""
+        out["agent_started"] = started if isinstance(started, str) else ""
     elif policy == "product-folder.sh":
         out["tool_name"] = payload.get("tool_name") or ""
         out["tool_input"] = tool_input

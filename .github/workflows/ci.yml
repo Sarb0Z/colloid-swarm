@@ -122,6 +122,9 @@ jobs:
       - name: Task readouts policy
         run: .agents/test-task-readouts.sh
 
+      - name: QA fingerprint policy
+        run: .agents/test-qa-fingerprint.sh
+
       - name: Session-end policy
         run: .agents/test-session-end.sh
 
