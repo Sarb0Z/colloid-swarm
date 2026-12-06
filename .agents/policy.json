@@ -28,5 +28,29 @@
       ".agents/check-schedule.json"
     ],
     "suite": ".agents/check-all.sh"
+  },
+  "tests": {
+    "files": [
+      "**/test-*.sh",
+      "**/test-*.py",
+      "**/test_*.py",
+      "**/*.test.ts",
+      ".agents/iterm/server/test.sh",
+      ".agents/iterm/tests/run.sh"
+    ],
+    "exclude": [".agents/hooks/lib/test_runs.py"],
+    "support": [".agents/check-env.sh", "**/fixtures/**"],
+    "run": {
+      "**/*.sh": "bash {path}",
+      "**/*.py": "python3 {path}"
+    },
+    "sanctioned": [],
+    "quarantine": [],
+    "formatter_commits": [],
+    "generated": ["**/__snapshots__/**", "**/*.snap"],
+    "mutation_command": ""
+  },
+  "qa": {
+    "state_paths": []
   }
 }

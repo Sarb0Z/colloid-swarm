@@ -110,6 +110,9 @@ jobs:
       - name: Label-warn policy
         run: .agents/test-label-warn.sh
 
+      - name: Testing settings reader
+        run: python3 .agents/test-tests-policy.py
+
       - name: UI gate policy
         run: .agents/test-ui-gate.sh
 
