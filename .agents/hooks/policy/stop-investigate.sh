@@ -14,7 +14,9 @@
 #
 # They read different text. A hedge is a way of ending, so it is judged on the
 # last message alone: a mid-turn question the model then answered itself is
-# not a punt. A provenance claim is a way of moving on, so it is judged on the
+# not a punt. When the host sends no last message, `last-message.py` supplies
+# the turn's last assistant text, which is an earlier message when the turn
+# ended on a tool call. A provenance claim is a way of moving on, so it is judged on the
 # whole turn: "those six are pre-existing" lands in the middle of a long turn,
 # the model pushes and carries on, and the final message is about something
 # else entirely. Read from the transcript when the host names one; fall back
