@@ -479,6 +479,8 @@ def main():
         scratch.mkdir()
         make_repository(repo)
 
+        unknown = set(REPORTED) - {case[0] for case in CASES}
+        check("every REPORTED key names a case", not unknown, f"no case named {sorted(unknown)}")
         for index, (name, rows, tool, expected) in enumerate(CASES):
             run_case(repo, scratch, index, name, rows, tool, expected)
 
@@ -540,6 +542,20 @@ def main():
         guard.evaluate(payload(transcript, "sweep", CAT, str(repo)), str(repo), now)
         check("a run deletes state files older than seven days and keeps younger ones",
               not stale.exists() and fresh.exists(), f"stale exists={stale.exists()}, fresh exists={fresh.exists()}")
+
+        # A root with no workflow table fails the call open, and the sweep still
+        # deletes an old told marker, so a broken root cannot pile them up.
+        root = repo / "AGENTS.md"
+        table = root.read_text(encoding="utf-8")
+        root.write_text("# Agent Instructions\n\nNo routing table here.\n", encoding="utf-8")
+        marker = folder / "old-session.told"
+        marker.write_text("", encoding="utf-8")
+        os.utime(marker, (now - 7.1 * 86400, now - 7.1 * 86400))
+        result = run_main(repo, payload(transcript, "broken-root", WRITE, str(repo)))
+        root.write_text(table, encoding="utf-8")
+        check("a root with no workflow table allows the call and still sweeps an old told marker",
+              result.returncode == 0 and '"deny"' not in result.stdout and not marker.exists(),
+              f"exit={result.returncode} stdout={result.stdout!r} marker exists={marker.exists()}")
 
         # Two parallel calls leave one valid state file, and no temporary file.
         transcript = scratch / "parallel.jsonl"
