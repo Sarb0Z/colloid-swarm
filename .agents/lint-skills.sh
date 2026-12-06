@@ -3,6 +3,9 @@
 #   name         <= 64 chars, [a-z0-9-], no edge or doubled hyphen, matches its
 #                directory, and free of the reserved words "anthropic"/"claude"
 #   description  non-empty, <= 1024 chars, third person
+#   requires     under `metadata:`, a block-form string of skill names, each a
+#                skill beside this one: the workflow guard reads it from that
+#                one line and drops a name it cannot find
 #   SKILL.md     <= 500 body lines
 #   references   linked only from SKILL.md (a file reached from another
 #                reference file may be read only in part), and carrying a
@@ -54,6 +57,30 @@ LINK = re.compile(r"\]\(\s*<?\s*([^)<>\s#]+\.md)(?:#[^)<>\s]*)?\s*>?\s*\)")
 EXTERNAL = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:)?//", re.I)
 QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 RESERVED = ("anthropic", "claude")
+# A `requires` key in any form: a line of its own at any depth, or inside a
+# flow mapping on the `metadata:` line.
+REQUIRES_ANY = re.compile(r"^(?:[ \t]*requires[ \t]*:|metadata[ \t]*:.*\brequires\b)", re.M)
+# The one form the workflow guard reads: a block `metadata:` mapping holding an
+# indented `requires:` line whose value is skill names separated by spaces,
+# quoted or bare.
+METADATA_BLOCK = re.compile(r"^metadata[ \t]*:[ \t]*(?:#.*)?\n((?:(?:[ \t]+.*|[ \t]*)(?:\n|\Z))*)", re.M)
+REQUIRES_LINE = re.compile(r"^[ \t]+requires[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
+SKILL_NAMES = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?: [a-z0-9]+(?:-[a-z0-9]+)*)*")
+
+
+def required_names(fm):
+    """The skill names a block-form `metadata.requires` holds, [] when the
+    frontmatter has no `requires`, or None when it has one in another form."""
+    if not REQUIRES_ANY.search(fm):
+        return []
+    block = METADATA_BLOCK.search(fm)
+    line = REQUIRES_LINE.search(block.group(1)) if block else None
+    if line is None:
+        return None
+    value = line.group(1)
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value.split() if SKILL_NAMES.fullmatch(value) else None
 
 
 def show(p):
@@ -188,6 +215,15 @@ for path in paths:
     if re.search(r"\b(you|your|yours)\b", QUOTED.sub(" ", desc), re.I):
         errors.append(f"{rel}: description addresses the reader ('you') outside a quoted phrase; "
                       "state what the skill does, in third person or the imperative")
+
+    needed = required_names(fm)
+    if needed is None:
+        errors.append(f"{rel}: requires is not a block-form string; write it as a `requires: <skill> [<skill> ...]` "
+                      "line indented under a `metadata:` line, the one form the workflow guard reads")
+    for skill in needed or ():
+        if not os.path.isfile(os.path.join(os.path.dirname(d), skill, "SKILL.md")):
+            errors.append(f"{rel}: requires '{skill}', which names no skill beside it (no {skill}/SKILL.md); "
+                          "the workflow guard would drop it")
 
     body = len(src.splitlines())
     if body > 500:

@@ -57,3 +57,28 @@ mkdir -p "$d"
 printf -- '---\nname: forked\ndescription: Probe a forked-context skill.\ncontext: fork\n---\n\nBody.\n' >"$d/SKILL.md"
 "$lint" "$d/SKILL.md" >/dev/null || fail "a skill with 'context: fork' frontmatter was rejected"
 ok "context: fork frontmatter is accepted"
+
+# metadata.requires: the workflow guard reads one form and drops a name with
+# no skill, so the lint fails both.
+requiring() {  # <name> <metadata lines> -> skill directory
+  local d="$scratch/$1"
+  mkdir -p "$d"
+  printf -- '---\nname: %s\ndescription: Probe the requires rule.\n%s\n---\n\nBody.\n' "$1" "$2" >"$d/SKILL.md"
+  printf '%s' "$d"
+}
+d="$(requiring needs-one $'metadata:\n  requires: "forked bare"')"
+"$lint" "$d/SKILL.md" >/dev/null || fail "a block-form requires naming two skills beside it was rejected: $("$lint" "$d/SKILL.md")"
+ok "a block-form requires naming skills beside it passes"
+
+d="$(requiring needs-gone $'metadata:\n  requires: "forked gone-skill"')"
+out="$("$lint" "$d/SKILL.md")" && fail "a requires naming no skill passed"
+[[ "$out" == *"requires 'gone-skill', which names no skill beside it"* && "$out" != *"'forked'"* ]] \
+  || fail "wrong error for a requires naming no skill: $out"
+ok "a requires naming no skill fails, naming it"
+
+for form in $'metadata:\n  requires: [forked]' $'metadata:\n  requires:\n    - forked' 'metadata: {requires: forked}' 'requires: forked'; do
+  d="$(requiring needs-list "$form")"
+  out="$("$lint" "$d/SKILL.md")" && fail "a requires written as ${form//$'\n'/ } passed"
+  [[ "$out" == *"requires is not a block-form string"* ]] || fail "wrong error for ${form//$'\n'/ }: $out"
+done
+ok "a requires as a list, a flow mapping or a top-level key fails"
