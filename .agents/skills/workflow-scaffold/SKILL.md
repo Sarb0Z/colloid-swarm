@@ -18,7 +18,7 @@ metadata:
 |---|---|---|
 | Load `workflow-build` and run it at the stakes above | Yes | Yes |
 | **Delegate** independent surfaces to `workloop` lanes; a single writer edits the main tree | When two or more writers run at once | When two or more writers run at once |
-| Run the scaffold's Verification list (`.agents/AGENTS.md`) on the landed tree, not only the narrow checks | Yes | Yes |
+| Run the full scaffold Verification list (`.agents/AGENTS.md`) on the landed tree | Yes | Yes |
 | A guard or gate change ships with a firing test that fails without it | Yes | Yes |
 | Propagate to satellites last, by `.agents/export/README.md`: sync first, adaptation after, on the branch each satellite is on | When asked | When asked |
 

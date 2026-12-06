@@ -7,7 +7,7 @@ description: "Verify workflow: QA of a deployed or built artifact. Load before i
 
 ## When
 
-- **Covers.** QA of a deployed or built artifact against the environment the user reaches, not a local stand-in; it changes nothing there.
+- **Covers.** QA of a deployed or built artifact against the environment the user reaches (never a local stand-in); it changes nothing there.
 
 ## Steps by stakes
 

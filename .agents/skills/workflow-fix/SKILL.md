@@ -13,7 +13,7 @@ metadata:
 
 ## Steps by stakes
 
-- **Reproduce first.** Reproduce first: build one command that goes red on this defect — a failing test, a script, a request — and report both the root and the proximate cause before changing code.
+- **Reproduce first.** Reproduce first: build one command that goes red on this defect (a failing test, a script, a request) and report both the root and the proximate cause before changing code.
 - **No red command.** When no such command can be built, that run does not make the cause plain, or a fix has failed, work the `diagnosing-bugs` skill's loop.
 - **Callers.** After the red command and before the first edit, grep every caller of the function you will change, then fix the root cause once in the code they share, since one fix there is a smaller diff than one per caller, or fix the one caller that must differ and say so.
 - **Then Build.** Then run `workflow-build` from its "Implement and test" row onward at the same stakes.
