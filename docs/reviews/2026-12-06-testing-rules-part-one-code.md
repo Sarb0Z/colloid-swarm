@@ -48,3 +48,13 @@ runs do not overlap, and the overlapping case is the named gap; "this
 repository's runner honours quarantine" means `run-checks.py`, and CI, which
 runs each check as its own step, does not (breadcrumb); Acceptance rows 5, 7
 and 8 land in the lead's commits `b7382f9`, `f63321d`, `18dae1c`.
+
+## Demo lane (2026-12-06)
+
+<a id="demo"></a>A fourth lane, `demo`, adds the page cards for the two new hooks
+and regenerates the source panels with `demo/embed-src.py`; it closes the
+showcase-drift finding (finding-3). The two cards' prose is the lead's and
+was read by the lead; everything else in the lane is generated. Accepted
+without a separate reviewer: generated output, checked by
+`demo/check-inventory.py` on the composed tree. Rendering was not checked:
+the auto-mode classifier refused the local web server.
