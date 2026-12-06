@@ -184,6 +184,22 @@ note | grep -q "scratch.ign" && fail "an ignored path must not be owed to the su
 ( cd "$fx" && .agents/suite.sh )
 ok "a Stop hashes the written paths without writing objects and skips ignored ones"
 
+# A pass dated by a quarantine's expiry stands through that day and is stale
+# after it, though the tree is unchanged.
+printf 'again\n' >> "$fx/app.txt"
+( cd "$fx" && .agents/suite.sh )
+recorded_tree="$(sed -n 1p "$fx/.agents/.readout/suite-pass")"
+today="$(python3 -c 'import datetime;print(datetime.date.today())')"
+yesterday="$(python3 -c 'import datetime;print(datetime.date.today()-datetime.timedelta(days=1))')"
+printf '%s\n%s\n' "$recorded_tree" "$today" > "$fx/.agents/.readout/suite-pass"
+[[ -z "$(strip)" ]] || fail "a pass whose quarantine expires today still stands: $(strip)"
+printf '%s\n%s\n' "$recorded_tree" "$yesterday" > "$fx/.agents/.readout/suite-pass"
+[[ "$(strip)" == "owed: suite" ]] || fail "a pass is stale the day after its quarantine expired: $(strip)"
+note | grep -q "quarantine that has expired" || fail "the note must say why: $(note)"
+( cd "$fx" && .agents/suite.sh )
+[[ -z "$(strip)" ]] || fail "a fresh pass must clear suite: $(strip)"
+ok "a suite pass is stale after the earliest quarantine it stood on expired"
+
 # ── report ──────────────────────────────────────────────────────────────────
 owed raise report --session "$session" --key "$key"
 [[ "$(strip)" == "owed: report" ]] || fail "raised report: $(strip)"
@@ -279,6 +295,8 @@ awk '/^LIST$/ {skip = 0} !skip {print} /cat <<.LIST.$/ {skip = 1; print ".agents
   "$repo/.agents/check-all.sh" > "$scratch/car/.agents/check-all.sh"
 chmod +x "$scratch/car/.agents/check-all.sh"
 cp "$repo/.agents/run-checks.py" "$repo/.agents/check-env.sh" "$scratch/car/.agents/"
+mkdir -p "$scratch/car/.agents/hooks/lib"
+cp "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" "$scratch/car/.agents/hooks/lib/"
 out="$("$scratch/car/.agents/check-all.sh" 2>&1)" || fail "a satellite must skip a missing script: $out"
 [[ "$out" == *"(absent here, skipped)"* ]] || fail "a satellite's skip must be named: $out"
 touch "$scratch/car/.agents/export-scaffold.py"

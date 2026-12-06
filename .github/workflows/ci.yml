@@ -110,6 +110,12 @@ jobs:
       - name: Label-warn policy
         run: .agents/test-label-warn.sh
 
+      - name: Protected-warn policy
+        run: .agents/test-protected-warn.sh
+
+      - name: Quarantine
+        run: .agents/test-quarantine.sh
+
       - name: Testing settings reader
         run: python3 .agents/test-tests-policy.py
 

@@ -17,6 +17,7 @@ Claude hook payloads and passes JSON on stdin to engine-neutral policies under
 | `research-prime.sh` | `project_dir`, `prompt` |
 | `done-prime.sh` | `project_dir`, `prompt` |
 | `label-warn.sh` | `project_dir`, `prompt`, `transcript_path`, `session_id` |
+| `protected-warn.sh` | `project_dir`, `tool_name`, `files`, `command`, `cwd` |
 | `ui-gate.sh` | `project_dir`, `event`, `session_id`, `tool_name`, `files`, `stop_hook_active` |
 | `teardown-gate.sh` | `project_dir`, `event`, `session_id`, `tool_name`, `tool_input`, `stop_hook_active` |
 | `qa-fingerprint.sh` | `project_dir`, `event`, `session_id`, `agent_id`, `tool_name`, `tool_input`, `tool_use_id`, `transcript_path`, `cwd`, `prompt`, `agent_status`, `agent_started` |

@@ -43,8 +43,13 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks" / "lib"))
+import quarantine
+import tests_policy
 
 SUMMARY = "Run the checks listed in a check-all.sh, several at a time."
 CONTROL_VARIABLES = (
@@ -154,15 +159,7 @@ def choose_jobs(flag: str | None) -> tuple[int, str, float]:
 
 
 def read_list(script: Path) -> list[str]:
-    inside, checks = False, []
-    for line in script.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped == "cat <<'LIST'":
-            inside = True
-        elif stripped == "LIST":
-            inside = False
-        elif inside and stripped and not stripped.startswith("#"):
-            checks.append(stripped)
+    checks = quarantine.check_lines(script.read_text(encoding="utf-8"))
     if not checks:
         refuse(f"{script} lists no check")
     return checks
@@ -170,6 +167,30 @@ def read_list(script: Path) -> list[str]:
 
 def script_of(check: str) -> str:
     return check.removeprefix("python3 ").split()[0]
+
+
+def read_quarantine(root: Path, checks: list[str]) -> dict[str, Any]:
+    """The check lines the policy's quarantine entries cover today, by line. An entry counts only
+    for a sanctioned check, so each one that does not is named and its check gates as usual."""
+    try:
+        entries = quarantine.entries(str(root))
+    except tests_policy.Unreadable as error:
+        say(f"quarantine is not applied: {error}")
+        return {}
+    today = date.today()
+    covered: dict[str, Any] = {}
+    for entry in entries:
+        if not entry.sanctioned:
+            say(f"quarantine ignored: {entry.path} is not sanctioned")
+        elif entry.expires is None:
+            say(f"quarantine ignored: {entry.path} has no valid expires date (YYYY-MM-DD)")
+        elif entry.expired(today):
+            say(f"quarantine expired {entry.expires_text}: {entry.path} gates the suite again")
+        else:
+            for line in checks:
+                if quarantine.line_path(str(root), line) == entry.path:
+                    covered.setdefault(line, entry)
+    return covered
 
 
 def read_serial(path: Path, checks: list[str], carrier: bool) -> set[str]:
@@ -402,8 +423,10 @@ def keep_newest(folder: Path) -> None:
 
 class Run:
     def __init__(self, script: Path, jobs: int, limit: float, helper: Path | None, carrier: bool,
-                 serial: set[str], checks: list[str], load: float, spared: set[int], parent: int) -> None:
+                 serial: set[str], checks: list[str], load: float, spared: set[int], parent: int,
+                 quarantined: dict[str, Any]) -> None:
         self.root = script.resolve().parent.parent
+        self.quarantined = quarantined
         self.jobs, self.limit, self.helper, self.carrier = jobs, limit, helper, carrier
         self.serial = serial
         self.load = load
@@ -470,12 +493,18 @@ class Run:
         self.running.append(check)
 
     def finish(self, check: Check, outcome: str) -> None:
+        entry = self.quarantined.get(check.line)
+        held = entry is not None and outcome in ("passed", "failed", "timed out")
+        if held:
+            outcome = "quarantined pass" if outcome == "passed" else "quarantined fail"
         check.outcome = outcome
         check.end = self.now()
         if check.home is not None:
             shutil.rmtree(check.home, ignore_errors=True)
         say(f"   {outcome} {check.end - check.start:.1f}s {check.line}")
-        if outcome in FAILED_OUTCOMES:
+        if held:
+            say(f"   quarantined {entry.path} (until {entry.expires_text}): {outcome.split()[1]}")
+        if outcome in FAILED_OUTCOMES or outcome == "quarantined fail":
             say(f"   --- last {TAIL_LINES} lines of {check.line}:")
             for line in tail(check.log):
                 say(f"   | {line}")
@@ -573,7 +602,7 @@ class Run:
         return [c for c in self.checks if c.outcome in FAILED_OUTCOMES]
 
     def report(self) -> None:
-        counted = [c for c in self.checks if c.outcome in ("passed", "failed", "timed out")]
+        counted = [c for c in self.checks if c.outcome in ("passed", "failed", "timed out", "quarantined pass", "quarantined fail")]
         say("ten slowest:")
         for check in sorted(counted, key=lambda c: c.end - c.start, reverse=True)[:10]:
             say(f"  {check.end - check.start:7.1f}s  {check.line}")
@@ -641,11 +670,12 @@ def main() -> int:
             say(f"no {helper.name} beside the runner: checks run in the caller's environment")
             helper = None
         serial = read_serial(script.parent / "check-schedule.json", checks, carrier)
+        quarantined = read_quarantine(root, checks)
     except (Refusal, OSError) as error:
         print(f"run-checks.py: {error}", file=sys.stderr)
         return 2
     os.chdir(root)
-    run = Run(script, jobs, limit, helper, carrier, serial, checks, load, spared, parent)
+    run = Run(script, jobs, limit, helper, carrier, serial, checks, load, spared, parent, quarantined)
     try:
         run.prepare()
     except Refusal as error:

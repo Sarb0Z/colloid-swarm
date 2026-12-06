@@ -46,6 +46,7 @@ Usage:
   owed.py suite-command [--repo DIR]                    print `owed.suite`
 """
 import argparse
+import datetime
 import glob
 import importlib.util
 import os
@@ -253,9 +254,32 @@ def pass_file(repo):
 
 
 def record_pass(repo, tree_hash):
+    """Remember a passing tree. A second line, the earliest expiry among the
+    active quarantines, dates the pass: it ran with those failures let through,
+    so it stands only through that day (`suite_flag`)."""
     path = pass_file(repo)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(tree_hash + "\n", encoding="utf-8")
+    expiry = quarantine_expiry(repo)
+    path.write_text(tree_hash + "\n" + (f"{expiry}\n" if expiry else ""), encoding="utf-8")
+
+
+def quarantine_expiry(repo):
+    """The earliest expiry among the repository's active quarantines, as a
+    date, or None. A policy.json that does not parse quarantines nothing."""
+    quarantine = load_module("quarantine")
+    try:
+        return quarantine.earliest_expiry(repo, datetime.date.today())
+    except quarantine.tests_policy.Unreadable:
+        return None
+
+
+def pass_expired(repo):
+    """True when the recorded pass stood on a quarantine whose last day is past."""
+    stamp = (lines(pass_file(repo)) + ["", ""])[1].strip()
+    try:
+        return datetime.date.fromisoformat(stamp) < datetime.date.today()
+    except ValueError:
+        return False
 
 
 def suite_flag(repo, written):
@@ -267,6 +291,8 @@ def suite_flag(repo, written):
         recorded = ""
     if not recorded:
         return list(written), False
+    if pass_expired(repo):
+        return list(written), True
     return changed_since(repo, recorded, written), True
 
 
@@ -367,6 +393,8 @@ def compute(repo, session, key):
     stale, recorded = suite_flag(repo, written)
     if stale:
         why = "no passing run recorded" if not recorded else "changed since the last passing run"
+        if recorded and pass_expired(repo):
+            why = "the last passing run stood on a quarantine that has expired"
         why += "; run it once before the next push"
         flags["suite"] = (None, [f"{policy(repo)['suite']}: {why}"] + stale)
 
