@@ -1101,18 +1101,27 @@ PY
 ok "a non-blocking output with a reader that sleeps 4 s does not stop the run: the failing check fails, the slow one passes"
 
 # A check that exits 129 or more after the output closes is still failed. A
-# copy of the runner sleeps 1 s at the top of watch_output(), so the reader
-# closes and the check exits before the closed output is seen.
+# copy of the runner waits at the top of watch_output() until the check has
+# written its marker on the way out, then a moment more, so the reader closes
+# and the check exits before the closed output is seen. A fixed sleep lost
+# this race under heavy load, when starting the check alone took over 1 s.
 newfx exit130
-python3 -I - "$fxr/.agents/run-checks.py" <<'PY'
+python3 -I - "$fxr/.agents/run-checks.py" "$scratch/exit130.marker" <<'PY'
 import sys
-path = sys.argv[1]
+path, marker = sys.argv[1], sys.argv[2]
 source = open(path).read()
 anchor = "def watch_output() -> None:\n"
 assert anchor in source
-open(path, "w").write(source.replace(anchor, anchor + "    time.sleep(1.0)\n", 1))
+wait = (
+    f"    _deadline = time.monotonic() + 60\n"
+    f"    while not os.path.exists({marker!r}) and time.monotonic() < _deadline:\n"
+    f"        time.sleep(0.05)\n"
+    f"    time.sleep(0.3)\n"
+)
+open(path, "w").write(source.replace(anchor, anchor + wait, 1))
 PY
-mkcheck bad 'exit 130'
+rm -f "$scratch/exit130.marker"
+mkcheck bad "trap 'touch \"$scratch/exit130.marker\"' EXIT; exit 130"
 setlist .agents/bad.sh
 cat > "$scratch/exit130.sh" <<SH2
 #!/usr/bin/env bash
