@@ -9,6 +9,9 @@ live here:
 - A subject is `type(scope): what changed` in plain words — `feat`, `fix`,
   `docs`, `test`, `chore` — and says what the change does before how; a
   reader who was not in the session must follow it.
+- A commit that deletes or rewrites a test file names each such file in its
+  message with a one-line reason: the behaviour it pinned was replaced, a type
+  now guarantees it, or it tested glue (`.agents/rules/testing.md`).
 - No interactive flags (`git rebase -i`, `git add -i`): the shell cannot answer
   them.
 - Use `gh` for GitHub: pull requests, issues, the API.

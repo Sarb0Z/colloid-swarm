@@ -66,7 +66,9 @@ tool. Make a missing tool fail, with an opt-in such as `--needs browser`, or
 print `skip <what> (<why>)` and the count in the summary. Skip a
 platform-only case by name, never by silently passing it. A rerun plugin that
 turns a flaky failure green hides it the same way: print each retry and count
-it.
+it. A quarantined test (`tests.quarantine` in `.agents/policy.json`, set only by
+the operator for a sanctioned test) still runs, prints its result and is
+counted; it stops failing the gate only until its expiry date.
 
 1.5 **Check with the settings the build uses.** A strict type check passed
 while the deploy type-checked without `strictNullChecks`, and two errors
