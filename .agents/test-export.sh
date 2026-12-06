@@ -243,6 +243,9 @@ printf 'a\r\nb\r\nc\r\nd\r\nE\r\n' >"$kit/.agents/playbooks/crlf.md"
 printf 'satellite file\n' >"$sat/.agents/blocked"
 mkdir -p "$kit/.agents/blocked"
 printf 'kit file\n' >"$kit/.agents/blocked/inner.md"
+# A CLAUDE.md of the satellite's own needs no hand merge while the kit's root is unchanged.
+rm "$sat/CLAUDE.md"
+printf '# The satellite'"'"'s own CLAUDE.md\n' >"$sat/CLAUDE.md"
 # A satellite is the root of a repository that has committed its scaffold.
 git -C "$sat" init -q
 git -C "$sat" add -A
@@ -260,6 +263,7 @@ cmp -s "$sat/.agents/README.md" "$kit/.agents/README.md" || fail "merge-kit skip
 [[ -e "$sat/.agents/test-codex.sh" ]] || fail "merge-kit skipped a carrier addition"
 grep -q '^<<<<<<< satellite' "$sat/.agents/personas/mechanic.md" || fail "merge-kit hid a same-line conflict"
 grep -q 'conflict: 2' <<<"$out" || fail "merge-kit miscounted conflicts: $out"
+! grep -q 'hand-merge' <<<"$out" || fail "merge-kit asked a hand merge of CLAUDE.md though the kit's root is unchanged: $out"
 grep -q '\.agents/blocked/inner\.md' <<<"$out" || fail "merge-kit did not report a file blocking a kit directory"
 [[ "$(cat "$sat/.agents/blocked")" == 'satellite file' ]] || fail "merge-kit overwrote a satellite file blocking a kit directory"
 [[ ! -e "$sat/.agents/skills/perf-budget" ]] || fail "merge-kit restored a pruned skill"
@@ -270,6 +274,81 @@ cmp -s "$sat/.agents/playbooks/crlf.md" <(printf 'A\r\nb\r\nc\r\nd\r\nE\r\n') \
   || fail "merge-kit lost CRLF line endings in a three-way merge"
 [[ -L "$sat/.claude/skills/workloop" ]] || fail "merge-kit wrote through a linked directory"
 [[ -e "$sat/.agents/hooks/lib/__pycache__/config.pyc" ]] || fail "merge-kit treated bytecode as kit content"
+
+# The root merges three ways, a playbook the kit moved carries the satellite's
+# edits to its new path, and CLAUDE.md is never written. One base kit and one
+# new kit; satellite A changes only what the kit left alone, satellite B the
+# same lines the kit changed; neither edits the verify playbook, which moves
+# as the kit's file. The moves come from the kit's own renames.tsv.
+rbase="$work/root-base" rkit="$work/root-kit"
+mkdir -p "$rbase/.agents/playbooks" "$rkit/.agents/skills/workflow-spec" "$rkit/.agents/skills/workflow-verify" "$rkit/export"
+printf 'Verify, as the playbook had it.\n' >"$rbase/.agents/playbooks/workflow-verify.md"
+printf 'Verify, as the skill has it.\n' >"$rkit/.agents/skills/workflow-verify/SKILL.md"
+cp "$kit/export/renames.tsv" "$rkit/export/renames.tsv"
+grep -q $'^\.agents/playbooks/workflow-spec\.md\t\.agents/skills/workflow-spec/SKILL\.md$' "$rkit/export/renames.tsv" \
+  || fail "the kit's renames.tsv does not map the spec playbook to its skill"
+root_lines=('# Contract' '- First kept rule.' '- Sentence one, which the kit leaves alone.' '- Second kept rule.'
+  '- Third kept rule.' '- Sentence two, which the kit edits.' '- Fourth kept rule.')
+printf '%s\n' "${root_lines[@]}" >"$rbase/AGENTS.md"
+printf '%s\n' "${root_lines[@]/which the kit edits/as the kit now words it}" >"$rkit/AGENTS.md"
+printf '%s\n' '# Spec workflow' 'Step one stays.' 'Step two stays.' 'Step three stays.' 'Step four stays.' \
+  'Step five, which the move reformats.' 'Step six stays.' >"$rbase/.agents/playbooks/workflow-spec.md"
+printf '%s\n' '---' 'name: workflow-spec' '---' '# Spec workflow' 'Step one stays.' 'Step two stays.' \
+  'Step three stays.' 'Step four stays.' '- Step five, reformatted by the move.' 'Step six stays.' \
+  >"$rkit/.agents/skills/workflow-spec/SKILL.md"
+ln -s AGENTS.md "$rbase/CLAUDE.md"
+ln -s AGENTS.md "$rkit/CLAUDE.md"
+root_satellite() { # name: a satellite holding the base kit, committed
+  local dir="$work/$1"
+  cp -R "$rbase" "$dir"
+  git -C "$dir" init -q
+  git -C "$dir" add -A
+  git -C "$dir" -c user.name=t -c user.email=t@example.invalid commit -qm sync
+  printf '%s\n' "$dir"
+}
+spec_old=.agents/playbooks/workflow-spec.md spec_new=.agents/skills/workflow-spec/SKILL.md
+
+rsa="$(root_satellite root-satellite-a)"
+grep -v 'Sentence one' "$rbase/AGENTS.md" >"$rsa/AGENTS.md"
+sed 's/^Step two stays\.$/Step two, as the satellite words it./' "$rbase/$spec_old" >"$rsa/$spec_old"
+out="$(python3 "$kit/export/merge-kit.py" "$rsa" "$rbase" "$rkit" --apply 2>&1)" \
+  || fail "merge-kit reported a conflict where satellite A changed only what the kit left alone: $out"
+! grep -q 'Sentence one' "$rsa/AGENTS.md" || fail "the root merge restored a sentence the satellite deleted"
+grep -qx -- '- Sentence two, as the kit now words it.' "$rsa/AGENTS.md" || fail "the root merge lost the kit's edit: $(cat "$rsa/AGENTS.md")"
+! grep -q '^<<<<<<<' "$rsa/AGENTS.md" || fail "the root merge wrote markers without a conflict"
+grep -qx -- '  AGENTS.md' <<<"$out" && grep -q '^merged: ' <<<"$out" || fail "merge-kit did not report the root as merged: $out"
+grep -qx 'Step two, as the satellite words it.' "$rsa/$spec_new" || fail "the move lost the satellite's edit: $(cat "$rsa/$spec_new")"
+grep -qx -- '- Step five, reformatted by the move.' "$rsa/$spec_new" && grep -qx 'name: workflow-spec' "$rsa/$spec_new" \
+  || fail "the move lost the kit's reformat: $(cat "$rsa/$spec_new")"
+[[ ! -e "$rsa/$spec_old" ]] || fail "the move left the old playbook path"
+grep -q '^moved: 2$' <<<"$out" && grep -qx "  $spec_old -> $spec_new" <<<"$out" || fail "merge-kit did not report the move: $out"
+cmp -s "$rsa/.agents/skills/workflow-verify/SKILL.md" "$rkit/.agents/skills/workflow-verify/SKILL.md" \
+  && [[ ! -e "$rsa/.agents/playbooks/workflow-verify.md" ]] \
+  && grep -qx '  .agents/playbooks/workflow-verify.md -> .agents/skills/workflow-verify/SKILL.md' <<<"$out" \
+  || fail "an unedited playbook did not move as the kit's file: $out"
+[[ -L "$rsa/CLAUDE.md" && "$(readlink "$rsa/CLAUDE.md")" == AGENTS.md ]] || fail "merge-kit touched a CLAUDE.md that links to AGENTS.md"
+! grep -q 'hand-merge' <<<"$out" || fail "merge-kit asked a hand merge of a CLAUDE.md that links to AGENTS.md: $out"
+
+rsb="$(root_satellite root-satellite-b)"
+grep -v 'Sentence two' "$rbase/AGENTS.md" >"$rsb/AGENTS.md"
+sed 's/^Step five, which the move reformats\.$/Step five, as the satellite words it./' "$rbase/$spec_old" >"$rsb/$spec_old"
+rm "$rsb/CLAUDE.md"
+printf '# The satellite'"'"'s own CLAUDE.md\n' >"$rsb/CLAUDE.md"
+out="$(python3 "$kit/export/merge-kit.py" "$rsb" "$rbase" "$rkit" --apply 2>&1)" && fail "merge-kit hid satellite B's conflicts: $out"
+grep -q '^conflict: 2$' <<<"$out" || fail "merge-kit miscounted satellite B's conflicts: $out"
+grep -qx -- '  AGENTS.md' <<<"$out" || fail "merge-kit did not report the root's conflict: $out"
+grep -q '^<<<<<<< satellite' "$rsb/AGENTS.md" && grep -qx -- '- Sentence two, as the kit now words it.' "$rsb/AGENTS.md" \
+  || fail "the root conflict carries no markers around the kit's edit: $(cat "$rsb/AGENTS.md")"
+grep -qx "  $spec_new  (moved from $spec_old; merge markers at this path)" <<<"$out" \
+  || fail "merge-kit did not report the moved playbook's conflict at its new path: $out"
+grep -q '^<<<<<<< satellite' "$rsb/$spec_new" && grep -qx 'Step five, as the satellite words it.' "$rsb/$spec_new" \
+  && grep -qx -- '- Step five, reformatted by the move.' "$rsb/$spec_new" \
+  || fail "the moved conflict does not hold both sides at the new path: $(cat "$rsb/$spec_new")"
+[[ ! -e "$rsb/$spec_old" ]] || fail "a conflicted move left the old playbook path"
+grep -qx -- '  CLAUDE.md  (not a link to AGENTS.md: carry the kit root'"'"'s change into it by hand)' <<<"$out" \
+  || fail "merge-kit did not ask a hand merge of a CLAUDE.md of its own: $out"
+[[ ! -L "$rsb/CLAUDE.md" && "$(cat "$rsb/CLAUDE.md")" == "# The satellite's own CLAUDE.md" ]] \
+  || fail "merge-kit wrote a CLAUDE.md of its own"
 
 # --find-base reads the satellite's committed .agents/scaffold-base; without it
 # the ranking puts the oldest of equally good commits first.

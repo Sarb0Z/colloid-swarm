@@ -25,9 +25,22 @@ Without --apply the merge only reports. A file the satellite deleted stays
 deleted: a pruned skill or stack pack is an adaptation, not drift, and so does
 a file the carrier adds under a directory the satellite pruned. Every path is
 decided before any is written, so a path the merge cannot place is a conflict,
-never a half-applied merge. The root
-AGENTS.md and CLAUDE.md are merged by section, by hand, so they are reported
-and never written. Exit 1 when any path needs a hand merge.
+never a half-applied merge.
+
+The root AGENTS.md merges three ways like every other file, with conflicts
+written as git merge markers. CLAUDE.md is never written: a link to AGENTS.md
+takes the merged root as it is, and a file of its own is reported for a hand
+merge whenever the kit's root changed.
+
+The new kit's export/renames.tsv names the paths the carrier moved, one
+`<old path><TAB><new path>` line each. Where the base kit has the old path and
+the new kit has the new one, the satellite's file at the old path is merged
+into the kit's file at the new path, with the base kit's old file as the base;
+the old path is deleted and the pair is reported as moved, or as a conflict at
+the new path when both sides changed the same lines. A satellite without the
+old file takes the new one as an addition.
+
+Exit 1 when any path is a conflict or needs a hand merge.
 """
 
 import filecmp
@@ -40,7 +53,9 @@ import sys
 
 SCAFFOLD_ROOTS = (".agents", ".claude", ".codex", ".kimi", ".github/instructions",
                   ".github/lsp.json", ".github/copilot-instructions.md", ".worktreeinclude")
-HAND_MERGED = {"AGENTS.md", "CLAUDE.md"}
+ROOT_CONTRACT = "AGENTS.md"
+CLAUDE_FILE = "CLAUDE.md"
+RENAMES = "export/renames.tsv"
 # The carrier commit the satellite was last synced from. It lives in neither
 # kit (the kit's copy is export/base, which files() skips), so the merge loop
 # never visits it; merge() writes it from the new kit's export/base under --apply.
@@ -190,17 +205,61 @@ def pruned(satellite, base_kit, relative):
                for parent in pathlib.PurePosixPath(relative).parents[:-1])
 
 
+def held(path):
+    return path.is_symlink() or path.exists()
+
+
+def renames(new_kit):
+    """{old path: new path} from the new kit's renames.tsv; a kit without one moved nothing."""
+    source = new_kit / RENAMES
+    if not source.is_file():
+        return {}
+    moved = {}
+    for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.rstrip("\r")
+        if not line.strip() or line.startswith("#"):
+            continue
+        old, _, new = line.partition("\t")
+        if not old or not new or "\t" in new:
+            raise SystemExit(f"merge-kit: {RENAMES}:{number} is not an <old path><TAB><new path> line")
+        moved[old] = new
+    return moved
+
+
+def claude_file(satellite, root_changed):
+    """(category, note, action) for CLAUDE.md, which the merge never writes."""
+    ours = satellite / CLAUDE_FILE
+    if not root_changed or not held(ours):
+        return None, "", None
+    if ours.is_symlink() and ours.resolve() == (satellite / ROOT_CONTRACT).resolve():
+        return None, "", None
+    return "hand-merge", "  (not a link to AGENTS.md: carry the kit root's change into it by hand)", None
+
+
+def decide_move(satellite, base_kit, old, new, b, n):
+    """(category, note, action) for a path the carrier moved from `old` to `new`;
+    the "move" action writes the kit's file or the merge at `new` and deletes `old`."""
+    if not held(satellite / old):
+        return decide(satellite, base_kit, new, None, n)
+    if held(satellite / new):
+        return "conflict", f"  (satellite holds both {old} and this path)", None
+    holder = blocked(satellite, new)
+    if holder:
+        return "conflict", f"  (satellite has a file at {holder}, where the kit has a directory)", None
+    if same(satellite / old, b):
+        return "moved", "", "move"
+    return "merge", "", "move"
+
+
 def decide(satellite, base_kit, relative, b, n):
     """(category, note, action) for one path; action is None, "place",
     "unlink" or "merge" and is taken only under --apply."""
     ours = satellite / relative
-    if relative in HAND_MERGED:
-        return (None if b and n and same(b, n) else "hand-merge"), "", None
     if n and (b is None or not same(b, n)):
         holder = blocked(satellite, relative)
         if holder:
             return "conflict", f"  (satellite has a file at {holder}, where the kit has a directory)", None
-    present = ours.is_symlink() or ours.exists()
+    present = held(ours)
     if n and not b:                                       # the carrier added it
         if present:
             return (None, "", None) if same(ours, n) else ("conflict", "  (satellite has its own file here)", None)
@@ -240,36 +299,67 @@ def record_stamp(satellite, new_kit, apply):
         print(f"would write {STAMP}: {commit}")
 
 
+def write_merged(source, destination, merged, n):
+    """Write a three-way result keeping the satellite file's mode plus the kit's executable bits."""
+    mode = source.stat().st_mode
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(merged)
+    os.chmod(destination, mode | (n.stat().st_mode & 0o111))
+
+
 def merge(satellite, base_kit, new_kit, apply):
     base, new = files(base_kit), files(new_kit)
-    report = {key: [] for key in ("added", "updated", "merged", "removed",
+    moves = {old: target for old, target in renames(new_kit).items()
+             if old in base and old not in new and target in new and target not in base}
+    root_changed = not (ROOT_CONTRACT in base and ROOT_CONTRACT in new
+                        and same(base[ROOT_CONTRACT], new[ROOT_CONTRACT]))
+    report = {key: [] for key in ("added", "updated", "merged", "moved", "removed",
                                   "kept-deleted", "hand-merge", "conflict")}
+    # (path, the path it moved from or None, category, note, action)
+    decisions = [(target, old, *decide_move(satellite, base_kit, old, target, base[old], new[target]))
+                 for old, target in moves.items()]
+    for relative in set(base) | set(new):
+        if relative in moves or relative in moves.values():
+            continue
+        if relative == CLAUDE_FILE:
+            decisions.append((relative, None, *claude_file(satellite, root_changed)))
+        else:
+            decisions.append((relative, None, *decide(satellite, base_kit, relative,
+                                                      base.get(relative), new.get(relative))))
     actions = []
-    for relative in sorted(set(base) | set(new)):
-        b, n = base.get(relative), new.get(relative)
-        category, note, action = decide(satellite, base_kit, relative, b, n)
+    for relative, old, category, note, action in sorted(decisions, key=lambda d: d[0]):
+        source = satellite / (old or relative)
+        b, n = base.get(old or relative), new.get(relative)
         merged = None
         if category == "merge":
-            merged = text_merge(satellite / relative, b, n)
+            merged = text_merge(source, b, n)
             if merged is None:
                 category, note, action = "conflict", "  (link, directory or binary changed on both sides)", None
+            elif merged[1]:
+                category = "conflict"
             else:
-                category = "conflict" if merged[1] else "merged"
+                category = "moved" if old else "merged"
+        if old and category == "conflict" and action:
+            note = f"  (moved from {old}; merge markers at this path)"
         if category:
-            report[category].append(relative + note)
+            report[category].append(f"{old} -> {relative}" if category == "moved" else relative + note)
         if action:
-            actions.append((relative, action, n, merged))
+            actions.append((relative, old, action, n, merged))
     if apply:
-        for relative, action, n, merged in actions:
+        for relative, old, action, n, merged in actions:
             ours = satellite / relative
             if action == "place":
                 place(n, ours)
             elif action == "unlink":
                 ours.unlink()
-            else:
-                mode = ours.stat().st_mode
-                ours.write_bytes(merged[0])
-                os.chmod(ours, mode | (n.stat().st_mode & 0o111))
+            elif action == "merge":
+                write_merged(ours, ours, merged[0], n)
+            else:                                         # move: the kit's file, or the merge, at the new path
+                if merged is None:
+                    place(n, ours)
+                else:
+                    write_merged(satellite / old, ours, merged[0], n)
+                (satellite / old).unlink()
     for key, paths in report.items():
         if paths:
             print(f"{key}: {len(paths)}")
