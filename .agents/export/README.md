@@ -272,6 +272,17 @@ will keep it.
   export drops the carrier's `policy.json`
   and with it the carrier's values. A satellite that declares neither gets no
   `review` or `suite` flag.
+- **Testing settings** (`tests` and `qa` in `.agents/policy.json`, tracked):
+  the satellite declares its own `tests.files` (its test-file globs, such as
+  `tests/**/test_*.py` or `**/*.test.ts`), `tests.exclude`, `tests.support`
+  (helpers and fixtures its tests use), `tests.run` (a command template per
+  glob, `{path}` for the file), an empty `tests.sanctioned` list, and
+  `qa.state_paths` (the fixtures, seed files and saved state a QA run could
+  touch). Without `tests.files`, `.agents/redden.py` and
+  `.agents/churn-report.py` refuse with "not configured" instead of reporting;
+  with empty `qa.state_paths` every QA dispatch reports that state was not
+  fingerprinted. Sanctioned entries and quarantine wiring come later, from the
+  operator-started `.agents/playbooks/test-cleanup.md`.
 
 ## Materialize host state
 
