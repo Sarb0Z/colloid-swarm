@@ -1211,6 +1211,37 @@ def hosted_script(tool_name, tool_input, project, cwd, repo, rehearsals=()):
                           lambda path, args: path in declared and rehearsal(args))
 
 
+def decide(payload, repo):
+    """The publish decision for one tool call, whatever the toggle says:
+    ("deny", reason) for a write to a hosted management API, which no approval
+    admits; ("ask", reason) for an outward call the user must approve; None
+    for a call the guard does not act on. `payload` carries a string
+    `tool_name` and a dict `tool_input`, and may name `project_dir` and `cwd`.
+    The approval token and the emitted envelope are main()'s; the workflow
+    guard calls this alone to learn whether a call is outward."""
+    tool_name, tool_input = payload["tool_name"], payload["tool_input"]
+    project = payload.get("project_dir")
+    cwd = payload.get("cwd")
+    rehearsals = dry_run_commands(repo)
+    hosted = hosted_script(tool_name, tool_input, project if isinstance(project, str) and project else repo,
+                           cwd if isinstance(cwd, str) and cwd else None, repo, rehearsals)
+    if hosted and hosted[0] == "deny":
+        return "deny", hosted[1]
+    start = cwd if isinstance(cwd, str) and cwd else project if isinstance(project, str) and project else repo
+    reason = hosted[1] if hosted else verdict(tool_name, tool_input, outward_commands(repo), rehearsals, start, repo)
+    broken = unparsed(repo)
+    command = tool_input.get("command")
+    if broken and tool_name in ("Bash", "PowerShell", "Monitor") and isinstance(command, str):
+        if not reason and could_run_outward(command, load_shell_parser(), repo):
+            reason = "This command could run a script the repository lists as outward."
+        if reason:
+            names = " and ".join(broken)
+            reason += (f" {names} does not parse, so the guard cannot read which scripts "
+                       f"are outward and asks on every command that could run one. "
+                       f"Fix the JSON in {names} to restore the list.")
+    return ("ask", reason) if reason else None
+
+
 def main():
     # --force asks for the verdict whatever the toggle says, for a caller that
     # runs the command with no hook in front of it: the workloop controller
@@ -1239,30 +1270,15 @@ def main():
         emit("The publish guard received an incomplete hook payload.", mode)
         return 0
     try:
-        project = payload.get("project_dir")
-        cwd = payload.get("cwd")
-        rehearsals = dry_run_commands(repo)
-        hosted = hosted_script(tool_name, tool_input, project if isinstance(project, str) and project else repo,
-                               cwd if isinstance(cwd, str) and cwd else None, repo, rehearsals)
-        if hosted and hosted[0] == "deny":
-            refuse(hosted[1])
-            return 0
-        start = cwd if isinstance(cwd, str) and cwd else project if isinstance(project, str) and project else repo
-        reason = hosted[1] if hosted else verdict(tool_name, tool_input, outward_commands(repo), rehearsals, start, repo)
-        broken = unparsed(repo)
-        command = tool_input.get("command")
-        if broken and tool_name in ("Bash", "PowerShell", "Monitor") and isinstance(command, str):
-            if not reason and could_run_outward(command, load_shell_parser(), repo):
-                reason = "This command could run a script the repository lists as outward."
-            if reason:
-                names = " and ".join(broken)
-                reason += (f" {names} does not parse, so the guard cannot read which scripts "
-                           f"are outward and asks on every command that could run one. "
-                           f"Fix the JSON in {names} to restore the list.")
+        decision = decide(payload, repo)
     except Exception:
         emit("The publish guard could not evaluate this tool call.", mode)
         return 0
-    if not reason:
+    if not decision:
+        return 0
+    kind, reason = decision
+    if kind == "deny":
+        refuse(reason)
         return 0
     # Only a rule's ask is answerable in the dialog. The hosted-write refusal
     # above and the could-not-evaluate paths never read a token.
