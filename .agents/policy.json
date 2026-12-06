@@ -11,6 +11,8 @@
       "AGENTS.md",
       ".agents/AGENTS.md",
       ".agents/playbooks/**",
+      ".agents/skills/workflow-*/**",
+      ".agents/skills/implement-and-test/**",
       ".agents/lenses.md",
       ".agents/hooks/**",
       ".agents/claude/settings.json",

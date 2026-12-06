@@ -37,6 +37,7 @@
 .agents/.workloop-state.json.lock
 .agents/.readout/
 .agents/.publish-approved-*
+.agents/.workflow-guard/
 .agents/.keychain-notices.log
 .agents/worktrees/
 .workloop/

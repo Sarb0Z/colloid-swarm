@@ -29,3 +29,4 @@ AGENTS.md	is a missing invariant
 AGENTS.md	state what remains unverified
 AGENTS.md	one cohesive controller
 AGENTS.md	fetch before asserting remote state
+AGENTS.md	Find every implicit state machine.

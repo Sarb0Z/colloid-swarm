@@ -72,8 +72,17 @@ The merge keeps every file the target deleted (a pruned skill or stack pack
 stays pruned) and does not add a carrier file under a directory the target
 pruned. It applies a change to the executable bit, and a three-way merge keeps
 CRLF line endings. It decides every path before it writes: a kit directory
-where the target has a file is a conflict, not a partial apply. It reports the
-root `AGENTS.md` for step 3.
+where the target has a file is a conflict, not a partial apply.
+
+The root `AGENTS.md` merges three ways like every other file, and a conflict
+in it is written with merge markers for step 3. `CLAUDE.md` is never written:
+a link to `AGENTS.md` follows the merged root, and a file of the target's own
+is reported for a hand merge whenever the kit's root changed. A path the kit
+moved, listed in `export/renames.tsv` (`<old path><TAB><new path>`), takes the
+target's edits to its new path, merged against the base kit's old file; the
+old path is deleted and the pair is reported as `moved`, or as a conflict
+written with markers at the new path. A target without the old file takes
+the new one as an addition.
 
 Every kit carries `export/base`, one line: the full carrier commit it was
 exported from. The merge reports it, and `--apply` writes it to the target's
@@ -94,20 +103,37 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    ruff's `extend-exclude`. The committed server bundles under
    `.agents/mcp-servers/*/dist/` are not the target's code, and a root
    `eslint .` reports them as errors and turns CI red.
-3. Merge `AGENTS.md` by section, never by file. The target owns its sections
-   and their position and depth; the kit owns the sections it ships. Three
-   traps, each of which has lost repository policy once: a heading below depth
-   three inside a replaced section is swallowed with it; a target-owned
-   paragraph inside a kit-owned section (an intro sentence, a note under
-   Workflow) is replaced with it unless captured first; a repository that nests
-   the contract under its own heading needs every kit heading shifted to match.
-   After the merge, diff the heading list against the previous commit and
-   check every change against the heading map below; a missing title the map
-   does not account for is a lost section.
+3. Resolve the root `AGENTS.md` by section. The target owns its sections and
+   their position and depth; the kit owns the sections it ships. Resolve each
+   conflict the merge marked with that split: a target paragraph inside a
+   kit-owned section (an intro sentence, a note under Routing) stays where the
+   target put it, and a repository that nests the contract under its own
+   heading needs every kit heading shifted to match. After the merge, diff the
+   heading list against the previous commit and check every change against
+   the heading map below; a missing title the map does not account for is a
+   lost section. Then run `python3 .agents/lint-contract.py`: it names each
+   phrase of `.agents/contract-pins.txt` the root lost and each line of the
+   target's `.agents/overrides.txt` that no longer holds (Adapt, Overrides).
 
-   A target last synced before the workflow router (2026-10-05) carries the old
-   headings. Map them, and re-parent each target-owned section and paragraph
-   under its new parent, keeping its depth relative to that parent:
+   A target last synced before the workflow skills (2026-12-06) holds a root
+   whose every line the kit rewrote, so the merge marks nearly the whole file
+   as one conflict. Before that sync:
+   1. List the target's differences from its base kit root, its own
+      `## <Repository>` section aside, as `.agents/overrides.txt`, each line
+      an override, a drift, or the target's own rule.
+   2. The operator reviews that list.
+   3. Take the new kit root and skills, and apply each reviewed override in
+      place: a workflow step into the target's copy of that workflow skill, a
+      root rule into the root, and a `### <Repository> workflow` section split
+      between them. Move each product guide out of the root, to a path-scoped
+      rule or to its app folder's `AGENTS.md` with a `CLAUDE.md` link beside
+      it.
+   4. `python3 .agents/lint-contract.py` passes with that list.
+
+   A target last synced before the workflow router (2026-10-05) or the
+   workflow skills (2026-12-06) carries old headings. Map them, and re-parent
+   each target-owned section and paragraph under its new parent, keeping its
+   depth relative to that parent:
 
    | Old heading | New home |
    |---|---|
@@ -118,6 +144,7 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    | `### Long-running work`, `### Tear down what you start` | `## Commits and processes`, detail in `.agents/playbooks/processes.md` |
    | `### Commits split along seams` | `## Commits and processes`, detail in `.agents/playbooks/commits.md` |
    | `## Subagent Delegation` | `## Delegation`; the model names move to `.agents/claude/delegation.md` |
+   | `### Build`, `### Fix`, `### Answer, Ship, Operate` (kits before 2026-12-06) | the `workflow-build`, `workflow-fix`, `workflow-answer`, `workflow-ship` and `workflow-operate` skills, and Build's Implement and test step the `implement-and-test` skill; each workflow's stop stays under `### Critical stops`, and the lines that hold for all work under `## Rules for every workflow`. A target note there moves into its copy of the skill, or stays in the root when it holds for all work |
 
    Every other kit heading keeps its title. A target rule that restates a moved
    paragraph (a satellite's "commit and push only when asked") stays the
@@ -203,8 +230,29 @@ will keep it.
   performance; a repository with no marketing surface drops SEO and market
   research; nothing keeps a mobile-native skill without a mobile app. A kept
   skill can name a dropped one in its frontmatter — grep the kit and the
-  authored `AGENTS.md` for every dropped name; `.agents/knowledge/README.md`
-  and the root's Routing section both do.
+  authored `AGENTS.md` for every dropped name; `.agents/knowledge/README.md`,
+  the root's Rules for every workflow and the workflow skills all do. The
+  eleven workflow skills (`workflow-*`) and `implement-and-test` are never
+  pruned: the root routes every task to one, and `workflow-build` requires
+  `implement-and-test`.
+- **Overrides** (`.agents/overrides.txt`, tracked): a target's override
+  replaces the kit's text in place, a workflow step in its copy of that skill
+  and a root rule in the root, so the next sync merges it three ways. Each
+  override gets one `<file><TAB><phrase>` line, the file named from the
+  repository root, holding a phrase of the target's text; a line whose file
+  starts `!` holds kit text the target deleted, which must stay out. `#` lines
+  and blank lines are skipped. `python3 .agents/lint-contract.py` fails naming
+  each phrase that is gone or has returned. It checks the kit's
+  `.agents/contract-pins.txt` the same way: the Critical stops, the load rule,
+  the open-gates line, and one phrase of each rule that holds for every
+  workflow. A target that overrides a pinned phrase edits that phrase's line
+  in `contract-pins.txt`, which the sync merges three ways.
+- **Contract budget** (`contract.budget` in `.agents/policy.json`, tracked):
+  the root `AGENTS.md`'s size in bytes past which `lint-contract.py` warns;
+  it prints the size on every run and never fails on it. The lint reads the
+  key from `policy.json` only, never from an operator's `config.json`. Leave
+  it unset for the default, 24,000, the size at which agy cuts each
+  instruction file; raise it only in a repository no agy session reads.
 - **Servers** (`.agents/mcp.json`): `context7` and `research-mcp` on
   everywhere; `playwright` on where there is a browser surface; the rest
   registered and off until a task turns one on. A satellite receives each
@@ -235,7 +283,9 @@ will keep it.
   silently, and exit 0 reads as a pass. Let CI install that pin from the file
   rather than restate it.
 - **Instructions**: the authored `AGENTS.md` carries the kit's contract plus one
-  section in the repository's own words for what governs every session there —
+  `## <Repository>` section right after the intro, in the root's format of
+  headers and short bullets and in the repository's own words, for what
+  governs every session there —
   where the record of decisions lives, when to commit, what needs the owner's
   yes. Machine facts — an absolute path to a sibling folder, an access
   snapshot, a credential path — go to the repository's gitignored
@@ -263,8 +313,8 @@ will keep it.
     each that answers with `python3 .agents/mcp.py enable <name>`.
 - **Owed work** (`owed` in `.agents/policy.json`, tracked): the satellite
   declares its own `critical_paths`, the globs whose files need a review record
-  (its contract, its playbooks, its hooks), and its own `suite`, the one
-  command that runs its checks; `.agents/suite.sh` runs that command and
+  (its contract, its workflow skills and playbooks, its hooks), and its own
+  `suite`, the one command that runs its checks; `.agents/suite.sh` runs that command and
   records the tree it passed on. It runs the command from a copy of the
   tracked and unignored files under a temporary home, without the gitignored
   files (`node_modules`, `.venv`, `.env`) or the real home's settings: a suite
@@ -314,6 +364,8 @@ Start a new Claude/Codex/Kimi session after MCP state changes.
 ```sh
 python3 .agents/check-layout.py
 .agents/lint-skills.sh
+python3 .agents/lint-contract.py
+python3 .agents/test-lint-contract.py
 python3 .agents/check-stack-packs.py
 .agents/test-session-start.sh
 python3 .agents/test-guard-destructive.py

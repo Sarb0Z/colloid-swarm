@@ -45,8 +45,10 @@ python3 scripts/paper-fetch/test-papers.py
 python3 .agents/eval/test-cell-time.py
 python3 .agents/lint-suite.py
 python3 demo/check-inventory.py
-python3 .agents/lint-contract.py
 # /colloid-only
+python3 .agents/test-workflow-guard.py
+python3 .agents/test-lint-contract.py
+python3 .agents/lint-contract.py
 .agents/test-scrapling-proxy.sh
 .agents/test-owed.sh
 .agents/test-worktree-sessions.sh

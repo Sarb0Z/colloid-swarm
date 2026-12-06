@@ -306,6 +306,12 @@ jobs:
       - name: Root contract size
         run: python3 .agents/lint-contract.py
 
+      - name: Contract lint
+        run: python3 .agents/test-lint-contract.py
+
+      - name: Workflow guard
+        run: python3 .agents/test-workflow-guard.py
+
       - name: Cell-time eval
         run: python3 .agents/eval/test-cell-time.py
 

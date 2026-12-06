@@ -36,7 +36,6 @@ DROPPED_PATHS = (
     ".githooks/pre-push",
     ".agents/test-stack-packs.sh",
     ".agents/test-showcase.sh",
-    ".agents/lint-contract.py",
     ".agents/lint-suite.py",
     ".agents/policy.json",
     ".agents/breadcrumbs.md",
