@@ -46,6 +46,17 @@ import os, re, sys, glob
 
 repo = os.environ["REPO"]
 given = [p for p in os.environ.get("LINT_PATHS", "").split("\n") if p.strip()]
+
+# The workflow guard's own reader of `metadata.requires`, where this checkout
+# ships the guard.
+guard_requirements = None
+GUARD = os.path.join(repo, ".agents", "hooks", "lib", "workflow_guard.py")
+if os.path.isfile(GUARD):
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("workflow_guard", GUARD)
+    _guard = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_guard)
+    guard_requirements = _guard.requirements
 have_selection = bool(os.environ.get("HAVE_SELECTION"))
 
 errors = []
@@ -57,9 +68,9 @@ LINK = re.compile(r"\]\(\s*<?\s*([^)<>\s#]+\.md)(?:#[^)<>\s]*)?\s*>?\s*\)")
 EXTERNAL = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:)?//", re.I)
 QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 RESERVED = ("anthropic", "claude")
-# A `requires` key in any form: a line of its own at any depth, or inside a
-# flow mapping on the `metadata:` line.
-REQUIRES_ANY = re.compile(r"^(?:[ \t]*requires[ \t]*:|metadata[ \t]*:.*\brequires\b)", re.M)
+# A `requires` key in any form: a line of its own at any depth, quoted or
+# bare, or inside a flow mapping on the `metadata:` line.
+REQUIRES_ANY = re.compile(r"^(?:[ \t]*[\"']?requires[\"']?[ \t]*:|metadata[ \t]*:.*\brequires\b)", re.M)
 # The one form the workflow guard reads: a block `metadata:` mapping holding an
 # indented `requires:` line whose value is skill names separated by spaces,
 # quoted or bare. The guard matches each key with its colon directly after it,
@@ -221,6 +232,11 @@ for path in paths:
     if needed is None:
         errors.append(f"{rel}: requires is not a block-form string; write it as a `requires: <skill> [<skill> ...]` "
                       "line indented under a `metadata:` line, the one form the workflow guard reads")
+    # The guard owns the format; where it ships, the names it reads must be
+    # the names read here, so a spelling the two parsers split on fails.
+    if needed is not None and guard_requirements is not None and guard_requirements(path) != needed:
+        errors.append(f"{rel}: the workflow guard reads requires as {guard_requirements(path)}, not {needed}; "
+                      "write it as a `requires: <skill> [<skill> ...]` line indented under a `metadata:` line")
     for skill in needed or ():
         if not os.path.isfile(os.path.join(os.path.dirname(d), skill, "SKILL.md")):
             errors.append(f"{rel}: requires '{skill}', which names no skill beside it (no {skill}/SKILL.md); "
