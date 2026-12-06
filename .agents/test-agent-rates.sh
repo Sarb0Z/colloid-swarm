@@ -34,9 +34,12 @@ import json, sys, time
 from datetime import datetime, timezone
 
 subs, verb, *args = sys.argv[1:]
+# One clock reading per fixture call: the offsets of one reply are exact, so a
+# slow machine cannot stretch "2 s for 200 tokens" into 99 tok/s.
+NOW = time.time()
 
 def stamp(ago):
-    return datetime.fromtimestamp(time.time() - float(ago), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return datetime.fromtimestamp(NOW - float(ago), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 def line(record):
     # Compact, as Claude Code writes its transcripts.
