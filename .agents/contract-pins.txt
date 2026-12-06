@@ -7,6 +7,7 @@
 #
 # The load rule.
 AGENTS.md	Load the workflow's skill before its first step: invoke `workflow-<name>`, or on a host without a skill tool read `.agents/skills/workflow-<name>/SKILL.md`.
+AGENTS.md	On Claude Code a guard refuses the first file write or outward command until you have.
 # Critical stops: the floor on every host, whether or not a skill is loaded.
 AGENTS.md	These hold on every host, whether or not a skill is loaded.
 AGENTS.md	Build: no code in a unit before the operator's OK on its plan.

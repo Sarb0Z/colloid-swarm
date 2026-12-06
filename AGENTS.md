@@ -34,7 +34,7 @@
 | Verify | QA of a deployed or built artifact | `workflow-verify` |
 | Merge | Triage, test-merge, and review of a pull request | `workflow-merge` |
 
-- **Load the skill.** Load the workflow's skill before its first step: invoke `workflow-<name>`, or on a host without a skill tool read `.agents/skills/workflow-<name>/SKILL.md`.
+- **Load the skill.** Load the workflow's skill before its first step: invoke `workflow-<name>`, or on a host without a skill tool read `.agents/skills/workflow-<name>/SKILL.md`. On Claude Code a guard refuses the first file write or outward command until you have.
 
 ### Critical stops
 
