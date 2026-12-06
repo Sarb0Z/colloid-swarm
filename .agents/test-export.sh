@@ -81,10 +81,17 @@ retained=(
   .claude/skills/colloid-code-intelligence/.claude-plugin/plugin.json \
   .claude/skills/colloid-code-intelligence/scripts/typescript-server \
   .agents/hooks/lib/lsp-missing.py .agents/check-clean-tree.sh
+  .agents/lint-contract.py .agents/test-lint-contract.py .agents/contract-pins.txt export/renames.tsv
 )
 for path in "${retained[@]}"; do
   [[ -e "$kit/$path" ]] || fail "export omitted $path"
 done
+
+# The export strips no pinned phrase: the kit's contract lint fails on exactly
+# what the carrier's own fails on.
+lint_failures() { python3 "$1/.agents/lint-contract.py" 2>&1 >/dev/null | grep 'FAIL' || true; }
+[[ "$(lint_failures "$kit")" == "$(lint_failures "$work/source")" ]] \
+  || fail "the kit's root lost a pinned phrase the carrier's root holds: $(lint_failures "$kit")"
 
 # Every satellite runs the scaffold's verification list as written; a check it
 # names but the export drops fails there with "No such file".
