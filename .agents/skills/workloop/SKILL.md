@@ -297,9 +297,9 @@ directory only through `--also`. `submit` measures a lane from the merge-base
 of its tip with the source branch's tip now, and records that start with the
 tip; the accept binds the pair. A lane that merges the source branch or
 rebases onto it therefore carries none of the branch's files. A lane may also
-rebase onto a sibling in `review` or `reviewed`; its changes are then measured
-from where its own commits begin, so the sibling's files do not count against
-it, but only while the sibling's work stays inside its own paths. A changed
+rebase onto a sibling in `review` or `reviewed`, or a chain of them; its changes are then measured
+from where its own commits begin, so the siblings' files do not count against
+it, but only while every file they add stays inside their own paths. A changed
 path another lane owns refuses `submit`; any other path outside the lane, or
 an untracked file there, is listed as "outside the lane" in `submit`'s output
 and the reviewer brief, for the reviewer to judge. `integrate` composes on the

@@ -1073,6 +1073,47 @@ expect 'outside the lane: secret/keys.txt' "${tool[@]}" submit lk b --evidence x
 expect 'lane changed paths another lane owns: tests/b.txt (b)' "${tool[@]}" submit lk c --evidence x
 ok "a rebase launders nothing: an active sibling's files count against the lane that rebased onto it"
 
+# ── a chain of reviewed siblings: c rebased onto b, which is rebased onto a, starts where b's tip is ─────────
+"${tool[@]}" init ch --objective x --acceptance y --repo "$work" --verify true
+cha="$scratch/lane-cha"; chb="$scratch/lane-chb"; chc="$scratch/lane-chc"
+"${tool[@]}" add-lane ch a --worker implementer --workspace "$cha" --path docs/ca
+"${tool[@]}" add-lane ch b --worker implementer --workspace "$chb" --path docs/cb
+"${tool[@]}" add-lane ch c --worker implementer --workspace "$chc" --path docs/cc
+"${tool[@]}" claim ch a --agent cha; "${tool[@]}" claim ch b --agent chb; "${tool[@]}" claim ch c --agent chc
+mkdir -p "$cha/docs/ca"; printf 'a\n' > "$cha/docs/ca/a.txt"; commit "$cha" ca
+"${tool[@]}" submit ch a --evidence a
+git -C "$chb" rebase -q ch/a
+mkdir -p "$chb/docs/cb"; printf 'b\n' > "$chb/docs/cb/b.txt"; commit "$chb" cb
+"${tool[@]}" submit ch b --evidence b
+git -C "$chc" rebase -q ch/b
+mkdir -p "$chc/docs/cc"; printf 'c\n' > "$chc/docs/cc/c.txt"; commit "$chc" cc
+out="$("${tool[@]}" submit ch c --evidence c 2>&1)" || fail "a lane rebased onto a chain of reviewed siblings was refused: $out"
+python3 - "$state" "$(git -C "$chb" rev-parse HEAD)" <<'EOF2'
+import json, sys
+lane = json.load(open(sys.argv[1]))["runs"]["ch"]["lanes"]["c"]
+assert lane["evidence"][-1]["paths"] == ["docs/cc/c.txt"], lane["evidence"][-1]
+assert lane["start"] == sys.argv[2], (lane["start"], sys.argv[2])
+EOF2
+ok "a lane rebased onto a chain of reviewed siblings submits from the newest sibling's tip and records only its own paths"
+
+# The same chain with a file outside every lane in the middle sibling: c's start falls back to a's tip, so b's files
+# count against c.
+"${tool[@]}" init cx --objective x --acceptance y --repo "$work" --verify true
+cxa="$scratch/lane-cxa"; cxb="$scratch/lane-cxb"; cxc="$scratch/lane-cxc"
+"${tool[@]}" add-lane cx a --worker implementer --workspace "$cxa" --path docs/xa
+"${tool[@]}" add-lane cx b --worker implementer --workspace "$cxb" --path docs/xb
+"${tool[@]}" add-lane cx c --worker implementer --workspace "$cxc" --path docs/xc
+"${tool[@]}" claim cx a --agent cxa; "${tool[@]}" claim cx b --agent cxb; "${tool[@]}" claim cx c --agent cxc
+mkdir -p "$cxa/docs/xa"; printf 'a\n' > "$cxa/docs/xa/a.txt"; commit "$cxa" xa
+"${tool[@]}" submit cx a --evidence a
+git -C "$cxb" rebase -q cx/a
+mkdir -p "$cxb/docs/xb" "$cxb/secret"; printf 'b\n' > "$cxb/docs/xb/b.txt"; printf 'k\n' > "$cxb/secret/x.txt"; commit "$cxb" xb
+expect 'outside the lane: secret/x.txt' "${tool[@]}" submit cx b --evidence b
+git -C "$cxc" rebase -q cx/b
+mkdir -p "$cxc/docs/xc"; printf 'c\n' > "$cxc/docs/xc/c.txt"; commit "$cxc" xc
+expect 'lane changed paths another lane owns: docs/xb/b.txt (b)' "${tool[@]}" submit cx c --evidence c
+ok "a chain launders nothing: a file outside every sibling's paths keeps the start at the last clean sibling"
+
 # ── integrate re-measures each lane and refuses a tip that moved after accept ─
 "${tool[@]}" init am --objective x --acceptance y --repo "$work" --verify 'true'
 aa="$scratch/lane-ama"; ab="$scratch/lane-amb"
