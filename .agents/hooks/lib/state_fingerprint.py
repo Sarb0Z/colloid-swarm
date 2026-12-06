@@ -18,17 +18,24 @@ The hook (qa-fingerprint.sh) keeps one record per QA cell under
                           word on the prompt's first line) is fingerprinted: state
                           `dispatched`. No `qa.state_paths` says so, at once.
   PostToolUse Agent       `completed` compares and closes; `async_launched` moves
-  PostToolUseFailure      the record to `open`; `denied`, `failed`, no status, or a
-                          failure drops it. A record still `dispatched` at the next
-                          PostToolBatch or UserPromptSubmit was denied by another
-                          hook, which fires no PostToolUse, and is dropped.
+  PostToolUseFailure      the record to `open` and keeps the cell's `agentId`; a
+                          `denied` or `failed` status, or a failure, compares and
+                          closes too (a dispatch that never started compares equal
+                          and reports nothing). A record still `dispatched` at the
+                          next PostToolBatch or UserPromptSubmit had no closing hook
+                          (another hook denied the call) and is compared and closed.
   UserPromptSubmit        a `<task-notification>` prompt names the finished cell's
                           `<tool-use-id>`: an `open` record is compared and closed.
-  StopFailure             the cell's `agent_id` resolves to its `tool_use_id`
-                          through `subagents/agent-<agent_id>.meta.json`; compared
-                          and closed as died.
-  PostToolUse TaskStop    the stopped cell's `task_id` resolves the same way;
-                          compared and closed as orphaned.
+  PostToolBatch,          an `open` record whose cell has ended (its transcript
+  UserPromptSubmit        ends on an interruption, an answer, a handback or an API
+                          error) with no result delivered is compared and closed
+                          as orphaned.
+  StopFailure             the cell's `agent_id` finds its record by the stored
+                          `agentId`, else by `toolUseId` in
+                          `subagents/agent-<agent_id>.meta.json`; compared, reported
+                          and rebaselined, and the record stays: a cell can recover.
+  PostToolUse TaskStop    the stopped cell's `task_id` finds its record the same
+                          way; compared and closed as orphaned.
 
 A comparison writes one pending report; the lead's next UserPromptSubmit or
 PostToolBatch carries it as context and deletes it, so each changed path is
@@ -43,8 +50,11 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import agent_records
+import cell_markers
 import tests_policy
 
 MAX_FILES = 5000
@@ -318,9 +328,10 @@ def after_agent(project, payload):
         close(project, tool_use_id, record, "")
     elif payload.get("event") == "PostToolUse" and status == "async_launched":
         record["state"] = "open"
+        record["agent_id"] = clean(payload.get("agent_started"))
         write_json(record_path(project, tool_use_id), record)
     elif payload.get("event") == "PostToolUseFailure" or status in ("denied", "failed"):
-        remove(record_path(project, tool_use_id))
+        close(project, tool_use_id, record, "dispatch failed")
 
 
 def notified(project, payload):
@@ -337,18 +348,71 @@ def notified(project, payload):
             close(project, tool_use_id, record, how)
 
 
-def sweep(project, session):
-    """A record still `dispatched` once its batch is over was denied by another hook."""
-    for tool_use_id, record in records(project, session):
+def cell_ended(payload, agent_id):
+    """True when the cell's own transcript shows it has stopped working."""
+    path = cell_markers.cell_file(payload.get("transcript_path") or "", clean(payload.get("session_id")), clean(agent_id), ".jsonl")
+    try:
+        last = cell_markers.last_turn(path)
+        if last is None:
+            return False
+        if cell_markers.is_interruption(last):
+            return True
+        return agent_records.how_it_ends(Path(path))["end"] in ("answer", "handback", "api-error")
+    except FileNotFoundError:
+        return False  # Claude Code writes a cell's transcript asynchronously: none yet is not an end
+    except (OSError, ValueError, KeyError) as error:
+        print(f"qa-fingerprint: {path} cannot be judged ({error!r}); the cell stays open", file=sys.stderr)
+        return False
+
+
+def sweep(project, payload):
+    """Close what no hook closed: a record still `dispatched` once its batch is over
+    was denied by another hook; an `open` one whose cell has ended was orphaned."""
+    for tool_use_id, record in records(project, payload.get("session_id") or ""):
         if record.get("state") == "dispatched":
-            remove(record_path(project, tool_use_id))
+            close(project, tool_use_id, record, "no closing hook")
+        elif record.get("state") == "open" and record.get("agent_id") and cell_ended(payload, record["agent_id"]):
+            close(project, tool_use_id, record, "orphaned: the cell ended before its result reached the lead")
+
+
+def record_of_agent(project, payload, agent_id):
+    """(tool_use_id, record) of a cell: by the `agentId` stored at launch, else by
+    the `toolUseId` in its metadata."""
+    agent = clean(agent_id)
+    if not agent:
+        return "", None
+    for tool_use_id, record in records(project, payload.get("session_id") or ""):
+        if record.get("agent_id") == agent:
+            return tool_use_id, record
+    tool_use_id = cell_tool_use_id(payload, agent)
+    return tool_use_id, (read_json(record_path(project, tool_use_id)) if tool_use_id else None)
 
 
 def ended(project, payload, agent_id, how):
-    tool_use_id = cell_tool_use_id(payload, agent_id)
-    record = read_json(record_path(project, tool_use_id)) if tool_use_id else None
+    tool_use_id, record = record_of_agent(project, payload, agent_id)
     if record is not None:
         close(project, tool_use_id, record, how)
+
+
+def failed(project, payload, agent_id, how):
+    """A cell's StopFailure: report what changed and compare from here on, but keep
+    the record, since the cell may recover and write again."""
+    tool_use_id, record = record_of_agent(project, payload, agent_id)
+    if record is None:
+        return
+    if record.get("over_limit"):
+        queue_report(project, tool_use_id, record, over_limit_text(record))
+        return
+    try:
+        now = fingerprint(record["tree"], record["globs"])
+    except OverLimit:
+        queue_report(project, tool_use_id, record, over_limit_text(record))
+        return
+    changes = compare(record.get("files") or {}, now)
+    if changes:
+        queue_report(project, tool_use_id, record, changed_text(record, changes, how))
+    record["files"] = now
+    write_json(record_path(project, tool_use_id), record)
 
 
 def handle(payload):
@@ -368,13 +432,13 @@ def handle(payload):
     elif event == "PostToolUse" and tool == "TaskStop":
         ended(project, payload, tool_input.get("task_id"), "orphaned: the cell was stopped before it finished")
     elif event == "StopFailure":
-        ended(project, payload, payload.get("agent_id"), "orphaned: the cell died of an API error or usage limit")
+        failed(project, payload, payload.get("agent_id"), "the cell died of an API error or usage limit; it may recover")
     elif event == "UserPromptSubmit":
         notified(project, payload)
-        sweep(project, session)
+        sweep(project, payload)
         texts += deliver(project, session)
     elif event == "PostToolBatch":
-        sweep(project, session)
+        sweep(project, payload)
         texts += deliver(project, session)
     if texts:
         return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(texts)}})

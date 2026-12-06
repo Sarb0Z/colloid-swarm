@@ -139,6 +139,10 @@ def normalize(payload, policy, repo):
         out["prompt"] = prompt if isinstance(prompt, str) else ""
         response = payload.get("tool_response")
         out["agent_status"] = response.get("status", "") if isinstance(response, dict) else ""
+        # The launch response names the background cell, which a stop event
+        # later names back.
+        started = response.get("agentId") if isinstance(response, dict) else ""
+        out["agent_started"] = started if isinstance(started, str) else ""
     elif policy == "product-folder.sh":
         out["tool_name"] = payload.get("tool_name") or ""
         out["tool_input"] = tool_input

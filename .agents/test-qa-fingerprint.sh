@@ -14,7 +14,7 @@ ok() { printf 'ok    %s\n' "$*"; }
 dir="$scratch/fixture"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.claude/hooks" "$dir/state"
 cp "$repo/.agents/hooks/policy/qa-fingerprint.sh" "$dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/{config,state_fingerprint,tests_policy,write_targets}.py "$dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/{config,state_fingerprint,tests_policy,write_targets,cell_markers,agent_records,product_folder}.py "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 cp "$repo/.agents/claude/adapter.sh" "$dir/.claude/hooks/adapter.sh"
 git -C "$dir" init -q
@@ -40,8 +40,24 @@ PY
 dispatch() {  # <tool_use_id> <subagent_type> <prompt> -> context
   fire "$(python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Agent","tool_use_id":sys.argv[1],"tool_input":{"subagent_type":sys.argv[2],"prompt":sys.argv[3],"description":sys.argv[4]}}))' "$1" "$2" "$3" "${4:-cell $1}")"
 }
-after() {  # <tool_use_id> <status> -> context (PostToolUse on Agent)
-  fire "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Agent\",\"tool_use_id\":\"$1\",\"tool_input\":{},\"tool_response\":{\"status\":\"$2\"}}"
+after() {  # <tool_use_id> <status> [agentId] -> context (PostToolUse on Agent)
+  fire "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Agent\",\"tool_use_id\":\"$1\",\"tool_input\":{},\"tool_response\":{\"status\":\"$2\",\"agentId\":\"${3:-}\"}}"
+}
+stopfail() {  # <agent_id> (StopFailure of a cell)
+  printf '{"hook_event_name":"StopFailure","agent_id":"%s","agent_type":"qa-verifier","session_id":"s1","cwd":"%s","transcript_path":"%s"}' "$1" "$dir" "$transcript" \
+    | bash "$dir/.claude/hooks/adapter.sh" --agent subagent qa-fingerprint.sh | python3 -c 'import json,sys
+t=sys.stdin.read()
+print(json.loads(t)["hookSpecificOutput"]["additionalContext"] if t.strip() else "", end="")'
+}
+cell_ends() {  # <agent_id> <answer|working> -> the cell's transcript ends so
+  python3 - "$scratch/projects/p/s1/subagents/agent-$1.jsonl" "$2" <<'PY'
+import json, sys
+path, how = sys.argv[1:3]
+block = {"type": "text", "text": "done"} if how == "answer" else {"type": "tool_use", "id": "u1", "name": "Bash", "input": {}}
+stop = "end_turn" if how == "answer" else "tool_use"
+record = {"type": "assistant", "timestamp": "2026-12-06T10:00:00Z", "cwd": "/x", "message": {"stop_reason": stop, "content": [block]}}
+open(path, "w").write(json.dumps(record, separators=(",", ":")) + "\n")
+PY
 }
 batch() { fire '{"hook_event_name":"PostToolBatch"}'; }
 prompt() {  # <text> -> context (UserPromptSubmit)
@@ -122,16 +138,45 @@ ok "TaskStop after a write: orphaned, path named, reported once"
 
 reset
 dispatch t7 qa-verifier 'check the page' >/dev/null
-after t7 async_launched >/dev/null
-meta a7 t7
+after t7 async_launched a7 >/dev/null
 echo changed >"$dir/state/seed.txt"
-printf '{"hook_event_name":"StopFailure","agent_id":"a7","agent_type":"qa-verifier","session_id":"s1","cwd":"%s","transcript_path":"%s"}' "$dir" "$transcript" \
-  | bash "$dir/.claude/hooks/adapter.sh" --agent subagent qa-fingerprint.sh
+out="$(stopfail a7)"
+[[ -z "$out" ]] || fail "a StopFailure reported at the stop instead of the next batch: $out"
 out="$(batch)"
-[[ "$out" == *"orphaned"* && "$out" == *"state/seed.txt"* ]] || fail "a cell that died of an API error was not reported: $out"
-ok "StopFailure compares and reports the dead cell"
+[[ "$out" == *"state/seed.txt"* && "$out" == *"may recover"* ]] || fail "a cell that died of an API error was not reported: $out"
+[[ "$(snapshots)" == 1 ]] || fail "a StopFailure closed the record of a cell that can recover"
+echo again >"$dir/state/seed.txt"
+out="$(notify t7 completed)"
+[[ "$out" == *"state/seed.txt"* ]] || fail "a write after the recovery was not reported at the notification: $out"
+[[ -z "$(batch)" && "$(snapshots)" == 0 ]] || fail "the recovered cell's record stayed after its notification"
+ok "StopFailure reports and rebaselines, keeps the record; the notification closes it"
 
-# ── two cells in one turn ────────────────────────────────────────────────────
+# Case C: no toolUseId in the metadata, so only the stored agentId finds the record.
+reset
+dispatch t7c qa-verifier 'check the page' >/dev/null
+after t7c async_launched a7c >/dev/null
+printf '{"agentType":"general-purpose"}' >"$scratch/projects/p/s1/subagents/agent-a7c.meta.json"
+echo changed >"$dir/state/seed.txt"
+stopfail a7c >/dev/null
+out="$(batch)"
+[[ "$out" == *"state/seed.txt"* ]] || fail "metadata without toolUseId lost the cell at StopFailure: $out"
+fire '{"hook_event_name":"PostToolUse","tool_name":"TaskStop","tool_input":{"task_id":"a7c"}}' >/dev/null
+[[ "$(snapshots)" == 0 ]] || fail "TaskStop did not find the record by its agentId"
+ok "metadata without toolUseId: StopFailure and TaskStop match by the stored agentId"
+
+# A cell that ends with no stop hook at all is found by its transcript.
+reset
+dispatch t7d qa-verifier 'check the page' >/dev/null
+after t7d async_launched a7d >/dev/null
+echo changed >"$dir/state/seed.txt"
+cell_ends a7d working
+[[ -z "$(batch)" && "$(snapshots)" == 1 ]] || fail "a cell still at work was compared"
+cell_ends a7d answer
+out="$(batch)"
+[[ "$out" == *"orphaned"* && "$out" == *"state/seed.txt"* && "$(snapshots)" == 0 ]] || fail "an ended open cell was not swept as orphaned: $out"
+ok "an open record whose cell has ended is compared as orphaned at the next batch"
+
+# ── QA cells in one turn ─────────────────────────────────────────────────────
 reset
 dispatch ta qa-verifier 'cell A' 'cell A' >/dev/null
 after ta async_launched >/dev/null
@@ -142,7 +187,18 @@ out="$(notify ta completed)"
 [[ "$out" == *"cell A"* && "$out" == *"state/seed.txt"* ]] || fail "the writing cell was not named: $out"
 out="$(notify tb completed)"
 [[ -z "$out" ]] || fail "the cell that wrote nothing was named: $out"
-ok "two QA cells in one turn stay distinct; only the writer is named"
+ok "non-overlapping QA cells stay distinct; only the writer is named"
+
+# Overlapping runs cannot be told apart: a write inside both windows is named for both (a spec-named gap).
+reset
+dispatch tc qa-verifier 'cell C' 'cell C' >/dev/null
+dispatch td qa-verifier 'cell D' 'cell D' >/dev/null
+after tc async_launched >/dev/null
+after td async_launched >/dev/null
+echo changed >"$dir/state/seed.txt"
+out="$(notify tc completed)$(notify td completed)"
+[[ "$out" == *"cell C"* && "$out" == *"cell D"* ]] || fail "overlapping cells were not both named for a shared write: $out"
+ok "overlapping QA cells: a write inside both windows is named for both (the named gap)"
 
 # ── limits and configuration ─────────────────────────────────────────────────
 reset
@@ -160,17 +216,24 @@ ok "over 5,000 matching files: over limit, a coverage gap"
 
 reset
 dispatch t9 qa-verifier 'check the page' >/dev/null
-echo changed >"$dir/state/seed.txt"
 after t9 denied >/dev/null
-[[ -z "$(batch)" && "$(snapshots)" == 0 ]] || fail "a denied dispatch left a snapshot or a report"
-dispatch t10 qa-verifier 'check the page' >/dev/null
-fire '{"hook_event_name":"PostToolUseFailure","tool_name":"Agent","tool_use_id":"t10","tool_input":{},"error":"failed"}' >/dev/null
-echo again >"$dir/state/seed.txt"
-[[ -z "$(batch)" && "$(snapshots)" == 0 ]] || fail "a failed dispatch left a snapshot or a report"
+[[ -z "$(batch)$(prompt next)" && "$(snapshots)" == 0 ]] || fail "a truly denied dispatch left a snapshot or a report"
 dispatch t11 qa-verifier 'check the page' >/dev/null
-echo third >"$dir/state/seed.txt"
 [[ -z "$(batch)$(prompt next)" && "$(snapshots)" == 0 ]] || fail "a dispatch another hook denied (no PostToolUse at all) left a snapshot or a report"
-ok "a denied or failed QA dispatch: no report, no snapshot left"
+ok "a denied QA dispatch compares equal: no report, no snapshot left"
+
+reset
+dispatch t10 qa-verifier 'check the page' >/dev/null
+echo tampered >"$dir/state/seed.txt"
+fire '{"hook_event_name":"PostToolUseFailure","tool_name":"Agent","tool_use_id":"t10","tool_input":{},"error":"failed"}' >/dev/null
+out="$(batch)"
+[[ "$out" == *"state/seed.txt"* && "$(snapshots)" == 0 ]] || fail "a change before a PostToolUseFailure was dropped: $out"
+reset
+dispatch t11b qa-verifier 'check the page' >/dev/null
+echo tampered >"$dir/state/seed.txt"
+out="$(prompt next)"
+[[ "$out" == *"state/seed.txt"* && "$(snapshots)" == 0 ]] || fail "a change with no closing hook was dropped: $out"
+ok "a change before a failure, or with no closing hook, is reported, then the record is closed"
 
 reset
 printf '{"qa":{"state_paths":[]}}\n' >"$dir/.agents/policy.json"
