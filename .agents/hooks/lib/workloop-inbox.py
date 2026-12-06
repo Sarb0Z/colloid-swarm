@@ -26,7 +26,7 @@ The digest judges a composed result from state on every prompt, comparing the
 integration record to each lane's accepted tip; `check` judges from Git, also
 comparing live branch tips and the base head. A stale integration can
 therefore read "ready for QA" here until `check` says otherwise. Lane-size
-notes live in workloop_size.py.
+and stall notes live in workloop_size.py.
 """
 
 from __future__ import annotations

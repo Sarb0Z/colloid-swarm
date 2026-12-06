@@ -1,8 +1,8 @@
-"""Lane-size and lane-age warnings for the workloop digest, read from state and Git.
+"""Lane-size and stall warnings for the workloop digest, read from state and Git.
 
 A lane past any limit is warned about, never refused: one behaviour per lane
-keeps review and merge small, and a lane open over an hour is probably being
-done the wrong way. Every figure is best effort. All Git calls of
+keeps review and merge small, and a working lane with no commit or heartbeat
+for an hour has one step running long. Every figure is best effort. All Git calls of
 one digest share one deadline, so a slow repository costs the prompt at most
 GIT_BUDGET seconds in total; a figure Git could not give reads "size unknown"
 in the digest and is explained on stderr.
@@ -25,7 +25,7 @@ MAX_CHANGED_LINES = 800
 MAX_LANE_PATHS = 15
 WIDEN_LIMIT = 2
 OPEN_RUN_SECONDS = 24 * 3600
-MAX_LANE_SECONDS = 3600
+MAX_IDLE_SECONDS = 3600
 
 
 def git_budget() -> float:
@@ -45,8 +45,9 @@ def git_budget() -> float:
 
 GIT_BUDGET = git_budget()
 SPLIT_REMEDY = "split what remains into a new lane after this one is reviewed"
-LONG_RUN_REMEDY = ("is this still the right approach? Work expected to take hours is probably the wrong work: "
-                   "look for the path that makes it short before any more waiting")
+# The root AGENTS.md's Hours rule, in its own words.
+STALL_REMEDY = ("is this still the right approach? If a step is expected to take hours, assume you are probably "
+                "doing the wrong thing: look for the path that makes it short before any more waiting")
 
 
 def stamp(value: str | None) -> float | None:
@@ -136,9 +137,27 @@ def commits_behind(git: GitBudget, run: dict) -> tuple[int, str] | None:
     return None
 
 
+def idle_seconds(git: GitBudget, lane: dict, now: float) -> float | None:
+    """Seconds since the lane last showed progress (its claim, its last heartbeat, or
+    its last commit touching its paths), or None when it has no claim time or Git
+    could not say."""
+    marks = [stamp(lane.get("claimed_at")), stamp(lane.get("heartbeat_at"))]
+    if marks[0] is None:
+        return None
+    workspace = Path(lane.get("workspace") or "")
+    if workspace.is_dir() and lane.get("paths"):
+        out = git.out(workspace, "log", "-1", "--format=%ct", "HEAD", "--", *lane["paths"])
+        if out is None:
+            return None
+        if out.strip().isdigit():
+            marks.append(float(out.strip()))
+    return now - max(mark for mark in marks if mark is not None)
+
+
 def size_notes(git: GitBudget, run: dict, now: float) -> list[str]:
     """Warnings for a lane not yet reviewed whose size says it holds more than one behaviour,
-    or whose time since its claim says it is being done the wrong way."""
+    or, while its writer works (active, not parked), whose hour without progress says one
+    step is running long."""
     widens: dict[str, int] = {}
     opened = None
     for event in run.get("events", []):
@@ -162,10 +181,12 @@ def size_notes(git: GitBudget, run: dict, now: float) -> list[str]:
         owned = len(lane.get("paths", []))
         if owned > MAX_LANE_PATHS:
             notes.append(f"{lane_name} owns {owned} paths (over {MAX_LANE_PATHS}): {SPLIT_REMEDY}")
-        claimed = stamp(lane.get("claimed_at"))
-        if claimed is not None and now - claimed > MAX_LANE_SECONDS:
-            minutes = int(now - claimed) // 60
-            notes.append(f"{lane_name} has run {minutes // 60}h{minutes % 60:02d}m since its claim (over an hour): {LONG_RUN_REMEDY}")
+        if lane.get("state") == "active" and not lane.get("parked"):
+            idle = idle_seconds(git, lane, now)
+            if idle is not None and idle > MAX_IDLE_SECONDS:
+                minutes = int(idle) // 60
+                notes.append(f"{lane_name} has made no commit or heartbeat for {minutes // 60}h{minutes % 60:02d}m "
+                             f"(over an hour): {STALL_REMEDY}")
         if widens.get(lane_name, 0) >= WIDEN_LIMIT:
             notes.append(f"{lane_name} was widened {widens[lane_name]} times (the second widen is the limit): {SPLIT_REMEDY}")
         if behind and behind[0] and lane.get("place") != "main":
