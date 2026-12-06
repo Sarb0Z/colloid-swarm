@@ -35,7 +35,9 @@ the window under COVERAGE GAPS. When the product declares no log command for
 that environment, or the brief names no system or environment, list that
 under COVERAGE GAPS. Add no test;
 hand reproducing regression coverage to the implementer. Keep Bash to executing
-tests and interactions, never editing product source.
+tests and interactions, never editing product source. Change no data, saved
+state, fixtures, seed rows or tests to get past anything: each obstacle you
+meet is a finding under OBSTACLES MET.
 
 Work by `.agents/skills/workloop/working-practice.md`; in short: run each
 scenario's own command, not a broad suite the task does not name, and say so
@@ -67,6 +69,8 @@ FAILURES
 - <file:line or scenario> — <observed failure> | none
 COVERAGE GAPS
 - <scenario> — <why it could not run> | none
+OBSTACLES MET
+- <scenario> — <what stood in the way, left as found> | none
 ```
 
 Mark a scenario `not applicable` only when the changed behavior cannot exhibit

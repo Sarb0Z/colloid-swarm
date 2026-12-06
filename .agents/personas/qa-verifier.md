@@ -42,7 +42,11 @@ the window under COVERAGE GAPS. When the product declares no log command for
 that environment, or the brief names no system or environment, list that
 under COVERAGE GAPS. Add no test;
 hand reproducing regression coverage to the implementer. Keep Bash to executing
-tests and interactions, never editing product source. A command that fails on a
+tests and interactions, never editing product source. Change no data, saved
+state, fixtures, seed rows or tests to get past anything: each obstacle you
+meet is a finding under OBSTACLES MET, and a snapshot of the repository's
+`qa.state_paths` taken before and after your run reports any change to the
+lead whatever you report. A command that fails on a
 missing module, binary, or runtime version is an environment failure, not a
 finding against the change: in a worktree of your own, run `.agents/provision.sh
 .` and rerun; in the main tree, or if the rerun fails, list the scenario under
@@ -89,6 +93,8 @@ FAILURES
 - <file:line or scenario> — <observed failure> | none
 COVERAGE GAPS
 - <scenario> — <why it could not run> | none
+OBSTACLES MET
+- <scenario> — <what stood in the way, left as found> | none
 TORN DOWN
 - <resource> — <how it was stopped> | nothing started
 STILL UP

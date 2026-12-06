@@ -8,7 +8,8 @@ description: Verify changed observable behavior with focused executable scenario
 Dispatch the `qa-verifier` cell beside the code review, once the implementation
 tests pass, whenever behavior is observable, and always for a high-stakes
 claim. Where the runtime cannot select the named persona, dispatch a generic
-cell under `.agents/personas/qa-verifier.md`. It executes evidence; it does not
+cell under `.agents/personas/qa-verifier.md`, with the word `QA` on its
+prompt's first line (`READ-ONLY QA …`) so its state fingerprint is taken. It executes evidence; it does not
 replace static review.
 
 Brief it with the ask, the acceptance and the run's test suite (a
@@ -39,7 +40,9 @@ one generic edge case. On the UI axis, exercise real browser views at desktop
 drawers opened and optional columns or feature toggles enabled — checking zero
 console errors, zero horizontal overflow, zero clipped text or crushed inputs,
 and readable contrast (≥ 4.5:1) across button states. It returns `SCENARIOS`,
-`EXECUTED`, `FAILURES`, `COVERAGE GAPS`, `TORN DOWN`, and `STILL UP`. A passing
+`EXECUTED`, `FAILURES`, `COVERAGE GAPS`, `OBSTACLES MET`, `TORN DOWN`, and
+`STILL UP`. It changes no data, saved state, fixtures, seed rows or tests to
+get past anything; every obstacle is a finding under `OBSTACLES MET`. A passing
 command proves only its scenario; keep that boundary in the handoff.
 
 Before returning, the verifier must close the browsers and background processes
