@@ -5,6 +5,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 - "$repo" <<'PY'
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -120,6 +121,18 @@ try:
             "command": "npx", "args": ["-y", "noagy"],
         },
     }
+
+    # agy refuses tool names over 64 characters, and the plugin name is part of
+    # every tool name, so a long folder name is shortened to its initials plus
+    # four characters of its hash, which keep two repositories apart.
+    long_slug = mcp_agy._plugin_slug(Path("/x/colloid-swarm"))
+    check("a long folder name gives a short plugin id",
+          re.fullmatch(r"cs-[0-9a-f]{4}", long_slug) is not None, long_slug)
+    check("two folders with the same initials get different ids",
+          long_slug != mcp_agy._plugin_slug(Path("/x/copper-sails")),
+          (long_slug, mcp_agy._plugin_slug(Path("/x/copper-sails"))))
+    check("a short folder name stays as it is",
+          mcp_agy._plugin_slug(Path("/x/Fx")) == "fx", mcp_agy._plugin_slug(Path("/x/Fx")))
 
     rendered = mcp_agy.payload(work, servers)
     main_mcp = rendered["main"]["mcp"]["mcpServers"]

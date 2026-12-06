@@ -6,6 +6,7 @@ carrying `${VAR}` placeholders go into an on-demand `.agents/plugins/agy-keyed/`
 plugin with native `variables` metadata so the main plugin stays active by default.
 """
 
+import hashlib
 import json
 import re
 import shutil
@@ -71,8 +72,20 @@ def _string_list(fields, key, path):
     return value
 
 
+_SLUG_MAX = 8
+
+
 def _plugin_slug(repo):
-    return re.sub(r"[^a-z0-9-]+", "-", repo.name.lower()).strip("-") or "workspace"
+    """The plugin id's repository part. agy prefixes every MCP tool name with
+    `mcp_<plugin>_<server>_` and refuses names over 64 characters, so a folder
+    name longer than `_SLUG_MAX` becomes its words' initials plus four hex
+    characters of its hash: short, and still distinct between two repositories
+    whose initials match, since plugin names share one global namespace."""
+    slug = re.sub(r"[^a-z0-9-]+", "-", repo.name.lower()).strip("-") or "workspace"
+    if len(slug) <= _SLUG_MAX:
+        return slug
+    initials = "".join(word[0] for word in slug.split("-") if word)
+    return f"{initials}-{hashlib.sha1(slug.encode()).hexdigest()[:4]}"
 
 
 def _var_title(name):

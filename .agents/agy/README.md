@@ -6,7 +6,7 @@
 
 | Generated path | Source |
 | --- | --- |
-| `.agents/plugins/agy/plugin.json` | Repo-derived `name` (`<repo>-agy`), preventing global namespace collisions across repositories |
+| `.agents/plugins/agy/plugin.json` | Repo-derived `name` (`<repo>-agy`), preventing global namespace collisions across repositories; a folder name over 8 characters becomes its initials plus four hex characters of its hash (`colloid-swarm` → `cs-555e-agy`), since agy refuses MCP tool names over 64 characters and the plugin name prefixes each one |
 | `.agents/plugins/agy/mcp_config.json` | `.agents/mcp.json` enabled servers whose `hosts` allows `agy` (excluding legacy SSE and servers needing `${VAR}`), with exact `mcp__<server>__<tool>` denies from `.agents/claude/settings.json` applied as `disabledTools` |
 | `.agents/plugins/agy/agents/*.md` | `.agents/personas/*.md`, mapped to native `agy` tools, `inheritMcp`, and subagent model tiers |
 | `.agents/plugins/agy/rules/AGENTS.md` | The body of `.agents/claude/output-style.md` (frontmatter stripped) |
