@@ -21,6 +21,8 @@ write_transcript() {  # <previous reply>
   printf '{"type":"user","message":{"role":"user","content":"start"}}\n{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":%s}]}}\n' \
     "$(printf '%s' "$1" | json_string)" > "$transcript"
 }
+user_row() { printf '{"type":"user","message":{"role":"user","content":%s}}\n' "$(printf '%s' "$1" | json_string)"; }
+assistant_row() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":%s}]}}\n' "$(printf '%s' "$1" | json_string)"; }
 fire() {  # <prompt> <transcript path> -> stdout; exit code to $scratch/rc
   set +e
   printf '{"hook_event_name":"UserPromptSubmit","cwd":"%s","session_id":"c","transcript_path":"%s","prompt":%s}' \
@@ -42,6 +44,26 @@ body="$(context_of "$out")"
 [[ "$body" == *"lane H"* && "$body" == *"without saying what they are"* ]] || fail "context must name lane H: $out"
 ok "a bare label in the previous reply is named in the context"
 
+# The host may write the new prompt's row before it runs the hook.
+{ user_row "start"; assistant_row "lane H is done"; user_row "continue"; } > "$transcript"
+out="$(fire "continue" "$transcript")"
+[[ "$(context_of "$out")" == *"lane H"* ]] || fail "the new prompt row after the reply must be skipped: $out"
+ok "the warning fires when the new prompt is already the last row"
+
+# The operator's own words stay exempt in the prompt the judged reply answered.
+{ user_row "status of slice 5a?"; assistant_row "slice 5a is done"; } > "$transcript"
+out="$(fire "thanks" "$transcript")"
+[[ -z "$out" ]] || fail "a label from the answered prompt must be exempt: $out"
+{ user_row "status of slice 5a?"; assistant_row "slice 5a is done"; user_row "thanks"; } > "$transcript"
+out="$(fire "thanks" "$transcript")"
+[[ -z "$out" ]] || fail "a label from the answered prompt must be exempt with the new row present: $out"
+ok "a label from the prompt the reply answered is exempt"
+
+write_transcript "lane H is done"
+out="$(fire "<task-notification><task-id>x</task-id></task-notification>" "$transcript")"
+[[ $(cat "$scratch/rc") -eq 0 && -z "$out" ]] || fail "a task notification must print nothing: $out"
+ok "a background task notification prints nothing"
+
 write_transcript "The approval gate (5b) is done."
 out="$(fire "continue" "$transcript")"
 [[ $(cat "$scratch/rc") -eq 0 && -z "$out" ]] || fail "a clean reply must print nothing (rc=$(cat "$scratch/rc")): $out"
@@ -54,8 +76,8 @@ ok "a label the operator wrote is exempt"
 
 write_transcript "1a 1b 2a 2b 3a 3c 4a 4b 5a 5b"
 out="$(fire "continue" "$transcript")"
-[[ "$(context_of "$out")" == *"4b"* && "$(context_of "$out")" != *"5a"* ]] || fail "at most 8 labels: $out"
-ok "the context names at most 8 labels"
+[[ "$(context_of "$out")" == *"4b"* && "$(context_of "$out")" != *"5a"* && "$(context_of "$out")" == *"and 2 more"* ]] || fail "at most 8 labels, then a count: $out"
+ok "the context names at most 8 labels and counts the rest"
 
 write_transcript "lane H is done"
 printf '{"hooks":{"label_warn":{"enabled":false}}}\n' > "$dir/.agents/config.json"
@@ -90,9 +112,20 @@ ok "bare labels are reported"
 clean "the approval gate (5b)"
 clean "5b (the approval gate)"
 clean "Decision 2 of 4"
+# Steps, options and questions are never flagged: their words are not work nouns.
 clean "Options: A keep, B drop. I recommend option B."
 clean $'Steps:\n1. add the file\n2. run it\nStep 3 of the runbook is next.'
-clean "question 8 is open" "question 8"
+clean "question 8 is open"
+clean "lane H is done" "lane H"
+clean "the gate (5a, 5b)"
+clean "**the approval gate** (5b)"
+clean '"approval gate" (5b)'
+flags "slice 3 and cell A" 'slice 3|cell A' "3 and A"
+flags "5a (merged)" '5a'
+flags "- 5a: done" '5a'
+flags "5b. in review" '5b'
+flags "**5c** — blocked" '5c'
+flags "- lane H: done" 'lane H'
 clean '`last-message.py` reads it'
 clean $'Workflow: Build · Stakes: Standard\nneeds_confirmation: lane H — x — y'
 clean "Python 3 is installed"

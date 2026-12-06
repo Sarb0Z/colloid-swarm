@@ -26,18 +26,26 @@ parsed="$(python3 "$lib/payload.py" transcript_path prompt)"
 transcript="$(printf '%s\n' "$parsed" | sed -n '1p')"
 printf '%s\n' "$parsed" | tail -n +2 > "$scratch/prompt"
 [[ -n "$transcript" && -f "$transcript" ]] || exit 0
+# A background task's notification arrives as a prompt the operator did not write.
+[[ "$(head -c 19 "$scratch/prompt")" == "<task-notification>" ]] && exit 0
 
-if ! python3 "$lib/last-message.py" "$transcript" > "$scratch/reply" 2>"$scratch/err"; then
+# The host may already have written the new prompt's row; the reply judged is
+# the one before it, and the prompt that reply answered is the operator's too.
+if ! python3 "$lib/last-message.py" "$transcript" --skip-prompt-file "$scratch/prompt" \
+    --opening-prompt-file "$scratch/opening" > "$scratch/reply" 2>"$scratch/err"; then
   echo "label-warn.sh: last-message.py failed: $(cat "$scratch/err")" >&2
   exit 0
 fi
-if ! python3 "$lib/bare-labels.py" --prompt-file "$scratch/prompt" < "$scratch/reply" > "$scratch/labels" 2>"$scratch/err"; then
+cat "$scratch/prompt" "$scratch/opening" > "$scratch/prompts"
+if ! python3 "$lib/bare-labels.py" --prompt-file "$scratch/prompts" < "$scratch/reply" > "$scratch/labels" 2>"$scratch/err"; then
   echo "label-warn.sh: bare-labels.py failed: $(cat "$scratch/err")" >&2
   exit 0
 fi
 [[ -s "$scratch/labels" ]] || exit 0
 
 names="$(head -n 8 "$scratch/labels" | paste -sd ',' - | sed 's/,/, /g')"
+extra=$(( $(wc -l < "$scratch/labels") - 8 ))
+(( extra > 0 )) && names="$names and $extra more"
 printf 'Your previous reply used these labels without saying what they are: %s. Name each thing in plain words, with any label in brackets after it.' "$names" \
   | python3 "$lib/emit-context.py" UserPromptSubmit
 exit 0

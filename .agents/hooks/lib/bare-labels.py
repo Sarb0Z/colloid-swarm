@@ -16,17 +16,19 @@ A label is flagged when it is
   - a single capital with one or two digits ("F7", "R9", "P1").
 
 It is not flagged when it
-  - sits in brackets after plain words ("the approval gate (5b)") or is
-    followed by a bracketed gloss ("5b (the approval gate)");
-  - opens a line as a definition ("H: the hooks lane", "- 5b. the gate");
-  - appears in the operator's prompt;
+  - sits in brackets after plain words ("the approval gate (5b)", "the gate
+    (5a, 5b)") or is followed by a bracketed gloss of two or more words
+    ("5b (the approval gate)");
+  - appears in the operator's prompt (a noun label as a whole: "slice 3" is
+    exempt only when the prompt says "slice 3");
   - is on the allow list of names that are not work labels: H1-H6, S3, P95,
     P99, M1-M4.
 
 Fenced code, URLs, file paths and inline code are not prose and are dropped,
 except that inline code which is itself a bare label counts ("`5a` merged").
 Lines opening with `Workflow:` or `needs_confirmation:` are fixed formats and
-are skipped. "Decision N of M" and "question N of M" show a place in a series
+are skipped. Steps, options and questions are never flagged: their nouns are
+not work nouns. "Decision N of M" and "question N of M" show a place in a series
 and are not labels.
 """
 
@@ -87,19 +89,18 @@ def prose_of(reply):
     return "\n".join(line for line in text.split("\n") if not FIXED_LINE.match(line))
 
 
+LIST_BEFORE = r"(?:[\w-]+\s*(?:,|and|&)\s*)*"
+LIST_AFTER = r"(?:\s*(?:,|and|&)\s*[\w-]+)*"
+
+
 def bracketed(text, start, end):
+    """A label inside brackets after a plain name, or followed by a bracketed gloss."""
     before = text[:start]
     after = text[end:]
-    return bool(re.search(r"[A-Za-z]\s*[(\[]\s*$", before) and re.match(r"\s*[)\]]", after)
-                or re.match(r"[ \t]*[(\[]", after))
-
-
-def defined(text, start, label):
-    line_start = text.rfind("\n", 0, start) + 1
-    head = text[line_start:start]
-    if not re.fullmatch(r"\s*(?:[-*>]\s+|\d+[.)]\s+)?[*_]*", head):
-        return False
-    return bool(re.match(re.escape(label) + r"[*_]*\s*[:.)—–-]\s*\S", text[start:]))
+    inside = (re.search(r"[A-Za-z][*_\"'’”]*\s*[(\[]\s*" + LIST_BEFORE + r"$", before)
+              and re.match(LIST_AFTER + r"\s*[)\]]", after))
+    gloss = re.match(r"[ \t]*[(\[][^()\[\]\n]*?\S+\s+\S[^()\[\]\n]*[)\]]", after)
+    return bool(inside or gloss)
 
 
 def mentioned(prompt, label):
@@ -110,11 +111,7 @@ def bare_labels(reply, prompt):
     text = prose_of(reply)
     labels = []
     for start, end, label in spans_of(text):
-        token = NOUN_LABEL.match(label)
-        token = token.group(1) if token else label
-        if token in ALLOWED or bracketed(text, start, end) or defined(text, start, label):
-            continue
-        if mentioned(prompt, label) or mentioned(prompt, token):
+        if label in ALLOWED or bracketed(text, start, end) or mentioned(prompt, label):
             continue
         if label not in labels:
             labels.append(label)
