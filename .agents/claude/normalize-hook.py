@@ -207,6 +207,13 @@ def normalize(payload, policy, repo):
         # The previous reply is read from the session transcript.
         out["transcript_path"] = payload.get("transcript_path") or ""
         out["session_id"] = payload.get("session_id", "")
+    elif policy == "protected-warn.sh":
+        # The files an editor tool wrote, or the shell command and the folder
+        # it ran in; the policy judges them against the tree they live in.
+        out["tool_name"] = payload.get("tool_name") or ""
+        out["files"] = write_targets.named(tool_input)
+        out["command"] = tool_input.get("command", "") if isinstance(tool_input.get("command"), str) else ""
+        out["cwd"] = payload.get("cwd") or ""
     elif policy == "ui-gate.sh":
         out["event"] = payload.get("hook_event_name", "")
         out["session_id"] = payload.get("session_id", "")

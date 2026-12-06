@@ -78,6 +78,7 @@ python3 .agents/test-guard-destructive.py
 python3 .agents/test-save-reply.py
 .agents/test-done-prime.sh
 .agents/test-label-warn.sh
+.agents/test-protected-warn.sh
 python3 .agents/test-tests-policy.py
 python3 .agents/test-browser-sync.py
 .agents/test-style-inject.sh

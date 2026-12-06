@@ -93,6 +93,9 @@
     "label_warn": {
       "enabled": true
     },
+    "protected_warn": {
+      "enabled": true
+    },
     "ui_gate": {
       "enabled": true
     },
