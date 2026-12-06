@@ -12,8 +12,8 @@ observation and add that entry's line to `../index.md`.
 
 ## Finding
 
-- An example vendor charged $40 per seat per month on 2026-01-15. [P]
-- Two forum threads report the price rose from $30 the year before. [S]
+- An example vendor charged $40 per seat per month on 2026-01-15. (primary)
+- Two forum threads report the price rose from $30 the year before. (secondary)
 
 ## Gaps
 

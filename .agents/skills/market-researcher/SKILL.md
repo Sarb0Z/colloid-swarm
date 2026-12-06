@@ -28,7 +28,7 @@ Research progress:
 - [ ] 5. Tier 3 sweep: what the literature says (mechanism, failure modes)
 - [ ] 6. Tier 4 sweep: what users say (gaps, drivers, switching triggers)
 - [ ] 7. Market structure: size and its basis, pricing bands, underserved segments
-- [ ] 8. Chase every [S] claim to its primary source
+- [ ] 8. Chase every (secondary) claim to its primary source
 - [ ] 9. Write up: graded claims, named gaps, folklore flagged
 - [ ] 10. Close with what transfers, what does not, and which constraints moved
 - [ ] 11. File the report in `.agents/knowledge/research/`
@@ -108,12 +108,12 @@ Size, price, and segments. All three ride the same tiers and the same grading, a
 
 #### Sizing the market
 
-Market size, growth rate, and segment breakdown ride the same tiers but are the **most folklore-prone class of claim in this skill**: a single paid industry report is summarised by a dozen blogs, and the summaries cite each other until the number looks like consensus. Treat every headline TAM as `[?]` until the primary is open.
+Market size, growth rate, and segment breakdown ride the same tiers but are the **most folklore-prone class of claim in this skill**: a single paid industry report is summarised by a dozen blogs, and the summaries cite each other until the number looks like consensus. Treat every headline TAM as `(unverified: unchecked)` until the primary is open.
 
 | Want | Go to | Grade reality |
 |---|---|---|
-| Market size, CAGR | The report's own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `[S]` at best, and often `[?]` |
-| Segment breakdown | Public filings and earnings decks of listed players | `[P]`, and usually the only honest segment numbers available |
+| Market size, CAGR | The report's own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `(secondary)` at best, and often `(unverified)` |
+| Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only honest segment numbers available |
 | Growth direction | Funding rounds, job-posting volume, new entrants | Directional evidence, never a size figure |
 
 State the **basis and the geography** of every size number. The basis is top-down from an analyst's total or bottom-up from price × observable users; the two disagree routinely, and a report that does not say which it used cannot be verified. Geography matters because "$4.2B market" is a different claim for global, US, and EMEA, and the folklore chain this section exists to break routinely launders one into another. A figure with neither is unverifiable twice over. A paywalled primary is itself a finding: *"figure traces to a paid report; methodology not public"* is worth more than repeating the number.
@@ -122,7 +122,7 @@ State the **basis and the geography** of every size number. The basis is top-dow
 
 Tier 1 collects the numbers off the pricing page; the structure behind them is the finding.
 
-- **The list price is not the paid price.** Annual discounts, promotional rates, and negotiated enterprise deals all sit below the published figure, and in B2B the published figure may be fiction. Treat a pricing page as `[P]` for *what they advertise* and `[?]` for *what anyone pays*.
+- **The list price is not the paid price.** Annual discounts, promotional rates, and negotiated enterprise deals all sit below the published figure, and in B2B the published figure may be fiction. Treat a pricing page as `(primary)` for *what they advertise* and `(unverified)` for *what anyone pays*.
 - **The paywall boundary is a statement of belief.** The free tier is the acquisition strategy; the first thing behind the wall is what the vendor believes is worth money. That boundary moves more than prices do — track where it has moved.
 - **Model distribution is a category convention.** Count how many competitors price per seat, per usage, flat, or hybrid. A convention is what buyers are set up to approve; deviating from it carries a real cost and needs a reason stronger than "ours is fairer".
 - **Bands, not points.** Where does the category cluster at the low, mid, and premium ends, and what capability marks each jump? A recommendation is a band plus the differentiator that justifies sitting where it sits.
@@ -150,21 +150,21 @@ Grade every claim inline: the habit forces a provenance check per claim instead 
 
 | Mark | Means |
 |---|---|
-| `[P]` | Primary: official docs, company blog, filing, peer-reviewed paper, the API reference itself |
-| `[S]` | Credible secondary: a reporter or practitioner who cites their source |
-| `[?]` | Unverified. **Do not build on.** Always say which kind: `[?] unchecked` — nobody looked yet; or `[?] no primary` — someone looked and none exists |
-| `[A]` | Our own analysis. No source claims it; we inferred it from the graded claims around it. Say what it rests on |
-| `[M]` | Measured here: a command the author ran and whose output they read. Name the command, the version, and the machine |
+| `(primary)` | Primary: official docs, company blog, filing, peer-reviewed paper, the API reference itself |
+| `(secondary)` | Credible secondary: a reporter or practitioner who cites their source |
+| `(unverified: …)` | Unverified. **Do not build on.** Always say which kind: `(unverified: unchecked)` — nobody looked yet; or `(unverified: no primary)` — someone looked and none exists |
+| `(our analysis)` | Our own analysis. No source claims it; we inferred it from the graded claims around it. Say what it rests on |
+| `(measured here)` | Measured here: a command the author ran and whose output they read. Name the command, the version, and the machine |
 
-`[A]` exists because in-house judgement has nowhere else to go. It is not `[P]` or `[S]`, since nobody published it, and it is not `[?]`, which says *do not build on*, while a write-up's conclusions are exactly what the reader must build on. Unmarked, analysis borrows the authority of the graded rows beside it; marked `[S]`, it impersonates a source. Mark it, and the reader can weigh it.
+`(our analysis)` exists because in-house judgement has nowhere else to go. It is not `(primary)` or `(secondary)`, since nobody published it, and it is not `(unverified)`, which says *do not build on*, while a write-up's conclusions are exactly what the reader must build on. Unmarked, analysis borrows the authority of the graded rows beside it; marked `(secondary)`, it impersonates a source. Mark it, and the reader can weigh it.
 
-`[M]` is first-party evidence, not inference: it outranks `[A]` and sits beside `[P]` for what it observed, but holds only for the version and environment that produced it. A measurement left as `[A]` reads as a guess; one left unmarked borrows a vendor's authority it never had.
+`(measured here)` is first-party evidence, not inference: it outranks `(our analysis)` and sits beside `(primary)` for what it observed, but holds only for the version and environment that produced it. A measurement left as `(our analysis)` reads as a guess; one left unmarked borrows a vendor's authority it never had.
 
-The two kinds of `[?]` are opposite objects, and one mark hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or quietly re-added.
+The two kinds of `(unverified)` are opposite objects, and one word hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or quietly re-added.
 
-**Provenance is not confidence.** The researcher contract already returns `conf: high|med|low`, which tracks corroboration; this mark tracks where the claim came from. They are different axes, and both belong on the line. A number repeated by six independent secondaries with no primary behind it is high-agreement folklore — high `conf`, still `[?]`, and the most dangerous shape a finding takes.
+**Provenance is not confidence.** The researcher contract already returns `conf: high|med|low`, which tracks corroboration; this mark tracks where the claim came from. They are different axes, and both belong on the line. A number repeated by six independent secondaries with no primary behind it is high-agreement folklore — high `conf`, still `(unverified: no primary)`, and the most dangerous shape a finding takes.
 
-A sweep in which everything comes out `[S]` is not finished. Open the source each `[S]` claims to quote. Either it says what was claimed — promote the claim to `[P]` — or it does not, which is a finding:
+A sweep in which everything comes out `(secondary)` is not finished. Open the source each one claims to quote. Either it says what was claimed — promote the claim to `(primary)` — or it does not, which is a finding:
 
 > "Leagues → +25% lesson completion" is uncited folklore. The company blog
 > confirms completions rose but publishes no percentage. Do not use it.
@@ -180,7 +180,7 @@ The structure, with sections adapted to the subject:
 Which sections are solid, which are thin. Up front, not buried.
 
 ## <Target 1> — <in-segment, or the analogue's source domain>
-Mechanics in tables, numbers not adjectives. [P]/[S]/[?] on every claim.
+Mechanics in tables, numbers not adjectives. A source mark (primary, secondary, unverified) on every claim.
 URLs inline. For an out-of-segment analogue, name the domain it came
 from and how far the analogy stretches.
 
@@ -271,7 +271,7 @@ Kimi receives `prompt='[stamp] + [brief]'`. Kimi CLI also exposes `AgentSwarm`, 
 
 **A cell that stalls waiting for a hand-off.** A researcher that decomposes its job and waits for input that is never coming waits forever and delivers nothing. The cell contract already forbids it to dispatch, so the recovery is the lead's: **resume the stalled cell with the instruction it is missing — *"you are the only agent on this; compile from your own work"* — rather than restarting it.** A restart discards everything it had found. Fan-out makes a stall more likely, not less, because one is easy to miss among cells that returned.
 
-**Laundering secondary into primary.** A blog citing "their data" is `[S]`. It becomes `[P]` on opening their post and seeing the number there.
+**Laundering secondary into primary.** A blog citing "their data" is `(secondary)`. It becomes `(primary)` on opening their post and seeing the number there.
 
 **Equal weight to unequal sources.** Rendering a meta-analysis and a listicle in the same voice is the most damaging act a report commits.
 

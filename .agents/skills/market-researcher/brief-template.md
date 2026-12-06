@@ -39,11 +39,11 @@ over the market leader. For every constraint above, look for a counterexample
 Report each constraint as confirmed, dissolved, expiring, or untested.
 
 In addition to your standard return shape:
-- Mark every claim [P] primary / [S] secondary / [?] unverified, alongside
-  its conf. Provenance and confidence are different axes: a number six
-  secondaries agree on with no primary behind it is high-conf folklore,
-  and must ship as [?].
-- Chase [S] claims to the primary source. If a widely-quoted number has no
+- Mark every claim (primary), (secondary) or (unverified: unchecked / no
+  primary), alongside its conf. Provenance and confidence are different axes:
+  a number six secondaries agree on with no primary behind it is high-conf
+  folklore, and must ship as (unverified: no primary).
+- Chase (secondary) claims to the primary source. If a widely-quoted number has no
   primary source, say so explicitly — that is a finding, not a gap.
 - Include what the evidence says AGAINST this approach.
 - Flag anything in this brief that turns out to be a false lead.
@@ -60,7 +60,7 @@ beats a late complete one.
 | Rule | Without it |
 |---|---|
 | Grade provenance, not just confidence | Marketing copy and peer-reviewed findings render in the same authoritative voice, and agreement gets mistaken for evidence |
-| Chase `[S]` to primary | Folklore numbers propagate into design docs as justification |
+| Chase `(secondary)` to primary | Folklore numbers propagate into design docs as justification |
 | Folklore is a finding, not a gap | A named dead number stays dead; an unnamed one gets re-added next quarter |
 | Evidence against | The report confirms the brief's framing and surfaces nothing new |
 | Flag false leads | A wrong premise in the brief silently shapes every conclusion |
