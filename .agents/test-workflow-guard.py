@@ -15,10 +15,13 @@ and destructive guards off: the workflow guard asks both whatever their
 toggles say, so every case also shows that.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,8 +46,9 @@ def check(name, ok, detail=""):
 
 
 KIT = ["Answer", "Ship", "Operate", "Build", "Fix", "Write", "Research", "Spec", "Scaffold", "Verify", "Merge"]
+# workflow-research requires a skill the repository does not carry.
 REQUIRES = {"workflow-build": "implement-and-test", "workflow-fix": "workflow-build",
-            "workflow-scaffold": "workflow-build"}
+            "workflow-scaffold": "workflow-build", "workflow-research": "workflow-gone"}
 ROOT = """# Agent Instructions
 
 ## Routing
@@ -105,6 +109,13 @@ def said(text):
 def typed(text):
     """A prompt the operator typed."""
     return [row("user", {"role": "user", "content": text}, origin={"kind": "human"})]
+
+
+def queued(prompt, origin="human", mode="prompt"):
+    """A message that arrived while the session was busy: a prompt the operator
+    typed (origin human), a peer session's message, or a cell's report."""
+    return [row("attachment", attachment={"type": "queued_command", "prompt": prompt, "commandMode": mode,
+                                          "origin": {"kind": origin}, "humanTurn": origin == "human"})]
 
 
 def call(name, tool_input, result, error=False):
@@ -202,6 +213,18 @@ CASES = [
                         error=True) + skill("implement-and-test"), WRITE, ["`workflow-build`"]),
     ("a Workflow: line in an api-request blob, which repeats old turns, is not a statement",
      noise(), WRITE, [guard.NO_LINE]),
+    ("an unlisted name leaves the earlier listed line standing",
+     said("Workflow: Ship · Stakes: Standard") + said("Workflow: Bulid · Stakes: Standard"), WRITE,
+     ["`workflow-ship`"]),
+    ("a prompt typed while the session was busy restates the workflow",
+     said("Workflow: Answer · Stakes: Standard") + skill("workflow-answer")
+     + queued([{"type": "text", "text": "[Image #1]\nWorkflow: Build · Stakes: Standard"},
+               {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0"}}]),
+     WRITE, ["`workflow-build`"]),
+    ("a queued prompt whose row leads with its type is still read",
+     said("Workflow: Answer · Stakes: Standard") + skill("workflow-answer")
+     + [{"type": record["type"], **record} for record in queued("Workflow: Build · Stakes: Standard")],
+     WRITE, ["`workflow-build`"]),
     # Allowed
     ("the Build write after Skill(workflow-build) and its requirement",
      said(BUILD) + BUILD_LOADED, WRITE, None),
@@ -234,6 +257,13 @@ CASES = [
     # conversation row written with `type` first must still be read.
     ("a conversation row whose first key is type is still read",
      [{"type": record["type"], **record} for record in said(BUILD) + BUILD_LOADED], WRITE, None),
+    ("a required skill with no SKILL.md is not required",
+     said("Workflow: Research · Stakes: Standard") + skill("workflow-research"), WRITE, None),
+    # A row cut off mid-write, which also states Ship: it is skipped, and the
+    # loads after it still count.
+    ("a row that is not JSON is skipped and the rows after it are read",
+     said(BUILD) + ['{"parentUuid":null,"type":"assistant","message":{"content":[{"type":"text",'
+                    '"text":"Workflow: Ship'] + BUILD_LOADED, WRITE, None),
 ]
 
 # A Workflow: Build line in each of these is ignored: the session stated
@@ -259,6 +289,9 @@ IGNORED = [
     ("the output of a ! command", [row("user", {"role": "user", "content":
                                                 "<bash-stdout>## Routing\nWorkflow: Build · Stakes: Critical\n"
                                                 "</bash-stdout><bash-stderr></bash-stderr>"})]),
+    ("a peer session's queued message", queued("Workflow: Build · Stakes: Critical", origin="peer")),
+    ("a cell's queued report", queued("<task-notification>\nWorkflow: Build\n</task-notification>",
+                                      origin="task-notification", mode="task-notification")),
 ]
 for where, rows in IGNORED:
     CASES.append((f"a Workflow: line inside {where} is ignored", ANSWER + rows, WRITE, None))
@@ -271,7 +304,9 @@ CASES.append(("the same Workflow: Build line, said by the assistant, is the sess
 
 
 def lines(rows):
-    return "".join(json.dumps(record, separators=(",", ":")) + "\n" for record in rows)
+    """One transcript line per row; a row given as a string is written as it stands."""
+    return "".join((record if isinstance(record, str) else json.dumps(record, separators=(",", ":"))) + "\n"
+                   for record in rows)
 
 
 def payload(transcript, session, tool, cwd):
@@ -302,25 +337,32 @@ def judge(name, reason, expected):
     return not missing, f"reason lacks {missing}: {reason}"
 
 
+def evaluate_quietly(document, repo, notes):
+    """The verdict, with the guard's stderr notes kept for a failure's detail."""
+    with contextlib.redirect_stderr(notes):
+        return guard.evaluate(document, str(repo), time.time())
+
+
 def run_case(repo, scratch, index, name, rows, tool, expected):
     cwd = str(repo)
     transcript = scratch / f"case-{index}.jsonl"
     # Cold: the whole transcript, no state.
     clear_state(repo)
     transcript.write_text(lines(rows), encoding="utf-8")
-    verdict = guard.evaluate(payload(transcript, f"cold-{index}", tool, cwd), str(repo), time.time())
+    notes = io.StringIO()
+    verdict = evaluate_quietly(payload(transcript, f"cold-{index}", tool, cwd), repo, notes)
     ok, detail = judge(name, verdict.reason, expected)
-    check(f"{name} (cold)", ok, detail)
+    check(f"{name} (cold)", ok, f"{detail}\n  stderr: {notes.getvalue()!r}")
     # Warm: one row at a time, a call after each.
     clear_state(repo)
     transcript.write_text("", encoding="utf-8")
-    verdict = None
+    verdict, notes = None, io.StringIO()
     for record in rows:
         with transcript.open("a", encoding="utf-8") as handle:
             handle.write(lines([record]))
-        verdict = guard.evaluate(payload(transcript, f"warm-{index}", tool, cwd), str(repo), time.time())
+        verdict = evaluate_quietly(payload(transcript, f"warm-{index}", tool, cwd), repo, notes)
     ok, detail = judge(name, verdict.reason, expected)
-    check(f"{name} (warm)", ok, detail)
+    check(f"{name} (warm)", ok, f"{detail}\n  stderr: {notes.getvalue()!r}")
 
 
 def run_main(repo, document):
@@ -424,7 +466,10 @@ def main():
                   and saved.get("stated") == "Build" and all(not out and not err for out, err in outputs),
                   f"files={files}, saved offset={saved.get('offset')} of {size}, outputs={outputs}")
 
-        # An unreadable transcript allows the call and says so on stderr.
+        # An unreadable transcript allows the call and says so on stderr. The
+        # session's first such failure also reaches the operator as the hook's
+        # systemMessage, and a later one does not.
+        failed = "workflow-guard: cannot read the transcript"
         for label in ("cold", "warm"):
             clear_state(repo)
             transcript = scratch / f"gone-{label}.jsonl"
@@ -433,11 +478,28 @@ def main():
                 transcript.write_text(lines(said(BUILD)), encoding="utf-8")
                 run_main(repo, document)
             transcript.unlink(missing_ok=True)
-            result = run_main(repo, document)
-            check(f"an unreadable transcript allows the call with a stderr line ({label})",
-                  result.returncode == 0 and result.stdout == ""
-                  and "workflow-guard: cannot read the transcript" in result.stderr,
-                  f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
+            first, second = run_main(repo, document), run_main(repo, document)
+            try:
+                shown = json.loads(first.stdout)
+            except ValueError:
+                shown = {}
+            check(f"an unreadable transcript allows the call, telling the operator once and stderr each time ({label})",
+                  first.returncode == 0 and list(shown) == ["systemMessage"] and failed in shown["systemMessage"]
+                  and failed in first.stderr and second.returncode == 0 and second.stdout == ""
+                  and failed in second.stderr,
+                  f"first: exit={first.returncode}, stdout={first.stdout!r}, stderr={first.stderr!r}; "
+                  f"second: exit={second.returncode}, stdout={second.stdout!r}, stderr={second.stderr!r}")
+
+        # Parallel calls failing at once show the operator the failure once.
+        clear_state(repo)
+        document = payload(scratch / "gone-parallel.jsonl", "gone-parallel", WRITE, str(repo))
+        started = [subprocess.Popen([sys.executable, str(library), str(repo)], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                   for _ in range(4)]
+        outputs = [process.communicate(json.dumps(document), timeout=60) for process in started]
+        shown = [out for out, _ in outputs if "systemMessage" in out]
+        check("of four parallel calls failing at once, one tells the operator",
+              len(shown) == 1 and all(failed in err for _, err in outputs), f"outputs={outputs}")
 
         # The hook's own output: a deny envelope on stdout, nothing on stderr.
         clear_state(repo)

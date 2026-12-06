@@ -10,7 +10,8 @@ spawned subagent carries; project_dir when an adapter adds it. <repo> is the
 main checkout, whose root `AGENTS.md` lists the workflows and whose
 `.agents/skills/` holds their skills.
 Output: exit 0 always. Stdout carries the PreToolUse envelope with
-permissionDecision "deny" when the guard refuses; nothing when it allows.
+permissionDecision "deny" when the guard refuses; nothing when it allows, except
+a `systemMessage` the first time in a session that the guard itself fails.
 
 The root's routing load rule says to load `workflow-<name>` before the
 workflow's first step. A pointer to a playbook was skipped in most sessions, so
@@ -21,8 +22,10 @@ What a session stated and loaded is read from its transcript:
 
 - the stated workflow is the latest `Workflow: <Name>` line, in assistant text
   or a prompt the operator typed, whose name the first column of the root's
-  workflow table lists; tool results, cell reports, loaded skill bodies,
-  compaction summaries and rows the host writes are not statements;
+  workflow table lists; a prompt typed while the session is busy is stored
+  only as a `queued_command` attachment whose origin is `human`, and counts as
+  typed; tool results, cell reports, loaded skill bodies, compaction summaries
+  and rows the host writes are not statements;
 - a skill is invoked by a `Skill` call the host answered without an error, or
   by a `/<skill>` command row, and stays invoked across a compaction, since
   Claude Code re-attaches invoked skills;
@@ -40,7 +43,11 @@ always one whole state.
 Its own failure (a payload it cannot read, a transcript it cannot open, a
 root with no workflow table) allows the call and says so on stderr: the guard
 is a reminder to load instructions, not a safety gate. The publish and
-destructive guards stay the gates, and run beside it.
+destructive guards stay the gates, and run beside it. The first failure in a
+session also reaches the operator as the hook's `systemMessage`, since a guard
+that fails open on every call would otherwise look the same as one that
+passes them; `<session>.told` beside the state file records it, created
+exclusively so that parallel calls failing at once show it once.
 """
 
 import importlib.util
@@ -70,7 +77,7 @@ HOST_WRITTEN = ("<task-notification>", "<system-reminder>", "<bash-stdout>", "<l
 # they keep a cold parse of a 390 MB transcript to a scan for these bytes.
 MARKERS = (b"Workflow:", b'"Skill"', b"SKILL.md", b"compact_boundary", b"<command-name>")
 TYPED_LEAD = b'{"type":"'
-KEPT_TYPES = (b'{"type":"user"', b'{"type":"assistant"', b'{"type":"system"')
+KEPT_TYPES = (b'{"type":"user"', b'{"type":"assistant"', b'{"type":"system"', b'{"type":"attachment"')
 
 STATE_FOLDER = os.path.join(".agents", ".workflow-guard")
 STATE_MAX_AGE_SECONDS = 7 * 86400
@@ -224,6 +231,15 @@ def stated_in(text, names):
     return found
 
 
+def text_of(content):
+    """A message's text: the string itself, or its text blocks joined."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(block["text"] for block in content if isinstance(block, dict)
+                     and block.get("type") == "text" and isinstance(block.get("text"), str)) \
+        if isinstance(content, list) else ""
+
+
 def apply(row, state, names):
     """Fold one transcript row into the state."""
     kind = row.get("type")
@@ -232,6 +248,14 @@ def apply(row, state, names):
     if kind == "system":
         if row.get("subtype") == "compact_boundary":
             state.read.clear()
+        return
+    if kind == "attachment":
+        # Every other attachment is the host's or a peer's: hook context, a
+        # cell's report, another session's message.
+        attachment = row.get("attachment")
+        if (isinstance(attachment, dict) and attachment.get("type") == "queued_command"
+                and isinstance(attachment.get("origin"), dict) and attachment["origin"].get("kind") == "human"):
+            state.stated = stated_in(text_of(attachment.get("prompt")), names) or state.stated
         return
     message = row.get("message")
     if kind not in ("user", "assistant") or not isinstance(message, dict):
@@ -263,12 +287,7 @@ def apply(row, state, names):
     # reminders, peer sessions' messages.
     if results or row.get("isMeta") or row.get("isCompactSummary"):
         return
-    if isinstance(content, str):
-        text = content
-    else:
-        text = "\n".join(block["text"] for block in blocks
-                         if isinstance(block, dict) and block.get("type") == "text"
-                         and isinstance(block.get("text"), str))
+    text = text_of(content)
     if text.lstrip().startswith(HOST_WRITTEN):
         return
     state.invoked.update(SLASH_COMMAND.findall(text))
@@ -358,8 +377,8 @@ def save_state(path, state):
 
 
 def sweep(folder, now):
-    """Delete the state files, and any temporary file a dead hook left, that
-    no call has written for STATE_MAX_AGE_SECONDS."""
+    """Delete the state files, the told markers, and any temporary file a dead
+    hook left, that no call has written for STATE_MAX_AGE_SECONDS."""
     try:
         entries = list(os.scandir(folder))
     except FileNotFoundError:
@@ -479,17 +498,52 @@ def enabled(repo):
                        "hooks.workflow_guard.enabled", True)
 
 
+def tell_once(repo, raw, problem):
+    """Report the guard's own failure: on stderr every time, and as the hook's
+    `systemMessage` the first time in a session. The marker beside the state
+    file is created exclusively, so of several calls failing at once only one
+    shows it. A payload that names no session cannot be marked, so its failures
+    stay on stderr."""
+    line = f"workflow-guard: {problem}; the call is allowed."
+    print(line, file=sys.stderr)
+    try:
+        payload = json.loads(raw or "{}")
+    except ValueError:
+        return
+    if not isinstance(payload, dict):
+        return
+    folder = os.path.join(repo, STATE_FOLDER)
+    transcript = payload.get("transcript_path")
+    try:
+        path = state_file(folder, payload.get("session_id"), transcript if isinstance(transcript, str) else "")
+    except GuardError:
+        return
+    marker = os.path.splitext(path)[0] + ".told"
+    try:
+        os.makedirs(folder, exist_ok=True)
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return
+    except OSError as error:
+        print(f"workflow-guard: cannot create {marker} ({error}), so the operator is not shown this failure.",
+              file=sys.stderr)
+        return
+    print(json.dumps({"systemMessage": line + " It allows every call it cannot judge; "
+                                              "later failures in this session go to stderr only."}))
+
+
 def main():
     repo = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    raw = sys.stdin.read()
     try:
         if not enabled(repo):
             return 0
-        verdict = evaluate(json.loads(sys.stdin.read() or "{}"), repo, time.time())
+        verdict = evaluate(json.loads(raw or "{}"), repo, time.time())
     except GuardError as error:
-        print(f"workflow-guard: {error}; the call is allowed.", file=sys.stderr)
+        tell_once(repo, raw, str(error))
         return 0
     except Exception as error:      # a reminder, not a gate: its own defect allows the call
-        print(f"workflow-guard: {type(error).__name__}: {error}; the call is allowed.", file=sys.stderr)
+        tell_once(repo, raw, f"{type(error).__name__}: {error}")
         return 0
     if verdict.reason:
         print(json.dumps({"hookSpecificOutput": {
