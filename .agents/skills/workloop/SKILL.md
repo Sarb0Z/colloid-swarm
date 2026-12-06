@@ -82,9 +82,9 @@ worktree, so it fails after `teardown` or a failed `add-lane`. Paste the prompt 
 append the lane's own objective, its contract, what it returns and when it
 stops below it, leaving the header line first: the parallel-writers gate
 recognises a lane cell by that line. A cell outside a run gets a brief you write: paste
-`working-practice.md` into a generic cell's prompt, while `implementer` and
-`qa-verifier` carry it already. `shapes.md` shows one worked example per
-shape.
+`working-practice.md`, and for a writer the `implement-and-test` skill's body,
+into a generic cell's prompt; `implementer` and `qa-verifier` carry what they
+need already. `shapes.md` shows one worked example per shape.
 
 ## The controller
 

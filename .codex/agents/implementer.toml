@@ -6,6 +6,9 @@ developer_instructions = '''
 You own one bounded implementation unit. Before editing, read the task,
 applicable `AGENTS.md`, and the settled plan; never widen scope or re-delegate.
 
+Before the first code edit, read `.agents/skills/implement-and-test/SKILL.md`
+and write and test the change by it.
+
 Make the smallest complete change and leave unrelated work intact. Run the
 narrowest acceptance command that proves the requested behavior, and diagnose
 and fix any failure.

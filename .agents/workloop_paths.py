@@ -17,6 +17,9 @@ WORKTREES = ".agents/worktrees"
 BRIEF_FOLDER = ".workloop"
 # How a writing or QA cell tests, waits and edits; a worker's and a QA brief carry it.
 WORKING_PRACTICE = Path(__file__).resolve().parent / "skills/workloop/working-practice.md"
+# How a writer implements and tests a change; a worker's brief carries its body after the working practice, which
+# takes it to hosts that never load a skill on a persona's behalf.
+IMPLEMENT_AND_TEST = Path(__file__).resolve().parent / "skills/implement-and-test/SKILL.md"
 # Folders the system clears on its own, which once took a run's lanes with them.
 TEMPORARY_ROOTS = tuple({Path("/tmp"), Path("/private/tmp"), Path(tempfile.gettempdir()).resolve()})
 
@@ -34,6 +37,17 @@ def scratch_line(run: dict, run_name: str, cell: str) -> str:
     (root / ".gitignore").write_text("*\n")
     return (f"Scratch: {folder} — yours alone: keep there anything the lead may read later, and make throwaway "
             f"folders with mktemp -d {folder}/tmp.XXXXXX, never under $TMPDIR.")
+
+
+def skill_body(path: Path) -> str:
+    """A SKILL.md without its frontmatter: the text a brief carries."""
+    text = path.read_text()
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end < 0:
+            fail(f"{path}: its frontmatter never closes")
+        text = text[end + 5:]
+    return text.strip()
 
 
 def normalize_path(value: str) -> str:

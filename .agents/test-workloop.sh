@@ -711,6 +711,19 @@ grep -q 'WORKLOOP REVIEWER BRIEF' <<<"$reviewer_brief" || fail "the reviewer bri
 ! grep -q 'Working practice:' <<<"$reviewer_brief" || fail "a reviewer brief carries the working practice"
 ok "the brief exports the lane's environment, its lease, and the working practice for workers and QA only"
 
+# A writer on a host that never preloads a persona's skills reads implement-and-test from its brief: the skill's whole
+# body, frontmatter dropped, after the working practice. A QA brief carries no diff, and the skill's first step runs
+# one, so the QA and reviewer briefs go without it.
+skill_body="$(awk 'seen >= 2 { print } /^---$/ { seen++ }' "$repo/.agents/skills/implement-and-test/SKILL.md")"
+skill_body="${skill_body#$'\n'}"
+[[ -n "$skill_body" && "$skill_body" != *'name: implement-and-test'* ]] || fail "the implement-and-test body did not parse: $skill_body"
+worker_brief_full="$(full_brief res plain)"
+[[ "$worker_brief_full" == *"Working practice:"*"$skill_body"* ]] || fail "the worker brief lacks implement-and-test's body after the working practice"
+! grep -q '^name: implement-and-test' <<<"$worker_brief_full" || fail "the worker brief carries implement-and-test's frontmatter"
+[[ "$(full_brief res plain --role qa)" != *"$skill_body"* ]] || fail "a QA brief carries implement-and-test's body"
+[[ "$reviewer_brief" != *"$skill_body"* ]] || fail "a reviewer brief carries implement-and-test's body"
+ok "a worker brief carries implement-and-test's body after the working practice; QA and reviewer briefs do not"
+
 # Only a lane's writer commits: the "Commit on" line is the worker's, and the working practice's commit line, which a QA
 # cell also reads, opens with the writer as its subject.
 qa_brief="$(full_brief res plain --role qa)"

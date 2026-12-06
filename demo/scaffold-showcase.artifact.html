@@ -12088,9 +12088,9 @@ worktree, so it fails after `teardown` or a failed `add-lane`. Paste the prompt 
 append the lane&#x27;s own objective, its contract, what it returns and when it
 stops below it, leaving the header line first: the parallel-writers gate
 recognises a lane cell by that line. A cell outside a run gets a brief you write: paste
-`working-practice.md` into a generic cell&#x27;s prompt, while `implementer` and
-`qa-verifier` carry it already. `shapes.md` shows one worked example per
-shape.
+`working-practice.md`, and for a writer the `implement-and-test` skill&#x27;s body,
+into a generic cell&#x27;s prompt; `implementer` and `qa-verifier` carry what they
+need already. `shapes.md` shows one worked example per shape.
 
 ## The controller
 
@@ -16742,7 +16742,7 @@ it last.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>delegation.md</h3><p>Binds the contract&#x27;s tiers to Claude Code models: light is haiku, medium sonnet, heavy opus, frontier fable. It also picks a delegation&#x27;s shape by six questions: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 66 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre><code># Delegation on Claude Code
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 68 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre><code># Delegation on Claude Code
 
 The root `AGENTS.md` states delegation in host-neutral capability tiers; this
 file binds them to Claude Code. `.claude/rules/delegation.md` links here without
@@ -16779,9 +16779,11 @@ in `.codex/agents/*.toml` and `.agents/codex/README.md`.
 - Background agents out past your turn are watched by the loop the workloop
   skill&#x27;s &quot;Peer messages and supervision&quot; section tells you to schedule.
 - A writing or QA cell works by `.agents/skills/workloop/working-practice.md`:
-  how it tests, starts servers, waits and edits. `brief` writes it into a
-  lane&#x27;s `.workloop/BRIEF.md` and prints a dispatch prompt (the header line and
-  the path to read) to paste unchanged, `implementer` and `qa-verifier` carry it, and the lead pastes it into a
+  how it tests, starts servers, waits and edits. A writing cell also works by
+  the `implement-and-test` skill: evidence, seams and the test budget. `brief`
+  writes what the role needs into a lane&#x27;s `.workloop/BRIEF.md` and prints a
+  dispatch prompt (the header line and the path to read) to paste unchanged,
+  `implementer` and `qa-verifier` carry it, and the lead pastes it into a
   generic cell&#x27;s prompt.
 - A generic cell is `general-purpose` with an explicit model; a named persona
   fixes model and effort in its frontmatter, so use one when effort must be
@@ -17323,19 +17325,24 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>implementer.md</h3><p>The implementation cell: focused changes, executable checks, and a concrete handoff.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 51 lines</span></summary><div class="srcpath">.agents/personas/implementer.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 56 lines</span></summary><div class="srcpath">.agents/personas/implementer.md</div><pre><code>---
 name: implementer
 description: Delegate one bounded implementation unit after the plan is settled. Make the change, run its narrow acceptance command, and return the result and remaining proof boundary.
 tools: [&quot;Read&quot;, &quot;Write&quot;, &quot;Edit&quot;, &quot;Glob&quot;, &quot;Grep&quot;, &quot;LSP&quot;, &quot;Bash&quot;, &quot;TaskStop&quot;]
 model: &quot;sonnet&quot;
 effort: &quot;medium&quot;
 permissionMode: &quot;acceptEdits&quot;
+skills: [&quot;implement-and-test&quot;]
 ---
 
 # Implementer contract
 
 You own one bounded implementation unit. Before editing, read the task,
 applicable `AGENTS.md`, and the settled plan; never widen scope or re-delegate.
+
+Write and test the change by the `implement-and-test` skill, which this
+persona preloads; where its text is not in your context, read
+`.agents/skills/implement-and-test/SKILL.md` before the first code edit.
 
 Make the smallest complete change and leave unrelated work intact. Run the
 narrowest acceptance command that proves the requested behavior, and diagnose
