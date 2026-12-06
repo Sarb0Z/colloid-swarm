@@ -10143,7 +10143,7 @@ metadata:
 - Every row its stakes mark has run, and the change has run for real at least once.
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Workflow</div><h3>implement-and-test</h3><p>How whoever writes the change implements and tests it: re-open findings whose files moved, name each seam under test with what it catches and misses, build in vertical slices, and spend tests as a budget. The one source for the lead and for every writing and QA cell: personas preload it and lane briefs carry its body.</p>
+        <article class="card"><div class="kicker">Workflow</div><h3>implement-and-test</h3><p>How whoever writes the change implements and tests it: re-open findings whose files moved, name each seam under test with what it catches and misses, build in vertical slices, and spend tests as a budget. The one source for the lead and for every writing cell: the <code>implementer</code> persona preloads it and a writer&#x27;s lane brief carries its body.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre><code>---
 name: implement-and-test
 description: &quot;How a writer implements and tests a change: evidence, seams, the test budget. Load before the first code edit.&quot;
@@ -12069,13 +12069,13 @@ Every brief states:
 - the narrowest acceptance it runs;
 - what it returns, and in what shape;
 - when to stop and report instead of widening;
-- for a writing or QA cell, the working practice in `working-practice.md`
-  (how it tests, starts servers, waits and edits).
+- for a writing or QA cell, `working-practice.md` (how it tests, starts servers,
+  waits and edits), and beside it for a writing cell the `implement-and-test` body.
 
-For a lane, `brief` writes the run&#x27;s objective and acceptance, the lane&#x27;s
-owned paths, and the working practice to `&lt;lane worktree&gt;/.workloop/BRIEF.md`
-(`BRIEF-reviewer.md` and `BRIEF-qa.md` for those roles; git ignores the folder,
-and every `brief` call rewrites the file, so a widened lane gets a current one).
+For a lane, `brief` writes the run&#x27;s objective and acceptance, the lane&#x27;s owned
+paths, the working practice and, for a writer, the `implement-and-test` body to
+`&lt;lane worktree&gt;/.workloop/BRIEF.md` (`BRIEF-reviewer.md` and `BRIEF-qa.md` for those roles;
+git ignores the folder, and every `brief` call rewrites the file, so a widened lane gets a current one).
 A one-writer run&#x27;s lane has no worktree: its briefs go to
 `.agents/worktrees/&lt;run&gt;/.workloop/&lt;lane&gt;.md` (`-reviewer`, `-qa`). It prints a
 dispatch prompt: the header line, then one line naming that file for the cell

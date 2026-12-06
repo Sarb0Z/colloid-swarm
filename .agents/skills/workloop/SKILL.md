@@ -66,13 +66,13 @@ Every brief states:
 - the narrowest acceptance it runs;
 - what it returns, and in what shape;
 - when to stop and report instead of widening;
-- for a writing or QA cell, the working practice in `working-practice.md`
-  (how it tests, starts servers, waits and edits).
+- for a writing or QA cell, `working-practice.md` (how it tests, starts servers,
+  waits and edits), and beside it for a writing cell the `implement-and-test` body.
 
-For a lane, `brief` writes the run's objective and acceptance, the lane's
-owned paths, and the working practice to `<lane worktree>/.workloop/BRIEF.md`
-(`BRIEF-reviewer.md` and `BRIEF-qa.md` for those roles; git ignores the folder,
-and every `brief` call rewrites the file, so a widened lane gets a current one).
+For a lane, `brief` writes the run's objective and acceptance, the lane's owned
+paths, the working practice and, for a writer, the `implement-and-test` body to
+`<lane worktree>/.workloop/BRIEF.md` (`BRIEF-reviewer.md` and `BRIEF-qa.md` for those roles;
+git ignores the folder, and every `brief` call rewrites the file, so a widened lane gets a current one).
 A one-writer run's lane has no worktree: its briefs go to
 `.agents/worktrees/<run>/.workloop/<lane>.md` (`-reviewer`, `-qa`). It prints a
 dispatch prompt: the header line, then one line naming that file for the cell
