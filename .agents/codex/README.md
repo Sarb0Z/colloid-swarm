@@ -3,8 +3,7 @@
 `.codex/hooks.json` and `.codex/hooks/*` link here. Custom roles in
 `.codex/agents/*.toml` are static host-native definitions. `.codex/config.toml` is
 generated in full: `python3 .agents/mcp.py` renders `.agents/codex/config.toml`
-and appends the MCP records from `.agents/mcp.json`. It is gitignored, so an edit
-made there is discarded on the next run — change the canonical file.
+and appends the MCP records from `.agents/mcp.json`. It is gitignored and overwritten on each run; edit the canonical file.
 
 Codex role files accept `name`, `description`, and `developer_instructions`.
 Model and reasoning effort are dispatch controls, so each description states
@@ -19,9 +18,9 @@ medium is Terra / medium, and heavy and frontier are Sol at high effort or
 above. The root's human gates stop the gated unit and report; they do not
 rely on any host plan-approval mode.
 
-These are defaults, not a closed taxonomy. A generic cell may use any tier the
-task needs. Codex cannot enforce Claude persona tool/MCP/skill frontmatter; the
-sandbox and task handoff remain the capability boundary.
+A generic cell may use any tier the
+task needs. Codex ignores Claude persona tool/MCP/skill frontmatter; the
+sandbox and task handoff enforce capability bounds.
 
 The project selects the `repo-autonomous` permission profile. It writes
 throughout the repository, including `.git`, `.agents`, and `.codex`, with
@@ -53,14 +52,12 @@ Start a new thread after changing either profile.
 `[agents] max_concurrent_threads_per_session` in `.agents/codex/config.toml` caps
 concurrently open spawned-agent threads and excludes the primary, so a value of
 N leaves room for N workers alongside it. Codex picks its own low default when
-the key is absent, and an agent that meets that ceiling cannot tell a default
-from an entitlement — it reports the subscription as the constraint and stops
+the key is absent, and an agent that meets that ceiling misreads the default as a subscription limit and stops
 looking. `.agents/test-codex.sh` fails when the key goes missing.
 
-Older configurations may carry `agents.max_threads` as an alias for the same
-setting. A spawned agent inherits the parent's model and reasoning effort unless
+Older configurations may carry `agents.max_threads` as an alias. A spawned agent inherits the parent's model and reasoning effort unless
 its `.codex/agents/*.toml` file or the spawn request names one, so a raised cap
-multiplies token burn at the parent's tier rather than at a cheaper one. Start a
+multiplies token burn at the parent's tier. Start a
 new thread after changing the value.
 
 ## Hook coverage
@@ -76,7 +73,7 @@ main/subagent selectors.
 The source trail observes MCP Context7, research, Exa, and browser calls through
 `PostToolUse`. Codex hosted tools such as native web search do not enter the
 local tool-hook path and cannot be captured here. When tool payloads omit agent
-identity, the ledger records `unknown` rather than inventing `main`.
+identity, the ledger records `unknown`.
 
 ## MCP loading
 

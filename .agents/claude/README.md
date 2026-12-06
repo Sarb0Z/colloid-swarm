@@ -37,22 +37,21 @@ Claude hook payloads and passes JSON on stdin to engine-neutral policies under
 
 The guard keeps a moved or older checkout from reaching the adapter's missing-policy answer, which asks or denies on PreToolUse. A repository that says `false` in `policy.json` or `config.json` still wins, so a `config.json` copied whole from `config.json.example` turns the operator's registration off in that repository; delete the key there to inherit it. `python3 .agents/hooks/lib/worktree-sessions.py sweep --dry-run` lists folders that predate the hook. Never run `claude purge` on a worktree's folder: it follows the symlink to the root's history.
 
-The device policy (below) appends `output-style.md`'s body to the end of every session's system prompt on a machine where `install-device-policy.sh` has run; a machine without it gets the root `AGENTS.md` but not the style. `settings.json` selects no output style, since selecting it as well puts the text in the prompt twice. `.claude/output-styles/colloid.md` links to `output-style.md` for an operator who selects it with `outputStyle` in `.claude/settings.local.json` on a machine with no device policy; `keep-coding-instructions: true` keeps the host's coding instructions then. `settings.json` sets `includeGitInstructions: false`, and the device policy sets it for every repository: the style says when to commit, and the host's built-in git section says otherwise; `.agents/playbooks/commits.md` carries that section's other rules. The host sends neither the style nor the device policy's appended prompt to a subagent, so `style-inject.sh` hands each one the style's body as SubagentStart context (`hooks.style_inject`). In the carrier, `session-start.sh` reports an installed copy — the device policy or the account's `output-styles/colloid.md` — that differs from this file. `.agents/codex/config.toml` mirrors the same text as `developer_instructions`, and `test-codex.sh` fails when the two drift. An operator who wants another style sets `outputStyle` in `.claude/settings.local.json`.
+The device policy (below) appends `output-style.md`'s body to the end of every session's system prompt on a machine where `install-device-policy.sh` has run; a machine without it gets the root `AGENTS.md` but not the style. `settings.json` selects no output style, since selecting it as well puts the text in the prompt twice. `.claude/output-styles/colloid.md` links to `output-style.md` for an operator who selects it with `outputStyle` in `.claude/settings.local.json` on a machine with no device policy; `keep-coding-instructions: true` keeps the host's coding instructions then. `settings.json` sets `includeGitInstructions: false`, and the device policy sets it for every repository: the style says when to commit, and the host's built-in git section says otherwise; `.agents/playbooks/commits.md` carries that section's other rules. The host sends neither the style nor the device policy's appended prompt to a subagent, so `style-inject.sh` hands each one the style's body as SubagentStart context (`hooks.style_inject`). In the carrier, `session-start.sh` reports an installed copy (the device policy or the account's `output-styles/colloid.md`) that differs from this file. `.agents/codex/config.toml` mirrors the same text as `developer_instructions`, and `test-codex.sh` fails when the two drift. An operator who wants another style sets `outputStyle` in `.claude/settings.local.json`.
 
 ## Keeping edits on the Edit tool
 
 `settings.json` sets `CLAUDE_CODE_THRIFTY_SONIC=0` in `env`. From Claude Code
-2.1.238, auto mode routes file changes through the Bash tool — `sed`, heredocs,
-short scripts — instead of Read and Edit. `ui-gate.sh` and `post-edit-check.sh`
+2.1.238, auto mode routes file changes through the Bash tool (`sed`, heredocs,
+short scripts) instead of Read and Edit. `ui-gate.sh` and `post-edit-check.sh`
 register on `PostToolUse` for `Edit|Write|MultiEdit|NotebookEdit`, so a change
 made through Bash matches nothing and both policies go quiet without failing.
 A UI file was edited and shipped unlooked-at that way before this was set.
 
-The flag reads through a tri-state parser, so `"0"` resolves to false rather
-than to a truthy string. An explicit value wins over the release gate that
+The flag reads through a tri-state parser where `"0"` resolves to false. An explicit value wins over the release gate that
 would otherwise turn the behavior on.
 
-Keep it here and not in a shell profile. A machine-wide export would satisfy
+Keep it here instead of a shell profile. A machine-wide export would satisfy
 the flag in a transplanted repository that never set it, so the harness would
 look correct on one machine and be silently ungated everywhere else.
 
@@ -68,8 +67,7 @@ hook. A host without an ask-equivalent PreToolUse decision cannot run it.
 `settings.json` `permissions.ask` matches a command prefix. This layer outranks
 an `allow` entry and applies to subagent tool calls. It holds the plain forms
 listed as `PLAIN_FORMS` in `test-guard-publish.py` when `guard_publish` is
-disabled. It does not hold the shapes in the paragraph above. Do not read the
-two layers as equivalent: with the hook off, coverage is the listed prefixes
+disabled. It does not hold the shapes in the paragraph above; with the hook off, coverage is the listed prefixes
 only.
 
 In auto, bypassPermissions and dontAsk modes no prompt reaches the user, so
@@ -86,9 +84,8 @@ Other, a dialog that resolved while the user was idle, or a run with no one to
 ask. The hosted-write refusal never reads a token, and a deny from any other
 hook, such as `guard-destructive.sh` on `git push --force`, still wins. With
 `hooks.publish_approval.enabled` off, the guard reads no token and behaves as
-described above. The token is a plain file, so it holds against the model's
-mistakes, not against a model working to forge one (debt
-`publish-token-forgeable`).
+described above. The token is a plain file guarding against accidental model execution
+(`debt: publish-token-forgeable`).
 
 `test-guard-publish.py` asserts both directions. Every rule must name a command
 that `guard-publish.sh` also treats as an outward mutation, so no rule prompts
@@ -118,7 +115,7 @@ Both layers above read a shell command, so an outward mutation issued through an
 MCP tool reaches neither. `permissions.ask` covers those instead, because rule
 order is deny, then ask, then allow: the rule still prompts after an operator
 answers "don't ask again" for the same tool. `guard-publish.sh` stays out of the
-MCP path — it would run on every documentation lookup and browser read to gate a
+MCP path: it would run on every documentation lookup and browser read to gate a
 handful of calls, and the settings layer already outranks the rule it would race.
 
 A registry server whose tools write to a remote system carries `"outward": true`
@@ -126,36 +123,32 @@ in `.agents/mcp.json`, and `test-mcp.sh` fails when one has no matching rule.
 That keeps `python3 .agents/mcp.py enable <name>` from outrunning the gate.
 Plugin and connector servers are not in the registry, so their rules are written
 by hand. The three shipped here were copied from tool names observed in a live
-session, not guessed. Check a new one the same way: a rule naming no known tool
+session. Check a new one the same way: a rule naming no known tool
 normally warns at startup, but that check exempts names containing an
 underscore, so every MCP rule is exempt and a typo is silent. `test-mcp.sh`
 validates rule shape, which catches a wrong separator but not a well-formed
 wrong name.
 
-A prompt is the wrong answer for a call that destroys data, so `permissions.deny`
-holds the destructive verbs — `delete`, `remove`, `destroy` — for each outward
-server. Deny is evaluated first, and it removes the tool from the model's context
-instead of offering it and refusing. That removes the reason text with it, so the
-model cannot explain the refusal; the capability survives on the shell route,
-where `vercel rm` still meets `permissions.ask` and the destructive-command
-parser. Denying the MCP shortcut re-routes the operation through the gated path.
+`permissions.deny`
+holds destructive verbs (`delete`, `remove`, `destroy`) for each outward
+server. Deny evaluates first and removes the tool from the model's context
+along with its reason text; the capability survives on the shell route,
+where `vercel rm` meets `permissions.ask` and `guard-destructive.sh`.
 
 Every deny rule uses the one glob shape the host documents: a glob-free server
 segment and a trailing star. `test-mcp.sh` rejects a wildcard anywhere else,
 because nothing documents a mid-pattern match and a glob that matches nothing
-fails open in silence. It also fails when a rule would match a read tool, which
-is the failure a deny cannot announce — `drop` as a verb would take
-`browser_drop` with it.
+fails open in silence. It also fails when a rule would match a read tool (a failure a deny cannot announce; `drop` as a verb would take
+`browser_drop` with it).
 
-Slack and Google Drive stay at whole-server `ask` rather than deny. Both already
+Slack and Google Drive use whole-server `ask`. Both already
 prompt on every call, and a Drive delete moves the file to the trash.
 
-Two gaps stay open on purpose. A server marked outward is gated whole, including
-its read tools, because tool names are only known once the server runs. And
-`playwright` is not gated at all: a form submission or a click on a deploy button
-is an outward mutation, but prompting on every navigation would train the
-operator to approve without reading — the same reasoning that leaves `gh api`
-to the parser.
+Two gaps remain: an outward server is gated whole, including
+its read tools, because tool names load only once the server runs; and
+`playwright` stays ungated because prompting on every navigation would train the
+operator to approve without reading (the same reason `gh api` relies on
+the parser).
 
 Both layers stop at this repository. To cover every session on a machine, use a
 Claude Code policy helper. `managed-settings.json` names an executable file.
@@ -173,15 +166,11 @@ One machine can limit one signed-in account more than the others. A
 machine-local file, `~/.config/claude-policy/account-limits.json` by default
 (`CLAUDE_ACCOUNT_LIMITS` names another), maps an account email to the managed
 settings it adds; only `deniedModels` is accepted, for example
-`{"guest@example.com": {"deniedModels": ["fable"]}}`. The file is never
-committed, because the accounts belong to the machine, not the scaffold.
+`{"guest@example.com": {"deniedModels": ["fable"]}}`. The file stays untracked because the accounts belong to the machine.
 `build.py` writes one full payload per account under `accounts/`, and the
-helper serves it when the profile Claude Code starts with is signed in to that
-account. It finds the profile through `CLAUDE_CONFIG_DIR`, or through
-`CLAUDE_PROFILE` when Claude Code's environment scrub removed the first. To
-lift a limit, delete the account's entry and install again; the installer
-replaces the whole `accounts/` folder. The limit holds against normal use, not
-against the account's user: anyone who can edit the profile's `.claude.json`
+helper serves it when the starting profile is signed in to that
+account (resolved via `CLAUDE_CONFIG_DIR`, or `CLAUDE_PROFILE` after environment scrubbing). To
+lift a limit, delete the account's entry and reinstall. Anyone who can edit the profile's `.claude.json`
 can change the email the helper reads, and a sign-in after start takes effect
 at the next hourly refresh.
 
@@ -216,7 +205,7 @@ up to `/`, so an `adapter.sh` under an ancestor's `.claude/hooks/`, including
 Claude Code's own `~/.claude/hooks/`, would run as the repository's adapter
 (`colloid-hook-lookup-walk-unbounded`).
 
-`sources-capture.sh` deliberately receives the raw tool name and input. The
+`sources-capture.sh` receives the raw tool name and input. The
 shared `sources-ledger.py` classifies native search/fetch, Context7, readable
 fetch, open-access resolution, and browser navigation calls, so each host does
 not carry a separate mapping. Unsupported or empty tool shapes write no row.
@@ -227,7 +216,7 @@ not carry a separate mapping. Unsupported or empty tool shapes write no row.
 | `WebFetch`, `FetchURL`, or `*__fetch_readable` with `url` | `fetch`, URL |
 | `*__browser_navigate`, `*__browser_fetch_once` with `url` | `browse`, URL |
 | Scrapling `*__browser_fetch` with `url` | `browse`, URL; with `session_id`, `<URL> session=<id> [host=<host session>]` |
-| Scrapling `*__browser_actions`, `*__browser_evaluate` with `session_id` | `browse`, `<page> session=<id> [host=<host session>] [<address> ...]`: the page is the session's last `browser_fetch` URL (`-` before one), the addresses are those in the call, never its script |
+| Scrapling `*__browser_actions`, `*__browser_evaluate` with `session_id` | `browse`, `<page> session=<id> [host=<host session>] [<address> ...]`: the page is the session's last `browser_fetch` URL (`-` before one), the addresses are those in the call, omitting its script |
 | `*__resolve_open_access` with `query` | `search`, query |
 | Context7 `*__resolve-library-id` / `*__query-docs` with `query` | `search`, query |
 | plugin Exa with `url`, otherwise `query` | `fetch` URL, otherwise `search` query |
@@ -312,12 +301,10 @@ repository that says `false` still wins, so a `config.json` copied whole from
 `config.json.example` turns it off there. A moved checkout leaves a path Claude
 Code skips with a warning in the debug log, and the session runs without it.
 
-The registration loads the mod from the checkout's working tree, not from a
-commit, and every interactive session watches that folder. An uncommitted edit
-or a branch switch there therefore changes the mod in every session on the
-machine at once, and a hook it breaks is reported in each transcript. A lane
-that edits the mod in a worktree runs the checkout's copy, not its own, in its
-sessions; `claude plugin test` on the worktree's folder tests its copy.
+The registration loads the mod from the checkout's working tree, and every interactive session watches that folder. An uncommitted edit
+or branch switch there changes the mod in every session on the
+machine at once, reporting any broken hook in each transcript. A lane
+editing the mod in a worktree still runs the checkout's copy interactively; run `claude plugin test` on the worktree's folder to test its copy.
 
 ## Language servers
 
@@ -350,7 +337,7 @@ project's: measured on seven satellites, they matched in three and gained one
 or two in four, mostly `TS5102` for an option TypeScript 7 removed. `--probe`
 prints the command it would run and starts nothing.
 
-Install with Homebrew, not `npm install -g`: fnm keeps one global package set
+Install with Homebrew instead of `npm install -g`: fnm keeps one global package set
 per Node version, so a global npm install disappears in a project that pins
 another version. At a Claude Code session start, `hooks/lib/lsp-missing.py`
 names each language that has tracked files here but no server that can start,
@@ -375,7 +362,7 @@ MCP servers, and permission mode where applicable, and never a turn cap (see
 `no-persona-turn-cap` in `decisions.md`). Edit the canonical persona and run
 `python3 .agents/check-layout.py`; no generation step exists.
 
-Models are deliberately explicit and use the host aliases `haiku`, `sonnet`,
+Models use the explicit host aliases `haiku`, `sonnet`,
 `opus`, and `fable`. The Agent tool's `model` parameter accepts only those
 aliases, so a versioned model id fails validation on a generic cell. Generic
 delegation remains valid when no cached persona fits.

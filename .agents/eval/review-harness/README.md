@@ -11,29 +11,23 @@ repository access over several rounds. A reviewer with a diff cannot reach what
 the reference author reached, so recall floors and the corpus cannot rank
 anything.
 
-This harness reconstructs the repository as the original reviewer saw it. The
-difference is large. Reviewers here cite files three hops outside the diff.
+This harness reconstructs the repository as the original reviewer saw it, so reviewers can trace files several hops outside the diff.
 
 ## What it measures
 
-The contract makes one line mandatory: a conformance statement before the
-findings. `bin/score.py` reports whether each run produced it. That column is
-the reason the harness runs.
+The contract requires a conformance statement before the
+findings; `bin/score.py` reports whether each run produced it, alongside descriptive reference recall.
 
-Recall against the reference is reported too, as a descriptive column only.
-
-CAUTION: Recall measures agreement with one earlier reviewer. It cannot
-separate "found fewer defects" from "found different defects". Treat a low
-number as a question, never as a verdict.
+CAUTION: Recall measures agreement with one earlier reviewer and cannot
+separate "found fewer defects" from "found different defects". Treat low recall as an open question.
 
 ## Results so far
 
 Eight runs across two fixtures, sonnet, one constant genome. Their reports are
 `results/phase0/`, keyed by `results/phase0/blind-key.tsv`.
 
-`runs.tsv` is the ledger `bin/run-review.sh` appends to, and it starts after
-phase 0 — the eight runs above are not in it and cannot be backfilled honestly,
-because no record holds the contract hash and base commit each one ran against.
+`runs.tsv` is the ledger `bin/run-review.sh` appends to, starting after
+phase 0 (the eight runs above lack recorded contract hashes and base commits, so they cannot be backfilled).
 Its two rows are runs that were materialised and never graded, which is what
 `pending` says. Read `runs.tsv` for what the harness has measured since phase 0,
 and this section for phase 0 itself.
@@ -80,24 +74,13 @@ are not committed.
 
 ## Human evaluation
 
-Automated scoring measures a proxy. The operator is the ground truth: they act
-on the findings. So the primary evaluation is a blind human pick.
+Primary evaluation is a blind human pick across shuffled labels (`results/*/blind-key.tsv`): the operator picks the review they would rather receive and states why in one line.
 
-Present the reviews of one change side by side, labels shuffled, contract
-identity held in `results/*/blind-key.tsv`. The operator picks the review they
-would rather receive and states one line on why.
+Record every verdict in `judgements.tsv` as `set, pick, criterion, note` with a transferable `criterion` ("named the failing constraint" instead of "B is better").
 
-Record every verdict in `judgements.tsv` as `set, pick, criterion, note`. The
-`criterion` column is the valuable one. "B is better" teaches nothing; "named
-the failing constraint instead of a canned string" is a rule that transfers.
+CAUTION: Write the row when the judgement is made instead of mining transcripts later; accumulated rows calibrate future preference judges.
 
-CAUTION: Do not rely on mining session transcripts for these verdicts later.
-Write the row when the judgement is made. Accumulated rows become the
-calibration set for a preference judge, which is a different and more tractable
-thing than a correctness oracle.
-
-Keep batches small. Each report runs 1000 to 1500 words, so three of them is
-real attention. Four sets that agree carry more weight than twelve rushed ones.
+Keep batches to 3–4 reports (~1,000–1,500 words each).
 
 ## Materialisation
 
@@ -125,9 +108,7 @@ Reviewers route findings there when it is available, which truncates the
 returned report and makes finding counts unusable. Two of the first eight runs
 were lost this way.
 
-The prompt must also ask for text, not a file. A report the harness has to go
-find is one that can be missing, half-written, or written where the grader does
-not look; the returned text is the artifact.
+The prompt must also require plain text in the reply instead of writing a file, which can go missing, stay half-written, or land outside the grader's path.
 
 ## Intent files
 
@@ -154,9 +135,8 @@ it last.
 
 ## Controls
 
-- **Genome.** One persona, held constant, drawn with `--seed` into
-  `genome.txt`. The current pick is EXTREMOPHILE: its text is posture, not a
-  technical topic. MYCELIUM names FKs and dependencies, TARDIGRADE suppresses
-  accessibility, QUASAR and SUPERNOVA bias toward rewrites.
-- **Model.** One model for all runs. Record it.
-- **No execution.** The reviewer reads. It does not build or test.
+- **Genome.** One persona held constant via `--seed` in
+  `genome.txt` (currently EXTREMOPHILE; MYCELIUM biases toward FKs and dependencies, TARDIGRADE suppresses
+  accessibility, QUASAR and SUPERNOVA bias toward rewrites).
+- **Model.** One model across all runs, recorded.
+- **No execution.** Static source read only; no builds or test runs.
