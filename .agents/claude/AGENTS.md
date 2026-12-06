@@ -7,10 +7,10 @@ paths:
 # Claude Adapter Layer Rules
 
 ## Business Invariants
-- `.claude/` mirrors canonical content owned by other subtrees. Never write content directly into a `.claude/` file that is a symlink. Edit the canonical target instead.
+- `.claude/` symlinks mirror canonical files owned elsewhere; edit the canonical target directly and never write through a symlink.
 
 ## Abnormal Cases and Rationale
-- `settings.local.json` is per-operator local config. It is gitignored and must not be committed.
+- `settings.local.json` holds gitignored per-operator local config; never commit it.
 
 ## Out of Scope
-- Do not document Claude Code settings semantics here. Tool documentation owns that.
+- Tool documentation owns Claude Code settings semantics; omit them here.

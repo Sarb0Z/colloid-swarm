@@ -12,57 +12,45 @@ in `.codex/agents/*.toml` and `.agents/codex/README.md`.
 | heavy | `opus` |
 | frontier | `fable` |
 
-- Choose the delegation's shape before dispatching, by the workloop skill's six
-  questions: does it change files; can one writer do it; are the parts
-  disjoint; does one consume another's interface; is a choice worth paying for
-  several times; which tier each cell needs. **One writer** is the default,
-  editing the main tree with read-only cells around it: five controller
-  commands, `init … --lane`, `submit`, `review`, `qa` and `land`, which
-  verifies at the accepted commit and closes the run. Each lane carries one
-  behaviour and merges within about a day. A **read-only fan-out** is three
-  cells by default, about ten for broad research; a read-only cell dispatched
-  outside any run is recorded for you in `fanout-<session>`.
-  `land` puts a worktree run on its source branch, composing again if that
-  branch moved; `park` saves a lane's uncommitted work on its wip ref and frees
-  its worktree, and `resume` brings both back.
-  **Parallel slices** take about three writers at most, one lane each. A
-  **contract-first split** commits the interface before the lanes start. A
-  **bake-off** pays every attempt in full, so two or three, preferring
-  competing designs from read-only cells, with the selection rule set first.
-  Each extra writer costs a worktree, an install, a review and a merge. While
-  implementation-ready work exists and two or more writers run, at least half
-  of all active cells, rounded up, are writers (the root's Delegation section).
-- Background agents out past your turn are watched by the loop the workloop
-  skill's "Peer messages and supervision" section tells you to schedule.
-- A writing or QA cell works by `.agents/skills/workloop/working-practice.md`:
-  how it tests, starts servers, waits and edits. A writing cell also works by
-  the `implement-and-test` skill: evidence, seams and the test budget. `brief`
-  writes what the role needs into a lane's `.workloop/BRIEF.md` and prints a
-  dispatch prompt (the header line and the path to read) to paste unchanged,
-  `implementer` and `qa-verifier` carry it, and the lead pastes it into a
-  generic cell's prompt.
-- A generic cell is `general-purpose` with an explicit model; a named persona
-  fixes model and effort in its frontmatter, so use one when effort must be
-  fixed. The `reviewer` persona pins no model: the lead picks one at dispatch
-  to suit the artifact.
-- A generic cell keeps every tool, so constrain its handoff and hold the
-  sandbox boundary; one that only reads declares it by opening its prompt with
-  `READ-ONLY`, and the gate then refuses every Edit, Write, MultiEdit and
-  NotebookEdit it attempts. One that reads and writes notes opens with
-  `NOTES-ONLY` and may write in the product folder only, minus its risky parts
-  (`.py`, `.sh`, `.js` and `.mjs` files; `tools`, `backups`,
-  `node_modules` and `__pycache__` folders), where the repository's
-  `config.json` sets `hooks.product_folder.enabled`; elsewhere the dispatch is
-  refused. A cell never writes a `REPORT`, `SUMMARY`, `FINDINGS` or `ANALYSIS`
-  `.md` file, which Claude Code refuses: it returns that content as its reply,
-  and the product's own conventions name every other note file.
-- Two or more concurrent writers in one checkout go through a `workloop` run;
-  `parallel-writers-gate.sh` enforces it, and its denial names the commands. A
-  writer that works in a separate directory, no copy of this repository, says
-  so with one prompt line `WORKSPACE: <absolute path>` and may then write
-  anywhere but this checkout.
-- Plan mode blocks every edit until the operator approves the plan, and only
-  an attended terminal session offers that approval: unattended runs
-  (`claude -p`, background cells) and auto mode have none (probed 2026-10-04
-  on 2.1.289), so they hold the gated unit and report it in a
-  `needs_confirmation:` line.
+- Pick the delegation shape from the `workloop` skill's six questions (file
+  writes, single-writer feasibility, disjoint paths, producer/consumer
+  interface, multi-attempt value, per-cell tier). **One writer** is the default,
+  editing the main tree with read-only cells around it via five controller
+  commands (`init … --lane`, `submit`, `review`, `qa`, `land`). Each lane owns
+  one behaviour and merges within about a day. A **read-only fan-out** uses
+  three cells by default (up to ten for broad research); standalone read-only
+  cells record under `fanout-<session>`. `land` verifies and fast-forwards the
+  source branch (re-composing if it moved); `park` saves uncommitted lane work
+  on its wip ref and frees the worktree, and `resume` restores both.
+  **Parallel slices** use up to three writers, one lane each. A
+  **contract-first split** commits the interface before lanes start. A
+  **bake-off** runs two or three attempts with a pre-set selection rule,
+  preferring read-only design cells since every attempt pays full token cost.
+  Each extra writer adds a worktree, install, review, and merge.
+- Schedule the supervision loop from `workloop` ("Peer messages and
+  supervision") whenever background agents outlive your turn.
+- Writing and QA cells follow `.agents/skills/workloop/working-practice.md`
+  (testing, servers, waiting, editing); writing cells also follow
+  `implement-and-test` (evidence, test seams, and test budget). `brief` writes
+  what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt
+  to paste unchanged; `implementer` and `qa-verifier` include it, and the lead
+  pastes it into generic cell prompts.
+- Generic cells use `general-purpose` with an explicit model; use a named
+  persona when effort must also be pinned (`reviewer` leaves model selection to
+  dispatch).
+- Constrain each generic cell's handoff and sandbox boundary. Prefix read-only
+  generic prompts with `READ-ONLY` so the gate blocks Edit, Write, MultiEdit,
+  and NotebookEdit. Prefix product-folder note writers with `NOTES-ONLY`
+  (allowed only when `config.json` enables `hooks.product_folder.enabled`,
+  excluding `.py`, `.sh`, `.js`, `.mjs` files and `tools`, `backups`,
+  `node_modules`, `__pycache__` folders). Cells return reports in their reply
+  and omit `REPORT`, `SUMMARY`, `FINDINGS`, or `ANALYSIS` `.md` files, which
+  Claude Code blocks; product conventions name any other note file.
+- Route two or more concurrent writers in one checkout through `workloop`
+  (`parallel-writers-gate.sh` blocks uncoordinated writers and prints the
+  commands). A writer targeting an external non-clone directory prefixes its
+  prompt with `WORKSPACE: <absolute path>` and writes only outside this
+  checkout.
+- Plan mode blocks edits until interactive terminal approval; unattended runs
+  (`claude -p`, background cells) and auto mode lack that prompt, so they hold
+  the gated unit and emit a `needs_confirmation:` line.
