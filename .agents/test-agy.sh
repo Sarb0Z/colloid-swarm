@@ -68,7 +68,10 @@ def validate_plugin(directory, label):
 
 # --- 1. Fixture rendering and error gates -----------------------------------
 
-work = Path(tempfile.mkdtemp(prefix="agy-test-"))
+# The plugin is named after the repository folder, and agy refuses MCP tool
+# names over 64 characters, so the fixture folder gets a short fixed name.
+scratch = Path(tempfile.mkdtemp(prefix="agy-test-"))
+work = scratch / "fx"
 try:
     (work / ".agents/claude").mkdir(parents=True)
     (work / ".agents/personas").mkdir()
@@ -212,7 +215,7 @@ try:
         finally:
             shutil.rmtree(bad)
 finally:
-    shutil.rmtree(work)
+    shutil.rmtree(scratch)
 
 # --- 2. Scoped rules frontmatter check --------------------------------------
 
