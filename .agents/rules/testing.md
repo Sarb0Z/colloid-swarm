@@ -22,7 +22,7 @@ add to it.
 
 ## What to test
 
-The root `AGENTS.md` carries the budget rule ("Tests are a budget, not a goal") at Build's "Implement and test" step. Its lists in full:
+The `implement-and-test` skill carries the budget rule ("Tests are a budget, not a goal"). Its lists in full:
 
 - **Write a test** for a bug just reproduced; branching business logic you can state as a one-sentence requirement; data crossing a boundary such as a database, HTTP or files; legacy code about to change; and, for a tool agents can easily break by accident, one end-to-end check they run to learn whether they broke it.
 - **Do not write a test** for trivial code; an error a type or schema could make impossible; which internal calls ran; behaviour a pure refactor would change; anything a constant implementation passes; or a requirement you cannot name.
@@ -31,7 +31,7 @@ The root `AGENTS.md` carries the budget rule ("Tests are a budget, not a goal") 
 
 ## Sanctioned and disposable tests
 
-- A **sanctioned test** is one the operator approved as encoding behaviour they care about; `tests.sanctioned` in `.agents/policy.json` lists it with what it depends on (fixtures, setup files, runner and test-selection files). Its failure is always a defect. Change or delete one only with the operator's OK: name the change and its reason to the operator in your reply. A hook warns when you touch one. Never add an entry yourself; propose candidates at the feedback checkpoint.
+- A **sanctioned test** is one the operator approved as encoding behaviour they care about; `tests.sanctioned` in `.agents/policy.json` lists it with what it depends on (fixtures, setup files, runner and test-selection files). Its failure is always a defect. Change or delete one only with the operator's OK: name the change and its reason to the operator in your reply. A hook warns when you touch one. Never add an entry yourself; propose candidates at `workflow-build`'s feedback checkpoint.
 - A **disposable test** is every other test. Change or delete one when it pins behaviour the change replaced on purpose, checks what a type already guarantees, or tests glue. A failing disposable test is not a veto, but one that shows a real regression gets the code fixed, not the test.
 - **A flaky sanctioned test** is a defect too: never retry it to green or skip it. One rerun on the same commit is evidence for the report, not a pass. Only the operator quarantines one, as a `tests.quarantine` entry with an expiry date and a breadcrumb; it keeps running and reporting, and fails the suite again after the date.
 
@@ -69,6 +69,6 @@ An invariant of a design rather than of code (retries, idempotency, ordering) is
 - The adapted lines come from mattpocock/skills `tdd` and addyosmani/agent-skills `test-engineer`, `test-driven-development` and `code-review-and-quality`; `.agents/licenses/mattpocock-skills-MIT.md` and `.agents/licenses/addyosmani-agent-skills-MIT.md` record the sources.
 
 ## Out of Scope
-- Which seams to test and the order of slices are planning decisions; the Build workflow in the root `AGENTS.md` owns them, because this rule loads only once a test file is open.
+- Which seams to test and the order of slices are planning decisions; `workflow-build` owns them, because this rule loads only once a test file is open.
 - Test runners, commands and framework syntax belong to the stack packs.
 - The harness around the tests (the suite command, isolation, waits and clocks, the runner, suite time, CI parity, flaky tests, the push gate) belongs to the `test-harness` skill.

@@ -60,7 +60,7 @@ Counts such as "12 trials" stay for the reviewer to trace to a results file.
 
 ## Where it sits
 
-The Research workflow's confirm and write steps name both commands. Run `check`
+`workflow-research`'s confirm and write steps name both commands. Run `check`
 after saving a source and before writing the sentence that uses it, and `prose`
 on every draft. The ledger rows are the unit a reviewer samples: a reviewer opens
 the saved source, finds the quote, and judges whether it supports the claim.
