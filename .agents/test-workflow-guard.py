@@ -267,6 +267,13 @@ CASES = [
                     '"text":"Workflow: Ship'] + BUILD_LOADED, WRITE, None),
 ]
 
+# A departure the guard takes on its own is reported on stderr, so these cases
+# also need their report.
+REPORTED = {
+    "a required skill with no SKILL.md is not required": "does not exist; it is not required",
+    "a row that is not JSON is skipped and the rows after it are read": "is not JSON; it is skipped",
+}
+
 # A Workflow: Build line in each of these is ignored: the session stated
 # Answer and loaded its skill, so the write is allowed only while the line is
 # not taken as the session's own.
@@ -338,6 +345,15 @@ def judge(name, reason, expected):
     return not missing, f"reason lacks {missing}: {reason}"
 
 
+def judged(name, verdict, expected, notes):
+    """judge(), plus the stderr report REPORTED names for the case."""
+    ok, detail = judge(name, verdict.reason, expected)
+    report = REPORTED.get(name)
+    if ok and report and report not in notes.getvalue():
+        return False, f"stderr lacks {report!r}"
+    return ok, detail
+
+
 def evaluate_quietly(document, repo, notes):
     """The verdict, with the guard's stderr notes kept for a failure's detail."""
     with contextlib.redirect_stderr(notes):
@@ -352,7 +368,7 @@ def run_case(repo, scratch, index, name, rows, tool, expected):
     transcript.write_text(lines(rows), encoding="utf-8")
     notes = io.StringIO()
     verdict = evaluate_quietly(payload(transcript, f"cold-{index}", tool, cwd), repo, notes)
-    ok, detail = judge(name, verdict.reason, expected)
+    ok, detail = judged(name, verdict, expected, notes)
     check(f"{name} (cold)", ok, f"{detail}\n  stderr: {notes.getvalue()!r}")
     # Warm: one row at a time, a call after each.
     clear_state(repo)
@@ -362,7 +378,7 @@ def run_case(repo, scratch, index, name, rows, tool, expected):
         with transcript.open("a", encoding="utf-8") as handle:
             handle.write(lines([record]))
         verdict = evaluate_quietly(payload(transcript, f"warm-{index}", tool, cwd), repo, notes)
-    ok, detail = judge(name, verdict.reason, expected)
+    ok, detail = judged(name, verdict, expected, notes)
     check(f"{name} (warm)", ok, f"{detail}\n  stderr: {notes.getvalue()!r}")
 
 

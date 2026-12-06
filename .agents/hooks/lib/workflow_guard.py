@@ -73,7 +73,8 @@ SLASH_COMMAND = re.compile(r"<command-name>/([^<\s]+)</command-name>")
 HOST_WRITTEN = ("<task-notification>", "<system-reminder>", "<bash-stdout>", "<local-command-stdout>")
 # A row the parser needs holds one of these. Every other row is skipped
 # unparsed, and so is a row whose leading key names a type that is not user,
-# assistant or system (api-request blobs, queue operations, titles): together
+# assistant, system or attachment (api-request blobs, queue operations,
+# titles; an attachment carries a prompt typed while the session is busy): together
 # they keep a cold parse of a 390 MB transcript to a scan for these bytes.
 MARKERS = (b"Workflow:", b'"Skill"', b"SKILL.md", b"compact_boundary", b"<command-name>")
 TYPED_LEAD = b'{"type":"'
@@ -415,6 +416,7 @@ def scope(payload, repo):
     "destructive", or None for a call it never refuses. The publish and
     destructive guards are asked whatever their own toggles say: switching
     one off ends its refusals, not this guard's reach."""
+    # debt: workflow-guard-shell-writes
     tool_name, tool_input = payload["tool_name"], payload["tool_input"]
     if tool_name in WRITE_TOOLS:
         return "write"
@@ -462,9 +464,11 @@ def evaluate(payload, repo, now):
         raise GuardError("the hook payload names no tool call")
     if not isinstance(transcript, str) or not transcript:
         raise GuardError("the hook payload names no transcript")
-    names = workflow_names(repo)
+    # Swept before the root is read, so a checkout whose table cannot be read
+    # still ages out the told markers its failures leave.
     folder = os.path.join(repo, STATE_FOLDER)
     sweep(folder, now)
+    names = workflow_names(repo)
     path = state_file(folder, payload.get("session_id"), transcript)
     state = load_state(path, transcript)
     try:
