@@ -47,8 +47,9 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-LIB = Path(__file__).resolve().parent / "hooks" / "lib"
-POLICY_FILE = Path(".agents") / "policy.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks" / "lib"))
+import quarantine
+import tests_policy
 
 SUMMARY = "Run the checks listed in a check-all.sh, several at a time."
 CONTROL_VARIABLES = (
@@ -158,15 +159,7 @@ def choose_jobs(flag: str | None) -> tuple[int, str, float]:
 
 
 def read_list(script: Path) -> list[str]:
-    inside, checks = False, []
-    for line in script.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped == "cat <<'LIST'":
-            inside = True
-        elif stripped == "LIST":
-            inside = False
-        elif inside and stripped and not stripped.startswith("#"):
-            checks.append(stripped)
+    checks = quarantine.check_lines(script.read_text(encoding="utf-8"))
     if not checks:
         refuse(f"{script} lists no check")
     return checks
@@ -178,13 +171,7 @@ def script_of(check: str) -> str:
 
 def read_quarantine(root: Path, checks: list[str]) -> dict[str, Any]:
     """The check lines the policy's quarantine entries cover today, by line. An entry counts only
-    for a sanctioned check, so each one that does not is named and its check gates as usual. A
-    repository with no policy.json has none, and the readers load only when there is one."""
-    if not (root / POLICY_FILE).exists():
-        return {}
-    sys.path.insert(0, str(LIB))
-    import quarantine
-    import tests_policy
+    for a sanctioned check, so each one that does not is named and its check gates as usual."""
     try:
         entries = quarantine.entries(str(root))
     except tests_policy.Unreadable as error:

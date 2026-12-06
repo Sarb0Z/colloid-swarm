@@ -295,6 +295,8 @@ awk '/^LIST$/ {skip = 0} !skip {print} /cat <<.LIST.$/ {skip = 1; print ".agents
   "$repo/.agents/check-all.sh" > "$scratch/car/.agents/check-all.sh"
 chmod +x "$scratch/car/.agents/check-all.sh"
 cp "$repo/.agents/run-checks.py" "$repo/.agents/check-env.sh" "$scratch/car/.agents/"
+mkdir -p "$scratch/car/.agents/hooks/lib"
+cp "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" "$scratch/car/.agents/hooks/lib/"
 out="$("$scratch/car/.agents/check-all.sh" 2>&1)" || fail "a satellite must skip a missing script: $out"
 [[ "$out" == *"(absent here, skipped)"* ]] || fail "a satellite's skip must be named: $out"
 touch "$scratch/car/.agents/export-scaffold.py"

@@ -410,9 +410,14 @@ child_gone() {  # <pid file>: the check's child is gone within 10 s, or never st
   kill -KILL "$pid" 2>/dev/null || true
   return 1
 }
+runner_libs() {  # <root>: the readers run-checks.py imports
+  mkdir -p "$1/.agents/hooks/lib"
+  cp "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" "$1/.agents/hooks/lib/"
+}
 newfx() {  # <name>: an empty runner fixture in $fxr
   fxr="$rfx/$1"; rm -rf "$fxr"; mkdir -p "$fxr/.agents"
   cp "$repo/.agents/run-checks.py" "$repo/.agents/check-env.sh" "$fxr/.agents/"
+  runner_libs "$fxr"
 }
 setlist() {  # <check line>...: check-all.sh's own text with the fixture's list in its heredoc
   printf '%s\n' "$@" > "$scratch/list"
@@ -443,6 +448,7 @@ echo "$!" > "'"$scratch"'/child"
 wait'
 setlist .agents/hold.sh
 cp "$fxr/.agents/run-checks.py" "$fxr/.agents/check-all.sh" "$fxr/.agents/hold.sh" "$fx/.agents/"
+runner_libs "$fx"
 probe_suite <<SH
 #!/usr/bin/env bash
 trap ':' TERM
@@ -927,6 +933,7 @@ COLLOID_CHECK_JOBS=2 COLLOID_CHECK_LIMIT=100 COLLOID_CHECK_LOADAVG=1 COLLOID_CHE
 [[ "$status" == 0 ]] || fail "the homes fixture outside suite.sh (exit $status): $out"
 homes_hold "$HOME" "outside suite.sh"
 cp "$fxr/.agents/run-checks.py" "$fxr/.agents/check-env.sh" "$fxr/.agents/check-all.sh" "$fxr/.agents/one.sh" "$fxr/.agents/two.sh" "$fx/.agents/"
+runner_libs "$fx"
 probe_suite <<SH
 #!/usr/bin/env bash
 export COLLOID_CHECK_JOBS=2 COLLOID_CHECK_LIMIT=100 COLLOID_CHECK_LOADAVG=1 COLLOID_CHECK_CPUS=8
@@ -959,6 +966,7 @@ newfx kept
 mkcheck quick 'true'
 setlist .agents/quick.sh
 cp "$fxr/.agents/run-checks.py" "$fxr/.agents/check-all.sh" "$fxr/.agents/quick.sh" "$fx/.agents/"
+runner_libs "$fx"
 probe_suite <<'SH'
 #!/usr/bin/env bash
 .agents/check-all.sh -j 2

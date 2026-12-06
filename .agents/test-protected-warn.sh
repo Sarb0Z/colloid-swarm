@@ -90,12 +90,39 @@ expect_warn "a shell -c body is read" "t/a.sh" Bash "$(bash_in "bash -c 'rm t/a.
 expect_quiet "Bash reading a protected test adds nothing" Bash "$(bash_in "cat t/a.sh && git diff -- t/a.sh && cp t/a.sh t/b.sh")"
 expect_quiet "Bash rm of an unprotected file adds nothing" Bash "$(bash_in "rm t/b.sh")"
 
+# A folder, a git pathspec or a wildcard stands for the sanctioned files under it.
+mkdir -p "$dir/u"; printf 'x\n' > "$dir/u/f.sh"; git -C "$dir" add -A; git -C "$dir" commit -q -m u
+expect_warn "rm -rf of the folder holding a sanctioned test" "t/a.sh" Bash "$(bash_in "rm -rf t")"
+expect_warn "git rm -r of the folder" "t/a.sh" Bash "$(bash_in "git rm -r t")"
+expect_warn "mv of the folder" "t/a.sh" Bash "$(bash_in "mv t t2")"
+expect_warn "rm with a wildcard" "t/a.sh" Bash "$(bash_in "rm t/*.sh")"
+expect_warn "git checkout <ref> -- <folder>" "t/a.sh" Bash "$(bash_in "git checkout HEAD~1 -- t")"
+expect_warn "git checkout <ref> <path> with no --" "t/a.sh" Bash "$(bash_in "git checkout HEAD~1 t/a.sh")"
+expect_warn "git restore with a pathspec" "t/a.sh" Bash "$(bash_in "git restore ':(glob)t/*.sh'")"
+mv "$dir/t" "$dir/t_moved"
+expect_warn "a folder already moved away is judged by HEAD's tree" "t/a.sh" Bash "$(bash_in "mv t t_moved")"
+mv "$dir/t_moved" "$dir/t"
+expect_quiet "rm -rf of a folder with no protected file" Bash "$(bash_in "rm -rf u")"
+expect_quiet "a wildcard over unprotected files" Bash "$(bash_in "rm u/*.sh")"
+
+# The directory the command runs in is read: cd and git -C.
+expect_warn "cd into the folder, then rm" "t/a.sh" Bash "$(bash_in "cd t && rm a.sh")"
+expect_warn "git -C <dir> rm" "t/a.sh" Bash "$(bash_in "git -C t rm a.sh")"
+expect_quiet "cd into an unprotected folder, then rm" Bash "$(bash_in "cd u && rm f.sh")"
+
+# git reset --hard <ref> names no file and has already run: ORIG_HEAD..HEAD says what it reverted.
+printf 'echo second\n' >> "$dir/t/a.sh"; git -C "$dir" commit -q -am second
+git -C "$dir" reset -q --hard HEAD~1
+expect_warn "git reset --hard <ref> that reverted a sanctioned test" "t/a.sh" Bash "$(bash_in "git reset --hard HEAD~1")"
+git -C "$dir" reset -q --hard ORIG_HEAD
+
 # git reset --hard and git stash name no file: they warn when git status shows
 # a protected path changed.
 expect_quiet "git stash on a clean tree adds nothing" Bash "$(bash_in "git stash")"
 printf 'echo changed\n' >> "$dir/t/a.sh"
 expect_warn "git reset --hard with a protected path changed" "t/a.sh" Bash "$(bash_in "git reset --hard")"
 expect_warn "git stash with a protected path changed" "t/a.sh" Bash "$(bash_in "git stash push")"
+expect_warn "git stash pop with a protected path changed" "t/a.sh" Bash "$(bash_in "git stash pop")"
 git -C "$dir" checkout -q -- t/a.sh
 
 # --- configuration states ------------------------------------------------------
