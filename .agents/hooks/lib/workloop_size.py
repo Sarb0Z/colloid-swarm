@@ -1,7 +1,8 @@
-"""Lane-size warnings for the workloop digest, read from state and Git.
+"""Lane-size and lane-age warnings for the workloop digest, read from state and Git.
 
 A lane past any limit is warned about, never refused: one behaviour per lane
-keeps review and merge small. Every figure is best effort. All Git calls of
+keeps review and merge small, and a lane open over an hour is probably being
+done the wrong way. Every figure is best effort. All Git calls of
 one digest share one deadline, so a slow repository costs the prompt at most
 GIT_BUDGET seconds in total; a figure Git could not give reads "size unknown"
 in the digest and is explained on stderr.
@@ -24,6 +25,7 @@ MAX_CHANGED_LINES = 800
 MAX_LANE_PATHS = 15
 WIDEN_LIMIT = 2
 OPEN_RUN_SECONDS = 24 * 3600
+MAX_LANE_SECONDS = 3600
 
 
 def git_budget() -> float:
@@ -43,6 +45,8 @@ def git_budget() -> float:
 
 GIT_BUDGET = git_budget()
 SPLIT_REMEDY = "split what remains into a new lane after this one is reviewed"
+LONG_RUN_REMEDY = ("is this still the right approach? Work expected to take hours is probably the wrong work: "
+                   "look for the path that makes it short before any more waiting")
 
 
 def stamp(value: str | None) -> float | None:
@@ -133,7 +137,8 @@ def commits_behind(git: GitBudget, run: dict) -> tuple[int, str] | None:
 
 
 def size_notes(git: GitBudget, run: dict, now: float) -> list[str]:
-    """Warnings for a lane not yet reviewed whose size says it holds more than one behaviour."""
+    """Warnings for a lane not yet reviewed whose size says it holds more than one behaviour,
+    or whose time since its claim says it is being done the wrong way."""
     widens: dict[str, int] = {}
     opened = None
     for event in run.get("events", []):
@@ -157,6 +162,10 @@ def size_notes(git: GitBudget, run: dict, now: float) -> list[str]:
         owned = len(lane.get("paths", []))
         if owned > MAX_LANE_PATHS:
             notes.append(f"{lane_name} owns {owned} paths (over {MAX_LANE_PATHS}): {SPLIT_REMEDY}")
+        claimed = stamp(lane.get("claimed_at"))
+        if claimed is not None and now - claimed > MAX_LANE_SECONDS:
+            minutes = int(now - claimed) // 60
+            notes.append(f"{lane_name} has run {minutes // 60}h{minutes % 60:02d}m since its claim (over an hour): {LONG_RUN_REMEDY}")
         if widens.get(lane_name, 0) >= WIDEN_LIMIT:
             notes.append(f"{lane_name} was widened {widens[lane_name]} times (the second widen is the limit): {SPLIT_REMEDY}")
         if behind and behind[0] and lane.get("place") != "main":

@@ -474,6 +474,24 @@ for quiet in "edge " "fifteen " "once " "reviewed-huge "; do lacks "$ctx" "$quie
 lacks "$ctx" "past its base" "a run open for two hours"
 ok "a lane over 800 lines, 15 paths or one widen is named with its remedy; one at the limit is not"
 
+# lane age: a lane claimed over an hour ago is asked whether its approach is still right; a fresh or reviewed one is not
+put_state <<'EOF'
+import json, sys
+path, repo, base, now, longago, recent = sys.argv[1:7]
+def lane(claimed, **extra):
+    l = {"state": "active", "workspace": repo, "branch": "b", "paths": ["nothing"], "attention": None, "env": "ready", "claimed_by": "a1", "claimed_at": claimed, "heartbeat_at": now}
+    l.update(extra); return l
+runs = {"age": {"objective": "o", "verify": "v", "repo": repo, "base": base, "shared": [], "messages": [], "qa": None, "integration": None,
+  "lanes": {"slow": lane(recent), "fresh": lane(now), "slow-reviewed": lane(recent, state="reviewed")},
+  "events": [{"id": "e0", "at": now, "action": "init", "lane": None, "detail": ""}]}}
+json.dump({"version": 1, "runs": runs}, open(path, "w"))
+EOF
+ctx="$(digest)"
+has "$ctx" "slow has run 2h" "a lane claimed two hours ago, with its age"
+has "$ctx" "m since its claim (over an hour): is this still the right approach?" "a lane claimed two hours ago, with the question"
+for quiet in "fresh has run" "slow-reviewed has run"; do lacks "$ctx" "$quiet" "a lane claimed now or already reviewed"; done
+ok "a lane open over an hour is asked whether its approach is still right; a fresh or reviewed one is not"
+
 # a run open over a day while the default branch moved past its base
 put_state <<'EOF'
 import json, sys
