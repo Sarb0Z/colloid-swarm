@@ -22,6 +22,8 @@
 #   - On Claude Code only: each language with a tracked file whose
 #     code-intelligence server cannot start, with its install command
 #     (hooks/lib/lsp-missing.py).
+#   - Quarantine: each `tests.quarantine` entry that expired and each that
+#     matches no line of the suite's check list (hooks/lib/quarantine.py).
 #   - Each memory file Claude Code loads into every session that is over 8 KB:
 #     the repository's CLAUDE.local.md and the CLAUDE.md files of the folders
 #     above it, below the home folder (hooks/lib/memory_size.py).
@@ -201,6 +203,13 @@ if [[ "$session_start_enabled" == "yes" ]]; then
     || { echo "session-start: the memory-file size check failed; no size notice this session" >&2; memory_big=""; }
 fi
 
+# Quarantine entries that expired, or that name no line of the suite's check list.
+quarantine_note=""
+if [[ "$session_start_enabled" == "yes" && -f "$proj/.agents/policy.json" ]]; then
+  quarantine_note="$(python3 "$lib/quarantine.py" report "$proj")" \
+    || { echo "session-start: the quarantine check failed; no quarantine notice this session" >&2; quarantine_note=""; }
+fi
+
 # source=compact is the trigger. Always consume the PreCompact marker as
 # cleanup, but only trust its trigger word on a genuine post-compaction start
 # — a marker left by an aborted compaction must not fire the policy on an
@@ -267,7 +276,7 @@ if [[ "$session_start_enabled" == "yes" && -f "$lib/readout.py" && -d "$proj/.ag
 fi
 
 # Nothing to surface.
-[[ -z "$open" && -z "$items" && -z "$decisions" && -z "$knowledge" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" ]] && exit 0
+[[ -z "$open" && -z "$items" && -z "$decisions" && -z "$knowledge" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
 
 body="$(
   # One blank line between sections, none before the first.
@@ -427,6 +436,12 @@ EOF
     echo "Memory files over 8 KB, which Claude Code loads into every session before any work:"
     printf '%s\n' "$memory_big" | awk -F'\t' '{printf "  - %s — %s KB\n", $1, $2}'
     echo "Tell the operator once. Such a file should hold only what every session needs: a dated record (a deploy, a data write, its undo) belongs in a ledger file and a how-to in a runbook file, both read on demand and listed by plain path with the moment to read them in the product folder's CLAUDE.md (an @ import would load them into every session again). Restructure one only when the operator asks and no other session is working in that repository, copying the original aside first: these files have no history."
+  fi
+
+  if [[ -n "$quarantine_note" ]]; then
+    section
+    echo "Quarantine in .agents/policy.json (an expired entry gates the suite again; tell the operator, and the entry's breadcrumb names what it waits on):"
+    printf '%s\n' "$quarantine_note" | sed 's/^/  - /'
   fi
 
   if [[ -n "$lsp_missing" ]]; then

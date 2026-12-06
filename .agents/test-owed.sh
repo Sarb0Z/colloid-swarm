@@ -184,6 +184,22 @@ note | grep -q "scratch.ign" && fail "an ignored path must not be owed to the su
 ( cd "$fx" && .agents/suite.sh )
 ok "a Stop hashes the written paths without writing objects and skips ignored ones"
 
+# A pass dated by a quarantine's expiry stands through that day and is stale
+# after it, though the tree is unchanged.
+printf 'again\n' >> "$fx/app.txt"
+( cd "$fx" && .agents/suite.sh )
+recorded_tree="$(sed -n 1p "$fx/.agents/.readout/suite-pass")"
+today="$(python3 -c 'import datetime;print(datetime.date.today())')"
+yesterday="$(python3 -c 'import datetime;print(datetime.date.today()-datetime.timedelta(days=1))')"
+printf '%s\n%s\n' "$recorded_tree" "$today" > "$fx/.agents/.readout/suite-pass"
+[[ -z "$(strip)" ]] || fail "a pass whose quarantine expires today still stands: $(strip)"
+printf '%s\n%s\n' "$recorded_tree" "$yesterday" > "$fx/.agents/.readout/suite-pass"
+[[ "$(strip)" == "owed: suite" ]] || fail "a pass is stale the day after its quarantine expired: $(strip)"
+note | grep -q "quarantine that has expired" || fail "the note must say why: $(note)"
+( cd "$fx" && .agents/suite.sh )
+[[ -z "$(strip)" ]] || fail "a fresh pass must clear suite: $(strip)"
+ok "a suite pass is stale after the earliest quarantine it stood on expired"
+
 # ── report ──────────────────────────────────────────────────────────────────
 owed raise report --session "$session" --key "$key"
 [[ "$(strip)" == "owed: report" ]] || fail "raised report: $(strip)"

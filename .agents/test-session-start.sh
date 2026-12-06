@@ -47,6 +47,7 @@ build_template() {
      "$repo/.agents/hooks/lib/worktree_sweep.py" "$repo/.agents/hooks/lib/worktree_runs.py" \
      "$repo/.agents/hooks/lib/worktree_heal.py" "$repo/.agents/hooks/lib/readout.py" \
      "$repo/.agents/hooks/lib/process_start.py" "$repo/.agents/hooks/lib/memory_size.py" \
+     "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" \
      "$repo"/.agents/hooks/lib/agent_{deaths,effects,records,sessions,verdicts,leftovers,dismissals,waits}.py "$dir/.agents/hooks/lib/"
   cp "$repo/.agents/workloop_docker.py" "$dir/.agents/"
   cp "$repo/.agents/playbooks/worklog.md" "$dir/.agents/playbooks/"
@@ -1159,5 +1160,35 @@ python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.
 for _ in $(seq 300); do grep -q held "$scratch/held" && break; sleep 0.1; done
 assert_contains "$(context_of "$(run_policy "$sw")")" "Another session start is sweeping this repository's worktrees; this one skipped it."
 printf 'ok: one sweep per repository at a time\n'
+
+# A quarantine entry that expired, or that matches no line of the check list, is
+# named at session start; one that is active and matches a line is not.
+qr="$(make_fixture quarantine)"
+mkdir -p "$qr/.agents/fx"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$qr/.agents/fx/test-one.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$qr/.agents/fx/test-two.sh"
+cat > "$qr/.agents/check-all.sh" <<'SH'
+#!/usr/bin/env bash
+checks() {
+  cat <<'LIST'
+.agents/fx/test-one.sh
+bash .agents/fx/test-two.sh
+LIST
+}
+SH
+qday() { python3 -c 'import datetime,sys;print(datetime.date.today()+datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
+no_quarantine="$(run_policy "$qr")"
+[[ "$no_quarantine" != *"uarantine"* ]] || fail "a repository with no policy.json must not mention quarantine: $no_quarantine"
+cat > "$qr/.agents/policy.json" <<JSON
+{"owed":{"suite":".agents/check-all.sh"},"tests":{"files":["**/test-*.sh"],"sanctioned":[{"tests":[".agents/fx/*.sh"],"depends_on":[]}],
+ "quarantine":[{"path":".agents/fx/test-one.sh","expires":"$(qday -1)","why":"flaky"},
+               {"path":".agents/fx/test-two.sh","expires":"$(qday 3)","why":"slow"},
+               {"path":".agents/fx/renamed.sh","expires":"$(qday 3)","why":"gone"}]}}
+JSON
+quarantine_context="$(context_of "$(run_policy "$qr")")"
+assert_contains "$quarantine_context" "quarantine expired $(qday -1): .agents/fx/test-one.sh gates the suite again"
+assert_contains "$quarantine_context" "quarantine entry .agents/fx/renamed.sh matches no line of .agents/check-all.sh"
+assert_not_contains "$quarantine_context" "test-two.sh"
+printf 'ok: session start names an expired quarantine entry and one that matches no check line, and not a live one\n'
 
 printf 'PASS: session-start policy\n'

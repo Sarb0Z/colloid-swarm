@@ -617,20 +617,6 @@ runs on a subagent's tool batches at most every 10 s and drops an agent at
 the strip runs the person's own user `statusLine` instead and the writers
 write nothing. See decision `status-strip-as-statusline-command`.
 
-`protected-warn.sh` (PostToolUse, Claude only, main agent and subagents) adds
-context, and never asks or denies, when a tool call changes a sanctioned test
-or something one depends on: an Edit, Write, MultiEdit or NotebookEdit of a
-protected path, or a Bash or PowerShell command the shell parser reads as
-writing one (`rm`, `mv`, `cp` onto it, `tee`, `sed -i`, a redirection,
-`git checkout <ref> -- <path>`, `git restore`, `Remove-Item` and the rest of
-the list in the script's header). `git reset --hard` and `git stash` warn when
-`git status` lists a protected path. What is protected comes from
-`hooks/lib/tests_policy.py` over the `policy.json` of the tree the file lives
-in; `policy.json` itself counts when its `tests` key or `owed.suite` differs
-from HEAD, and one that does not parse makes every editor-tool call warn that
-protected paths are unknown. The toggle is `hooks.protected_warn.enabled`, on
-by default.
-
 Codex hashes hook declarations. After changing `.agents/codex/hooks.json` or a
 Codex hook command, inspect it and run:
 
