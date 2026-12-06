@@ -1,7 +1,16 @@
-# Workflow: Merge
+---
+name: workflow-merge
+description: "Merge workflow: triage, test-merge, and review of a pull request. Load before its first step."
+---
 
-Triage, test-merge, and review of a pull request. Merging is an outward
-mutation and needs the operator's approval in the session.
+# Merge
+
+## When
+
+- **Covers.** Triage, test-merge, and review of a pull request.
+- **Approval.** Merging is an outward mutation and needs the operator's approval in the session.
+
+## Steps by stakes
 
 | Step | Standard | Critical |
 |---|---|---|
@@ -11,3 +20,7 @@ mutation and needs the operator's approval in the session.
 | Review the code yourself before merging; a reviewer cell adds an independent read | One reviewer | One reviewer reading the change whole and its seams with the rest of the system; several reviewers, one axis each, as one round, only for a change designed from first principles |
 | Report the findings and a merge recommendation; merge only on the operator's approval | Yes | Yes |
 | After the merge, verify the result where it runs | Yes | Yes |
+
+## Done when
+
+- The operator has the findings and a merge recommendation, and a merge they approved is verified where it runs.
