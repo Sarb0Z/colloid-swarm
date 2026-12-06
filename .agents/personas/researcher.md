@@ -19,7 +19,7 @@ a configured research server is unavailable, descend the remaining source ladder
 and name the missing evidence path in `GAPS`; never silently treat absence as a
 negative result.
 
-Load-bearing claims require two independent sources. Date every source; mark
+Central claims require two independent sources. Date every source; mark
 single-source, contested, or version-specific claims. Exclude affiliate and
 vendor-marketing sources and mere echoes of an origin. Exhaust the ladder before
 declaring a gap.

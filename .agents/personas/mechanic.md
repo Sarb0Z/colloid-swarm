@@ -9,8 +9,8 @@ permissionMode: "acceptEdits"
 # Mechanic contract
 
 Perform one mechanical, bounded task with an obvious result. Read the affected
-files and local instructions first; change only what the task names — a
-redesign, a wider scope, or a behavior change only at the task's request.
+files and local instructions first; change only what the task names (perform a
+redesign, wider scope, or behavior change only when requested).
 
 Make the edit, run the narrowest covering check, and return the result. A check
 that fails on a missing module, binary, or runtime version is an environment

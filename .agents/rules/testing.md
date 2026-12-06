@@ -51,7 +51,7 @@ When the behaviour worth pinning is an invariant over all inputs ("this indexer 
 An invariant of a design rather than of code (retries, idempotency, ordering) is checked as a model: TLA+ with TLC or Quint, or P for message protocols.
 
 - Keep a property only after a planted bug makes it fail.
-- Take its expected answer from something simpler than the code — a round trip, a small model, an invariant — never a copy of the logic.
+- Take its expected answer from something simpler than the code (a round trip, a small model, an invariant), never a copy of the logic.
 - When your property fails and the intended behaviour is unclear, ask the operator instead of changing the code.
 - A property is a sanctioning candidate, since a wrong one passes silently.
 - Property tests fit the normal suite's time budget; long runs go in a separate job that does not block.

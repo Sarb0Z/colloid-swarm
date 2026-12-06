@@ -22,7 +22,7 @@ detect:
 - `fetch` does not cache by default. State the intent on every call: `cache: 'force-cache'` to reuse across requests, `next: { revalidate: <seconds> }` for a time bound, and nothing for a per-request read.
 - A Server Action mutates on the server and is reachable by any caller who can reach the route. Authorize inside the action itself. The component that renders the form is not the authorization boundary.
 - `middleware.ts` runs on every matched request. Keep it to routing and header work; a database call there pays its cost on every navigation.
-- Where the backend publishes an OpenAPI or Swagger document, generate the client from it — types, hooks, and validation schemas together — and regenerate on every backend change. `orval` covers this shape: it emits TypeScript models, React Query hooks, Zod schemas, and MSW mocks from one spec. A hand-written client holds a second copy of the contract, and the copies diverge at runtime rather than at build.
+- Where the backend publishes an OpenAPI or Swagger document, generate the client from it (types, hooks, and validation schemas together) and regenerate on every backend change. `orval` covers this shape: it emits TypeScript models, React Query hooks, Zod schemas, and MSW mocks from one spec. A hand-written client holds a second copy of the contract, and the copies diverge at runtime instead of build time.
 
 ## Abnormal Cases and Rationale
 - A `'use client'` file that imports a server-only module fails at build with an unhelpful trace. Mark the module with `import 'server-only'` so the error names the real boundary crossing.

@@ -18,7 +18,7 @@ detect:
 
 ## Business Invariants
 - Only `EXPO_PUBLIC_`-prefixed variables reach the client bundle, and everything that reaches it is readable by any user of the build. Never give that prefix to a credential. Hold a secret with `eas env:set --visibility secret` and read it on a server the app calls.
-- A route is a file under `app/`. `+not-found.tsx`, `+html.tsx`, and `+native-intent.tsx` are Expo Router's reserved names — a screen must not take a `+` prefix.
+- A route is a file under `app/`. `+not-found.tsx`, `+html.tsx`, and `+native-intent.tsx` are Expo Router's reserved names; never give a screen a `+` prefix.
 - A long list uses `FlashList`, never `ScrollView` with a `map`. A `ScrollView` mounts every row at once and the cost is linear in the data.
 - Every list row carries a stable `keyExtractor` and a memoized `renderItem`. An inline arrow rebuilds the row on each parent render and defeats the virtualization.
 - Animation runs on the UI thread through Reanimated worklets. An animation driven from React state re-renders per frame on the JS thread and drops frames under load.

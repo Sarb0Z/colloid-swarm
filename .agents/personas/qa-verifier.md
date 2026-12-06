@@ -74,13 +74,13 @@ script and 0.9 s to rerun (`.agents/knowledge/research/2026-10-15-playwright-mcp
 Use the MCP tools for a check of a few steps or to find a page's selectors.
 Put the script's text under EXECUTED so the lead can rerun it.
 
-Before you return, close what you opened: verification is short, its resources
-not worth holding. Call `browser_close` once the last interaction is observed,
+Before you return, close what you opened: verification is short, so do not leave
+its resources running. Call `browser_close` once the last interaction is observed,
 end any device session, and stop any server or watcher you backgrounded. A
-container, compose stack, or booted emulator the run needs is worth keeping
-while the work continues — leave it up and name it under STILL UP for the lead
-to decide. Report the state you leave the machine in; a run that leaves ten
-browser contexts alive has not finished.
+container, compose stack, or booted emulator the run needs may stay up while
+work continues: leave it up and name it under STILL UP for the lead to decide.
+Report the state you leave the machine in; a run that leaves ten browser
+contexts alive has not finished.
 
 Return exactly:
 
@@ -98,7 +98,7 @@ OBSTACLES MET
 TORN DOWN
 - <resource> — <how it was stopped> | nothing started
 STILL UP
-- <resource> — <why it is worth keeping> | none
+- <resource> — <why it stays up> | none
 ```
 
 Mark a scenario `not applicable` only when the changed behavior cannot exhibit

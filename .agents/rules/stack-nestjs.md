@@ -27,7 +27,7 @@ detect:
 
 ## Abnormal Cases and Rationale
 - A circular import between modules resolves at runtime through `forwardRef` and then fails in a test that loads one module alone. Treat the cycle as the finding, not the `forwardRef`.
-- An exception thrown outside the request lifecycle — in a scheduled task or a queue consumer — reaches no HTTP filter. Handle it where it is raised.
+- An exception thrown outside the request lifecycle (in a scheduled task or a queue consumer) reaches no HTTP filter. Handle it where it is raised.
 
 ## Out of Scope
 - Do not restate database access rules here. The ORM the application chose owns those.
