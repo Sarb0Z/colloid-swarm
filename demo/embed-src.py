@@ -38,6 +38,8 @@ MANIFEST = {
     "pre-compact":       ".agents/hooks/policy/pre-compact.sh",
     "done-prime":        ".agents/hooks/policy/done-prime.sh",
     "label-warn":        ".agents/hooks/policy/label-warn.sh",
+    "protected-warn":    ".agents/hooks/policy/protected-warn.sh",
+    "qa-fingerprint":    ".agents/hooks/policy/qa-fingerprint.sh",
     "guard-publish":     ".agents/hooks/lib/guard-publish.py",
     "denied-tool":       ".agents/hooks/policy/denied-tool.sh",
     "keychain-notice":   ".agents/hooks/policy/keychain-notice.sh",
