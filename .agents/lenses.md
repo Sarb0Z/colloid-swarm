@@ -1,15 +1,16 @@
 # Lenses
 
-A rule says what must be true; a lens says where to look. The workflows name
-the moment each section fires: `workflow-build` asks the Plan lenses inline
-at its plan step, the root `AGENTS.md` asks the Stuck lens after two failed
+A rule says what must be true; a lens says where to look. The root `AGENTS.md`
+carries the Plan lenses among its rules for every workflow, and
+`workflow-build`'s Plan row and `workflow-spec`'s spec row ask for a
+`Lenses:` block from them; the root asks the Stuck lens after two failed
 fixes, and the reviewer contract reads the Review section. This file says what
-each lens catches. Apply each lens the artifact can exhibit, and name each one that
-changed the plan, the fix, or the findings, with what it changed. A lens
-answer that enlarges scope is weighed under the root Principles: Gall's Law
-and YAGNI decide whether the rewrite or the larger abstraction is built now,
-and a rewrite beyond the ask goes to the operator as an out-of-scope
-discovery.
+each lens catches. Apply each lens the artifact can exhibit, and name each one
+that changed the plan, the fix, or the findings, with what it changed. A lens
+answer that enlarges scope is weighed by the last of the root's Plan lenses:
+Gall's Law and YAGNI decide whether the rewrite or the larger abstraction is
+built now, and a rewrite beyond the ask goes to the operator as an
+out-of-scope discovery.
 
 ## Plan
 
