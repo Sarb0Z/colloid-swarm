@@ -80,7 +80,7 @@ cat > "$state" <<EOF
  "r1":{"objective":"o","supervised":true,"lanes":{
    "api":{"state":"active","claimed_by":"a1","claimed_at":"$now","heartbeat_at":"$now","attention":null,"env":"ready"},
    "web":{"state":"review","claimed_by":"a2","claimed_at":"$old","heartbeat_at":"$old","attention":null,"env":"ready"},
-   "db":{"state":"active","claimed_by":"a3","claimed_at":"$old","heartbeat_at":"$old","attention":{"severity":"P0","message":"stop"},"env":"broken"}},
+   "db":{"state":"active","claimed_by":"a3","claimed_at":"$old","heartbeat_at":"$old","attention":{"severity":"blocking","message":"stop"},"env":"broken"}},
   "messages":[
    {"id":"m1","from":"web","to":"api","agent":"a2","kind":"finding","message":"validate ids","reference":"docs/r.md#ids","requires_ack":true},
    {"id":"m2","from":"web","to":"api","agent":"a2","kind":"status","message":"progress","reference":"","requires_ack":false},
@@ -143,7 +143,7 @@ ok "at most eight messages per delivery; the rest follow"
 # the lead hears a digest: review, attention, stale, broken, pending acks; not the torn-down run
 ctx="$(context "$(fire UserPromptSubmit '')")"
 [[ "$ctx" == *"WORKLOOP r1:"* ]] || fail "no digest: $ctx"
-[[ "$ctx" == *"web awaits review"* && "$ctx" == *"db carries P0"* && "$ctx" == *"db stale "* && "$ctx" == *"db environment broken"* ]] || fail "digest missing items: $ctx"
+[[ "$ctx" == *"web awaits review"* && "$ctx" == *"db carries blocking"* && "$ctx" == *"db stale "* && "$ctx" == *"db environment broken"* ]] || fail "digest missing items: $ctx"
 [[ "$ctx" == *"2 message(s) await acknowledgement"* ]] || fail "pending ack count wrong: $ctx"
 [[ "$ctx" != *"api stale"* ]] || fail "a fresh heartbeat was called stale"
 [[ "$ctx" != *"WORKLOOP done"* ]] || fail "a torn-down run was reported"
@@ -622,7 +622,7 @@ def lane(**extra):
     l = {"state": "reviewed", "workspace": "/nonexistent/ws", "branch": "b", "paths": ["nothing"], "accepted_tip": "t1", "attention": None, "env": "ready"}
     l.update(extra); return l
 runs = {"old": {"objective": "o", "verify": "v", "repo": repo, "base": base, "shared": [], "messages": [], "qa": None, "integration": None,
-                "lanes": {"done": lane(), "main-open": lane(state="active", attention={"severity": "P1"}, place="main", start=base, workspace=repo, claimed_by="a1", claimed_at=now, heartbeat_at=now)},
+                "lanes": {"done": lane(), "main-open": lane(state="active", attention={"severity": "serious"}, place="main", start=base, workspace=repo, claimed_by="a1", claimed_at=now, heartbeat_at=now)},
                 "events": [{"id": "e0", "at": longago, "action": "init", "lane": None, "detail": "o"}]}}
 json.dump({"version": 1, "runs": runs}, open(path, "w"))
 EOF

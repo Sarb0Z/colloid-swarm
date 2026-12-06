@@ -34,7 +34,7 @@ awk '/^````$/ { n++; next } n == 1' "$src" > "$fresh"
 lines=$(wc -l < "$fresh" | tr -d ' ')
 [[ "$lines" -gt 20 ]] || { echo "extracted only $lines lines — fence markers moved?" >&2; exit 1; }
 for want in '## Authority' '## Static sweep' 'CONFORMANCE:' 'EFFECTS:' \
-            '[P0|P1|P2 / <class>]' 'evidence:' 'recurrence:' 'trigger:' \
+            '[blocking|serious|minor / <class>]' 'evidence:' 'recurrence:' 'trigger:' \
             'risk:' 'fix:' 'next:' 'residual:' 'cost:' 'recommendation:' \
             'AMBIGUITY:' 'HANDOFF: qa-verifier' 'HANDOFF: scalability-audit' \
             'FINDINGS: none' \

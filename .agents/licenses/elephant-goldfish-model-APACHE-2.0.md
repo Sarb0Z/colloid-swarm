@@ -19,7 +19,7 @@ and reviewer cells. Upstream escalates a finding whose evidence lies outside
 every file the reviewer could read; here only a fact neither the lead nor the
 reviewer can check goes to the user, because the lead settles what the session
 can check itself. Upstream's rule that an applied fix does not settle a finding
-is not carried: it conflicts with the rule that a `P2` fix does not reopen a
+is not carried: it conflicts with the rule that a minor fix does not reopen a
 round.
 
 The full Apache License 2.0 text is at

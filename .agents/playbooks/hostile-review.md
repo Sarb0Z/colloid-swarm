@@ -50,20 +50,21 @@ scarce, privileged, or irreversible actions, none, or unknown>`. Do not infer a
 runtime effect from source. Follow with one numbered list using this exact
 decision schema, ordered by cost to leave:
 
-`[P0|P1|P2 / <class>] <file:line|artifact:section> — evidence:<reproduced|live|inspection|theoretical>; recurrence:<observed:evidence|not-found:sources|unknown:gap>; trigger:<state or event>; risk:<worst credible consequence>; fix:<narrow correction>; next:<operation and authorization>; residual:<remaining uncertainty>; cost:<implementation/review cost>; recommendation:<fix|accept|defer|redesign|stop>`
+`[blocking|serious|minor / <class>] <file:line|artifact:section> — evidence:<reproduced|live|inspection|theoretical>; recurrence:<observed:evidence|not-found:sources|unknown:gap>; trigger:<state or event>; risk:<worst credible consequence>; fix:<narrow correction>; next:<operation and authorization>; residual:<remaining uncertainty>; cost:<implementation/review cost>; recommendation:<fix|accept|defer|redesign|stop>`
 
 Each finding states the rule or invariant the artifact breaks, not a
 description of what the code does.
 
-`P0` and `P1` block the round. The artifact does not proceed until the lead
-adopts, declines, or escalates each one. `P2` does not block. File it and
-continue. Fix a `P2` only when the lead already changes that code.
+Blocking and serious findings block the round. The artifact does not proceed
+until the lead adopts, declines, or escalates each one. A minor finding does
+not block. File it and continue. Fix a minor finding only when the lead already
+changes that code.
 
 Severity states the worst credible consequence. It does not state your
-confidence. A finding with `evidence:theoretical` must not exceed `P2`.
+confidence. A finding with `evidence:theoretical` must not exceed minor.
 
 A review that finds nothing is a result. Write `FINDINGS: none` in place of the
-list. Do not add a `P2` observation to a clean review. A finding you cannot
+list. Do not add a minor observation to a clean review. A finding you cannot
 defend costs the lead more time than it saves.
 
 Name groups worked and skipped, and each lens that produced a finding. Close
@@ -95,8 +96,8 @@ lane, both ends commit hashes of at least seven hexadecimal digits: `owed.py`
 reads it to tell which content of a critical-path file a review covered, and a
 record covers a file only when its range touched the file. A record end that
 is not a hash, such as `HEAD` or a branch name, or that git cannot resolve,
-covers nothing. After folding a round's `P1` and `P2` fixes the lead moves the
-record's tip to the new commit; a `P0` fix gets a new round and its own
+covers nothing. After folding a round's serious and minor fixes the lead moves the
+record's tip to the new commit; a blocking fix gets a new round and its own
 record. Create no second
 review ledger beside it. A recurrence claim must cite the current rounds or explicit Git,
 breadcrumb, or debt evidence; otherwise report `not-found` with the consulted
@@ -109,8 +110,8 @@ lists the changes.
 Do not repeat a completed review in the active context while the ask, plan, and
 artifact are unchanged and every finding is dispositioned. A changed artifact
 or new evidence reopens review. Review a slice one time. A fix re-enters review
-only when it resolves a `P0`, or when it lands in a subsystem the round did not
-cover. A `P2` fix does not reopen a round. When the same class recurs,
+only when it resolves a blocking finding, or when it lands in a subsystem the round did not
+cover. A minor fix does not reopen a round. When the same class recurs,
 identify the shared subsystem and compare cumulative patch complexity
 with redesign; separate deadline containment from the long-term architecture.
 After three rounds where the same shape returns, stop patching and bring that
@@ -120,14 +121,14 @@ Code review runs at the boundary of a delivered scope, over all its chunks; a
 chunk gets no reviewer of its own. A multi-lane wave gets one review round,
 over every lane's diff from the start point its reviewer brief names, and one
 report with a section per lane that each lane's `workloop review` cites; every
-reviewer of the round, an axis reviewer included, reads every lane. The controller refuses to reopen a lane for a `P2`, and a lane's
+reviewer of the round, an axis reviewer included, reads every lane. The controller refuses to reopen a lane for a minor finding, and a lane's
 review after its fourth reopen verdict without the operator's ruling; a
 re-submit a peer's commit forced spends no round.
 
 ## Disprove pass
 
 A code review at Critical stakes adds one pass after the reviewers return and
-before the lead's dispositions. Send each `P0` or `P1` whose evidence is
+before the lead's dispositions. Send each blocking or serious finding whose evidence is
 `inspection` to a QA cell, a generic one when the probe must write files, with
 the finding line, the artifact's commit or pasted diff, and the run commands,
 not the reviewer's reasoning. The cell tries to reproduce or refute the
@@ -138,6 +139,6 @@ commit, or the pasted diff applied to its base there. It returns per finding
 go beside the finding into the dispositions, and `unverified` stays blocking
 as `confirmed` does. A `refuted` finding is declined only by citing that
 command and output, after the lead reruns it. Every `refuted` or `unverified`
-`P0` or `P1` goes to the operator's walk-through with its command, so the
+blocking or serious finding goes to the operator's walk-through with its command, so the
 operator sees every blocking finding. The code review, its axis reviewers
 where the work splits by axis, and this pass count as one round.

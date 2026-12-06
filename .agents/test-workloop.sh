@@ -229,8 +229,8 @@ commit "$lane" change
 mkdir -p "$lane/docs/reviews"
 printf 'review evidence\n' > "$lane/docs/reviews/demo.md"
 commit "$lane" review
-if "${tool[@]}" review demo implementation --reference docs/reviews/missing.md#pass --result reopen --severity P1 2>/dev/null; then fail 'missing review reference was accepted'; fi
-"${tool[@]}" review demo implementation --reference docs/reviews/demo.md#pass --result reopen --severity P1 --message 'add coverage'
+if "${tool[@]}" review demo implementation --reference docs/reviews/missing.md#pass --result reopen --severity serious 2>/dev/null; then fail 'missing review reference was accepted'; fi
+"${tool[@]}" review demo implementation --reference docs/reviews/demo.md#pass --result reopen --severity serious --message 'add coverage'
 if "${tool[@]}" qa demo --evidence nope 2>/dev/null; then fail 'QA passed a reopened lane'; fi
 "${tool[@]}" ack demo implementation --agent worker-1
 mkdir -p "$lane/tests"; printf 'test\n' > "$lane/tests/app.txt"
@@ -368,7 +368,7 @@ if "${tool[@]}" add-lane ownership two --worker implementer --workspace "$scratc
 "${tool[@]}" claim ownership one --agent worker-2
 mkdir -p "$own/docs/reviews"
 printf 'attention evidence\n' > "$own/docs/reviews/attention.md"
-expect 'does not claim to interrupt' "${tool[@]}" attention ownership one --severity P0 --message 'pause' --reference docs/reviews/attention.md#p0
+expect 'does not claim to interrupt' "${tool[@]}" attention ownership one --severity blocking --message 'pause' --reference docs/reviews/attention.md#p0
 "${tool[@]}" release-stale ownership one --reason 'lost worker'
 if "${tool[@]}" claim ownership one --agent worker-3 2>/dev/null; then fail 'stale release erased pending attention'; fi
 "${tool[@]}" ack ownership one --agent worker-2
@@ -469,7 +469,7 @@ for l in x y; do
   commit "$d" "$l"
   "${tool[@]}" submit clash "$l" --evidence draft
   mkdir -p "$d/docs"; printf 'review by %s\n' "$l" > "$d/docs/review.md"; commit "$d" "review $l"
-  "${tool[@]}" review clash "$l" --reference docs/review.md#p1 --result reopen --severity P1 --message 'tighten'
+  "${tool[@]}" review clash "$l" --reference docs/review.md#p1 --result reopen --severity serious --message 'tighten'
   "${tool[@]}" ack clash "$l" --agent "$l"
   "${tool[@]}" submit clash "$l" --evidence ok
   accept clash "$l" docs/review.md#ok
@@ -665,7 +665,7 @@ ok "a failed reap keeps the run, the retry closes it, and a lane folder not on d
 printf 'w\n' >> "$scratch/lane-mr-w/src/app.txt"; commit "$scratch/lane-mr-w" mrw
 "${tool[@]}" submit mainref w --evidence ok
 mkdir -p "$work/docs/reviews"; printf 'report\n' > "$work/docs/reviews/main-only.md"
-expect 'does not claim to interrupt' "${tool[@]}" attention mainref w --severity P1 --message m --reference docs/reviews/main-only.md#p1
+expect 'does not claim to interrupt' "${tool[@]}" attention mainref w --severity serious --message m --reference docs/reviews/main-only.md#p1
 expect 'sent' "${tool[@]}" send mainref --from-lane r --to-lane w --agent mrr --kind finding --message m --reference docs/reviews/main-only.md#p1
 "${tool[@]}" ack mainref w --agent mrw
 "${tool[@]}" submit mainref w --evidence ok
@@ -685,7 +685,7 @@ expect 'Sparse cone: docs, src' full_brief sparse s
 printf 'sparse\n' >> "$sp/src/app.txt"; commit "$sp" sparse
 "${tool[@]}" submit sparse s --evidence ok
 mkdir -p "$sp/docs"; printf 'r\n' > "$sp/docs/r.md"; commit "$sp" review
-"${tool[@]}" review sparse s --reference docs/r.md#ok --result reopen --severity P1 --message m; "${tool[@]}" ack sparse s --agent sp1
+"${tool[@]}" review sparse s --reference docs/r.md#ok --result reopen --severity serious --message m; "${tool[@]}" ack sparse s --agent sp1
 "${tool[@]}" submit sparse s --evidence ok; accept sparse s docs/r.md#ok
 "${tool[@]}" add-lane sparse t --worker implementer --workspace "$scratch/lane-sparse-t" --path tests --also src --sparse >/dev/null 2>&1
 [[ -f "$scratch/lane-sparse-t/src/app.txt" ]] || fail "--also directory absent from the cone"
@@ -769,11 +769,11 @@ aw_real="$(cd "$aw" && pwd -P)"
 printf 'a\n' >> "$aw/src/app.txt"; commit "$aw" abs
 "${tool[@]}" submit abs one --evidence ok
 mkdir -p "$aw/docs"; printf 'r\n' > "$aw/docs/rev.md"
-"${tool[@]}" review abs one --reference "$aw_real/docs/rev.md#f1" --result reopen --severity P1 --message m
+"${tool[@]}" review abs one --reference "$aw_real/docs/rev.md#f1" --result reopen --severity serious --message m
 "${tool[@]}" ack abs one --agent abs1
 printf 'b\n' >> "$aw/src/app.txt"; commit "$aw" abs2
 expect 'ready for final review' "${tool[@]}" submit abs one --evidence ok
-expect 'does not claim to interrupt' "${tool[@]}" attention abs one --severity P1 --message m --reference "$aw_real/docs/rev.md#f1"
+expect 'does not claim to interrupt' "${tool[@]}" attention abs one --severity serious --message m --reference "$aw_real/docs/rev.md#f1"
 expect 'sent' "${tool[@]}" send abs --from-lane rev --to-lane one --agent absr --kind finding --message m --reference "$aw_real/docs/rev.md#f1"
 ok "an absolute in-lane reference survives review, reopen, resubmit, attention and send"
 expect 'contract-first split' "${tool[@]}" --help
@@ -1071,7 +1071,7 @@ mkdir -p "$aa/docs/a"; printf 'a\n' >> "$aa/src/app.txt"; printf 'r\n' > "$aa/do
 git -C "$ab" rebase -q am/a
 mkdir -p "$ab/tests" "$ab/docs/b"; printf 'b\n' > "$ab/tests/b.txt"; printf 'r\n' > "$ab/docs/b/r.md"; commit "$ab" b1
 "${tool[@]}" submit am b --evidence rebased
-"${tool[@]}" review am a --reference docs/a/r.md#p1 --result reopen --severity P1 --message m
+"${tool[@]}" review am a --reference docs/a/r.md#p1 --result reopen --severity serious --message m
 "${tool[@]}" ack am a --agent a
 git -C "$aa" reset -q --hard HEAD~1; mkdir -p "$aa/docs/a"; printf 'r\n' > "$aa/docs/a/r.md"; commit "$aa" a2
 "${tool[@]}" submit am a --evidence amended
@@ -1082,21 +1082,21 @@ printf 'x\n' > "$aa/docs/a/x.md"; commit "$aa" a3
 expect "lane 'a' moved after its accepted review" "${tool[@]}" integrate am --workspace "$scratch/integration-am"
 ok "integrate refuses a lane built on a superseded sibling commit and one whose tip moved after accept"
 
-# ── review gate: a P2 is filed, and the fourth round needs a ruling ──────────
+# ── review gate: a minor finding is filed, and the fourth round needs a ruling ──────────
 "${tool[@]}" init gate --objective x --acceptance y --repo "$work" --verify true
 gd="$scratch/lane-gate"; "${tool[@]}" add-lane gate g --worker implementer --workspace "$gd" --path src --path docs/g
 "${tool[@]}" claim gate g --agent g
 mkdir -p "$gd/docs/g"; printf 'g\n' >> "$gd/src/app.txt"; printf 'r\n' > "$gd/docs/g/r.md"; commit "$gd" g
 "${tool[@]}" submit gate g --evidence one
-expect 'a P2 is filed, not reopened' "${tool[@]}" review gate g --reference docs/g/r.md#p2 --result reopen --severity P2
+expect 'a minor finding is filed, not reopened' "${tool[@]}" review gate g --reference docs/g/r.md#p2 --result reopen --severity minor
 expect 'needs --severity' "${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen
-expect 'a P2 is filed, not reopened' "${tool[@]}" attention gate g --severity P2 --message m
-if "${tool[@]}" review gate g --reference docs/g/r.md#p3 --result reopen --severity P3 2>/dev/null; then fail 'an unknown severity was accepted'; fi
-"${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen --severity P1 --message m
+expect 'a minor finding is filed, not reopened' "${tool[@]}" attention gate g --severity minor --message m
+if "${tool[@]}" review gate g --reference docs/g/r.md#p3 --result reopen --severity P0 2>/dev/null; then fail 'a retired severity code was accepted'; fi
+"${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen --severity serious --message m
 "${tool[@]}" ack gate g --agent g; "${tool[@]}" submit gate g --evidence two
-"${tool[@]}" attention gate g --severity P1 --message 'look again'
+"${tool[@]}" attention gate g --severity serious --message 'look again'
 "${tool[@]}" ack gate g --agent g; "${tool[@]}" submit gate g --evidence three
-"${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen --severity P1 --message m
+"${tool[@]}" review gate g --reference docs/g/r.md#p1 --result reopen --severity serious --message m
 "${tool[@]}" ack gate g --agent g; "${tool[@]}" submit gate g --evidence four
 accept gate g docs/g/r.md#ok
 python3 - "$state" <<'EOF2'
@@ -1105,7 +1105,7 @@ lane = json.load(open(sys.argv[1]))["runs"]["gate"]["lanes"]["g"]
 assert lane["state"] == "reviewed", lane["state"]
 assert "ruling" not in lane["review_refs"][-1], lane["review_refs"][-1]
 EOF2
-ok "a P2 reopen is refused; an attention cycle spends no review round, so a fourth submission after two reopens needs no ruling"
+ok "a minor reopen is refused; an attention cycle spends no review round, so a fourth submission after two reopens needs no ruling"
 
 # ── one writer: init --lane records the run's sole lane in the checkout itself ─
 expect '\-\-path needs --lane' "${tool[@]}" init ow --objective x --acceptance y --repo "$work" --verify true --path src
@@ -1494,7 +1494,7 @@ ok "a cell out blocks check and teardown, a failed one does not, and integrate m
 "${tool[@]}" add-cell ic q --role qa --model sonnet >/dev/null
 "${tool[@]}" claim ic cell --agent ic1; mkdir -p "$scratch/lane-ic/tests"; printf 'c\n' > "$scratch/lane-ic/tests/c.txt"; commit "$scratch/lane-ic" c
 "${tool[@]}" submit ic cell --evidence ok >/dev/null
-"${tool[@]}" review ic cell --reference tests/c.txt#p1 --result reopen --severity P1 >/dev/null
+"${tool[@]}" review ic cell --reference tests/c.txt#p1 --result reopen --severity serious >/dev/null
 expect 'integration is blocked by cell:reopened, cell:attention$' "${tool[@]}" integrate ic --workspace "$scratch/integration-ic"
 "${tool[@]}" abandon ic --discard-branches >/dev/null
 ok "integrate drops exactly cell_problems and qa:missing, never a lane's problem by its name's prefix"
@@ -2093,7 +2093,7 @@ qs_tip="$(tip_of qs one)"
 python3 -c 'import json,sys; q=json.load(open(sys.argv[1]))["runs"]["qs"]["qa"]; assert q["tips"] == {"one": sys.argv[2]}, q' "$state" "$qs_tip" || fail 'the QA record does not hold the lane tip it ran on'
 if "${tool[@]}" check qs --recorded 2>&1 | grep -q 'qa:stale'; then fail 'check called QA stale with no lane moved'; fi
 ok "QA is recorded once every lane is submitted and stores each lane's tip; an unmoved lane is not stale"
-"${tool[@]}" review qs one --reference docs/qs/review.md#p1 --result reopen --severity P1 --message 'more' >/dev/null
+"${tool[@]}" review qs one --reference docs/qs/review.md#p1 --result reopen --severity serious --message 'more' >/dev/null
 "${tool[@]}" ack qs one --agent qs1 >/dev/null
 printf 'more\n' >> "$qsl/src/app.txt"; commit "$qsl" qs-two
 "${tool[@]}" submit qs one --evidence 'one again' >/dev/null
@@ -2211,7 +2211,7 @@ sfr4="$sf/.agents/worktrees/sfr4/r"; "${tool[@]}" claim sfr4 r --agent r >/dev/n
 mkdir -p "$sfr4/docs/r4"
 for n in 1 2 3 4; do
   printf '%s\n' "$n" >> "$sfr4/docs/r4/review.md"; commit "$sfr4" "r$n"; "${tool[@]}" submit sfr4 r --evidence "round $n" >/dev/null 2>&1
-  "${tool[@]}" review sfr4 r --reference docs/r4/review.md#p1 --result reopen --severity P1 >/dev/null; "${tool[@]}" ack sfr4 r --agent r >/dev/null
+  "${tool[@]}" review sfr4 r --reference docs/r4/review.md#p1 --result reopen --severity serious >/dev/null; "${tool[@]}" ack sfr4 r --agent r >/dev/null
 done
 printf '5\n' >> "$sfr4/docs/r4/review.md"; commit "$sfr4" r5; "${tool[@]}" submit sfr4 r --evidence 'round 5' >/dev/null 2>&1
 expect "reopened 4 times; review after the 4th reopen needs the operator's ruling" accept sfr4 r docs/r4/review.md#ok

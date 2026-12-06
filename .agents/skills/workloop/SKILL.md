@@ -216,12 +216,12 @@ checkout's installs falls under `workloop.disk_floor_gb` (default 10, in
 by an active lane, or kept for its ignored files.
 
 ```sh
-.agents/workloop.py init slice-3b --objective 'Persist parsed 835 claims' \
+.agents/workloop.py init persist-claims --objective 'Persist parsed 835 claims' \
   --acceptance 'database, parser, and browser scenarios pass' \
   --verify 'pnpm test --filter api' --base HEAD --supervised
-.agents/workloop.py add-lane slice-3b persistence --worker implementer \
+.agents/workloop.py add-lane persist-claims persistence --worker implementer \
   --path apps/api --path tests/api
-.agents/workloop.py brief slice-3b persistence --role worker
+.agents/workloop.py brief persist-claims persistence --role worker
 ```
 
 A lane's worktree lives at `.agents/worktrees/<run>/<lane>` inside the
@@ -308,9 +308,9 @@ current branches, and refuses one whose branch moved after its accepted
 review: `submit` it again. It merges in dependency order.
 
 ```sh
-.agents/workloop.py init slice-3b --objective '...' --acceptance '...' \
+.agents/workloop.py init persist-claims --objective '...' --acceptance '...' \
   --verify 'uv run pytest' --shared pyproject.toml --shared docs/index.md
-.agents/workloop.py share slice-3b uv.lock --rebuild 'uv lock'
+.agents/workloop.py share persist-claims uv.lock --rebuild 'uv lock'
 ```
 
 `--verify` must be a test command. `init` refuses one the destructive or publish
@@ -346,13 +346,13 @@ report written in another project. An accept names the commit it reviewed,
 `--tip <sha>`, which the reviewer brief prints; it is refused when the lane
 moved past that commit, so the lane re-submits and the new commits are
 reviewed. For
-a P0 or a path conflict, the lead runs `attention`, delivers the printed prompt,
+a blocking finding or a path conflict, the lead runs `attention`, delivers the printed prompt,
 and records the cell's acknowledgement before the correction cycle.
 
 ```sh
-.agents/workloop.py attention slice-3b persistence --severity P0 \
-  --message 'Path ownership conflicts with ingest lane.' --reference '<existing-review-report>#p0'
-.agents/workloop.py ack slice-3b persistence --agent persistence-worker
+.agents/workloop.py attention persist-claims persistence --severity blocking \
+  --message 'Path ownership conflicts with ingest lane.' --reference '<existing-review-report>#path-conflict'
+.agents/workloop.py ack persist-claims persistence --agent persistence-worker
 ```
 
 **One review round per wave.** A multi-lane wave gets one review round that
@@ -361,9 +361,9 @@ lane's reviewer dispatch (`brief --role reviewer` reprints one), with the
 lane's start point and the `git diff <start>..<tip>` command. Each lane's
 `review` cites its section of the one report, and `review` copies that report
 into the run's `.workloop/reviews/`, so the reference outlives the worktree.
-A P2 finding is filed, never reopened:
-`review --result reopen` takes `--severity P0` or `P1` explicitly, and a P2
-there, or an `attention --severity P2` on a lane in review, is refused, so
+A minor finding is filed, never reopened:
+`review --result reopen` takes `--severity blocking` or `serious` explicitly, and a minor one
+there, or an `attention --severity minor` on a lane in review, is refused, so
 accept the lane and file it. Reopen verdicts are counted, not submissions: a
 re-submit a peer's commit forced, or an attention cycle, spends no round. A
 review after a lane's fourth reopen verdict is refused unless
@@ -383,13 +383,13 @@ that lane's next submission, QA, and completion until the recipient's current
 claimant acknowledges it, and the sender cannot acknowledge its own message.
 
 ```sh
-.agents/workloop.py send slice-3b --from-lane parser --to-lane persistence \
+.agents/workloop.py send persist-claims --from-lane parser --to-lane persistence \
   --agent parser-worker --kind finding --message 'Validate duplicate claim IDs.' \
-  --reference docs/reviews/slice-3b.md#duplicate-ids --requires-ack
-.agents/workloop.py inbox slice-3b persistence
-.agents/workloop.py ack-message slice-3b persistence <message-id> --agent persistence-worker
-.agents/workloop.py heartbeat slice-3b persistence --agent persistence-worker
-.agents/workloop.py watch slice-3b --stale-seconds 900
+  --reference docs/reviews/persist-claims.md#duplicate-ids --requires-ack
+.agents/workloop.py inbox persist-claims persistence
+.agents/workloop.py ack-message persist-claims persistence <message-id> --agent persistence-worker
+.agents/workloop.py heartbeat persist-claims persistence --agent persistence-worker
+.agents/workloop.py watch persist-claims --stale-seconds 900
 ```
 
 Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears
@@ -417,7 +417,7 @@ reviewed; one awaiting acknowledgement is never archived, and it blocks
 completion until the claimant answers it.
 
 ```sh
-.agents/workloop.py archive slice-3b
+.agents/workloop.py archive persist-claims
 ```
 
 ## Integrate, land and close
@@ -433,9 +433,9 @@ source branch that moved since reports `integration:base-moved`.
 
 ```sh
 # the reviewer and the QA cell go out together once every lane is submitted
-.agents/workloop.py qa slice-3b --evidence 'Playwright and service tests passed'
-.agents/workloop.py integrate slice-3b
-.agents/workloop.py land slice-3b
+.agents/workloop.py qa persist-claims --evidence 'Playwright and service tests passed'
+.agents/workloop.py integrate persist-claims
+.agents/workloop.py land persist-claims
 ```
 
 `land <run>` needs the checkout on the run's source branch with no uncommitted
