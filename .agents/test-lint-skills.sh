@@ -76,9 +76,10 @@ out="$("$lint" "$d/SKILL.md")" && fail "a requires naming no skill passed"
   || fail "wrong error for a requires naming no skill: $out"
 ok "a requires naming no skill fails, naming it"
 
-for form in $'metadata:\n  requires: [forked]' $'metadata:\n  requires:\n    - forked' 'metadata: {requires: forked}' 'requires: forked'; do
+for form in $'metadata:\n  requires: [forked]' $'metadata:\n  requires:\n    - forked' 'metadata: {requires: forked}' 'requires: forked' \
+            $'metadata:\n  requires : forked' $'metadata :\n  requires: forked'; do
   d="$(requiring needs-list "$form")"
   out="$("$lint" "$d/SKILL.md")" && fail "a requires written as ${form//$'\n'/ } passed"
   [[ "$out" == *"requires is not a block-form string"* ]] || fail "wrong error for ${form//$'\n'/ }: $out"
 done
-ok "a requires as a list, a flow mapping or a top-level key fails"
+ok "a requires as a list, a flow mapping, a top-level key or with a space before a colon fails"

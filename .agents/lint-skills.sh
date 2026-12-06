@@ -62,9 +62,10 @@ RESERVED = ("anthropic", "claude")
 REQUIRES_ANY = re.compile(r"^(?:[ \t]*requires[ \t]*:|metadata[ \t]*:.*\brequires\b)", re.M)
 # The one form the workflow guard reads: a block `metadata:` mapping holding an
 # indented `requires:` line whose value is skill names separated by spaces,
-# quoted or bare.
-METADATA_BLOCK = re.compile(r"^metadata[ \t]*:[ \t]*(?:#.*)?\n((?:(?:[ \t]+.*|[ \t]*)(?:\n|\Z))*)", re.M)
-REQUIRES_LINE = re.compile(r"^[ \t]+requires[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
+# quoted or bare. The guard matches each key with its colon directly after it,
+# so a space before either colon is another form.
+METADATA_BLOCK = re.compile(r"^metadata:[ \t]*(?:#.*)?\n((?:(?:[ \t]+.*|[ \t]*)(?:\n|\Z))*)", re.M)
+REQUIRES_LINE = re.compile(r"^[ \t]+requires:[ \t]*(.*?)[ \t]*$", re.M)
 SKILL_NAMES = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?: [a-z0-9]+(?:-[a-z0-9]+)*)*")
 
 
