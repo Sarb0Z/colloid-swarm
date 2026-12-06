@@ -31,3 +31,6 @@ AGENTS.md	state what remains unverified
 AGENTS.md	one cohesive controller
 AGENTS.md	fetch before asserting remote state
 AGENTS.md	Find every implicit state machine.
+AGENTS.md	Concession drift: you will get money pumped. If a step is expected to take hours, assume you are probably doing the wrong thing.
+AGENTS.md	look for the path that makes it short
+AGENTS.md	A step still running after an hour gets the same question before any more waiting.

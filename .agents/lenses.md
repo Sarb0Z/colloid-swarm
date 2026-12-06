@@ -26,6 +26,9 @@ Fires at the Build plan step and on Standard or Critical specs.
 - **Concession drift: you will get money pumped.** Compare the plan's
   trade-offs together: if individually reasonable concessions leave the result
   worse than the starting state, reject one.
+- **If a step is expected to take hours, assume you are probably doing the
+  wrong thing.** Catches serial waits, exhaustive runs and hand-driven loops that a
+  narrower check, a cheaper proof, or steps run side by side would replace.
 
 ## Stuck
 
