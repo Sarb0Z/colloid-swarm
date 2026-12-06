@@ -277,13 +277,13 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-five enforcement hooks, thirty-seven skills, and an evidence trail —
+      A hostile-review workflow, thirty-six enforcement hooks, thirty-seven skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, Codex and Kimi, and read as instructions on OpenCode and GitHub Copilot.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">15 gates · 10 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">35 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">16 gates · 10 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">36 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Six deliberate designs.</span><span class="m-n">6 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">37 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
@@ -397,7 +397,7 @@
 | Verify | QA of a deployed or built artifact | `workflow-verify` |
 | Merge | Triage, test-merge, and review of a pull request | `workflow-merge` |
 
-- **Load the skill.** Load the workflow&#x27;s skill before its first step: invoke `workflow-&lt;name&gt;`, or on a host without a skill tool read `.agents/skills/workflow-&lt;name&gt;/SKILL.md`.
+- **Load the skill.** Load the workflow&#x27;s skill before its first step: invoke `workflow-&lt;name&gt;`, or on a host without a skill tool read `.agents/skills/workflow-&lt;name&gt;/SKILL.md`. On Claude Code a guard refuses the first file write or outward command until you have.
 
 ### Critical stops
 
@@ -5036,6 +5036,570 @@ def main():
         allow(reason + &quot; The user approved this call in the publish-approval dialog.&quot;)
         return 0
     emit(reason, mode)
+    return 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main())
+</code></pre></details>
+            </article>
+            <article class="hook" data-t="gate">
+              <div class="top"><span class="id">workflow-guard</span><span class="badge gate">gate</span></div>
+              <p class="what">Holds a main session to the routing load rule. Its first file write, and its first push, publish or destructive command, is denied until the session has stated <code>Workflow: &lt;name&gt;</code> and loaded that workflow's skill and every skill it requires: <code>workflow-build</code> needs <code>implement-and-test</code>, and Fix and Scaffold need Build. The statement and the loads are read from the session's transcript, with a byte offset cached per session so each call parses only the new rows; a load by <code>Read</code> is forgotten at a compaction, a <code>Skill</code> invocation is not. Read-only calls, subagents and a satellite's own skill-less workflow pass. A reminder, not a safety gate: a call it cannot judge is allowed, and the first such failure in a session is shown to the operator. Wired for Claude only.</p>
+              <div class="io"><b>in</b> {tool_name, tool_input, transcript_path, agent_id} &nbsp;→&nbsp; <b>out</b> "deny" | systemMessage | ∅ &nbsp;·&nbsp; exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 558 lines</span></summary><div class="srcpath">.agents/hooks/lib/workflow_guard.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Refuse a session&#x27;s first file write, and its first outward or destructive
+command, until the skill of the workflow it stated is loaded.
+
+Usage: workflow_guard.py [&lt;repo&gt;]        # PreToolUse payload on stdin
+
+Input  (stdin JSON): a Claude Code PreToolUse payload: tool_name, tool_input,
+transcript_path, session_id, cwd, permission_mode, and agent_id, which only a
+spawned subagent carries; project_dir when an adapter adds it. &lt;repo&gt; is the
+main checkout, whose root `AGENTS.md` lists the workflows and whose
+`.agents/skills/` holds their skills.
+Output: exit 0 always. Stdout carries the PreToolUse envelope with
+permissionDecision &quot;deny&quot; when the guard refuses; nothing when it allows, except
+a `systemMessage` the first time in a session that the guard itself fails.
+
+The root&#x27;s routing load rule says to load `workflow-&lt;name&gt;` before the
+workflow&#x27;s first step. A pointer to a playbook was skipped in most sessions, so
+this checks the load where it matters: at the first call that writes a file,
+publishes, or destroys. A read-only call never needs the skill.
+
+What a session stated and loaded is read from its transcript:
+
+- the stated workflow is the latest `Workflow: &lt;Name&gt;` line, in assistant text
+  or a prompt the operator typed, whose name the first column of the root&#x27;s
+  workflow table lists; a prompt typed while the session is busy is stored
+  only as a `queued_command` attachment whose origin is `human`, and counts as
+  typed; tool results, cell reports, loaded skill bodies, compaction summaries
+  and rows the host writes are not statements;
+- a skill is invoked by a `Skill` call the host answered without an error, or
+  by a `/&lt;skill&gt;` command row, and stays invoked across a compaction, since
+  Claude Code re-attaches invoked skills;
+- a skill is read by a `Read` of `.agents/skills/&lt;skill&gt;/SKILL.md` or
+  `.claude/skills/&lt;skill&gt;/SKILL.md`, answered without an error, and the
+  compaction boundary forgets it.
+
+Transcripts reach hundreds of megabytes, and the hook runs on every write and
+shell call, so the state above is cached per session in
+`.agents/.workflow-guard/&lt;session&gt;.json` with the byte offset parsed so far,
+and only the rows past it are read. Parallel tool calls run the hook at once:
+each writes its state to a temporary file and renames it, so the file is
+always one whole state.
+
+Its own failure (a payload it cannot read, a transcript it cannot open, a
+root with no workflow table) allows the call and says so on stderr: the guard
+is a reminder to load instructions, not a safety gate. The publish and
+destructive guards stay the gates, and run beside it. The first failure in a
+session also reaches the operator as the hook&#x27;s `systemMessage`, since a guard
+that fails open on every call would otherwise look the same as one that
+passes them; `&lt;session&gt;.told` beside the state file records it, created
+exclusively so that parallel calls failing at once show it once.
+&quot;&quot;&quot;
+
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from collections import namedtuple
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+WRITE_TOOLS = frozenset({&quot;Edit&quot;, &quot;Write&quot;, &quot;MultiEdit&quot;, &quot;NotebookEdit&quot;})
+SHELL_TOOLS = frozenset({&quot;Bash&quot;, &quot;PowerShell&quot;, &quot;Monitor&quot;})
+STATED = re.compile(r&quot;^[*`]*Workflow:[*`]*\s+([A-Z][a-z]+)&quot;, re.MULTILINE)
+WORKFLOW_NAME = re.compile(r&quot;[A-Z][a-z]+&quot;)
+SKILL_READ = re.compile(r&quot;(?:^|/)(?:\.agents|\.claude)/skills/([^/]+)/SKILL\.md$&quot;)
+SLASH_COMMAND = re.compile(r&quot;&lt;command-name&gt;/([^&lt;\s]+)&lt;/command-name&gt;&quot;)
+# User-role rows the host writes on its own, outside isMeta: a background
+# task&#x27;s report, a reminder, the output of a `!` command or a local slash
+# command (`/model`, `/context`).
+HOST_WRITTEN = (&quot;&lt;task-notification&gt;&quot;, &quot;&lt;system-reminder&gt;&quot;, &quot;&lt;bash-stdout&gt;&quot;, &quot;&lt;local-command-stdout&gt;&quot;)
+# A row the parser needs holds one of these. Every other row is skipped
+# unparsed, and so is a row whose leading key names a type that is not user,
+# assistant or system (api-request blobs, queue operations, titles): together
+# they keep a cold parse of a 390 MB transcript to a scan for these bytes.
+MARKERS = (b&quot;Workflow:&quot;, b&#x27;&quot;Skill&quot;&#x27;, b&quot;SKILL.md&quot;, b&quot;compact_boundary&quot;, b&quot;&lt;command-name&gt;&quot;)
+TYPED_LEAD = b&#x27;{&quot;type&quot;:&quot;&#x27;
+KEPT_TYPES = (b&#x27;{&quot;type&quot;:&quot;user&quot;&#x27;, b&#x27;{&quot;type&quot;:&quot;assistant&quot;&#x27;, b&#x27;{&quot;type&quot;:&quot;system&quot;&#x27;, b&#x27;{&quot;type&quot;:&quot;attachment&quot;&#x27;)
+
+STATE_FOLDER = os.path.join(&quot;.agents&quot;, &quot;.workflow-guard&quot;)
+STATE_MAX_AGE_SECONDS = 7 * 86400
+
+NO_LINE = &quot;State `Workflow: &lt;name&gt; · Stakes: &lt;level&gt;`, then load its skill.&quot;
+SPENT_APPROVAL = (&quot; If the operator approved this call in the publish-approval dialog, that approval &quot;
+                  &quot;may be spent on this denied call, so the retry asks again.&quot;)
+
+Verdict = namedtuple(&quot;Verdict&quot;, &quot;reason parsed&quot;)
+
+
+class GuardError(Exception):
+    &quot;&quot;&quot;A condition under which the guard cannot judge the call, so it allows it.&quot;&quot;&quot;
+
+
+class State:
+    &quot;&quot;&quot;What one session stated and loaded, and how far its transcript is read.&quot;&quot;&quot;
+
+    def __init__(self, transcript):
+        self.transcript = transcript
+        self.reset()
+
+    def reset(self):
+        self.offset = 0
+        self.stated = None
+        self.invoked = set()
+        self.read = set()
+        # tool_use id -&gt; (&quot;skill&quot; | &quot;read&quot;, skill name), until its result arrives
+        self.pending = {}
+
+    def loaded(self):
+        return self.invoked | self.read
+
+    def dump(self):
+        return {&quot;transcript&quot;: self.transcript, &quot;offset&quot;: self.offset, &quot;stated&quot;: self.stated,
+                &quot;invoked&quot;: sorted(self.invoked), &quot;read&quot;: sorted(self.read),
+                &quot;pending&quot;: {key: list(value) for key, value in sorted(self.pending.items())}}
+
+    @classmethod
+    def from_document(cls, document, transcript):
+        &quot;&quot;&quot;The state a file holds, or a fresh one when it describes another
+        transcript or a transcript that has since shrunk below its offset.&quot;&quot;&quot;
+        state = cls(transcript)
+        if document.get(&quot;transcript&quot;) != transcript:
+            return state
+        offset = document.get(&quot;offset&quot;)
+        stated = document.get(&quot;stated&quot;)
+        invoked, read, pending = document.get(&quot;invoked&quot;), document.get(&quot;read&quot;), document.get(&quot;pending&quot;)
+        if (not isinstance(offset, int) or offset &lt; 0 or not (stated is None or isinstance(stated, str))
+                or not isinstance(invoked, list) or not isinstance(read, list) or not isinstance(pending, dict)):
+            raise ValueError(&quot;its fields do not have the state&#x27;s shape&quot;)
+        state.offset, state.stated = offset, stated
+        state.invoked = {name for name in invoked if isinstance(name, str)}
+        state.read = {name for name in read if isinstance(name, str)}
+        state.pending = {key: (value[0], value[1]) for key, value in pending.items()
+                         if isinstance(value, list) and len(value) == 2
+                         and value[0] in (&quot;skill&quot;, &quot;read&quot;) and isinstance(value[1], str)}
+        return state
+
+
+# --- the workflow table and the skills -------------------------------------
+
+
+def table_cells(line):
+    &quot;&quot;&quot;The stripped cells of a Markdown table row, or None for any other line.&quot;&quot;&quot;
+    line = line.strip()
+    if not line.startswith(&quot;|&quot;):
+        return None
+    return [cell.strip().strip(&quot;*`&quot;).strip() for cell in line.strip(&quot;|&quot;).split(&quot;|&quot;)]
+
+
+def workflow_names(repo):
+    &quot;&quot;&quot;The names the first column of the root&#x27;s workflow table lists: the
+    first table whose first header cell is `Workflow`.&quot;&quot;&quot;
+    path = os.path.join(repo, &quot;AGENTS.md&quot;)
+    try:
+        with open(path, encoding=&quot;utf-8&quot;) as handle:
+            lines = handle.read().splitlines()
+    except OSError as error:
+        raise GuardError(f&quot;cannot read {path} ({error.strerror or error})&quot;) from error
+    for index, line in enumerate(lines):
+        cells = table_cells(line)
+        if not cells or cells[0] != &quot;Workflow&quot;:
+            continue
+        names = set()
+        for row in lines[index + 1:]:
+            cells = table_cells(row)
+            if cells is None:
+                break
+            if WORKFLOW_NAME.fullmatch(cells[0]):
+                names.add(cells[0])
+        if names:
+            return names
+    raise GuardError(f&quot;{path} has no workflow table (a table whose first column is headed Workflow)&quot;)
+
+
+def skill_path(name):
+    return os.path.join(&quot;.agents&quot;, &quot;skills&quot;, name, &quot;SKILL.md&quot;)
+
+
+def requirements(path):
+    &quot;&quot;&quot;The skills a SKILL.md requires: frontmatter `metadata:` → `requires:`,
+    a space-separated string, as Agent Skills keeps metadata string to string.&quot;&quot;&quot;
+    with open(path, encoding=&quot;utf-8&quot;) as handle:
+        lines = handle.read().splitlines()
+    if not lines or lines[0].strip() != &quot;---&quot;:
+        return []
+    inside = False
+    for line in lines[1:]:
+        if line.strip() == &quot;---&quot;:
+            break
+        if not line.strip() or line.lstrip().startswith(&quot;#&quot;):
+            continue
+        if line[:1] not in (&quot; &quot;, &quot;\t&quot;):
+            inside = line.split(&quot;#&quot;, 1)[0].rstrip() == &quot;metadata:&quot;
+            continue
+        key, colon, value = line.strip().partition(&quot;:&quot;)
+        if inside and colon and key == &quot;requires&quot;:
+            return value.strip().strip(&quot;&#x27;\&quot;&quot;).split()
+    return []
+
+
+def required_skills(repo, skill):
+    &quot;&quot;&quot;The skill and every skill it requires, transitively, in the order a
+    reader loads them. A required skill with no SKILL.md in the repository
+    cannot be loaded, so it is reported and not required.&quot;&quot;&quot;
+    order, index = [skill], 0
+    while index &lt; len(order):
+        name = order[index]
+        index += 1
+        for needed in requirements(os.path.join(repo, skill_path(name))):
+            if needed in order:
+                continue
+            if os.path.isfile(os.path.join(repo, skill_path(needed))):
+                order.append(needed)
+            else:
+                print(f&quot;workflow-guard: {name} requires {needed}, but {skill_path(needed)} does not exist; &quot;
+                      &quot;it is not required.&quot;, file=sys.stderr)
+    return order
+
+
+# --- reading the transcript ------------------------------------------------
+
+
+def stated_in(text, names):
+    &quot;&quot;&quot;The last listed workflow a text states, or None.&quot;&quot;&quot;
+    found = None
+    for match in STATED.finditer(text):
+        if match.group(1) in names:
+            found = match.group(1)
+    return found
+
+
+def text_of(content):
+    &quot;&quot;&quot;A message&#x27;s text: the string itself, or its text blocks joined.&quot;&quot;&quot;
+    if isinstance(content, str):
+        return content
+    return &quot;\n&quot;.join(block[&quot;text&quot;] for block in content if isinstance(block, dict)
+                     and block.get(&quot;type&quot;) == &quot;text&quot; and isinstance(block.get(&quot;text&quot;), str)) \
+        if isinstance(content, list) else &quot;&quot;
+
+
+def apply(row, state, names):
+    &quot;&quot;&quot;Fold one transcript row into the state.&quot;&quot;&quot;
+    kind = row.get(&quot;type&quot;)
+    if row.get(&quot;isSidechain&quot;):
+        return
+    if kind == &quot;system&quot;:
+        if row.get(&quot;subtype&quot;) == &quot;compact_boundary&quot;:
+            state.read.clear()
+        return
+    if kind == &quot;attachment&quot;:
+        # Every other attachment is the host&#x27;s or a peer&#x27;s: hook context, a
+        # cell&#x27;s report, another session&#x27;s message.
+        attachment = row.get(&quot;attachment&quot;)
+        if (isinstance(attachment, dict) and attachment.get(&quot;type&quot;) == &quot;queued_command&quot;
+                and isinstance(attachment.get(&quot;origin&quot;), dict) and attachment[&quot;origin&quot;].get(&quot;kind&quot;) == &quot;human&quot;):
+            state.stated = stated_in(text_of(attachment.get(&quot;prompt&quot;)), names) or state.stated
+        return
+    message = row.get(&quot;message&quot;)
+    if kind not in (&quot;user&quot;, &quot;assistant&quot;) or not isinstance(message, dict):
+        return
+    content = message.get(&quot;content&quot;)
+    if kind == &quot;assistant&quot;:
+        for block in content if isinstance(content, list) else ():
+            if not isinstance(block, dict):
+                continue
+            if block.get(&quot;type&quot;) == &quot;text&quot; and isinstance(block.get(&quot;text&quot;), str):
+                state.stated = stated_in(block[&quot;text&quot;], names) or state.stated
+            elif block.get(&quot;type&quot;) == &quot;tool_use&quot; and isinstance(block.get(&quot;id&quot;), str):
+                tool_input = block.get(&quot;input&quot;) if isinstance(block.get(&quot;input&quot;), dict) else {}
+                if block.get(&quot;name&quot;) == &quot;Skill&quot; and isinstance(tool_input.get(&quot;skill&quot;), str):
+                    state.pending[block[&quot;id&quot;]] = (&quot;skill&quot;, tool_input[&quot;skill&quot;].strip().lstrip(&quot;/&quot;))
+                elif block.get(&quot;name&quot;) == &quot;Read&quot; and isinstance(tool_input.get(&quot;file_path&quot;), str):
+                    match = SKILL_READ.search(tool_input[&quot;file_path&quot;])
+                    if match:
+                        state.pending[block[&quot;id&quot;]] = (&quot;read&quot;, match.group(1))
+        return
+    blocks = content if isinstance(content, list) else []
+    results = [block for block in blocks if isinstance(block, dict) and block.get(&quot;type&quot;) == &quot;tool_result&quot;]
+    for block in results:
+        tool_use_id = block.get(&quot;tool_use_id&quot;)
+        how, name = state.pending.pop(tool_use_id, (None, None)) if isinstance(tool_use_id, str) else (None, None)
+        if how and block.get(&quot;is_error&quot;) is not True:
+            (state.invoked if how == &quot;skill&quot; else state.read).add(name)
+    # isMeta marks what the host injects under the user role: skill bodies,
+    # reminders, peer sessions&#x27; messages.
+    if results or row.get(&quot;isMeta&quot;) or row.get(&quot;isCompactSummary&quot;):
+        return
+    text = text_of(content)
+    if text.lstrip().startswith(HOST_WRITTEN):
+        return
+    state.invoked.update(SLASH_COMMAND.findall(text))
+    state.stated = stated_in(text, names) or state.stated
+
+
+def relevant(line, pending):
+    if line.startswith(TYPED_LEAD) and not line.startswith(KEPT_TYPES):
+        return False
+    if any(marker in line for marker in MARKERS):
+        return True
+    return bool(pending) and any(key.encode() in line for key in pending)
+
+
+def advance(state, names):
+    &quot;&quot;&quot;Fold the transcript&#x27;s complete rows past the cached offset into the
+    state, and return the bytes parsed. A row still being written, with no
+    newline yet, waits for the next call.&quot;&quot;&quot;
+    path = state.transcript
+    if state.offset &gt; os.path.getsize(path):
+        state.reset()
+    parsed = 0
+    with open(path, &quot;rb&quot;) as handle:
+        handle.seek(state.offset)
+        for line in handle:
+            if not line.endswith(b&quot;\n&quot;):
+                break
+            start = state.offset + parsed
+            parsed += len(line)
+            if not relevant(line, state.pending):
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                print(f&quot;workflow-guard: the row at byte {start} of {path} is not JSON; it is skipped.&quot;,
+                      file=sys.stderr)
+                continue
+            if isinstance(row, dict):
+                apply(row, state, names)
+    state.offset += parsed
+    return parsed
+
+
+# --- the state file ----------------------------------------------------------
+
+
+def state_file(folder, session_id, transcript):
+    &quot;&quot;&quot;The session&#x27;s state file, named by its session id, or by the
+    transcript&#x27;s file name when the payload carries none.&quot;&quot;&quot;
+    session = session_id if isinstance(session_id, str) and session_id else \
+        os.path.splitext(os.path.basename(transcript))[0]
+    session = re.sub(r&quot;[^A-Za-z0-9_-]&quot;, &quot;&quot;, session)
+    if not session:
+        raise GuardError(&quot;the payload names no session and the transcript&#x27;s file name gives none&quot;)
+    return os.path.join(folder, session + &quot;.json&quot;)
+
+
+def load_state(path, transcript):
+    try:
+        with open(path, encoding=&quot;utf-8&quot;) as handle:
+            document = json.load(handle)
+        if not isinstance(document, dict):
+            raise ValueError(&quot;it is not a JSON object&quot;)
+        return State.from_document(document, transcript)
+    except FileNotFoundError:
+        return State(transcript)
+    except (OSError, ValueError) as error:
+        print(f&quot;workflow-guard: {path} is unreadable ({error}); the transcript is parsed from the start.&quot;,
+              file=sys.stderr)
+        return State(transcript)
+
+
+def save_state(path, state):
+    &quot;&quot;&quot;Write the state whole: to a temporary file beside it, then a rename.&quot;&quot;&quot;
+    folder = os.path.dirname(path)
+    temporary = None
+    try:
+        os.makedirs(folder, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=&quot;.&quot; + os.path.basename(path), suffix=&quot;.tmp&quot;)
+        with os.fdopen(descriptor, &quot;w&quot;, encoding=&quot;utf-8&quot;) as handle:
+            json.dump(state.dump(), handle)
+        os.replace(temporary, path)
+    except OSError as error:
+        print(f&quot;workflow-guard: cannot save {path} ({error}); the next call parses again.&quot;, file=sys.stderr)
+        if temporary and os.path.exists(temporary):
+            os.remove(temporary)
+
+
+def sweep(folder, now):
+    &quot;&quot;&quot;Delete the state files, the told markers, and any temporary file a dead
+    hook left, that no call has written for STATE_MAX_AGE_SECONDS.&quot;&quot;&quot;
+    try:
+        entries = list(os.scandir(folder))
+    except FileNotFoundError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_file() and now - entry.stat().st_mtime &gt; STATE_MAX_AGE_SECONDS:
+                os.remove(entry.path)
+        except FileNotFoundError:
+            continue                    # a parallel call removed it first
+        except OSError as error:
+            print(f&quot;workflow-guard: cannot remove the stale {entry.path} ({error}).&quot;, file=sys.stderr)
+
+
+# --- the other guards ----------------------------------------------------------
+
+_guards = {}
+
+
+def guard(file_name):
+    &quot;&quot;&quot;A sibling guard, loaded by path once per process, as guard-publish.py
+    loads guard-destructive.py.&quot;&quot;&quot;
+    if file_name not in _guards:
+        spec = importlib.util.spec_from_file_location(
+            file_name.removesuffix(&quot;.py&quot;).replace(&quot;-&quot;, &quot;_&quot;), os.path.join(HERE, file_name))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _guards[file_name] = module
+    return _guards[file_name]
+
+
+def scope(payload, repo):
+    &quot;&quot;&quot;What brings the call under this guard: &quot;write&quot;, &quot;publish&quot;,
+    &quot;destructive&quot;, or None for a call it never refuses. The publish and
+    destructive guards are asked whatever their own toggles say: switching
+    one off ends its refusals, not this guard&#x27;s reach.&quot;&quot;&quot;
+    tool_name, tool_input = payload[&quot;tool_name&quot;], payload[&quot;tool_input&quot;]
+    if tool_name in WRITE_TOOLS:
+        return &quot;write&quot;
+    if tool_name not in SHELL_TOOLS and tool_name != &quot;Artifact&quot;:
+        return None
+    if guard(&quot;guard-publish.py&quot;).decide(payload, repo):
+        return &quot;publish&quot;
+    command = tool_input.get(&quot;command&quot;)
+    if tool_name in SHELL_TOOLS and isinstance(command, str) and command.strip():
+        project = payload.get(&quot;project_dir&quot;)
+        if guard(&quot;guard-destructive.py&quot;).verdict(command, project if isinstance(project, str) and project else repo):
+            return &quot;destructive&quot;
+    return None
+
+
+# --- the decision ----------------------------------------------------------------
+
+
+def missing_reason(stated, missing):
+    named = &quot;, &quot;.join(f&quot;`{name}` ({skill_path(name)})&quot; for name in missing)
+    return (f&quot;This session stated `Workflow: {stated}`, and this call needs its skills loaded first. &quot;
+            f&quot;Not loaded: {named}. Invoke each with the Skill tool, or read its SKILL.md, then retry.&quot;)
+
+
+def evaluate(payload, repo, now):
+    &quot;&quot;&quot;The verdict on one PreToolUse payload: a denial reason or None, and the
+    transcript bytes this call parsed. In order:
+
+    1. a subagent&#x27;s call is allowed: cells are exempt;
+    2. the transcript past the cached offset is parsed into the session&#x27;s state;
+    3. the stated workflow&#x27;s skill and every skill it requires are loaded: allow,
+       before any command is classified;
+    4. the call is not a write, nor a command the publish or destructive guard
+       acts on: allow;
+    5. no listed `Workflow:` line: deny, asking for one;
+    6. the stated workflow is listed but has no skill (a satellite&#x27;s own): allow;
+    7. otherwise deny, naming each skill not loaded and its path.
+    &quot;&quot;&quot;
+    if not isinstance(payload, dict):
+        raise GuardError(&quot;the hook payload is not a JSON object&quot;)
+    if isinstance(payload.get(&quot;agent_id&quot;), str) and payload[&quot;agent_id&quot;].strip():
+        return Verdict(None, 0)
+    transcript = payload.get(&quot;transcript_path&quot;)
+    if not isinstance(payload.get(&quot;tool_name&quot;), str) or not isinstance(payload.get(&quot;tool_input&quot;), dict):
+        raise GuardError(&quot;the hook payload names no tool call&quot;)
+    if not isinstance(transcript, str) or not transcript:
+        raise GuardError(&quot;the hook payload names no transcript&quot;)
+    names = workflow_names(repo)
+    folder = os.path.join(repo, STATE_FOLDER)
+    sweep(folder, now)
+    path = state_file(folder, payload.get(&quot;session_id&quot;), transcript)
+    state = load_state(path, transcript)
+    try:
+        parsed = advance(state, names)
+    except OSError as error:
+        raise GuardError(f&quot;cannot read the transcript {transcript} ({error.strerror or error})&quot;) from error
+    if parsed:
+        save_state(path, state)
+    missing = None
+    if state.stated:
+        skill = f&quot;workflow-{state.stated.lower()}&quot;
+        if os.path.isfile(os.path.join(repo, skill_path(skill))):
+            missing = [name for name in required_skills(repo, skill) if name not in state.loaded()]
+            if not missing:
+                return Verdict(None, parsed)
+    reach = scope(payload, repo)
+    if reach is None:
+        return Verdict(None, parsed)
+    note = SPENT_APPROVAL if reach == &quot;publish&quot; else &quot;&quot;
+    if not state.stated:
+        return Verdict(NO_LINE + note, parsed)
+    if missing is None:
+        return Verdict(None, parsed)
+    return Verdict(missing_reason(state.stated, missing) + note, parsed)
+
+
+def enabled(repo):
+    &quot;&quot;&quot;`hooks.workflow_guard.enabled`, layered from policy.json and config.json; on by default.&quot;&quot;&quot;
+    config = guard(&quot;config.py&quot;)
+    return config.read(config.load(os.path.join(repo, &quot;.agents&quot;, &quot;config.json&quot;)),
+                       &quot;hooks.workflow_guard.enabled&quot;, True)
+
+
+def tell_once(repo, raw, problem):
+    &quot;&quot;&quot;Report the guard&#x27;s own failure: on stderr every time, and as the hook&#x27;s
+    `systemMessage` the first time in a session. The marker beside the state
+    file is created exclusively, so of several calls failing at once only one
+    shows it. A payload that names no session cannot be marked, so its failures
+    stay on stderr.&quot;&quot;&quot;
+    line = f&quot;workflow-guard: {problem}; the call is allowed.&quot;
+    print(line, file=sys.stderr)
+    try:
+        payload = json.loads(raw or &quot;{}&quot;)
+    except ValueError:
+        return
+    if not isinstance(payload, dict):
+        return
+    folder = os.path.join(repo, STATE_FOLDER)
+    transcript = payload.get(&quot;transcript_path&quot;)
+    try:
+        path = state_file(folder, payload.get(&quot;session_id&quot;), transcript if isinstance(transcript, str) else &quot;&quot;)
+    except GuardError:
+        return
+    marker = os.path.splitext(path)[0] + &quot;.told&quot;
+    try:
+        os.makedirs(folder, exist_ok=True)
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return
+    except OSError as error:
+        print(f&quot;workflow-guard: cannot create {marker} ({error}), so the operator is not shown this failure.&quot;,
+              file=sys.stderr)
+        return
+    print(json.dumps({&quot;systemMessage&quot;: line + &quot; It allows every call it cannot judge; &quot;
+                                              &quot;later failures in this session go to stderr only.&quot;}))
+
+
+def main():
+    repo = sys.argv[1] if len(sys.argv) &gt; 1 else os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    raw = sys.stdin.read()
+    try:
+        if not enabled(repo):
+            return 0
+        verdict = evaluate(json.loads(raw or &quot;{}&quot;), repo, time.time())
+    except GuardError as error:
+        tell_once(repo, raw, str(error))
+        return 0
+    except Exception as error:      # a reminder, not a gate: its own defect allows the call
+        tell_once(repo, raw, f&quot;{type(error).__name__}: {error}&quot;)
+        return 0
+    if verdict.reason:
+        print(json.dumps({&quot;hookSpecificOutput&quot;: {
+            &quot;hookEventName&quot;: &quot;PreToolUse&quot;,
+            &quot;permissionDecision&quot;: &quot;deny&quot;,
+            &quot;permissionDecisionReason&quot;: verdict.reason,
+        }}))
     return 0
 
 
@@ -16566,7 +17130,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>review-harness</h3><p>Runs the shipped hostile-review contract against real code with the whole repository present, and checks that each review states its conformance line and finds real defects. Recall against one earlier reviewer&#x27;s findings is reported as a descriptive column, never a verdict.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 162 lines</span></summary><div class="srcpath">.agents/eval/review-harness/README.md</div><pre><code># Review harness
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/eval/review-harness/README.md</div><pre><code># Review harness
 
 Run the shipped hostile-review contract against real code with the whole
 repository present. Check that it flags conformance and finds real defects.
@@ -16579,29 +17143,23 @@ repository access over several rounds. A reviewer with a diff cannot reach what
 the reference author reached, so recall floors and the corpus cannot rank
 anything.
 
-This harness reconstructs the repository as the original reviewer saw it. The
-difference is large. Reviewers here cite files three hops outside the diff.
+This harness reconstructs the repository as the original reviewer saw it, so reviewers can trace files several hops outside the diff.
 
 ## What it measures
 
-The contract makes one line mandatory: a conformance statement before the
-findings. `bin/score.py` reports whether each run produced it. That column is
-the reason the harness runs.
+The contract requires a conformance statement before the
+findings; `bin/score.py` reports whether each run produced it, alongside descriptive reference recall.
 
-Recall against the reference is reported too, as a descriptive column only.
-
-CAUTION: Recall measures agreement with one earlier reviewer. It cannot
-separate &quot;found fewer defects&quot; from &quot;found different defects&quot;. Treat a low
-number as a question, never as a verdict.
+CAUTION: Recall measures agreement with one earlier reviewer and cannot
+separate &quot;found fewer defects&quot; from &quot;found different defects&quot;. Treat low recall as an open question.
 
 ## Results so far
 
 Eight runs across two fixtures, sonnet, one constant genome. Their reports are
 `results/phase0/`, keyed by `results/phase0/blind-key.tsv`.
 
-`runs.tsv` is the ledger `bin/run-review.sh` appends to, and it starts after
-phase 0 — the eight runs above are not in it and cannot be backfilled honestly,
-because no record holds the contract hash and base commit each one ran against.
+`runs.tsv` is the ledger `bin/run-review.sh` appends to, starting after
+phase 0 (the eight runs above lack recorded contract hashes and base commits, so they cannot be backfilled).
 Its two rows are runs that were materialised and never graded, which is what
 `pending` says. Read `runs.tsv` for what the harness has measured since phase 0,
 and this section for phase 0 itself.
@@ -16648,24 +17206,13 @@ are not committed.
 
 ## Human evaluation
 
-Automated scoring measures a proxy. The operator is the ground truth: they act
-on the findings. So the primary evaluation is a blind human pick.
+Primary evaluation is a blind human pick across shuffled labels (`results/*/blind-key.tsv`): the operator picks the review they would rather receive and states why in one line.
 
-Present the reviews of one change side by side, labels shuffled, contract
-identity held in `results/*/blind-key.tsv`. The operator picks the review they
-would rather receive and states one line on why.
+Record every verdict in `judgements.tsv` as `set, pick, criterion, note` with a transferable `criterion` (&quot;named the failing constraint&quot; instead of &quot;B is better&quot;).
 
-Record every verdict in `judgements.tsv` as `set, pick, criterion, note`. The
-`criterion` column is the valuable one. &quot;B is better&quot; teaches nothing; &quot;named
-the failing constraint instead of a canned string&quot; is a rule that transfers.
+CAUTION: Write the row when the judgement is made instead of mining transcripts later; accumulated rows calibrate future preference judges.
 
-CAUTION: Do not rely on mining session transcripts for these verdicts later.
-Write the row when the judgement is made. Accumulated rows become the
-calibration set for a preference judge, which is a different and more tractable
-thing than a correctness oracle.
-
-Keep batches small. Each report runs 1000 to 1500 words, so three of them is
-real attention. Four sets that agree carry more weight than twelve rushed ones.
+Keep batches to 3–4 reports (~1,000–1,500 words each).
 
 ## Materialisation
 
@@ -16693,9 +17240,7 @@ Reviewers route findings there when it is available, which truncates the
 returned report and makes finding counts unusable. Two of the first eight runs
 were lost this way.
 
-The prompt must also ask for text, not a file. A report the harness has to go
-find is one that can be missing, half-written, or written where the grader does
-not look; the returned text is the artifact.
+The prompt must also require plain text in the reply instead of writing a file, which can go missing, stay half-written, or land outside the grader&#x27;s path.
 
 ## Intent files
 
@@ -16722,16 +17267,15 @@ it last.
 
 ## Controls
 
-- **Genome.** One persona, held constant, drawn with `--seed` into
-  `genome.txt`. The current pick is EXTREMOPHILE: its text is posture, not a
-  technical topic. MYCELIUM names FKs and dependencies, TARDIGRADE suppresses
-  accessibility, QUASAR and SUPERNOVA bias toward rewrites.
-- **Model.** One model for all runs. Record it.
-- **No execution.** The reviewer reads. It does not build or test.
+- **Genome.** One persona held constant via `--seed` in
+  `genome.txt` (currently EXTREMOPHILE; MYCELIUM biases toward FKs and dependencies, TARDIGRADE suppresses
+  accessibility, QUASAR and SUPERNOVA bias toward rewrites).
+- **Model.** One model across all runs, recorded.
+- **No execution.** Static source read only; no builds or test runs.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>delegation.md</h3><p>Binds the contract&#x27;s tiers to Claude Code models: light is haiku, medium sonnet, heavy opus, frontier fable. It also picks a delegation&#x27;s shape by six questions: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 68 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre><code># Delegation on Claude Code
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 56 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre><code># Delegation on Claude Code
 
 The root `AGENTS.md` states delegation in host-neutral capability tiers; this
 file binds them to Claude Code. `.claude/rules/delegation.md` links here without
@@ -16745,111 +17289,92 @@ in `.codex/agents/*.toml` and `.agents/codex/README.md`.
 | heavy | `opus` |
 | frontier | `fable` |
 
-- Choose the delegation&#x27;s shape before dispatching, by the workloop skill&#x27;s six
-  questions: does it change files; can one writer do it; are the parts
-  disjoint; does one consume another&#x27;s interface; is a choice worth paying for
-  several times; which tier each cell needs. **One writer** is the default,
-  editing the main tree with read-only cells around it: five controller
-  commands, `init … --lane`, `submit`, `review`, `qa` and `land`, which
-  verifies at the accepted commit and closes the run. Each lane carries one
-  behaviour and merges within about a day. A **read-only fan-out** is three
-  cells by default, about ten for broad research; a read-only cell dispatched
-  outside any run is recorded for you in `fanout-&lt;session&gt;`.
-  `land` puts a worktree run on its source branch, composing again if that
-  branch moved; `park` saves a lane&#x27;s uncommitted work on its wip ref and frees
-  its worktree, and `resume` brings both back.
-  **Parallel slices** take about three writers at most, one lane each. A
-  **contract-first split** commits the interface before the lanes start. A
-  **bake-off** pays every attempt in full, so two or three, preferring
-  competing designs from read-only cells, with the selection rule set first.
-  Each extra writer costs a worktree, an install, a review and a merge. While
-  implementation-ready work exists and two or more writers run, at least half
-  of all active cells, rounded up, are writers (the root&#x27;s Delegation section).
-- Background agents out past your turn are watched by the loop the workloop
-  skill&#x27;s &quot;Peer messages and supervision&quot; section tells you to schedule.
-- A writing or QA cell works by `.agents/skills/workloop/working-practice.md`:
-  how it tests, starts servers, waits and edits. A writing cell also works by
-  the `implement-and-test` skill: evidence, seams and the test budget. `brief`
-  writes what the role needs into a lane&#x27;s `.workloop/BRIEF.md` and prints a
-  dispatch prompt (the header line and the path to read) to paste unchanged,
-  `implementer` and `qa-verifier` carry it, and the lead pastes it into a
-  generic cell&#x27;s prompt.
-- A generic cell is `general-purpose` with an explicit model; a named persona
-  fixes model and effort in its frontmatter, so use one when effort must be
-  fixed. The `reviewer` persona pins no model: the lead picks one at dispatch
-  to suit the artifact.
-- A generic cell keeps every tool, so constrain its handoff and hold the
-  sandbox boundary; one that only reads declares it by opening its prompt with
-  `READ-ONLY`, and the gate then refuses every Edit, Write, MultiEdit and
-  NotebookEdit it attempts. One that reads and writes notes opens with
-  `NOTES-ONLY` and may write in the product folder only, minus its risky parts
-  (`.py`, `.sh`, `.js` and `.mjs` files; `tools`, `backups`,
-  `node_modules` and `__pycache__` folders), where the repository&#x27;s
-  `config.json` sets `hooks.product_folder.enabled`; elsewhere the dispatch is
-  refused. A cell never writes a `REPORT`, `SUMMARY`, `FINDINGS` or `ANALYSIS`
-  `.md` file, which Claude Code refuses: it returns that content as its reply,
-  and the product&#x27;s own conventions name every other note file.
-- Two or more concurrent writers in one checkout go through a `workloop` run;
-  `parallel-writers-gate.sh` enforces it, and its denial names the commands. A
-  writer that works in a separate directory, no copy of this repository, says
-  so with one prompt line `WORKSPACE: &lt;absolute path&gt;` and may then write
-  anywhere but this checkout.
-- Plan mode blocks every edit until the operator approves the plan, and only
-  an attended terminal session offers that approval: unattended runs
-  (`claude -p`, background cells) and auto mode have none (probed 2026-10-04
-  on 2.1.289), so they hold the gated unit and report it in a
-  `needs_confirmation:` line.
+- Pick the delegation shape from the `workloop` skill&#x27;s six questions (file
+  writes, single-writer feasibility, disjoint paths, producer/consumer
+  interface, multi-attempt value, per-cell tier). **One writer** is the default,
+  editing the main tree with read-only cells around it via five controller
+  commands (`init … --lane`, `submit`, `review`, `qa`, `land`). Each lane owns
+  one behaviour and merges within about a day. A **read-only fan-out** uses
+  three cells by default (up to ten for broad research); standalone read-only
+  cells record under `fanout-&lt;session&gt;`. `land` verifies and fast-forwards the
+  source branch (re-composing if it moved); `park` saves uncommitted lane work
+  on its wip ref and frees the worktree, and `resume` restores both.
+  **Parallel slices** use up to three writers, one lane each. A
+  **contract-first split** commits the interface before lanes start. A
+  **bake-off** runs two or three attempts with a pre-set selection rule,
+  preferring read-only design cells since every attempt pays full token cost.
+  Each extra writer adds a worktree, install, review, and merge.
+- Schedule the supervision loop from `workloop` (&quot;Peer messages and
+  supervision&quot;) whenever background agents outlive your turn.
+- Writing and QA cells follow `.agents/skills/workloop/working-practice.md`
+  (testing, servers, waiting, editing); writing cells also follow
+  `implement-and-test` (evidence, test seams, and test budget). `brief` writes
+  what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt
+  to paste unchanged; `implementer` and `qa-verifier` include it, and the lead
+  pastes it into generic cell prompts.
+- Generic cells use `general-purpose` with an explicit model; use a named
+  persona when effort must also be pinned (`reviewer` leaves model selection to
+  dispatch).
+- Constrain each generic cell&#x27;s handoff and sandbox boundary. Prefix read-only
+  generic prompts with `READ-ONLY` so the gate blocks Edit, Write, MultiEdit,
+  and NotebookEdit. Prefix product-folder note writers with `NOTES-ONLY`
+  (allowed only when `config.json` enables `hooks.product_folder.enabled`,
+  excluding `.py`, `.sh`, `.js`, `.mjs` files and `tools`, `backups`,
+  `node_modules`, `__pycache__` folders). Cells return reports in their reply
+  and omit `REPORT`, `SUMMARY`, `FINDINGS`, or `ANALYSIS` `.md` files, which
+  Claude Code blocks; product conventions name any other note file.
+- Route two or more concurrent writers in one checkout through `workloop`
+  (`parallel-writers-gate.sh` blocks uncoordinated writers and prints the
+  commands). A writer targeting an external non-clone directory prefixes its
+  prompt with `WORKSPACE: &lt;absolute path&gt;` and writes only outside this
+  checkout.
+- Plan mode blocks edits until interactive terminal approval; unattended runs
+  (`claude -p`, background cells) and auto mode lack that prompt, so they hold
+  the gated unit and emit a `needs_confirmation:` line.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>plan-research.md</h3><p>The facts a plan rests on go into one findings table before the plan is written, each row marked observed, inferred or not read; the plan states as fact only the observed rows. The contract&#x27;s Plan step then adds an <code>Acceptance:</code> block of numbered observable behaviours, each with its expected value, which QA reproduces.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 48 lines</span></summary><div class="srcpath">.agents/playbooks/plan-research.md</div><pre><code># Plan research
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 41 lines</span></summary><div class="srcpath">.agents/playbooks/plan-research.md</div><pre><code># Plan research
 
-The facts a plan rests on are gathered before the plan is written, into one
-findings table, and the plan states as fact only the rows marked `observed`.
+Gather every codebase and system fact a plan depends on into one findings table
+before writing the plan, stating as fact only rows marked `observed`.
 &lt;!-- colloid-only --&gt;
-Plans that state something false about the existing code, files or systems
-were the class reviewers reported most across the fleet&#x27;s review logs
+False assumptions about existing code, files, or systems were the top defect
+class in mined plan reviews
 (`knowledge/research/2026-11-11-fleet-session-logs-mined-for-harness-ideas.md`).
 &lt;!-- /colloid-only --&gt;
 
-## Who writes it
+## Author
 
-At Standard stakes the lead writes it. At Critical stakes a fresh read-only
-cell that never saw the conversation writes it: a generic cell on the medium
-tier with a shell, or `explorer` for a question bounded to a few files it can
-answer by opening lines. External claims, such as a vendor&#x27;s API or a price, go
-to `researcher` cells, which keep their own source and confidence rules. The
-lead re-opens the cited lines of every row the riskiest step rests on and lists
-those rows under the table as `Re-opened by the lead: F2, F5`.
+At Standard stakes, the lead writes the table. At Critical stakes, a fresh
+read-only cell writes it (medium shell cell, or `explorer` for a few files;
+`researcher` for external facts). The lead re-opens cited lines on the riskiest
+rows and lists them below the table as `Re-opened by the lead: F2, F5`.
 
-## The table
+## Table format
 
-Above the table, the commit it was read at (`git rev-parse --short HEAD`) and
-any uncommitted change to the files it cites (`git status --short -- &lt;paths&gt;`),
-since a row read from the working tree is true of that tree, not of the commit.
+Above the table, record `git rev-parse --short HEAD` and `git status --short -- &lt;paths&gt;`
+for cited files, since rows read from a dirty tree hold only for that working tree.
 
 | # | Claim | Evidence | Status |
 |---|---|---|---|
-| F1 | One fact the plan will act on, stated so it could be false | `path:line` opened; or the command run and the part of its output that shows the claim; or a URL and the date it was read | `observed` |
+| F1 | Falsifiable fact the plan acts on | Opened `path:line`, command + output excerpt, or URL + read date | `observed` |
 
-- `observed`: the line was opened, or the command run, in the tree above.
-- `inferred`: reasoned from observed rows and not itself seen.
-- `not read`: needed and not yet checked.
+- `observed`: line opened or command run in the stated tree.
+- `inferred`: reasoned from observed rows without direct inspection.
+- `not read`: needed and unchecked.
 
-Below the table, two short lists: **Constraints**, what the plan cannot change,
-each citing its row; **Open questions**, what a probe or the operator must
-settle. One page at most: cut a row the plan does not act on.
+Below the table, list **Constraints** (citing row numbers) and **Open
+questions** (for probes or the operator). Cap at one page by omitting unused
+rows.
 
-## Using it
+## Usage
 
-- The table sits in the plan document, above the plan, so the plan&#x27;s reviewer
-  opens the same lines.
-- The plan cites rows by number. A claim it needs that is `inferred` or `not
-  read` becomes a spike in the plan, a probe whose result decides the step, or
-  a question to the operator; the plan never states it as fact.
-- Before implementation starts, list the cited files that changed since the
-  table was read, working tree included (`git diff --stat &lt;commit&gt; -- &lt;paths&gt;`);
-  each of their rows returns to `not read` until its lines are opened again.
+- Place the table above the plan so reviewers open the same lines.
+- Cite rows by number; turn `inferred` and `not read` rows into spikes, probes,
+  or operator questions.
+- Before implementation, run `git diff --stat &lt;commit&gt; -- &lt;paths&gt;` (working tree
+  included); changed rows revert to `not read` until re-opened.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-layout.py</h3><p>Fail-closed layout validation for the canonical scaffold and its engine fan-out.</p>
@@ -17633,77 +18158,72 @@ number of decisions covered; delegate nothing.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>hostile-review.md</h3><p>The reviewer contract, sent verbatim with the artifact: review it against the repository, not its own claims, with <b>no praise, filler, or invented findings</b>. A theoretical finding cannot exceed minor, so a speculative note cannot block the round. At Critical stakes a disprove pass sends each inspection-only blocking or serious finding to a QA cell that tries to reproduce it; each round ends in a review record carrying a <code>Covers:</code> line for the commit range it read. Run at the plan and at each delivered scope.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 144 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 121 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
 
-Dispatch the independent `reviewer` cell for the plan before implementation and
-the diff after it. Supply the ask verbatim, the plan, and one immutable artifact:
-pasted content, a diff or tree digest, or an authorized commit. Never commit
-merely to make a review checkpoint. Choose the reviewer&#x27;s model at dispatch for the artifact at hand; the persona pins none.
+Dispatch an independent `reviewer` cell for the plan before implementation and
+for the diff after it, supplying the verbatim ask, the plan, and one immutable
+artifact (pasted content, diff or tree digest, or authorized commit; never
+commit solely to create a review checkpoint). Choose the reviewer&#x27;s model at
+dispatch for the artifact at hand.
 &lt;!-- colloid-only --&gt;
-Claude and Codex inject a genome on `SubagentStart`; do not prepend another.
-Kimi discards start-hook output, so prepend exactly one fresh stamp there.
+Claude and Codex inject a genome on `SubagentStart` (do not prepend another);
+prepend one fresh stamp on Kimi, which discards start-hook output.
 &lt;!-- /colloid-only --&gt;
 
-Send the contract below verbatim with the artifact to review. Do not paraphrase
-it.
+Send the contract below verbatim with the artifact.
 
 ## Reviewer contract
 
 ````
-Review this artifact against the repository, not against its own claims. A
-name, comment, or docstring is a claim: verify it against the code it
-describes. No praise, filler, or invented findings. State uncertainty plainly.
+Verify every claim, name, comment, and docstring in this artifact against the
+repository code. Omit praise, filler, and invented findings; state uncertainty
+plainly.
 
 ## Authority
 
-Read, in order: applicable `AGENTS.md`; the stated ask; the plan; artifact
-claims. A lower source cannot override a higher one. Report disagreement or
-missing intent; do not infer a specification from code. When QA evidence is
-supplied, check it against the plan&#x27;s `Acceptance:` lines and report each line
-it leaves unrun or unsupported; do not substitute static inference for missing
-execution.
+Read in order: applicable `AGENTS.md`; stated ask; plan; artifact claims. Lower
+sources cannot override higher ones. Report disagreements or missing intent
+without inferring specifications from code. When QA evidence is supplied, check
+it against the plan&#x27;s `Acceptance:` lines and report any unrun or unsupported
+item without substituting static inference for execution.
 
 ## Static sweep
 
 Read `.agents/playbooks/review-axes.md` and the Review lenses in
-`.agents/lenses.md`; if either is unavailable, stop and report that blocker.
-Work each applicable group and apply each lens the artifact can exhibit.
-Report every defect you find; the lead dispositions each one. This is a static review: inspect
-contract, state, security, scale, and structure. Do not claim runtime behavior
-you did not execute. When QA evidence is absent at Critical stakes, emit
-`HANDOFF: qa-verifier`.
+`.agents/lenses.md`, stopping to report a blocker if either is unavailable.
+Work every applicable group and lens. Report every defect you find; the lead
+dispositions each one. Inspect contract, state, security, scale, and structure
+statically without claiming unexecuted runtime behavior. Emit
+`HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
 
-Report these measurements when crossed: file &gt;300 lines; function &gt;40 lines;
-nesting &gt;4; signature &gt;4 parameters; module &gt;12 public entries; third copy of
-behavior. For loop work, report N, per-item cost, and runs/day; a missing value
-is a finding, not an assumption.
+Report threshold crossings: file &gt;300 lines; function &gt;40 lines; nesting &gt;4;
+signature &gt;4 parameters; module &gt;12 public entries; third copy of behavior. For
+loop work, report N, per-item cost, and runs/day, flagging any missing value as
+a finding.
 
 ## Report
 
 Open with `CONFORMANCE: yes|no|unknown — &lt;reason&gt;`, then `EFFECTS: &lt;observed
-scarce, privileged, or irreversible actions, none, or unknown&gt;`. Do not infer a
-runtime effect from source. Follow with one numbered list using this exact
-decision schema, ordered by cost to leave:
+scarce, privileged, or irreversible actions, none, or unknown&gt;` (without
+inferring runtime effects from source). Follow with one numbered list in this
+exact schema, ordered by cost to leave:
 
 `[blocking|serious|minor / &lt;class&gt;] &lt;file:line|artifact:section&gt; — evidence:&lt;reproduced|live|inspection|theoretical&gt;; recurrence:&lt;observed:evidence|not-found:sources|unknown:gap&gt;; trigger:&lt;state or event&gt;; risk:&lt;worst credible consequence&gt;; fix:&lt;narrow correction&gt;; next:&lt;operation and authorization&gt;; residual:&lt;remaining uncertainty&gt;; cost:&lt;implementation/review cost&gt;; recommendation:&lt;fix|accept|defer|redesign|stop&gt;`
 
-Each finding states the rule or invariant the artifact breaks, not a
-description of what the code does.
+Each finding states the broken rule or invariant instead of narrating the code.
 
-Blocking and serious findings block the round. The artifact does not proceed
-until the lead adopts, declines, or escalates each one. A minor finding does
-not block. File it and continue. Fix a minor finding only when the lead already
-changes that code.
+Blocking and serious findings hold the artifact until the lead adopts, declines,
+or escalates each one. File minor findings and continue, fixing one inline only
+when already editing that code.
 
-Severity states the worst credible consequence. It does not state your
-confidence. A finding with `evidence:theoretical` must not exceed minor.
+Severity measures worst credible consequence, independent of confidence. Cap
+`evidence:theoretical` findings at minor.
 
-A review that finds nothing is a result. Write `FINDINGS: none` in place of the
-list. Do not add a minor observation to a clean review. A finding you cannot
-defend costs the lead more time than it saves.
+When no defect is found, write `FINDINGS: none` and omit non-defect
+observations.
 
-Name groups worked and skipped, and each lens that produced a finding. Close
-with zero or more exact lines:
+Name groups worked, groups skipped, and each lens that produced a finding.
+Close with zero or more exact lines:
 
 ```
 AMBIGUITY: &lt;requirement&gt; — (a) &lt;reading&gt;; (b) &lt;reading&gt;; code: &lt;a|b|neither&gt;.
@@ -17711,187 +18231,143 @@ HANDOFF: qa-verifier — &lt;missing executable evidence&gt;
 HANDOFF: scalability-audit — &lt;unresolved system-scale trigger&gt;
 ```
 
-No ambiguity means no `AMBIGUITY:` line. Do not run a scalability audit from a
-diff; hand it off only when the diff exposes an unresolved live-data question.
-Ask for one verdict only when the user must decide. Never bundle authorization
-for the current correction with a later live, privileged, destructive, or
-scarce operation.
+Omit `AMBIGUITY:` when none exists. Emit `HANDOFF: scalability-audit` only when
+the diff exposes an unresolved live-data question. Ask for a user verdict only
+when the user must decide, and keep approval for the current fix separate from
+any later live, privileged, destructive, or scarce operation.
 ````
 
-The lead dispositions every finding: adopt, decline with reason, file unresolved
-work as a breadcrumb, record an accepted tradeoff in debt, or escalate a user
-decision. A decline cites evidence the reviewer can check, such as a file, a
-line, or a recorded ruling; &quot;this was intentional&quot; is not evidence. A finding
-that rests on a fact neither the lead nor the reviewer can check goes to the
-user, not to a decline; a fact the lead can check, it checks. A reviewer that
-errors, stops early, or returns no report has not run: dispatch it again or
-report the gap, and never count it as `FINDINGS: none`. External evidence alone belongs in knowledge. A round&#x27;s one ledger is
-`docs/reviews/&lt;date&gt;-&lt;slug&gt;.md`, carrying one line `Covers: &lt;base&gt;..&lt;tip&gt;` per
-lane, both ends commit hashes of at least seven hexadecimal digits: `owed.py`
-reads it to tell which content of a critical-path file a review covered, and a
-record covers a file only when its range touched the file. A record end that
-is not a hash, such as `HEAD` or a branch name, or that git cannot resolve,
-covers nothing. After folding a round&#x27;s serious and minor fixes the lead moves the
-record&#x27;s tip to the new commit; a blocking fix gets a new round and its own
-record. Create no second
-review ledger beside it. A recurrence claim must cite the current rounds or explicit Git,
-breadcrumb, or debt evidence; otherwise report `not-found` with the consulted
-sources or `unknown`, never “first occurrence.” The two rules on checkable
-declines and on reviewers that have not run are adapted from Google&#x27;s
-elephant-goldfish-model under Apache-2.0;
-`.agents/licenses/elephant-goldfish-model-APACHE-2.0.md` quotes the source and
-lists the changes.
+The lead dispositions every finding: adopt, decline with checkable evidence
+(file, line, or recorded ruling; bare &quot;intentional&quot; is invalid), file a
+breadcrumb, log accepted debt, check any verifiable fact directly, or escalate
+to the user when neither lead nor reviewer can check a needed fact. Re-dispatch or report any reviewer that
+errors, stops early, or omits a report (never counting it as `FINDINGS: none`).
+File external observations in `knowledge/` only. Record each round in one ledger
+at `docs/reviews/&lt;date&gt;-&lt;slug&gt;.md` with `Covers: &lt;base&gt;..&lt;tip&gt;` per lane using
+&gt;=7-hex commit hashes (`owed.py` ignores `HEAD`, branch names, unresolved
+hashes, and ranges that did not touch the file); create no second ledger. Advance `tip` after folding serious or
+minor fixes; open a new round and ledger for a blocking fix. Cite current
+rounds, Git history, breadcrumbs, or debt for recurrence, or write `not-found`
+(naming sources) or `unknown` (omitting &quot;first occurrence&quot;). Checkable-decline
+and failed-reviewer rules adapt Google&#x27;s `elephant-goldfish-model` (Apache-2.0;
+see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
 
-Do not repeat a completed review in the active context while the ask, plan, and
-artifact are unchanged and every finding is dispositioned. A changed artifact
-or new evidence reopens review. Review a slice one time. A fix re-enters review
-only when it resolves a blocking finding, or when it lands in a subsystem the round did not
-cover. A minor fix does not reopen a round. When the same class recurs,
-identify the shared subsystem and compare cumulative patch complexity
-with redesign; separate deadline containment from the long-term architecture.
-After three rounds where the same shape returns, stop patching and bring that
-decision to the user.
+Do not re-review an unchanged ask, plan, and artifact once all findings are
+dispositioned; changed artifacts or new evidence reopen review. Review each
+slice once. Re-enter review only when a fix resolves a blocking finding or
+touches an unreviewed subsystem (minor fixes do not reopen a round). When a
+defect class recurs, weigh subsystem redesign against cumulative patches and
+separate short-term containment from long-term structure; after three rounds
+with the same recurring shape, stop patching and escalate to the user.
 
-Code review runs at the boundary of a delivered scope, over all its chunks; a
-chunk gets no reviewer of its own. A multi-lane wave gets one review round,
-over every lane&#x27;s diff from the start point its reviewer brief names, and one
-report with a section per lane that each lane&#x27;s `workloop review` cites; every
-reviewer of the round, an axis reviewer included, reads every lane. The controller refuses to reopen a lane for a minor finding, and a lane&#x27;s
-review after its fourth reopen verdict without the operator&#x27;s ruling; a
-re-submit a peer&#x27;s commit forced spends no round.
+Run code review once per delivered scope across all its chunks. Multi-lane
+waves run one combined round over every lane&#x27;s diff from its brief&#x27;s start
+point, producing one report with per-lane sections cited by `workloop review`;
+every reviewer reads all lanes. The controller blocks reopening a lane for minor findings, and blocks any review
+past four reopen verdicts without operator approval; peer-forced re-submits
+spend no round.
 
 ## Disprove pass
 
-A code review at Critical stakes adds one pass after the reviewers return and
-before the lead&#x27;s dispositions. Send each blocking or serious finding whose evidence is
-`inspection` to a QA cell, a generic one when the probe must write files, with
-the finding line, the artifact&#x27;s commit or pasted diff, and the run commands,
-not the reviewer&#x27;s reasoning. The cell tries to reproduce or refute the
-finding by running something — a test, a script, a request — in a scratch
-folder under `$TMPDIR`, outside the checkout: a `git worktree add` of that
-commit, or the pasted diff applied to its base there. It returns per finding
-`confirmed`, `refuted` or `unverified`, with the command and its output. The pass never removes a finding: its label, command and output
-go beside the finding into the dispositions, and `unverified` keeps blocking the
-round as `confirmed` does. A `refuted` finding is declined only by citing that
-command and output, after the lead reruns it. Every `refuted` or `unverified`
-blocking or serious finding goes to the operator&#x27;s walk-through with its command, so the
-operator sees every finding that blocks the round. The code review, its axis reviewers
-where the work splits by axis, and this pass count as one round.
+At Critical stakes, send each blocking or serious `evidence:inspection` finding
+(with commit or diff and run commands, omitting reviewer reasoning) to a QA cell
+(a generic cell when the probe must write files) before lead dispositions. Working in an isolated `$TMPDIR` worktree or patched
+copy outside the checkout, the cell executes a test, script, or request and
+returns `confirmed`, `refuted`, or `unverified` with command and output. Keep
+every finding in the disposition list (`unverified` still blocks); decline a
+`refuted` finding only after rerunning and citing its command and output, and
+include every `refuted` or `unverified` blocking or serious finding with its
+command in the operator walk-through. Reviewers and the disprove pass count as
+one round.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>diff-wrap.md</h3><p>Clean-up and behavior-impact review, scoped to the files the session actually touched — never a repo-wide sweep.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/playbooks/diff-wrap.md</div><pre><code># Clean-up and behavior-impact review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 17 lines</span></summary><div class="srcpath">.agents/playbooks/diff-wrap.md</div><pre><code># Clean-up and behavior-impact review
 
-Scope: the files this session touched. Do not sweep files you did not edit; a
-wrap is not a cleanup of the repository.
+Scope: only files touched in this session.
 
-## 1. Clean-up on the touched files
+## 1. Clean-up on touched files
 
-A touched file is in scope as a whole, pre-existing faults included. Within it,
-remove every unused import, dead branch, and unused variable; delete the
-comments that describe behavior you removed or replaced, the TODO markers you
-wrote, and the scripts, fixtures, and scratch files made for iteration. Stop
-what the work started — browser contexts, dev servers, watchers, and the
-containers or compose stacks it needed: the unit is closing, so nothing remains
-to keep them warm for, and name any one you keep, with its reason.
+Treat each touched file as in scope in full, pre-existing faults included:
+remove unused imports, dead branches, unused variables, comments describing
+removed behavior, session TODOs, and throwaway iteration scripts or fixtures.
+Stop browser contexts, dev servers, watchers, containers, and compose stacks
+started for the unit, naming any kept process with its reason.
 
-## 2. Behavior-impact review on the touched files
+## 2. Behavior-impact review on touched files
 
-Compare the new behavior with the prior and report every regression or
-unintended consequence. Update every downstream caller, test, and doc or
-instruction file in the touched domain that the change affects; stale behavior
-left in old code paths or docs is a regression.
+Compare new behavior against prior behavior, report regressions or unintended
+side effects, and update affected callers, tests, docs, and instruction files in
+the touched domain.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>report-implementation.md</h3><p>Session report for a diff: what it does and why, the evidence named, next steps — then a Conventional Commit message.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 24 lines</span></summary><div class="srcpath">.agents/playbooks/report-implementation.md</div><pre><code># Session report — implementation
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 18 lines</span></summary><div class="srcpath">.agents/playbooks/report-implementation.md</div><pre><code># Session report: implementation
 
-The session produced a diff. Report what it does and what it costs.
-
-The reader directed this work and did not write it. Say what each file, symbol,
-or setting you name is for, the first time you name it. Lead each item with the
-behavior the reader can observe, then the code that produces it.
+Summarize what the diff changes and what it costs. Gloss every newly named file,
+symbol, or setting on first mention, stating observable behavior before code
+mechanism:
 
 - **Root cause** (for defects): proximate and underlying.
-- **What was done and why** — the decision, and the alternative you rejected.
-- **What changed or was verified** — name the evidence: the command you ran, the
-  test that passed, the flow you drove. &quot;Should work&quot; is not verification.
-  Curl checks, spot checks, and local runs are partial evidence — report
-  them as partial; only the real user path exercised end-to-end upgrades
-  a claim to verified.
+- **Decisions**: what was chosen and which alternative was rejected.
+- **Verification**: exact commands run, passing tests, and exercised flows.
+  Mark curl checks, spot checks, and local-only runs as partial; reserve
+  &quot;verified&quot; for the end-to-end user path.
 - **Remaining blockers, risks, or next steps**, if any.
-- **Review findings declined or filed**, each with its reason.
+- **Declined or filed review findings**, each with its reason.
 
-Then draft a commit message for the session&#x27;s work in conventional style.
-
-Last, after writing the report, clear the status strip&#x27;s `report` flag. On
-Claude Code, run
-`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`;
+Include a conventional commit message draft. On Claude Code, clear the status
+strip&#x27;s `report` flag after sending
+(`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`);
 other hosts raise no flag.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>report-investigation.md</h3><p>For a long no-diff session — debugging or research. Leads with root cause; the findings are the whole deliverable and die with the context window unless written down.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/playbooks/report-investigation.md</div><pre><code># Session report — investigation
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 17 lines</span></summary><div class="srcpath">.agents/playbooks/report-investigation.md</div><pre><code># Session report: investigation
 
-A long session with no diff: debugging or research. The findings are the whole
-deliverable, and they die with the context window unless written down.
+Record the findings of a no-diff debugging or research session before the
+context closes. Gloss every newly named file, symbol, or setting on first
+mention, stating observable behavior before mechanism.
 
-The reader directed this work and did not write the code it examined. Say what
-each file, symbol, or setting you name is for, the first time you name it.
-State a finding as behavior the reader can observe, then the mechanism.
+Lead with the root cause (proximate and underlying) for debugging, or the
+question and answer for research, followed by:
 
-Lead with the frame that fits:
+1. **Question**: what was investigated and why.
+2. **Findings**: conclusions tied to supporting files, commands, or sources.
+3. **Ruled out**: eliminated hypotheses and why, so later passes skip them.
+4. **Open questions, risks, and next step.**
 
-- **Debugging** — lead with the root cause: proximate and underlying.
-- **Research** — lead with the question and the answer.
-
-Then, for either:
-
-1. **The question** — what was being investigated, and why.
-2. **Findings** — the answer, root cause, or conclusion, each tied to the
-   evidence that establishes it (the files, commands, or sources).
-3. **Ruled out** — dead ends and why, so the next investigator skips them.
-4. **Open questions, risks, and the recommended next step.**
-
-Last, after writing the report, clear the status strip&#x27;s `report` flag. On
-Claude Code, run
-`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`;
+On Claude Code, clear the status strip&#x27;s `report` flag after sending
+(`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`);
 other hosts raise no flag.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>learning-report.md</h3><p>Pairing-mode inline learning report — a separate deliverable from the wrap, produced even if the wrap is skipped.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 48 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode — a learning report for the junior
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 40 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode: learning report for the junior
 
-You are pair-coding with a junior who learns by reviewing, and you turned this
-mode on deliberately. Produce the report inline, in this turn. It is a
-deliverable separate from the wrap: the &quot;full wrap, or skip?&quot; choice does not
-govern it. Produce it even when the user skips the wrap; only a direct &quot;skip
-the report too&quot; cancels it.
+Produce this inline learning report in the current turn even if the user skips
+the session wrap (cancel only on an explicit &quot;skip the report too&quot;).
 
-Distill the session&#x27;s engineering decisions and pair each with the real code
-that embodies it, so the reasoning reads against the lines that prove it. Each
-section carries, in order:
+Pair each engineering decision from the session with the lines of code that
+implement it, using these fields in order:
 
-- **Decision** — one line: what was chosen.
-- **Why** — the tradeoff and the alternative you rejected; the *why* a cold
-  reader could not recover from the diff alone.
-- **The code** — a fenced excerpt of the real lines, headed with `file:line`
-  and lifted from the diff or a tracked file; never an excerpt you wish were
-  there.
-- **How it works** — the load-bearing mechanics, tied to lines in the excerpt.
-- **Pattern** — name the reusable pattern (&quot;fail-open guard&quot;, &quot;throttle keyed
-  by session&quot;); the name is what lets the reader recognize it next time.
-- **Recognition cue** — one line: &quot;When you next see X, reach for Y.&quot;
+- **Decision**: one line stating what was chosen.
+- **Why**: the tradeoff and rejected alternative that a cold reader could not
+  infer from the diff alone.
+- **The code**: a fenced excerpt from the diff or a tracked file, headed with
+  `file:line`.
+- **How it works**: mechanics tied to specific lines in the excerpt.
+- **Pattern**: the reusable pattern name (&quot;fail-open guard&quot;, &quot;session-keyed
+  throttle&quot;).
+- **Recognition cue**: one line (&quot;When you next see X, reach for Y.&quot;).
 
-Keep it scannable, and lead each section with its decision in bold. A decision
-you cannot tie to real code goes under a short &quot;Open for discussion&quot; trailer;
-never fabricate an excerpt to fill the template.
+Lead each section with its bold decision; place decisions with no code excerpt
+under &quot;Open for discussion&quot; and never fabricate an excerpt. Keep live teaching (`★ Insight` blocks and
+5–10 line contribution offers from `AGENTS.md` §Communication) separate from
+this post-hoc report.
 
-Live teaching follows the Insight and contribution sentences of the root
-`AGENTS.md`&#x27;s Communication section; keep it separate from this post-hoc report.
-
-Do not write a file. When the user asks to persist the report to
-`docs/learning/` instead, delegate it:
+Write no file unless the user asks to save the report under `docs/learning/`, in
+which case delegate:
 
 ```
 Task(subagent_type=&#x27;learning-reporter&#x27;,
@@ -17900,66 +18376,61 @@ Task(subagent_type=&#x27;learning-reporter&#x27;,
 #                      Prompt=&lt;the decision-brief&gt; + &lt;the changed-file list&gt;)
 ```
 
-Last, after giving the report, clear the status strip&#x27;s `learning` flag. On
-Claude Code, run
-`python3 .agents/hooks/lib/owed.py clear learning --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`;
+After delivering the report on Claude Code, clear the status strip&#x27;s `learning`
+flag (`python3 .agents/hooks/lib/owed.py clear learning --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`);
 other hosts raise no flag.
 &lt;!-- colloid-only --&gt;
 
-The reporter is exempt from genome stamping; prepend no stamp.
+`learning-reporter` is exempt from genome stamping; prepend no stamp.
 &lt;!-- /colloid-only --&gt;
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>review-axes.md</h3><p>The catalogue the reviewer works: nine axes in three groups &mdash; contract and exposure, state and failure, system shape. The contract reads it by path and stops if it is missing, so the two files must ship together.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 38 lines</span></summary><div class="srcpath">.agents/playbooks/review-axes.md</div><pre><code># Static review axes
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 37 lines</span></summary><div class="srcpath">.agents/playbooks/review-axes.md</div><pre><code># Static review axes
 
-Hostile review inspects source and intent. QA executes scenarios. Skip an axis
-that the artifact cannot exhibit; name every group you worked.
+Hostile review inspects source and intent; QA executes scenarios. Skip axes the
+artifact cannot exhibit, and list every group worked.
 
 ## 1. Contract and exposure
 
-- **Intent and ambiguity** — the ask, plan, and artifact agree; two plausible
-  readings are reported, never chosen silently.
-- **Authority and abuse** — server-side authorization, privilege changes,
-  unmetered or replayable actions, unsafe input, unsafe deserialization,
-  unsafe defaults, injection, secrets, and delete paths resist a hostile
-  caller.
-- **External contract** — public API, persistence, default values, and UI
-  changes preserve the stated contract or deliberately update every affected
-  consumer, and a persistence change ships its migration.
+- **Intent and ambiguity**: ask, plan, and artifact agree; report competing
+  readings instead of picking one silently.
+- **Authority and abuse**: server-side authorization, privilege changes,
+  unmetered or replayable actions, untrusted input, deserialization, defaults,
+  injection surfaces, secrets, and delete paths resist hostile callers.
+- **External contract**: public API, persistence, defaults, and UI changes
+  preserve the stated contract or update every affected consumer, and
+  persistence changes include their migration.
 
 ## 2. State and failure
 
-- **Data integrity** — races, check-then-act (TOCTOU), non-atomic updates,
-  ordering assumptions, and duplicate processing cannot corrupt or lose state.
-- **Failure semantics** — an unavailable check is distinct from a negative;
-  errors reach an owner and batch-item failures are counted rather than hidden;
-  retries have backoff and a bound; a caught error is never dropped silently.
-- **Boundary ownership** — validation, normalization, and business rules live
-  at the boundary that can enforce them; no client-only or type-only invariant.
+- **Data integrity**: races, check-then-act (TOCTOU), non-atomic writes,
+  ordering assumptions, and duplicate delivery cannot corrupt or drop state.
+- **Failure semantics**: unavailable checks stay distinct from negative
+  results; errors reach an owner, batch-item failures are counted and surfaced,
+  retries bound attempts and backoff, and caught errors are never swallowed.
+- **Boundary ownership**: validation, normalization, and business invariants
+  enforce at the authoritative boundary, beyond client-only or type-only checks.
 
 ## 3. System shape
 
-- **Cost and ceilings** — pagination, loop work, N+1 queries, accidental
-  O(N²), unbounded memory, queue, or connection growth, work that blocks an
-  event loop or UI thread, reservoirs, provider limits, and per-run blast
-  radius have stated bounds or a finding.
-- **Structure** — dependencies point the right way, one source owns each fact,
-  duplication is justified below three callers, and abstractions match reality.
-- **Operability** — changes leave a diagnosable failure path, a usable rollback
-  or containment boundary where mutation is broad, and an executable QA target
-  or an explicit coverage gap.
+- **Cost and ceilings**: pagination, loops, N+1 queries, accidental O(N²),
+  memory/queue/connection growth, event-loop or UI blocking, reservoirs,
+  provider quotas, and per-run blast radius carry explicit bounds or a finding.
+- **Structure**: dependencies point inward, each fact has one owner,
+  duplication stays justified below three callers, and abstractions match code
+  behavior.
+- **Operability**: changes leave a diagnosable failure path, a rollback or
+  containment boundary for broad mutations, and an executable QA target or
+  explicit coverage gap.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>breadcrumb-burndown.md</h3><p>Turns the deferred-work ledger back into action: each line gets one of four dispositions: fix now, convert to a debt-log entry, delete, or escalate to the operator.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 61 lines</span></summary><div class="srcpath">.agents/playbooks/breadcrumb-burndown.md</div><pre><code># Breadcrumb burndown
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 44 lines</span></summary><div class="srcpath">.agents/playbooks/breadcrumb-burndown.md</div><pre><code># Breadcrumb burndown
 
-`breadcrumbs.md` is a queue. A queue that only grows is a list, and the
-SessionStart hook shows ten of it. This playbook drains the queue.
-
-Run it when the operator asks, or when the count has grown for several sessions
-with nothing coming out. It is its own unit of work with its own budget; never
-fold it into the change that happened to add the last line.
+Drain `.agents/breadcrumbs.md` as a standalone unit of work when the operator
+asks or when entries accumulate across several sessions without removals. Keep
+it separate from feature commits.
 
 ## Open with the count
 
@@ -17967,52 +18438,38 @@ fold it into the change that happened to add the last line.
 grep -c &#x27;^- &#x27; .agents/breadcrumbs.md
 ```
 
-That number is the receipt, before and after; report both. A burndown that
-cannot state what it removed did not happen.
+Record the count before and after the burndown.
 
 ## Classify every line
 
-Read the whole file once. Give each line exactly one disposition, with one line
-of reasoning. Classify from the line alone — a breadcrumb states its own case,
-and opening the code for all of them costs more than the queue is worth. Open
-the code only for what you are about to fix.
+Read the file once and assign each entry one disposition with a one-line reason
+from its text alone, opening source files only for items you are about to fix:
 
-| Disposition | Meaning | Where it goes |
+| Disposition | Meaning | Action |
 |---|---|---|
-| **Fix now** | Bounded work, and the line still describes the tree | Its own change; the line comes out with the fix |
-| **Convert** | Not work but a standing tradeoff — a condition, a trigger, a rework cost | A `### &lt;id&gt;` entry in `debt-log.md`; the line comes out |
-| **Delete** | Already done, no longer true, or refused | Straight out, with the reason in the burndown report |
-| **Escalate** | The line names an open operator decision | Stays, and the report asks the question |
+| **Fix now** | Bounded work that still applies to the tree | Ship in its own verified commit and delete the entry |
+| **Convert** | Standing tradeoff (condition, trigger, rework cost) | Move to `### &lt;id&gt;` in `debt-log.md` and delete the entry |
+| **Delete** | Done, obsolete, or declined | Remove and list the reason in the report |
+| **Escalate** | Open operator decision | Keep and ask the concrete question in the report |
 
-Three of these remove the line. &quot;Escalate&quot; is the only disposition that leaves
-one behind, and it must carry the question the operator has to answer — a line
-that has been re-read for months without a question attached is a **delete**,
-not an escalation.
+Delete stale entries that carry no operator question; convert or escalate
+unbounded items instead of annotating them in place.
 
-A line that would be fixed but is not bounded is not a fix: convert it or
-escalate it, and never leave it as a breadcrumb with a note.
+## One fix per commit
 
-## One fix, one change
+Land each **Fix now** item in its own verified commit, removing its breadcrumb
+in that same commit so fixes remain reviewable and revertible.
 
-Every **fix now** ships as its own change with its own verification. A burndown
-that lands twelve unrelated fixes in one commit cannot be reviewed and cannot be
-reverted. The line comes out in the same change as the fix, never before it.
+## Group recurring entries by root cause
 
-## A pattern across lines indicts a rule
-
-Several lines describing the same defect in different places are not N fixes.
-Name the rule, the missing test, or the shape that produced them, fix that, and
-close every line it covers in one change that cites the cause. Recurring
-breadcrumbs are the cheapest evidence the scaffold generates about itself:
-group the file by the path each line names, and a path holding many lines is
-describing a shape rather than a backlog.
+When multiple breadcrumbs hit the same path or defect class, fix the shared
+rule, missing test, or module design once and close all covered entries in that
+commit.
 
 ## Close with the count
 
-Report the starting count, the count now, and the per-disposition tally, each
-from a command, then what is left and why: the escalations, with their
-questions. An operator reading only the last paragraph must learn what they now
-have to decide.
+Report command-verified before/after counts, per-disposition tallies, and every
+remaining escalation question at the end of the message.
 </code></pre></details>
             </article>
       </div>
@@ -18059,7 +18516,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 176 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 188 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -18235,6 +18692,18 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — the three audit skills each carry their own copy of two things. Store-link, header/nav/footer and app-banner detection lives in `seo-geo-growth-audit/scripts/analyze-pages.py` and again in `acquisition-audit/scripts/surfaces.py`; reading a Search Console CSV lives in `seo-geo-growth-audit/scripts/gsc-intent.py` and again in `acquisition-audit/scripts/segments.py`. Each skill must run in a repository that carries no other skill, and the scripts run under `python3 -I`, which drops the script folder from the import path, so they cannot share a module.
 - **Trigger** — a store or profile host is added to one detector and not the other and an audit reports it both ways; or a third script needs the same detection.
 - **Rework** — one data file per fact (store and profile host patterns, CSV column names) that each script reads by path, as `iso-codes.txt` is read today; about 80 lines moved and both test suites rerun.
+
+### workflow-guard-claude-only
+
+- **Condition** — the workflow guard (`hooks/policy/workflow-guard.sh`, deciding in `hooks/lib/workflow_guard.py`) is registered for Claude Code only. It reads Claude Code&#x27;s transcript rows: `Workflow:` lines, `Skill` and `Read` calls and their results, `compact_boundary`. Codex, agy and Kimi write other transcripts, and opencode has plugins, not hooks. On those hosts the root&#x27;s load rule and its Critical stops are the floor, so a session there can write a file or push with no workflow skill loaded. Acceptable: Claude Code carries most sessions, and each port first needs that host&#x27;s transcript shape and a pre-write hook that can deny confirmed (spec `2026-12-06-contract-restructure`, §3.10).
+- **Trigger** — a Codex, agy or Kimi session that wrote or pushed without loading its workflow&#x27;s skill, seen in a transcript or a review; or one of those hosts becoming a daily driver.
+- **Rework** — per host, a reader for its transcript rows beside `apply()` in `workflow_guard.py`, a registration in its hook file (`.agents/codex/hooks.json`, agy&#x27;s plugin hooks, `.kimi/config.toml.example`), and firing tests from transcript fixtures of that host; about 150 lines and a test file each.
+
+### workflow-guard-shell-writes
+
+- **Condition** — the workflow guard holds back file-editing tools and the shell commands the publish or destructive guard acts on. A local mutation through the shell (`brew install`, `launchctl load`, `git commit`, `sed -i`, a `&gt;` redirect into a source file) is neither, so it runs with no workflow skill loaded; each of these returns no scope from `scope()` (probed 2026-12-07). Acceptable: telling a local write from a read in an arbitrary shell command needs a classifier the scaffold does not have, and the file-editing tools carry most writes.
+- **Trigger** — a session that changed the machine or committed through the shell with no workflow skill loaded, seen in a transcript or a review.
+- **Rework** — a shell-write classifier (redirects into files, in-place flags, package and service managers, `git commit` and `git merge`) built on `guard-destructive.py`&#x27;s shell split and consulted by `scope()`; about 200 lines and a fixture table.
 </code></pre></details>
             </article>
         <article class="card">
@@ -19168,7 +19637,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 159 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 162 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;genome_stamping&quot;: true,
     &quot;default_register&quot;: &quot;panspermia&quot;,
@@ -19211,6 +19680,9 @@ if __name__ == &quot;__main__&quot;:
       &quot;enabled&quot;: true
     },
     &quot;guard_publish&quot;: {
+      &quot;enabled&quot;: true
+    },
+    &quot;workflow_guard&quot;: {
       &quot;enabled&quot;: true
     },
     &quot;denied_tool&quot;: {

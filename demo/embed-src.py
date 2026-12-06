@@ -41,6 +41,7 @@ MANIFEST = {
     "protected-warn":    ".agents/hooks/policy/protected-warn.sh",
     "qa-fingerprint":    ".agents/hooks/policy/qa-fingerprint.sh",
     "guard-publish":     ".agents/hooks/lib/guard-publish.py",
+    "workflow-guard":    ".agents/hooks/lib/workflow_guard.py",
     "denied-tool":       ".agents/hooks/policy/denied-tool.sh",
     "keychain-notice":   ".agents/hooks/policy/keychain-notice.sh",
     "edit-record":       ".agents/hooks/policy/edit-record.sh",
