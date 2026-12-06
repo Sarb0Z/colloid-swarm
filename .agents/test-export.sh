@@ -87,11 +87,17 @@ for path in "${retained[@]}"; do
   [[ -e "$kit/$path" ]] || fail "export omitted $path"
 done
 
-# The export strips no pinned phrase: the kit's contract lint fails on exactly
-# what the carrier's own fails on.
-lint_failures() { python3 "$1/.agents/lint-contract.py" 2>&1 >/dev/null | grep 'FAIL' || true; }
-[[ "$(lint_failures "$kit")" == "$(lint_failures "$work/source")" ]] \
-  || fail "the kit's root lost a pinned phrase the carrier's root holds: $(lint_failures "$kit")"
+# The export strips no pinned phrase: the kit's contract lint exits as the
+# carrier's own does, fails on exactly what it fails on, and says the pins hold
+# when it does. A lint that crashes in the kit differs on all three counts.
+lint_result() { # tree: the lint's exit status, then its FAIL and pins-hold lines
+  local out rc=0
+  out="$(python3 "$1/.agents/lint-contract.py" 2>&1)" || rc=$?
+  printf 'exit %s\n' "$rc"
+  grep -E 'FAIL|pinned phrases hold' <<<"$out" || true
+}
+[[ "$(lint_result "$kit")" == "$(lint_result "$work/source")" ]] \
+  || fail "the kit's contract lint differs from the carrier's: $(lint_result "$kit")"
 
 # Every satellite runs the scaffold's verification list as written; a check it
 # names but the export drops fails there with "No such file".
