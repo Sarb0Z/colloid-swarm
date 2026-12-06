@@ -21,6 +21,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -370,6 +371,90 @@ def run_main(repo, document):
                           capture_output=True, text=True, timeout=60)
 
 
+# --- the registered hook, end to end -------------------------------------------
+# Seam: the command .agents/claude/settings.json registers, run as Claude Code
+# runs it, through the adapter, normalize-hook.py and the policy. It catches a
+# registration that is missing or matches the wrong tools, a normalizer branch
+# that drops the transcript (the guard then allows every call), and a policy
+# that does not run. It misses whether Claude Code fires the hook at all, which
+# the fresh sessions show.
+
+GUARDED_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Artifact"]
+
+
+def registered_hook():
+    """The PreToolUse matcher and command that run workflow-guard.sh."""
+    settings = json.loads((here / "claude" / "settings.json").read_text(encoding="utf-8"))
+    found = [(group.get("matcher", ""), hook["command"]) for group in settings["hooks"]["PreToolUse"]
+             for hook in group["hooks"] if "workflow-guard.sh" in hook.get("command", "")]
+    return found
+
+
+def hook_repository(root):
+    """A fixture repository carrying copies of the adapter, the normalizer and
+    the hook policies and libraries, linked as a checkout links them."""
+    make_repository(root)
+    shutil.copytree(here / "hooks", root / ".agents" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
+    (root / ".agents" / "claude").mkdir()
+    for name in ("adapter.sh", "normalize-hook.py"):
+        shutil.copy2(here / "claude" / name, root / ".agents" / "claude" / name)
+    (root / ".claude" / "hooks").mkdir(parents=True)
+    (root / ".claude" / "hooks" / "adapter.sh").symlink_to("../../.agents/claude/adapter.sh")
+
+
+def fire(command, root, document):
+    environment = {key: value for key, value in os.environ.items() if key != "COLLOID_HOOK_LAUNCH"}
+    environment["CLAUDE_PROJECT_DIR"] = str(root)
+    return subprocess.run(["bash", "-c", command], input=json.dumps(document), cwd=root, env=environment,
+                          capture_output=True, text=True, timeout=60)
+
+
+def denied(result):
+    try:
+        envelope = json.loads(result.stdout)["hookSpecificOutput"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return envelope.get("permissionDecisionReason", "") if envelope.get("permissionDecision") == "deny" else ""
+
+
+def fire_registered_hook(tmp):
+    found = registered_hook()
+    check("settings.json registers workflow-guard.sh once, for the main agent",
+          len(found) == 1 and found[0][1].endswith('adapter.sh" --agent main workflow-guard.sh'), f"found={found}")
+    if len(found) != 1:
+        return
+    matcher, command = found[0]
+    check("its matcher covers the write tools and the shell and publish tools, and no read-only tool",
+          all(re.fullmatch(matcher, tool) for tool in GUARDED_TOOLS)
+          and not any(re.fullmatch(matcher, tool) for tool in ("Read", "Grep", "Skill", "Agent")),
+          f"matcher={matcher!r}")
+
+    root = tmp / "hooked"
+    root.mkdir()
+    hook_repository(root)
+    transcript = tmp / "hooked.jsonl"
+    transcript.write_text(lines(said(BUILD)), encoding="utf-8")
+
+    result = fire(command, root, payload(transcript, "hooked", WRITE, str(root)))
+    reason = denied(result)
+    check("through the adapter, a Build write with nothing loaded is denied, naming both skills",
+          result.returncode == 0 and WORKFLOW_BUILD_PATH in reason and IMPLEMENT_PATH in reason,
+          f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
+
+    result = fire(command, root, payload(transcript, "hooked", WRITE, str(root)) | {
+        "agent_id": "a1b2c3d4e5f6a7b8c", "agent_type": "implementer"})
+    check("through the adapter, a subagent's write in the same session is allowed",
+          result.returncode == 0 and result.stdout == "",
+          f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
+
+    with transcript.open("a", encoding="utf-8") as handle:
+        handle.write(lines(BUILD_LOADED))
+    result = fire(command, root, payload(transcript, "hooked", WRITE, str(root)))
+    check("through the adapter, the same write is allowed once both skills are loaded",
+          result.returncode == 0 and result.stdout == "",
+          f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         repo = pathlib.Path(tmp) / "repo"
@@ -515,6 +600,8 @@ def main():
               and envelope.get("hookEventName") == "PreToolUse"
               and WORKFLOW_BUILD_PATH in envelope.get("permissionDecisionReason", ""),
               f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
+
+        fire_registered_hook(pathlib.Path(tmp))
 
     print()
     print("ALL PASS" if not fails else f"{fails} FAILED")

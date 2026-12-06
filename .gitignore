@@ -28,6 +28,7 @@
 .agents/.readout/
 .agents/.publish-approved-*
 .agents/.keychain-notices.log
+.agents/.workflow-guard/
 # Workloop lane and integration worktrees, nested in the checkout.
 .agents/worktrees/
 # Each lane's full brief, written by `workloop.py brief`.

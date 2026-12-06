@@ -79,6 +79,19 @@ def normalize(payload, policy, repo):
         out["cwd"] = payload.get("cwd") or ""
         # The call the publish-approval dialog's token is named for.
         out["tool_use_id"] = payload.get("tool_use_id") or ""
+    elif policy == "workflow-guard.sh":
+        # What the session stated and loaded is in its transcript, cached under
+        # its session id; without the path the guard allows every call. It asks
+        # the publish guard about the same call, so it carries that guard's
+        # fields too. A cell's agent_id exempts it.
+        out["tool_name"] = payload.get("tool_name") or ""
+        out["tool_input"] = tool_input
+        out["transcript_path"] = payload.get("transcript_path") or ""
+        out["session_id"] = payload.get("session_id") or ""
+        out["cwd"] = payload.get("cwd") or ""
+        out["permission_mode"] = payload.get("permission_mode") or ""
+        out["agent_id"] = payload.get("agent_id") or ""
+        out["tool_use_id"] = payload.get("tool_use_id") or ""
     # colloid-only
     elif policy == "genome-inject.sh":
         # SubagentStart fires inside the spawned cell, which names its own type

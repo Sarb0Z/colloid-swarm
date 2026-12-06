@@ -43,6 +43,9 @@
     "guard_publish": {
       "enabled": true
     },
+    "workflow_guard": {
+      "enabled": true
+    },
     "denied_tool": {
       "enabled": true
     },
