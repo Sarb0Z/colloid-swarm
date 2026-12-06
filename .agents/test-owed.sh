@@ -361,6 +361,11 @@ out="$(treelint)" || fail "a listed test, tests called one and two levels down, 
 [[ "$out" == *"3 test files reached"* ]] || fail "the reached count must be 3: $out"
 ok "lint-suite reaches tests listed or called two levels down, and skips ignored and vendored folders"
 
+mkdir -p "$tt/.agents/playbooks" && printf '# a playbook\n' > "$tt/.agents/playbooks/test-cleanup.md"
+out="$(treelint)" || fail "a document whose name starts test- is no test: $out"
+[[ "$out" == *"3 test files reached"* ]] || fail "a document must not count as a test: $out"
+ok "lint-suite counts only script files as tests, not a test-cleanup.md playbook"
+
 printf 'x\n' > "$tt/.agents/test-x.sh"
 out="$(treelint)" && fail "an untracked, unignored, unreached test must fail"
 [[ "$out" == *".agents/test-x.sh: test file is neither listed in check-all.sh nor called by a listed check"* ]] || fail "wrong message: $out"

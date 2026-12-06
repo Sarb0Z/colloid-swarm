@@ -45,6 +45,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIPPED_FOLDERS = {"node_modules", "worktrees", "mcp-servers"}
+# A test is a script; a document named `test-…` (the test-cleanup playbook) is not.
+TEST_SUFFIXES = {".sh", ".py", ".js", ".mjs", ".ts"}
 
 CI_ONLY = {
     ".agents/check-env.sh": "gives the job's later steps the environment suite.sh gives each check",
@@ -144,6 +146,7 @@ def test_files(root):
         parts = Path(rel).parts
         if (
             parts[-1].startswith("test-")
+            and Path(rel).suffix in TEST_SUFFIXES
             and not SKIPPED_FOLDERS.intersection(parts[:-1])
             and (Path(root) / rel).is_file()
         ):
