@@ -80,6 +80,43 @@ SEPARATOR = "\n\x1e\n"
 TURN_ROWS = ("user", "assistant")
 
 
+def read_turn(path, newest_only=False):
+    """Return (turn_id, texts): the current turn's assistant texts, newest first.
+
+    With newest_only the read stops at the first assistant row that has text,
+    so the cost is the size of that reply rather than of the turn. A turn with
+    no assistant text yields an empty list, never an earlier turn's reply.
+    """
+    texts = []
+    turn_id = "start"
+    for raw in lines_reversed(path):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("type") not in TURN_ROWS:
+            continue
+        if row.get("isSidechain") or row.get("isMeta"):
+            continue
+        message = row.get("message") or {}
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        if role == "user" and typed_by_user(message):
+            turn_id = str(row.get("uuid") or row.get("timestamp") or "start")
+            break
+        if role == "assistant":
+            found = text_of(message)
+            if found:
+                texts.append(found)
+                if newest_only:
+                    break
+    return turn_id, texts
+
+
 def main():
     args = sys.argv[1:]
     with_id = args[:1] == ["--turn-id"]
@@ -87,32 +124,8 @@ def main():
         args = args[1:]
     if len(args) != 1:
         raise SystemExit("turn-text.py: usage: turn-text.py [--turn-id] <transcript-path>")
-    turn = []
-    turn_id = "start"
     try:
-        for raw in lines_reversed(args[0]):
-            raw = raw.strip()
-            if not raw:
-                continue
-            try:
-                row = json.loads(raw)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("type") not in TURN_ROWS:
-                continue
-            if row.get("isSidechain") or row.get("isMeta"):
-                continue
-            message = row.get("message") or {}
-            if not isinstance(message, dict):
-                continue
-            role = message.get("role")
-            if role == "user" and typed_by_user(message):
-                turn_id = str(row.get("uuid") or row.get("timestamp") or "start")
-                break
-            if role == "assistant":
-                found = text_of(message)
-                if found:
-                    turn.append(found)
+        turn_id, turn = read_turn(args[0])
     except OSError:
         return 0
     if with_id:

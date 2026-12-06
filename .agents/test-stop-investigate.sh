@@ -232,4 +232,26 @@ grep -q "access.py" "$scratch/err" && fail "an empty systems list must not add t
 rm -f "$scratch/.agents/policy.json"
 ok    "declared systems add the access commands to the hedge message"
 
+# Seam: last-message.py's turn boundary. A turn ending on a tool call returns
+# that turn's earlier text; a turn with no assistant text returns an empty
+# line, never the previous turn's reply. Misses: a Codex transcript.
+tool_use_row() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}'; }
+last_reply() { python3 "$repo/.agents/hooks/lib/last-message.py" "$scratch/transcript.jsonl"; }
+transcript "$(user_row 'run the suite')" \
+  "$(assistant_row 'Earlier turn reply.')" \
+  "$(user_row 'ok, fix them')" \
+  "$(assistant_row 'Looking at the failures now.')" \
+  "$(tool_use_row)" \
+  "$(result_row)" \
+  "$(tool_use_row)"
+[[ "$(last_reply)" == "Looking at the failures now." ]] || fail "a turn ending on a tool call must return its earlier text: $(last_reply)"
+ok    "a turn ending on a tool call returns that turn's earlier text"
+transcript "$(user_row 'run the suite')" \
+  "$(assistant_row 'Earlier turn reply.')" \
+  "$(user_row 'ok, fix them')" \
+  "$(tool_use_row)"
+[[ -z "$(last_reply)" ]] || fail "a turn with no text must not return the previous turn's reply: $(last_reply)"
+[[ "$(last_reply | wc -l | tr -d ' ')" == "1" ]] || fail "a turn with no text must print one empty line"
+ok    "a turn with no assistant text returns an empty line"
+
 printf '\nALL PASS\n'
