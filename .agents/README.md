@@ -79,8 +79,8 @@ tracked file never holds them. `config.json.example` lists the key with an
 empty value, which adds nothing.
 
 `sources` names the tools whose calls produce a source the provenance ledger
-must record — a tool list, or `["*"]` for a server with no distinctive tool
-name. `sources-matcher.py` builds every host's `sources-capture` hook matcher
+must record (a tool list, or `["*"]` for a server with no distinctive tool
+name). `sources-matcher.py` builds every host's `sources-capture` hook matcher
 from those declarations, so a server cannot be enabled without its capture
 following it. Run it after changing a `sources` key; `--check` fails on drift
 and `test-sources-matcher.py` gates it. The same script builds the matcher of
@@ -224,9 +224,9 @@ arrives by sync from the carrier.
 Policies read normalized JSON from stdin. Host adapters translate event names
 and payload shapes; they do not own behavior. `config.json.example` contains
 hook defaults; a repository states its own policy in the tracked
-`policy.json` — a hook it runs without, the scripts its publish guard must ask
+`policy.json` (a hook it runs without, the scripts its publish guard must ask
 about under `hooks.guard_publish.outward_commands`, and under
-`dry_run_commands` the ones whose `--dry-run` really rehearses — and an
+`dry_run_commands` the ones whose `--dry-run` really rehearses), and an
 operator's ignored `config.json` overrides either per machine, except that it
 can only extend the outward list and cannot declare a rehearsal. The tracked
 file's top-level `systems` list, the systems the product runs on and their
@@ -304,15 +304,14 @@ asks like any outward mutation. No argument removes the refusal. The ask is
 removed only for a script that `dry_run_commands` declares, and only when its
 `--dry-run` is on: bare, followed by a word outside the boolean vocabulary, or
 set to an on-value such as `true`. Any occurrence that is off, empty, or an
-unknown `=` value makes the run live. Detection is textual — a management host and a
-write signal in the file the command runs — so SDK clients and CLIs spawned
+unknown `=` value makes the run live. Detection is textual (a management host and a
+write signal in the file the command runs), so SDK clients and CLIs spawned
 from a script are not seen. See decision `hosted-writes-need-committed-code`.
 
 It also asks before a migration, seed, or schema push (Prisma, Alembic, Rails,
 TypeORM, drizzle-kit, knex, sequelize, Django, Flask-Migrate, mongosh) whose
-target database is hosted, and stays quiet when every source the tool reads —
-inline assignment, flags, the environment, Prisma's `env()` names,
-`alembic.ini`, the env files — is local (`hooks/lib/database-target.py`). Over
+target database is hosted, and stays quiet when every source the tool reads (inline assignment, flags, the environment, Prisma's `env()` names,
+`alembic.ini`, the env files) is local (`hooks/lib/database-target.py`). Over
 `ssh` or under a platform runner such as `heroku run` it always asks. Its
 reason names the host, never the URL. See decision `hosted-migration-target`.
 
@@ -334,7 +333,7 @@ a start; on both, parallel writers go through `workloop.py`, which provisions
 each lane itself.
 
 `worktree-sessions.sh`, under Claude only, keeps a session that enters a
-worktree under `.claude/worktrees/` — mid-session or with `claude --worktree` —
+worktree under `.claude/worktrees/` (mid-session or with `claude --worktree`)
 listed by `/resume` in the repository root, where Claude Code would otherwise
 file it under the worktree's own folder. It makes that folder in
 `~/.claude/projects/` a symlink to the root's. Because that rearranges a
@@ -345,8 +344,8 @@ registration is in `.agents/claude/README.md`. See decision
 
 No worktree an agent makes outlives the session that made it (decision
 `worktrees-end-with-their-session`). `teardown-gate.sh` records each one a
-tool call creates — `git worktree add`, `EnterWorktree`, an isolated cell's
-worktree at its `SubagentStart`, `workloop.py add-lane` — and each run
+tool call creates (`git worktree add`, `EnterWorktree`, an isolated cell's
+worktree at its `SubagentStart`, `workloop.py add-lane`) and each run
 `workloop.py init` creates, in `.agents/worktrees/.records/<session>.jsonl`.
 A `PreToolUse` snapshot under the call's id (Claude Code and Codex; Kimi,
 which sends no id, keys it by session and command) makes it record only what
@@ -547,8 +546,8 @@ goes to one line of `.agents/.readout/.iterm-attention.log`. The toggle is
 `parallel-writers-gate.sh` is the rail that makes that the default rather than
 a choice, and it guards this checkout, not the session. On Claude it watches
 every `Agent` dispatch, lets the first writer of a turn through, and denies a
-second writer while another is live — in the same message or still running in
-the background. The denial names the three commands that turn the dispatch
+second writer while another is live (in the same message or still running in
+the background). The denial names the three commands that turn the dispatch
 into a lane. A cell placed outside the checkout passes without counting: a
 workloop brief for a lane in a worktree outside it, or one prompt line
 `WORKSPACE: <absolute path>` naming an existing directory that neither contains
@@ -632,8 +631,8 @@ attention acknowledgements, and the QA completion gate in ignored runtime state;
 it creates and provisions each lane's worktree, refuses a claim whose lockfiles
 moved since the install, leases named exclusive resources between lanes,
 verifies the merged lanes once with `integrate`, and removes what it created
-with `teardown` — worktrees, branches it has landed, and Docker resources
-labelled with the run and lane. A lane whose worker stopped without
+with `teardown` (worktrees, branches it has landed, and Docker resources
+labelled with the run and lane). A lane whose worker stopped without
 submitting has its labelled resources reaped at the lead's next prompt. The controller is portable and exports
 with the scaffold; it prepares prompts but does not attempt host-specific agent
 dispatch.

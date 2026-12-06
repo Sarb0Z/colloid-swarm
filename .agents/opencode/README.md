@@ -8,7 +8,7 @@ They appear on the first `python3 .agents/mcp.py sync`.
 
 | OpenCode field | Source |
 | --- | --- |
-| `permissions` | `.agents/claude/settings.json` — `permissions.ask`, then `.deny` |
+| `permissions` | `.agents/claude/settings.json` (`permissions.ask`, then `.deny`) |
 | `agents` | `.agents/personas/*.md` |
 | `mcp.servers` | `.agents/mcp.json`, enabled servers whose `hosts` lists `opencode` or that carry no `hosts`, SSE servers excluded |
 | `instructions` | the body of `.agents/claude/output-style.md` |
@@ -44,7 +44,7 @@ OpenCode substitutes inside any string of its config (opencode.ai/docs/config,
 Each persona becomes a `subagent` whose `system` is the persona body and whose
 `permissions` reproduce its tool grant. OpenCode's base policy allows every
 action, so each agent opens with a deny and then allows the tools the persona
-names — an explorer cannot edit, and a reviewer's `Bash` grant comes back. The
+names (an explorer cannot edit, and a reviewer's `Bash` grant comes back). The
 global ask and deny rules follow for the actions that agent holds, so a
 persona with `Bash` still meets the outward-mutation ask; a persona without it
 gets no shell rule at all. `disallowedTools` and `mcpServers` narrow the grant

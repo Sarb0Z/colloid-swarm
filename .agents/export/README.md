@@ -40,7 +40,7 @@ Read before deciding anything: the manifests and lockfiles, the CI workflow
 config and its per-file exemptions, the test runner config, the deploy path,
 every script that touches a hosted system, and the repository's existing
 instructions and decision records. Verify each claim you intend to write by
-reading the code that makes it true — a rule file that states an invariant
+reading the code that makes it true: a rule file that states an invariant
 backwards is worse than none, and the hostile review of the plan will look.
 
 Then hostile-review the plan (`.agents/playbooks/hostile-review.md`) before
@@ -99,8 +99,8 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    ignored: `git ls-files --others --ignored --exclude-standard .agents .claude
    .codex .github` must print nothing.
 2. Exclude `.agents/` from every linter and formatter that walks the
-   repository root — an ESLint flat config's `ignores`, `.prettierignore`,
-   ruff's `extend-exclude`. The committed server bundles under
+   repository root (an ESLint flat config's `ignores`, `.prettierignore`,
+   ruff's `extend-exclude`). The committed server bundles under
    `.agents/mcp-servers/*/dist/` are not the target's code, and a root
    `eslint .` reports them as errors and turns CI red.
 3. Resolve the root `AGENTS.md` by section. The target owns its sections and
@@ -153,15 +153,15 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    with its `.claude/rules/` and `.github/instructions/01-*` links. A pack that
    also declares `detect-deps:` (dependency names, `npm:`/`pypi:`/`gem:`
    prefixed) is kept when a manifest outside `.agents/` names one, even with no
-   `detect:` file. Keep every stack it genuinely runs.
+   `detect:` file. Keep every stack the target runs.
 5. Never `--delete` on the sync; the target's own CI workflows and skills live
    beside the kit's files.
 6. Merge `export/debt-log-entry.md` into the target's debt log when it carries
    entries. The kit drops `.agents/breadcrumbs.md`, `.agents/debt-log.md`, and
    `.agents/decisions.md`; a target's copies are a create, not a merge.
-7. A generated host config that carries an absolute path — `.mcp.json`,
+7. A generated host config that carries an absolute path (`.mcp.json`,
    `.codex/config.toml`, `.kimi-code/mcp.json`, `.opencode/opencode.json`, or
-   `.agents/plugins/agy/` once a bundled server is enabled — must not be
+   `.agents/plugins/agy/` once a bundled server is enabled) must not be
    tracked; it breaks every other clone. The fragment ignores them;
    `git rm --cached` the ones a target already tracks and say so in the commit.
 8. Declare `dry_run_commands` for a target that lacks it. A target synced
@@ -198,22 +198,22 @@ will keep it.
 - **Rules** (`.agents/rules/<repo>.md`, `applyTo:`, `paths:`, and for `agy`
   `trigger: glob` + `globs:` frontmatter, linked into `.claude/rules/` and
   `.github/instructions/01-*`): the things an
-  agent gets wrong here without being told, each verifiable from the code —
+  agent gets wrong here without being told, each verifiable from the code:
   which directory is the product, which file is the real gate, what the linter
   makes an error and why, what a test marker means, what a loader does when it
   is killed, what deploys and what never must. Scope the globs to every path a
   bullet governs, including the lint config and `.github/`, or the rule does
   not load at the moment it matters. Do not restate what a README or a runbook
   already owns; point at it.
-- **Policy** (`.agents/policy.json`, tracked): a hook the repository runs
-  without — the browser UI gate in a repository with no browser surface, and
+- **Policy** (`.agents/policy.json`, tracked): hooks the repository runs
+  without (the browser UI gate in a repository with no browser surface, and
   `hooks.commit_nudge.enabled: false` in a repository whose contract makes
-  commits wait for the operator (the kit ships it on) — and
+  commits wait for the operator, since the kit ships it on), and
   under `hooks.guard_publish.outward_commands`, every script that writes to a
   hosted system: the deploy script, anything that sets hosted environment or
   secrets, applies a schema to a remote database, or writes hosted rows or
-  blobs. Enumerate from `git ls-files`, not from `scripts/` alone — CI
-  workflows, package scripts, `tools/`, and `infra/` deploy too — state the
+  blobs. Enumerate from `git ls-files` instead of `scripts/` alone (CI
+  workflows, package scripts, `tools/`, and `infra/` deploy too), state the
   criterion,
   and leave the read-only ones off. The operator's ignored `config.json` may
   extend this list and never shrinks it. Under
@@ -229,7 +229,7 @@ will keep it.
   QA, and workloop; a customer web app adds frontend, responsive web, and
   performance; a repository with no marketing surface drops SEO and market
   research; nothing keeps a mobile-native skill without a mobile app. A kept
-  skill can name a dropped one in its frontmatter — grep the kit and the
+  skill can name a dropped one in its frontmatter, so grep the kit and the
   authored `AGENTS.md` for every dropped name; `.agents/knowledge/README.md`,
   the root's Rules for every workflow and the workflow skills all do. The
   eleven workflow skills (`workflow-*`) and `implement-and-test` are never
@@ -279,20 +279,20 @@ will keep it.
   hook and test code that names Kimi as one adapter may stay.
 - **Runtime**: a Python repository needs `.python-version` for the provisioner
   to build the right venv, and the linter the post-edit hook runs must be in
-  the pinned dev requirements — a venv without `ruff` skips the check
+  the pinned dev requirements: a venv without `ruff` skips the check
   silently, and exit 0 reads as a pass. Let CI install that pin from the file
   rather than restate it.
 - **Instructions**: the authored `AGENTS.md` carries the kit's contract plus one
   `## <Repository>` section right after the intro, in the root's format of
   headers and short bullets and in the repository's own words, for what
-  governs every session there —
+  governs every session there:
   where the record of decisions lives, when to commit, what needs the owner's
-  yes. Machine facts — an absolute path to a sibling folder, an access
-  snapshot, a credential path — go to the repository's gitignored
+  yes. Machine facts (an absolute path to a sibling folder, an access
+  snapshot, a credential path) go to the repository's gitignored
   `CLAUDE.local.md`, never to a committed file.
 - **Systems** (`systems` in `.agents/policy.json`, tracked): every system the
-  product runs on that a command line can read — the host, the database, the
-  error tracker, CI. Each entry has a `name`, a `probe` that exits 0 when the
+  product runs on that a command line can read (the host, the database, the
+  error tracker, CI). Each entry has a `name`, a `probe` that exits 0 when the
   system answers with the operator's own login, `read`, a list of read-only
   commands an agent may run, and optionally `logs`, a log command for each of
   the three environments `local`, `staging` and `production`. A declared
@@ -395,8 +395,8 @@ exit code. A gate that ran nothing and a gate that passed look identical from
 exit 0.
 
 Drive the deployed publish adapter with every invocation form of each listed
-script — `./x.sh`, `bash x.sh`, `VAR=1 ./x.sh`, `python3 ../tools/x.py`,
-`cd dir && ./x.sh`, `x.sh -n`, `x.sh --dry-run` — and expect an ask; expect
+script (`./x.sh`, `bash x.sh`, `VAR=1 ./x.sh`, `python3 ../tools/x.py`,
+`cd dir && ./x.sh`, `x.sh -n`, `x.sh --dry-run`) and expect an ask; expect
 quiet on `cat` and `grep`, and on `--dry-run` only for a script declared in
 `dry_run_commands`. Never declare a script to quiet a failing probe: one that
 ignores the flag deploys with it. Then `workloop.py init --verify` with the
