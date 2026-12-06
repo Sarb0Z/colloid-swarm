@@ -63,7 +63,10 @@ def glob_regex(pattern):
 
 
 def matches(globs, rel):
-    return any(glob_regex(g).match(rel) for g in globs or [])
+    """Whether a relative path matches any glob. A leading `./` on either side
+    is dropped, so `./t/a.sh` names the same file as `t/a.sh`."""
+    rel = rel.removeprefix("./")
+    return any(glob_regex(g.removeprefix("./")).match(rel) for g in globs or [])
 
 
 def tree_of(path):
@@ -95,20 +98,75 @@ def read_document(text):
     return doc
 
 
+LIST_KEYS = ("files", "exclude", "support", "formatter_commits", "generated")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+
+
+def string_list(value, where):
+    """A list of strings, or `Unreadable` naming the key. A lone string is
+    refused rather than read as one glob: the shape is the contract."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise Unreadable(f"{POLICY}: {where} must be a list of strings")
+    return value
+
+
 class Policy:
+    """One tree's testing settings. A key with the wrong shape raises
+    `Unreadable` here, so a malformed entry never reads as "no entries" and
+    silently unprotects a sanctioned test."""
+
     def __init__(self, doc):
         doc = doc or {}
         tests = doc.get("tests")
-        self.configured = isinstance(tests, dict)
-        self.tests = tests if isinstance(tests, dict) else {}
+        if tests is not None and not isinstance(tests, dict):
+            raise Unreadable(f"{POLICY}: tests must be an object")
+        self.configured = tests is not None
+        self.tests = tests or {}
+        for key in LIST_KEYS:
+            if key in self.tests:
+                string_list(self.tests[key], f"tests.{key}")
+        run = self.tests.get("run", {})
+        if not isinstance(run, dict) or not all(isinstance(t, str) for t in run.values()):
+            raise Unreadable(f"{POLICY}: tests.run must map globs to command strings")
+        self._entries = self._read_entries(self.tests.get("sanctioned", []))
+        self._quarantine = self._read_quarantine(self.tests.get("quarantine", []))
         qa = doc.get("qa")
-        self.qa = qa if isinstance(qa, dict) else {}
+        if qa is not None and not isinstance(qa, dict):
+            raise Unreadable(f"{POLICY}: qa must be an object")
+        self.qa = qa or {}
+        self._state_paths = string_list(self.qa.get("state_paths", []), "qa.state_paths")
         owed = doc.get("owed")
         self.suite = owed.get("suite") if isinstance(owed, dict) else None
 
+    @staticmethod
+    def _read_entries(raw):
+        if not isinstance(raw, list):
+            raise Unreadable(f"{POLICY}: tests.sanctioned must be a list of entries")
+        out = []
+        for n, entry in enumerate(raw):
+            where = f"tests.sanctioned[{n}]"
+            if not isinstance(entry, dict) or "tests" not in entry:
+                raise Unreadable(f"{POLICY}: {where} must be an object with a tests list")
+            out.append({
+                "tests": string_list(entry["tests"], f"{where}.tests"),
+                "depends_on": string_list(entry.get("depends_on", []), f"{where}.depends_on"),
+            })
+        return out
+
+    @staticmethod
+    def _read_quarantine(raw):
+        if not isinstance(raw, list):
+            raise Unreadable(f"{POLICY}: tests.quarantine must be a list of entries")
+        for n, entry in enumerate(raw):
+            where = f"tests.quarantine[{n}]"
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise Unreadable(f"{POLICY}: {where} must be an object with a path")
+            if not isinstance(entry.get("expires"), str) or not DATE.match(entry["expires"]):
+                raise Unreadable(f"{POLICY}: {where}.expires must be a YYYY-MM-DD date")
+        return raw
+
     def _list(self, key):
-        value = self.tests.get(key)
-        return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+        return self.tests.get(key, [])
 
     @property
     def files_configured(self):
@@ -121,16 +179,7 @@ class Policy:
         return matches(self._list("support"), rel)
 
     def entries(self):
-        raw = self.tests.get("sanctioned")
-        if not isinstance(raw, list):
-            return []
-        out = []
-        for entry in raw:
-            if isinstance(entry, dict):
-                tests = [g for g in entry.get("tests", []) if isinstance(g, str)]
-                deps = [g for g in entry.get("depends_on", []) if isinstance(g, str)]
-                out.append({"tests": tests, "depends_on": deps})
-        return out
+        return self._entries
 
     def is_sanctioned_test(self, rel):
         return any(matches(e["tests"], rel) for e in self.entries())
@@ -146,21 +195,16 @@ class Policy:
     def run_template(self, rel):
         """The first `run` template whose glob matches, or None. Templates are
         tried in the order the file lists them."""
-        run = self.tests.get("run")
-        if not isinstance(run, dict):
-            return None
-        for glob, template in run.items():
-            if isinstance(template, str) and matches([glob], rel):
+        for glob, template in self.tests.get("run", {}).items():
+            if matches([glob], rel):
                 return template
         return None
 
     def quarantine(self):
-        raw = self.tests.get("quarantine")
-        return [q for q in raw if isinstance(q, dict) and isinstance(q.get("path"), str)] if isinstance(raw, list) else []
+        return self._quarantine
 
     def state_paths(self):
-        raw = self.qa.get("state_paths")
-        return [p for p in raw if isinstance(p, str)] if isinstance(raw, list) else []
+        return self._state_paths
 
     def protected_view(self):
         """What a change to policy.json must not alter unnoticed: the `tests`

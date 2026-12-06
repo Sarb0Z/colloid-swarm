@@ -85,6 +85,24 @@ check("no run template", p.run_template("t/a_spec.rb"), None)
 check("quarantine entries", [q["path"] for q in p.quarantine()], ["t/test-a.sh"])
 check("state paths", p.state_paths(), ["state/**", "~/saves/*.json"])
 
+# A malformed entry is unreadable, never "no entries": a lone string, a null
+# dependency list, an object for the list, a quarantine with no date.
+MALFORMED = {
+    "lone string tests": {"tests": {"sanctioned": [{"tests": "t/a.sh"}]}},
+    "null depends_on": {"tests": {"sanctioned": [{"tests": ["t/a.sh"], "depends_on": None}]}},
+    "object for sanctioned": {"tests": {"sanctioned": {"tests": ["t/a.sh"]}}},
+    "tests not an object": {"tests": ["t/a.sh"]},
+    "quarantine without expiry": {"tests": {"quarantine": [{"path": "t/a.sh"}]}},
+    "files a lone string": {"tests": {"files": "**/test-*.sh"}},
+}
+for name, doc in MALFORMED.items():
+    try:
+        tp.Policy(doc)
+        check(f"malformed: {name}", "accepted", "Unreadable")
+    except tp.Unreadable:
+        check(f"malformed: {name}", "Unreadable", "Unreadable")
+check("leading ./ in a glob", tp.Policy({"tests": {"sanctioned": [{"tests": ["./t/a.sh"]}]}}).is_protected("t/a.sh"), True)
+
 empty = tp.Policy({})
 check("absent key: unconfigured", empty.configured, False)
 check("absent key: no entries", empty.entries(), [])
