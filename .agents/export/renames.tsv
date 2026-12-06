@@ -1,0 +1,10 @@
+# Paths the kit moved. One line each: <old path><TAB><new path>, both from the
+# repository root. merge-kit.py merges a satellite's file at the old path into
+# the kit's file at the new path, with the old kit file as base, deletes the
+# old path and reports `moved`. Blank lines and lines starting `#` are skipped.
+.agents/playbooks/workflow-write.md	.agents/skills/workflow-write/SKILL.md
+.agents/playbooks/workflow-research.md	.agents/skills/workflow-research/SKILL.md
+.agents/playbooks/workflow-spec.md	.agents/skills/workflow-spec/SKILL.md
+.agents/playbooks/workflow-scaffold.md	.agents/skills/workflow-scaffold/SKILL.md
+.agents/playbooks/workflow-verify.md	.agents/skills/workflow-verify/SKILL.md
+.agents/playbooks/workflow-merge.md	.agents/skills/workflow-merge/SKILL.md

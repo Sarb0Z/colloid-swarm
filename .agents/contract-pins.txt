@@ -1,0 +1,31 @@
+# Phrases the root contract must keep. One line each: <file><TAB><phrase>, the
+# file from the repository root. lint-contract.py fails, naming the phrase, when
+# one is missing. A satellite's own `.agents/overrides.txt` uses the same format,
+# plus lines whose file starts `!` for kit text it deleted. A satellite that
+# overrides a pinned phrase edits its line here; the sync merges this file three
+# ways. Blank lines and lines starting `#` are skipped.
+#
+# The load rule.
+AGENTS.md	Load the workflow's skill before its first step: invoke `workflow-<name>`, or on a host without a skill tool read `.agents/skills/workflow-<name>/SKILL.md`.
+# Critical stops: the floor on every host, whether or not a skill is loaded.
+AGENTS.md	These hold on every host, whether or not a skill is loaded.
+AGENTS.md	Build: no code in a unit before the operator's OK on its plan.
+AGENTS.md	Fix: contain first, then the operator's OK before the fix.
+AGENTS.md	Scaffold: Build's stop, since a scaffold change runs Build.
+AGENTS.md	Ship: a rollback plan before the action.
+AGENTS.md	Operate: the operator reviews the runbook before any step runs.
+AGENTS.md	Research: the operator's OK on the analysis plan before any outcome is computed.
+AGENTS.md	Spec: the operator reviews the spec before its build starts.
+AGENTS.md	Write: the operator's word on a format sample before the draft.
+AGENTS.md	Verify: a write against a live system only on the operator's approval.
+AGENTS.md	Merge: a merge only on the operator's approval.
+# Human gates.
+AGENTS.md	A final message that leaves a gate or a ruling open ends with one line for each, `needs_confirmation: <gate> — <what waits> — <how to resume>`.
+# Always-on lines that stay in the root for every workflow.
+AGENTS.md	weaken an assertion
+AGENTS.md	a hunch does not, so instrument
+AGENTS.md	the most recent change is the first hypothesis
+AGENTS.md	is a missing invariant
+AGENTS.md	state what remains unverified
+AGENTS.md	one cohesive controller
+AGENTS.md	fetch before asserting remote state
