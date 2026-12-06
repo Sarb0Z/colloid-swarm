@@ -107,6 +107,9 @@ jobs:
       - name: Done-prime policy
         run: .agents/test-done-prime.sh
 
+      - name: Label-warn policy
+        run: .agents/test-label-warn.sh
+
       - name: UI gate policy
         run: .agents/test-ui-gate.sh
 
