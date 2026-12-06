@@ -247,6 +247,12 @@ will keep it.
   the open-gates line, and one phrase of each rule that holds for every
   workflow. A target that overrides a pinned phrase edits that phrase's line
   in `contract-pins.txt`, which the sync merges three ways.
+- **Contract budget** (`contract.budget` in `.agents/policy.json`, tracked):
+  the root `AGENTS.md`'s size in bytes past which `lint-contract.py` warns;
+  it prints the size on every run and never fails on it. The lint reads the
+  key from `policy.json` only, never from an operator's `config.json`. Leave
+  it unset for the default, 24,000, the size at which agy cuts each
+  instruction file; raise it only in a repository no agy session reads.
 - **Servers** (`.agents/mcp.json`): `context7` and `research-mcp` on
   everywhere; `playwright` on where there is a browser surface; the rest
   registered and off until a task turns one on. A satellite receives each
