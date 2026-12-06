@@ -28,7 +28,7 @@ handle a removed product by TS-24 (a redirect to its successor, or 410).
 ## Sources
 
 Read 2026-12-03 by the lead as raw page text unless noted. A statement older
-than six months is re-opened before it decides a P0 or P1 finding (this skill's
+than six months is re-opened before it decides a blocking or serious finding (this skill's
 working rule).
 
 - Product markup classes (updated 2025-12-10): https://developers.google.com/search/docs/appearance/structured-data/product

@@ -96,7 +96,7 @@ JSON-LD at all.
 ## Sources
 
 Read 2026-12-03 unless noted. A statement older than six months is re-opened
-before it decides a P0 or P1 finding (this skill's working rule).
+before it decides a blocking or serious finding (this skill's working rule).
 
 - Retired and narrowed features: https://developers.google.com/search/updates (the changelog) and https://developers.google.com/search/blog/2025/06/simplifying-search-results
 - Search gallery: https://developers.google.com/search/docs/appearance/structured-data/search-gallery

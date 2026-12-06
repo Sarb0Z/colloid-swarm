@@ -1,6 +1,6 @@
 ---
 name: seo-geo-growth-audit
-description: "Audits and improves the discoverability of the deployed website a codebase drives: technical SEO (crawling, indexing state, sitemaps, robots, canonicals, metadata), structured data, AI-search visibility (GEO: crawler policy, entity signals, llms.txt), Core Web Vitals, images and video, local-business and online-shop rules, analytics and UTM attribution, search intent and keyword cannibalization, backlinks without toxicity scores, and growth systems (content, programmatic SEO, lead capture). Audits code and the live site together and delivers an evidenced report, a P0-P3 fix plan, fixes, and their verification. Use for an SEO, GEO, or growth audit, a pre-launch check, a traffic drop, flat organic traffic, a site move, or AI search visibility. Trigger phrases: SEO audit, traffic drop, keyword cannibalization, llms.txt, sitemap problems, Core Web Vitals. For app store listings use app-store-audit; for audience segments, channel fit and cross-property links use acquisition-audit."
+description: "Audits and improves the discoverability of the deployed website a codebase drives: technical SEO (crawling, indexing state, sitemaps, robots, canonicals, metadata), structured data, AI-search visibility (GEO: crawler policy, entity signals, llms.txt), Core Web Vitals, images and video, local-business and online-shop rules, analytics and UTM attribution, search intent and keyword cannibalization, backlinks without toxicity scores, and growth systems (content, programmatic SEO, lead capture). Audits code and the live site together and delivers an evidenced report, a ranked fix plan, fixes, and their verification. Use for an SEO, GEO, or growth audit, a pre-launch check, a traffic drop, flat organic traffic, a site move, or AI search visibility. Trigger phrases: SEO audit, traffic drop, keyword cannibalization, llms.txt, sitemap problems, Core Web Vitals. For app store listings use app-store-audit; for audience segments, channel fit and cross-property links use acquisition-audit."
 metadata:
   version: "3.0"
 context: fork
@@ -37,7 +37,7 @@ Audit progress:
 - [ ] 7. Layer 6: growth systems (content / PSEO / leads / search intent / links / media / local / shop)
 - [ ] 8. Write the report (template below)
 - [ ] 9. Confirm the fix plan with the user
-- [ ] 10. Implement P0-first, verify each fix live
+- [ ] 10. Implement blocking fixes first, verify each fix live
 ```
 
 **Step 0 — Fingerprint.** Identify the framework and router, rendering model (SSG, ISR, or SSR), hosting and CDN (which decide where redirects and bot rules live), and the production BASE_URL, asking the user when it is not obvious. Then search the repository for existing SEO documentation (`grep -ril "seo\|checklist" --include="*.md" .`), read everything it finds, and defer to its page-type-specific rules. Ask the owner for Search Console's Performance and Links exports and for the phrase each key page should answer, and start the report's Target phrases table with each phrase's source (`references/search-intent.md`, Inputs).
@@ -62,7 +62,7 @@ Save the output beside the report as `<date>-quick-audit.txt`: it is the baselin
 
 Capture the output: its `[FAIL]` and `[WARN]` lines with check IDs are the first evidence, and SUMMARY maps failed IDs to the reference file to load. The script degrades gracefully: without a BASE_URL or network it runs static checks only, and findings never affect its exit code.
 
-**Steps 2-7 — Layer passes.** Work the layers in order, each building on the last. Load one reference file at a time, run its checks against repository and live site, and record each finding with evidence and a P0-P3 tier.
+**Steps 2-7 — Layer passes.** Work the layers in order, each building on the last. Load one reference file at a time, run its checks against repository and live site, and record each finding with evidence and a priority (Blocking, Serious, Worth doing or Marginal).
 
 | Pass | Layer | Key question | Load | Skip when |
 |------|-------|--------------|------|-----------|
@@ -92,10 +92,10 @@ Which outside tools can supply evidence for a layer, and how each one's numbers 
 
 Assign every finding one tier, by criterion, not by category:
 
-- **P0 — blocks indexing or measurement entirely.** Fix immediately. Examples: robots.txt disallowing Googlebot, or answering 5xx (TS-21); a homepage or site-wide `noindex` on a public site (TS-46); no HTTPS or an untrusted certificate (TS-23); analytics not firing at all; lead form not persisting leads; soft-404s on real pages. A missing robots.txt or a missing sitemap is not in this tier: Google reads the first as no restrictions and does not require the second (TS-21, TS-01); a sitemap or robots.txt the repository ships that the live site does not serve is P1.
-- **P1 — indexed but underperforming.** Fix this sprint. Examples: no structured data on key templates; missing or unresolvable OG images; LCP > 4s; zero funnel events behind a loaded analytics vendor; thin pages indexed without quality gates; client-rendered public routes that serve one shared title and canonical; a page other sites link to answering 404 (OL-03); paid links without `rel="sponsored"` (OL-02).
-- **P2 — compounding growth infrastructure.** Fix this quarter. Examples: no content freshness pipeline; no RUM/CWV monitoring; attribution not persisted to the datastore; missing PSEO layer where combinations exist; no partial-lead capture; low click rates and near-page-one pages left unworked (SI-03, SI-04).
-- **P3 — marginal or speculative.** Backlog. Examples: llms.txt and llms-full.txt (Google Search ignores them; useful only for other consumers); dynamic OG image generation; server-side tag manager.
+- **Blocking — blocks indexing or measurement entirely.** Fix immediately. Examples: robots.txt disallowing Googlebot, or answering 5xx (TS-21); a homepage or site-wide `noindex` on a public site (TS-46); no HTTPS or an untrusted certificate (TS-23); analytics not firing at all; lead form not persisting leads; soft-404s on real pages. A missing robots.txt or a missing sitemap is not in this tier: Google reads the first as no restrictions and does not require the second (TS-21, TS-01); a sitemap or robots.txt the repository ships that the live site does not serve is Serious.
+- **Serious — indexed but underperforming.** Fix this sprint. Examples: no structured data on key templates; missing or unresolvable OG images; LCP > 4s; zero funnel events behind a loaded analytics vendor; thin pages indexed without quality gates; client-rendered public routes that serve one shared title and canonical; a page other sites link to answering 404 (OL-03); paid links without `rel="sponsored"` (OL-02).
+- **Worth doing — compounding growth infrastructure.** Fix this quarter. Examples: no content freshness pipeline; no RUM/CWV monitoring; attribution not persisted to the datastore; missing PSEO layer where combinations exist; no partial-lead capture; low click rates and near-page-one pages left unworked (SI-03, SI-04).
+- **Marginal — speculative.** Backlog. Examples: llms.txt and llms-full.txt (Google Search ignores them; useful only for other consumers); dynamic OG image generation; server-side tag manager.
 
 A question only the owner can settle — a content gap (SI-05), which of two competing pages to keep (SI-02), whether to disavow (OL-04) — takes no tier: it goes under "Owner decisions" with its evidence.
 
@@ -107,7 +107,7 @@ Stack: <framework/router/CDN> | Base URL: <url> | Quick-audit: <PASS/FAIL/WARN c
 Motion: <M-id per template, e.g. M3 location pages + M5 checkout> | Revenue split: <share per motion, from the owner>
 
 ## Scorecard
-| Layer | Verdict | P0 | P1 | Top issue |
+| Layer | Verdict | Blocking | Serious | Top issue |
 |-------|---------|----|----|-----------|
 | Technical SEO | red/amber/green | n | n | <one line> |
 | Structured data | ... | | | |
@@ -127,13 +127,13 @@ Motion: <M-id per template, e.g. M3 location pages + M5 checkout> | Revenue spli
 |------|--------|------|--------|
 
 ## Findings
-### [P0] <CHECK-ID> <title>
+### [Blocking] <title> (<CHECK-ID>)
 - Evidence: <file:line or URL + observed value>
 - Impact: <what it costs while broken>
 - Fix: <specific change>
 - Verify: <command or URL that proves the fix>
 
-(repeat per finding, ordered P0 -> P3)
+(repeat per finding, ordered Blocking to Marginal)
 
 ## Owner decisions
 (one per question only the owner can settle: the check ID, the evidence with its source and date, the options)

@@ -60,7 +60,7 @@ of value (Google: permanent redirects "don't cause a loss in PageRank").
 Read 2026-12-02 by a researcher quoting the pages; the Apple banner syntax,
 Apple's campaign link and Google Play's UTM definition were re-read as raw text
 by the lead on 2026-12-03. A statement older than six months is re-opened
-before it decides a P0 or P1 finding (working rule).
+before it decides a blocking or serious finding (working rule).
 
 - Crawlable links and anchor text: https://developers.google.com/search/docs/crawling-indexing/links-crawlable
 - Canonical URLs in internal links: https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls

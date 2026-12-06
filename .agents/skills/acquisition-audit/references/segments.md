@@ -28,7 +28,7 @@ owner exports; it grades nothing.
 
 Read 2026-12-02 as page text by researchers who quoted the providers' pages,
 and not re-read by the lead. A statement older than six months is re-opened
-before it decides a P0 or P1 finding (working rule).
+before it decides a blocking or serious finding (working rule).
 
 - Search Console data limits and dropped rows: https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data
 - Search Console dimensions: https://developers.google.com/webmaster-tools/v1/searchanalytics/query

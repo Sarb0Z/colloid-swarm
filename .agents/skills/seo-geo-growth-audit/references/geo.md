@@ -16,7 +16,7 @@ Visibility in AI answers. Google's AI Overviews and AI Mode draw on the ordinary
 
 | ID | Check | Verify by |
 |----|-------|-----------|
-| GE-01 | `/llms.txt`, when shipped, follows the spec: an H1 naming the site (the only required part), a blockquote summary, then H2 sections of `[name](url): notes` link lists, small enough to fit in a model's context. It is optional (P3): Google states Search ignores it, and the AI vendors' crawler pages describe robots.txt controls, not llms.txt | `curl -s $BASE_URL/llms.txt`; a 200 `text/html` answer is the catch-all, not a file |
+| GE-01 | `/llms.txt`, when shipped, follows the spec: an H1 naming the site (the only required part), a blockquote summary, then H2 sections of `[name](url): notes` link lists, small enough to fit in a model's context. It is optional (marginal): Google states Search ignores it, and the AI vendors' crawler pages describe robots.txt controls, not llms.txt | `curl -s $BASE_URL/llms.txt`; a 200 `text/html` answer is the catch-all, not a file |
 | GE-02 | Pages that have an llms.txt or markdown copy point to them: `<link rel="describedby" href="/llms.txt">` (or an HTTP `Link:` header) and `<link rel="alternate" type="text/markdown" href="…">` | View source or `curl -sI` a page. `rel="llms"` is not in the spec |
 | GE-03 | `/llms-full.txt` (extended corpus) — optional; note as an enhancement, not a gap | curl it |
 | GE-04 | Crawler policy is an EXPLICIT decision per crawler class, verified live: for each training and search-index token in the crawler-class table, determine explicit-allow / explicit-block / wildcard-block (no group of its own, but `*` blocks everything) / unspecified from the live robots.txt, applying robots rules as crawlers do (a group naming the token beats `*`; stacked `User-agent` lines share one group). Record any `Content-Signal:` line (`search`, `ai-input`, `ai-train`). By the vendors' own account, blocking a training crawler does not remove a site from that vendor's search answers and blocking its search-index crawler does; record the decision and measure its effect in the answers (GE-16) rather than take the account on trust | Parse `curl -s $BASE_URL/robots.txt` per token |
@@ -110,7 +110,7 @@ The spec's structure, with placeholders in brackets. Keep facts synchronized wit
 |--------------|---------------|-----|
 | Blocking all AI bots by reflex | Drops the site from AI search answers along with training | Decide per crawler class (GE-04) |
 | Blocking GPTBot (or ClaudeBot) and assuming the site is out of that vendor's AI answers | Those are training crawlers; the search-index crawler still fetches, and a robots line is only a request to either | Block the search-index token as well, or neither, deliberately; where the block must hold, enforce it at the CDN and confirm it in the logs (GE-05) |
-| Treating llms.txt as a Google ranking lever | Google Search ignores it | Ship it, if at all, for non-Google consumers, as a P3 |
+| Treating llms.txt as a Google ranking lever | Google Search ignores it | Ship it, if at all, for non-Google consumers, as a marginal item |
 | llms.txt contradicting the site's schema | Models detect conflicts and trust neither source | Single fact source feeding both (GE-09) |
 | Marketing fluff in llms.txt | Models extract facts; superlatives without numbers get dropped | Verifiable, specific claims only |
 
@@ -118,7 +118,7 @@ The spec's structure, with placeholders in brackets. Keep facts synchronized wit
 
 Read 2026-12-02 by researchers quoting raw page text, unless noted. Each
 vendor's description of its own crawlers is that vendor's claim. A statement
-older than six months is re-opened before it decides a P0 or P1 finding (this
+older than six months is re-opened before it decides a blocking or serious finding (this
 skill's working rule).
 
 - Google's crawlers and fetchers (user-triggered page updated 2026-11-23): https://developers.google.com/crawling/docs/crawlers-fetchers/overview-google-crawlers

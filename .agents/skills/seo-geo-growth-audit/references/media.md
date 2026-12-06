@@ -23,7 +23,7 @@ PF-04 to PF-07. Social preview images are TS-17.
 ## Sources
 
 Google pages read 2026-12-02 by a researcher quoting raw page text. A statement
-older than six months is re-opened before it decides a P0 or P1 finding (this
+older than six months is re-opened before it decides a blocking or serious finding (this
 skill's working rule).
 
 - Images: https://developers.google.com/search/docs/appearance/google-images

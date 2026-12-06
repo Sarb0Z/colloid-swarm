@@ -37,7 +37,7 @@ Store Connect with the owner.
 | AS-14 | Ratings are asked for through Apple's prompt only ("You can prompt for ratings up to three times in a 365-day period"), at a moment the user has just succeeded at something (this skill's working rule), never behind a gate or for a reward; reviews are answered | Grep the app for the review-request call and what triggers it; guidelines 5.6.1 and 3.2.2 forbid custom prompts that replace it and forcing a rating |
 | AS-15 | A rating reset is used rarely: Apple recommends "using this feature sparingly", since few ratings discourage downloads | Ask before any reset; an owner decision |
 | AS-16 | Each storefront that matters has its own localization of name, subtitle and keywords. Apple: "Users can search for your app using localized keywords in all countries or regions where the App Store supports" that language, and a storefront falls back to the primary language where none matches | Compare the localizations with the install split by territory (AM-01); AK-06 covers localization as keyword space |
-| AS-17 | Custom product pages exist for audiences that differ: Apple allows up to 70, each with its own screenshots, previews, promotional text and assigned keywords, and a page with keywords "can appear in search results for those selected keywords instead of your default product page" | List the pages in App Store Connect and what each targets; none at all is a P2 |
+| AS-17 | Custom product pages exist for audiences that differ: Apple allows up to 70, each with its own screenshots, previews, promotional text and assigned keywords, and a page with keywords "can appear in search results for those selected keywords instead of your default product page" | List the pages in App Store Connect and what each targets; none at all is Worth doing |
 | AS-18 | Creative changes are tested with product page optimization: up to three treatments against the original, one test at a time, up to 90 days | Ask for the test history |
 | AS-19 | In-app events, where the app has real events, are published with accurate text (guideline 2.3.13); Apple shows the event card in search to people who already have the app | List current events; at most 10 published at once |
 | AS-20 | In-app purchases that are promoted carry clear names (35 characters) and descriptions (55): Apple says search uses "app and in-app purchase metadata" | Read the promoted purchases |
@@ -47,7 +47,7 @@ Store Connect with the owner.
 Apple pages. Rows AS-01 to AS-07, AS-12 (keywords), AS-14 (the prompt limit)
 were read as raw text by the lead on 2026-12-03; the rest were read by a
 researcher on 2026-12-02 and are quoted from its report. A statement older than
-six months is re-opened before it decides a P0 or P1 finding (working rule).
+six months is re-opened before it decides a blocking or serious finding (working rule).
 
 - Search: https://developer.apple.com/app-store/search/
 - Product page: https://developer.apple.com/app-store/product-page/
