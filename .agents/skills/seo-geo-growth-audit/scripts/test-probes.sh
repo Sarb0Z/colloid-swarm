@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# Rows for the Python probes collect.py runs: hosts.py against a local server, and the parts of hosts.py
-# and dns_email.py that read the certificate log and DNS, fed recorded answers in-process. No outside
-# network. PYTHON selects the interpreter under test.
+# Rows for the probes collect.py runs: hosts.py against a local server, and the parts of hosts.py and
+# dns_email.py that read the certificate log and DNS, fed recorded answers in-process; index_status.mjs's
+# judging from recorded page readings; third_parties.mjs in a local Chrome against three loopback servers.
+# No outside network. PYTHON selects the interpreter under test.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 py="${PYTHON:-python3}"
 scratch="$(mktemp -d)"
-server_pid=""
-stop_server() { [ -z "$server_pid" ] || { kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; server_pid=""; }; }
-trap 'stop_server; rm -rf "$scratch"' EXIT
+pids=()
+stop() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; }
+trap 'stop; rm -rf "$scratch"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
+serve() {  # serve <folder> <bind address> <name> -> sets port_<name>
+  "$py" -u -I -m http.server 0 --bind "$2" --directory "$1" >"$scratch/$3.log" 2>&1 &
+  pids+=($!)
+  local p=""
+  for _ in $(seq 50); do p="$(grep -oE 'port [0-9]+' "$scratch/$3.log" | grep -oE '[0-9]+' || true)"; [ -n "$p" ] && break; sleep 0.1; done
+  [ -n "$p" ] || fail "local server $3 did not start"
+  printf -v "port_$3" '%s' "$p"
+}
 
 mkdir -p "$scratch/site/login" "$scratch/run"
 printf '<html><head><meta name="robots" content="noindex, nofollow"></head><body>home</body></html>' >"$scratch/site/index.html"
 printf 'User-agent: *\nDisallow: /\n' >"$scratch/site/robots.txt"
-"$py" -u -I -m http.server 0 --bind 127.0.0.1 --directory "$scratch/site" >"$scratch/server.log" 2>&1 &
-server_pid=$!
-port=""
-for _ in $(seq 50); do port="$(grep -oE 'port [0-9]+' "$scratch/server.log" | grep -oE '[0-9]+' || true)"; [ -n "$port" ] && break; sleep 0.1; done
-[ -n "$port" ] || fail "local server did not start"
+serve "$scratch/site" 127.0.0.1 site
+port="$port_site"
 
 "$py" -I "$here/hosts.py" --site "http://127.0.0.1:$port/" --out-dir "$scratch/run" --budget 10 --other-budget 200 --local
 "$py" -I - "$scratch/run/hosts.json" "$scratch/run/addresses.txt" "$port" <<'PY' || fail "hosts.py --local rows"
@@ -171,4 +177,50 @@ set +e; node "$scratch/index-link.mjs" >/dev/null 2>"$scratch/link.err"; code=$?
 [ "$code" = 2 ] && grep -q "Usage: node index_status.mjs --site URL --out-dir DIR \[--local\]" "$scratch/link.err" \
   || fail "index_status.mjs run through a symlink did not reach its usage check (exit $code)"
 ok "index_status.mjs runs its main through a symlinked path, and its usage line names no --budget"
+
+# third_parties.mjs: the site on 127.0.0.1 has a lead page, a plain page and a contact page with a form; the contact
+# page frames a page on localhost (another site, so Chrome gives the frame its own process), which loads an image
+# from [::1] (a third). Run through a symlink, with room for two pages.
+mkdir -p "$scratch/tp/site/about" "$scratch/tp/site/contact" "$scratch/tp/site/lead" "$scratch/tp/frame" "$scratch/tp/pixel" "$scratch/tp/run"
+printf '<html><body><p>about</p></body></html>' >"$scratch/tp/site/about/index.html"
+printf '<html><body><p>lead</p></body></html>' >"$scratch/tp/site/lead/index.html"
+printf '<html><body><p>home</p></body></html>' >"$scratch/tp/site/index.html"
+printf 'GIF89a' >"$scratch/tp/pixel/p.gif"
+serve "$scratch/tp/pixel" ::1 pixel
+printf '<html><body><img src="http://[::1]:%s/p.gif"></body></html>' "$port_pixel" >"$scratch/tp/frame/f.html"
+serve "$scratch/tp/frame" 127.0.0.1 frame
+serve "$scratch/tp/site" 127.0.0.1 tpsite
+printf '<html><body><form action="/x"><input name="email"></form><iframe src="http://localhost:%s/f.html"></iframe></body></html>' \
+  "$port_frame" >"$scratch/tp/site/contact/index.html"
+site="http://127.0.0.1:$port_tpsite"
+printf '{"pages": [{"url": "%s/", "status": 200}, {"url": "%s/about/", "status": 200}, {"url": "%s/contact/", "status": 200}]}\n' \
+  "$site" "$site" "$site" >"$scratch/tp/run/seo-crawl.json"
+ln -s "$here/third_parties.mjs" "$scratch/tp-link.mjs"
+node "$scratch/tp-link.mjs" --site "$site/" --out-dir "$scratch/tp/run" --budget 2 --page "$site/lead/" --page "https://elsewhere.example/" --local \
+  || fail "third_parties.mjs through a symlink exited non-zero"
+node --input-type=module - "$scratch/tp/run/third-parties.json" "$site" "$port_frame" "$port_pixel" <<'JS' || fail "third_parties.mjs rows"
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const [file, site, framePort, pixelPort] = process.argv.slice(2);
+const data = JSON.parse(readFileSync(file, "utf8"));
+assert.deepEqual(data.pages.map(p => p.url), [`${site}/lead/`, `${site}/contact/`], "the lead page, then the page with a form");
+assert.deepEqual(data.ignoredPages, ["https://elsewhere.example/"]);
+const contact = data.pages[1];
+assert.equal(contact.form, true);
+const pixel = contact.hosts.find(h => h.host === "[::1]");
+assert.ok(pixel, `the image the cross-site frame loaded is recorded: ${JSON.stringify(contact.hosts)}`);
+assert.deepEqual(pixel.frames, [`http://localhost:${framePort}/f.html`]);
+assert.ok(contact.hosts.some(h => h.host === "localhost" && h.frames.includes(`${site}/contact/`)), JSON.stringify(contact.hosts));
+assert.equal(data.coverage[0].state, "ran");
+JS
+ok "third_parties.mjs samples the lead page, then the page with a form, records the requests a cross-site frame makes with the frame's address, and runs through a symlink"
+
+node "$here/third_parties.mjs" --site "$site/" --out-dir "$scratch/tp/run" --budget 0 --local
+"$py" -I - "$scratch/tp/run/third-parties.json" <<'PY' || fail "third_parties.mjs with no budget"
+import json, sys
+item = json.load(open(sys.argv[1]))["coverage"][0]
+assert item["state"] == "not-obtained" and "budget" in item["tried"][0], item
+assert item["needs"] == "operator: a new task to read past the page budget", item
+PY
+ok "third_parties.mjs with no own-site budget left reads nothing, and AA-30 is not-obtained naming the budget"
 printf 'all probe rows pass\n'
