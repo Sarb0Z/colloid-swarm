@@ -55,7 +55,7 @@ Return exactly one JSON block and nothing else:
   "ruledOut": [ { "check": "…", "ruling": "…" } ],
   "acceptedExceptions": [ { "check": "…", "engineFinding": "<id or null>", "ruling": "…", "source": "<file:line>", "sourceKind": "owner-ruling|code-comment|draft-profile" } ],
   "rejected": [ { "engineFinding": "<id, or note: the crawl note>", "check": "…", "evidence": "…" } ],
-  "notObtained": [ { "check": "…", "what": "…", "tried": [ "`…` — …" ], "needs": "operator: …" } ],
+  "notObtained": [ { "check": "…", "what": "…", "tried": [ "`<command or tool>` → <its result>" ], "needs": "operator: …" } ],
   "pagesFetched": 0
 }
 ```

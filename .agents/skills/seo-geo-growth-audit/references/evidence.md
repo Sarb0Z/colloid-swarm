@@ -40,7 +40,9 @@ Every check the run could have made ends in exactly one of four states:
 | `ruled-out` | The owner ruled it out | `ruling`: the profile line and its source |
 | `not-obtained` | The evidence is missing | `tried`: each way attempted, a command or tool in a code span with its result; `needs`: one of `operator: <what>`, `money: <what>`, `vantage: <what>`, `restart: <server>` |
 
-A `not-obtained` item never has an empty `tried`. A way still untried that needs nothing from the operator is tried before the item is written.
+A `not-obtained` item never has an empty `tried`, and each entry reads ``<command or tool>` → <its result>``; `coverage.py` refuses any other form, in a helper's return too. A way still untried that needs nothing from the operator is tried before the item is written.
+
+`coverage.json` also records the run (`run.mode`, `run.topic`) and `areas`, the helper areas whose returns `merge` requires: the seven website areas for an audit, plus `stores` when the crawl found the site's own app links, or the topic's one area. When acquisition is in scope, the lead also dispatches the `channels` helper; `merge` does not require that return, so the lead checks it is there. A ruling read from the draft profile is a `pending` item with source `profile:draft` and the ruling as its reason, waiting for the owner; only the approved profile rules a check out.
 
 ```json
 {
@@ -50,7 +52,7 @@ A `not-obtained` item never has an empty `tried`. A way still untried that needs
     { "check": "MD-05", "source": "engine", "state": "not-applicable", "evidence": "no <video> or video embed on 16 pages" },
     { "check": "GE-01", "source": "quick-audit", "state": "ruled-out", "ruling": "profile: no llms.txt (plans/aeo-plan.md:3)" },
     { "check": "PF-19", "source": "engine", "state": "not-obtained",
-      "tried": ["`seo-crawl.mjs --outside` — PageSpeed answered 429 without a key"],
+      "tried": ["`seo-crawl.mjs --outside` → PageSpeed answered 429 without a key"],
       "needs": "operator: a free PageSpeed Insights API key in seo-audit/.env" }
   ],
   "totals": { "ran": 0, "notApplicable": 0, "ruledOut": 0, "notObtained": { "operator": 0, "money": 0, "vantage": 0, "restart": 0 } }
@@ -91,7 +93,7 @@ Each area helper returns one JSON block in its reply and writes nothing; `area` 
   "ruledOut": [ { "check": "…", "ruling": "…" } ],
   "acceptedExceptions": [ { "check": "…", "engineFinding": "C-011 or null", "ruling": "…", "source": "docs/discoverability-profile.md:12", "sourceKind": "owner-ruling | code-comment | draft-profile" } ],
   "rejected": [ { "engineFinding": "C-012", "check": "…", "evidence": "…" } ],
-  "notObtained": [ { "check": "…", "what": "…", "tried": ["`…` — …"], "needs": "operator: …" } ],
+  "notObtained": [ { "check": "…", "what": "…", "tried": ["`<command or tool>` → <its result>"], "needs": "operator: …" } ],
   "pagesFetched": 3
 }
 ```
