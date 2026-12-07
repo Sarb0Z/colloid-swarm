@@ -58,3 +58,42 @@ Reviewer: a read-only opus cell over seo-supervisor `960379b` (`git rev-parse --
 | 16 | minor | `deploy-check` reads the home page and robots.txt with no size cap | Accepted |
 | 17 | info | `update-check.mjs` makes no network call in this closure; `deploy-check` imports only `VERSION` | Adopted: the planned update-check patch is dropped; `collect.py` sets `SEO_SUPERVISOR_NO_UPDATE_CHECK=1` |
 | 18 | info | Browser loads accept JS dialogs and tap the phone menu; nothing is typed or submitted | Accepted |
+
+## Round 3, code review of all lanes with the disprove pass (2026-12-07)
+
+Covers: engine a738919..83bbde1; skills a738919..b20dc65; harness a738919..d963318; main a738919..f82390b.
+
+Reviewer: one opus cell with the hostile-review contract, over every lane and the composed tree `e28b151`. Verdict `CONFORMANCE: no`: 11 serious, 17 minor, none blocking. Disprove pass: a QA cell on a clone of `e28b151` confirmed the ten serious inspection findings sent to it by execution (stubbed steps, localhost fixtures, adapter payloads), with the parts noted below unreproduced. The QA cell on Acceptance 5–9 and 11–13 passed every item and reproduced finding 3 by count (116 items, 81 distinct checks; five checks both ran and not obtained), and found the suite failing on six tests in `check-all.sh` that `ci.yml` does not run.
+
+| # | Severity | Finding | Disprove | Disposition |
+|---|---|---|---|---|
+| 1 | serious | A failed, timed-out or malformed engine or probe step drops its checks from coverage, or crashes `collect.py` before `coverage.json` is written | confirmed: crawl exit 1 gave "38 of 39 checks ran", exit 0; bad JSON raised `JSONDecodeError` | Adopted: engine lane |
+| 2 | serious | The fresh-session evidence for the `not obtained:` form fails Acceptance 2 (no code span after `tried`) and 4 (no corrected closing) | not sent (evidence, not code) | Adopted: a second wording ran (below); the operator rules if it fails |
+| 3 | serious | The coverage line counts items, not checks; one check can be ran and not obtained | confirmed by both cells | Adopted: engine lane |
+| 4 | serious | A spent page budget gives probes `--budget 0` and they report a vantage need | confirmed for `third_parties.mjs` and `hosts.py`; "ran with nothing read" unreachable | Adopted: engine lane |
+| 5 | serious | P1's refusals show as page errors; lab speed and the third-party list omit blocked analytics, unmarked | confirmed for blocked paths (`net::ERR_ADDRESS_UNREACHABLE`); blocked hosts untested (needs sudo) | Adopted: engine and skills lanes |
+| 6 | serious | The third-party probe samples the first 10 pages, never the form pages | confirmed: a form on page 15 never loaded | Adopted: engine lane |
+| 7 | serious | The index probe judges an unparsed results page "not indexed" and never reads Google | confirmed | Adopted: engine lane; Google added, unreadable pages not obtained |
+| 8 | serious | GE-16 is marked ran from DNS verification records | confirmed: ran with zero records too | Adopted: engine lane |
+| 9 | minor | `quick-audit.sh` receives the PSI and CrUX keys | — | Adopted: engine lane |
+| 10 | minor | `addresses.txt` omits the engine's own outbound, sameAs, robots and sitemap reads | — | Adopted: engine lane |
+| 11 | minor | `sample.sh` reads 4 at a time, and reads another site with curl under `--other` | — | Adopted: engine lane |
+| 12 | minor | Functions, signatures and normalizers over the structure thresholds | — | Debt: filed under `vendored-site-engine-size` |
+| 13 | minor | crt.sh answers over 1 MB fail to parse; certificate-log names resolving privately are fetched | — | Adopted: engine lane |
+| 14 | minor | `FORK.md`'s closure omits P1's two files | — | Adopted: engine lane |
+| 15 | minor | The `checks` and `outsideChecks` settings reach nothing | — | Adopted: dropped; `evidence.md` corrected on main; helpers turn engine "settings" advice into a profile ruling |
+| 16 | serious | The coverage line is written before the helpers run and never merged | confirmed: only `collect.py` writes it | Adopted: `coverage.py merge` (engine lane), SKILL step quoting the merged line (skills lane) |
+| 17 | minor | The skill says one Google `site:` query; the probe reads Bing and DuckDuckGo | — | Adopted: skills lane, with finding 7 |
+| 18 | minor | Helper templates name `seo-audit/.env`; "not run" lines contradict the skill's AGENTS.md | — | Adopted: skills lane |
+| 19 | minor | Half-done rename ("channel-to-channel mapping", app-store "lane") | — | Adopted: skills lane |
+| 20 | minor | Topic mode uses the engine's topics, runs no probes | — | Adopted: topics map to areas and run that area's probes |
+| 21 | minor | `<date>-2` sorts before `<date>` | reproduced earlier (`83bbde1`) | Adopted: engine lane writes zero-padded suffixes and `runs/latest` |
+| 22 | minor | `--other` runs class held-back rules as "vantage" | — | Adopted: engine lane |
+| 23 | minor | `surfaces.py` reads nested organizations' sameAs; bare `analytics.js` passes AA-01 | — | Adopted: engine lane |
+| 24 | serious | Cells end with a `SubagentHandback` call, so the SubagentStop check never reads the report | confirmed: handback-only exit 0, control exit 2 | Adopted: harness lane judges the handback at PreToolUse |
+| 25 | serious | The keys guard runs on Claude only | confirmed: Codex and Kimi `cat seo-audit/.env` exit 0 | Adopted: `462bb00` |
+| 26 | minor | The unchecked class reads "do not run" and HANDOFF lines, and a loose label exempts any line | — | Adopted: `653c159`; quoted phrases stay exempt (they carry rule quotes, `test-stop-investigate.sh` row "The hook bounces a line such as…") |
+| 27 | minor | 200 stealth-browser pages can take hours | — | Deferred to the operator: the cap is the operator's ruling D10 |
+| 28 | minor | The showcase embeds pre-rename text | — | Adopted: re-embedded at landing |
+| QA | — | Six tests in `check-all.sh` are missing from `ci.yml` | — | Adopted: `462bb00` (keys guard); engine lane (five skill tests) |
+| QA | — | `third_parties.mjs` does not run when invoked through a symlinked path | — | Adopted: engine lane |
