@@ -74,6 +74,7 @@ STEP_NEED = "operator: the failed step fixed and the run repeated (its output is
 DAY_FOLDER = re.compile(r"^(\d{4}-\d{2}-\d{2})(-\d{2,})?$")
 GEO_IP = "https://ipapi.co/country/"
 MARKET_CHECKS = ("PF-15", "PF-18", "AA-30")
+APPROVED_PROFILE = repo_io.PROFILES[0]  # docs/discoverability-profile.md; the other is the draft
 # What Bing Webmaster Tools holds for checks the run cannot read without it: GE-16's Bing half (the AI
 # Performance report) and OL-01's links from other sites (references/tools.md, "Ways to obtain each source").
 BING_CHECKS = ("GE-16", "OL-01")
@@ -379,8 +380,16 @@ def collect(args, repo, runner, fetch, today):
     steps.append({"step": "engine crawl", "command": show(cmd), "exit": code, "note": err[-500:]})
     mapping_file = REFERENCES / "engine-map.md"
     mapping = cov.engine_map(mapping_file.read_text()) if mapping_file.exists() else {}
-    rulings = {str(k): str(v) for k, v in (profile.get("rulings") or {}).items()}
-    rulings = {k: "profile: %s (%s)" % (v, profile_path) for k, v in rulings.items()}
+    stated = {str(k): str(v) for k, v in (profile.get("rulings") or {}).items()}
+    # Only the owner's approved profile rules a check out; a draft's ruling is a question for the owner.
+    drafted = set()
+    if profile_path == APPROVED_PROFILE:
+        rulings = {k: "profile: %s (%s)" % (v, profile_path) for k, v in stated.items()}
+    else:
+        rulings = {}
+        drafted = set(stated) | {mapping[k] for k in stated if k in mapping}
+        pending += [{"check": mapping.get(k, k), "source": "profile:draft", "reason": v,
+                     **({"engineRule": k} if k in mapping else {})} for k, v in stated.items()]
     crawl, failure = read_step(code, err, crawl_file)
     if failure:
         items += engine_failed(mapping, args.topic, show(cmd), failure)
@@ -419,6 +428,8 @@ def collect(args, repo, runner, fetch, today):
         got, wait = search_status(today, since, ctx)
         items += got
         pending += wait
+    # A check a draft ruling names waits for the owner's answer: only what ran is kept beside the pending ruling.
+    items = [i for i in items if i["state"] == "ran" or not ({i["check"], i.get("engineRule")} & drafted)]
     write_coverage(folder, site, args, cov.with_lead_steps(items), pending, steps, today, required_areas(args, crawl))
     return folder
 

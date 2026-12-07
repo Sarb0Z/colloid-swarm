@@ -28,13 +28,13 @@ serve() {  # serve <folder> <name> -> sets port_<name>
 serve "$engine/test/fixture-site" site
 serve "$engine/test/fixture-zero" zero
 
-product() {  # product <name> -> a git repository with a draft profile that rules one check out
+product() {  # product <name> -> a git repository with an approved profile that rules one check out
   local r="$scratch/$1"
-  mkdir -p "$r/seo-audit"
+  mkdir -p "$r/seo-audit" "$r/docs"
   git -C "$r" init -q
   printf '<p>app</p>\n' >"$r/index.html"
-  cat >"$r/seo-audit/profile.draft.md" <<'MD'
-# Discoverability profile (draft)
+  cat >"$r/docs/discoverability-profile.md" <<'MD'
+# Discoverability profile (approved by the owner, 2026-12-07)
 
 ```json site-audit
 { "banned": ["guaranteed approval"], "verify": ["24/7"],
@@ -48,7 +48,7 @@ MD
 # what a failed, unreadable or malformed step leaves, the page budget, the environments, run folders, --other.
 repo="$(product repo-steps)"
 printf '# Profile\n\n```json site-audit\n{ "leadPages": ["/contact/"], "market": "US", "checks": {"META-01": "off"} }\n```\n' \
-  >"$repo/seo-audit/profile.draft.md"
+  >"$repo/docs/discoverability-profile.md"
 "$py" -I - "$here" "$repo" <<'PY' || fail "collect.py step rows"
 import datetime, importlib.util, json, sys
 from pathlib import Path
@@ -244,7 +244,12 @@ def run():
 RULING = '```json site-audit\n{ "rulings": { "URL-07": "no old site to redirect from (owner, 2026-12-07)" } }\n```\n'
 (repo / "seo-audit" / "profile.draft.md").write_text("# Draft\n\n" + RULING)
 data = run()
-bing = [i for i in data["items"] if i["source"] == "probe:bing"]
+url07 = [i for i in data["items"] if i.get("engineRule") == "URL-07"]
+wait = [p for p in data["pending"] if p.get("source") == "profile:draft"]
+row("item 5: a ruling in the draft profile waits for the owner as a pending item, never ruled-out",
+    not url07 and [(p["check"], p["reason"]) for p in wait] == [("TS-11", "no old site to redirect from (owner, 2026-12-07)")],
+    (url07, wait))
+bing =[i for i in data["items"] if i["source"] == "probe:bing"]
 row("item 7: the Bing item asks for the exports and says what collect did, naming no key nothing reads",
     bing and all(i["needs"] == "operator: Bing Webmaster AI Performance and inbound links exports in seo-audit/exports/"
                  and i["tried"] == ["`collect.py` → read the run's keys: no Bing Webmaster key; no export in seo-audit/exports/"]
@@ -254,6 +259,10 @@ row("item 7: the Bing item asks for the exports and says what collect did, namin
 data = run()
 row("item 7: a Bing Webmaster export in seo-audit/exports/ leaves no Bing item",
     not [i for i in data["items"] if i["source"] == "probe:bing"], data["items"])
+(repo / "docs" / "discoverability-profile.md").write_text("# Profile\n\n" + RULING)
+data = run()
+url07 = [i for i in data["items"] if i.get("engineRule") == "URL-07"]
+row("item 5: a ruling in the approved profile is ruled-out", [i["state"] for i in url07] == ["ruled-out"], url07)
 sys.exit(1 if failed else 0)
 PY
 
