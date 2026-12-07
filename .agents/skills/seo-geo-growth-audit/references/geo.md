@@ -7,7 +7,8 @@ Visibility in AI answers. Google's AI Overviews and AI Mode draw on the ordinary
 - Discovery checks (GE-01 to GE-05)
 - Entity signal checks (GE-06 to GE-09)
 - Answer-shaped content checks (GE-10 to GE-14)
-- Control and measurement checks (GE-15 to GE-16)
+- Control and measurement checks (GE-15 to GE-17)
+- Original data and name checks (GE-18 to GE-19; sources: https://developers.google.com/search/docs/fundamentals/creating-helpful-content, https://developers.google.com/search/docs/appearance/structured-data/organization and https://schema.org/disambiguatingDescription, named here and not re-read on 2026-12-07)
 - Crawler classes
 - Template: llms.txt
 - Anti-patterns
@@ -50,6 +51,13 @@ General content quality that helps every engine extract an answer. Google states
 | GE-15 | Google AI features are in the intended state: the page-level controls (`nosnippet`, `data-nosnippet`, `max-snippet`, `noindex`) and the Search Console setting that includes a site in Search generative AI features (AI Overviews and AI Mode) match a recorded decision. Google describes `Google-Extended`'s scope two ways (its crawler page: Gemini training and grounding "aside from Search"; its Search Console help: it also limits training of the models behind Search's generative AI features), so report the scope as Google's statement, not a verified fact. On either account it does not remove a site from AI Overviews or AI Mode; the Search Console setting, `nosnippet`, or `noindex` is the control to check | Live HTML and headers; ask for the Search Console setting |
 | GE-16 | AI visibility is measured, not assumed: Search Console's generative AI performance report (clicks and impressions from AI Overviews and AI Mode by page, country, date and device; no queries and no position; the same data also sits in the main report, so never sum them) and Bing Webmaster Tools' AI Performance report (citation counts in Copilot and Bing summaries, which Bing calls "a sample of overall citation activity", with no clicks). Bing is an upstream index for some AI answers, so it is verified and fed: IndexNow submissions on content changes. A paid tracker's "AI visibility" figure is that vendor's sample of prompts, labelled as such (`tools.md`) | Ask for both reports; grep for an IndexNow key file and submit call |
 | GE-17 | Bing's and Copilot's use of the content is in the intended state, on the directives Bing reads today. Until 2027-03-01 Bing reads `noarchive` (kept out of Copilot answers and training) and `nocache` (only URL, title and snippet used). From 2027-02-01 it reads its new preferences: training in robots.txt as `User-Agent: __usage_ai-training` with `Disallow: /`, or per page `<meta name="Bingbot" content="ai-training:disallow">`; grounding per page only, `ai-grounding:disallow` ("There is no site-wide robots.txt grounding preference"). Bing: "These settings govern use of content, not crawl access", and both default to allow. Google says it will read the same robots.txt training token as a `Google-Extended` disallow during 2027 | Live HTML and headers for the meta and `X-Robots-Tag` forms; robots.txt for the training group; a site relying on `noarchive` or `nocache` for this needs the new form in place before 2027-03-01 |
+
+## Original data and name checks
+
+| ID | Check | Verify by |
+|----|-------|-----------|
+| GE-18 | The site publishes original, citable data where it has some: its own counts, survey results, benchmarks or case figures, on a page of their own with the method, the date and the numbers in a table or list that can be quoted. Google's AI features guide and its helpful-content page ask for original information, reporting, research or analysis; pages that restate other sites give an answer engine no reason to cite this one. Absence is Worth doing for a site that holds such data and Marginal otherwise | Ask the owner for data the business holds; look for a page that states it with its method and date |
+| GE-19 | The brand name does not collide with another entity's: search the name alone in a search engine and in one assistant; if another company, product or person is what people see, the site disambiguates. `Organization` markup carries `legalName`, `alternateName` and `sameAs` to the profiles that are really the brand (GE-08); schema.org's `disambiguatingDescription` states in one line what the entity is; the homepage and `/about` say the full name and what it does in their first lines. Working rule for the collision test; the markup properties are Google's `Organization` documentation | The two name searches, with the date and what they showed; the markup on the homepage |
 
 ## Crawler classes
 

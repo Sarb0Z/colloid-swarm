@@ -5,6 +5,7 @@ Machine-readable entity and content markup. In Google it earns a rich result onl
 ## Contents
 
 - Checks (SD-01 to SD-13)
+- Visitor input check (SD-14; source: https://developers.google.com/search/docs/appearance/structured-data/sd-policies, named here and not re-read on 2026-12-07)
 - Schema type map
 - Adaptable pattern: safe JSON-LD injection
 - Anti-patterns
@@ -26,6 +27,12 @@ Machine-readable entity and content markup. In Google it earns a rich result onl
 | SD-11 | No type is recommended for a Google rich result Google no longer shows: confirm it in the current Search gallery first. Retired: HowTo (2023), sitelinks search box (2024), Course Info, Claim Review, Estimated Salary, Learning Video, Special Announcement, Vehicle Listing (announced 2025-06-12, developers.google.com/search/blog/2025/06/simplifying-search-results; removed from Search Console reporting 2025-09-09), practice problem (documentation removed 2026-01-06, changelog entry of that date at developers.google.com/search/updates), FAQ ("will no longer appear in Google Search starting May 7, 2026", changelog entry of 2026-05-08 at developers.google.com/search/updates; the old FAQ page redirects there). Online-only events lost eligibility in June 2025 (changelog entry of 2025-06-05 at developers.google.com/search/updates): events "must be bookable by the general public and held at a physical location". Book actions stay (Google withdrew that notice in November 2025). Dataset markup feeds Dataset Search only | The current list: developers.google.com/search/docs/appearance/structured-data/search-gallery; each retirement: its dated entry in the Search Central changelog |
 | SD-12 | No empty or placeholder values: no empty strings in `sameAs`, `name`, `url`, or `image`, no unfilled template fields (a CMS field left blank renders `""` into every page of the collection). Star ratings on `Organization` or `LocalBusiness` (and their subtypes) are ineligible when the entity controls the reviews about itself, including reviews shown through an embedded third-party widget; a site that reviews other businesses stays eligible | Parse every JSON-LD block on a sample of each template and list empty values; developers.google.com/search/docs/appearance/structured-data/review-snippet for the self-serving rule |
 | SD-13 | Publication dates (`datePublished`, `dateModified`, `uploadDate`) are ISO 8601 with a time zone (Google recommends one and otherwise assumes Googlebot's), `dateModified` is never earlier than `datePublished`, neither is in the future, and both match the dates shown on the page. Forward-looking dates (`startDate`, `priceValidUntil`, `validThrough`) are out of scope | Compare the two fields on a sample of articles; a modified date earlier than the published one usually means the CMS's publish and update fields are mapped the wrong way round |
+
+## Visitor input check
+
+| ID | Check | Verify by |
+|----|-------|-----------|
+| SD-14 | No visitor input reaches markup unchecked. Text a visitor typed (reviews, questions, a search term, a name) is marked up only after it is moderated, stripped of HTML (SD-06) and kept to the types Google allows for it; an unmoderated field never feeds `Review`, `Rating` or `Question` markup, and a search term never appears in a page's JSON-LD. Google asks that markup describe content on the page the site stands behind (general structured data guidelines), and its spam policies cover user-generated spam. Working rule for the injection case | The code that builds JSON-LD: list each field it reads and where that field is written |
 
 ## Schema type map
 

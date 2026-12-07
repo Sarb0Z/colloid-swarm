@@ -3,7 +3,6 @@ name: app-store-audit
 description: "Audits and improves how a mobile app is found and chosen in Apple's App Store and Google Play (app store optimization, ASO): the listing fields each store says feed its search, keyword-field hygiene, title and description limits and policy, screenshots and previews, ratings and review prompts, localization, custom product pages and store listing experiments, store analytics and campaign links, and the Android quality thresholds that affect visibility. Reads public listing data without an account, lints the owner's listing text against Apple's and Google's published rules, and reports with evidence, labelling every third-party keyword volume or download figure as an estimate. Use for an ASO audit, app store keyword optimization, a low store conversion rate, a listing rewrite, a new storefront or language, or before an app launch. Trigger phrases: ASO, app store optimization, App Store keywords, Google Play listing, store listing conversion, app ratings."
 metadata:
   version: "1.0"
-context: fork
 ---
 
 # App store listing audit
@@ -35,7 +34,7 @@ Audit progress:
 - [ ] 9. Draft the changes; verify after each store release
 ```
 
-**Step 0 — Inputs.** Record each app's App Store ID and Google Play package name (from the repository: `app.json`, `Info.plist`, `build.gradle`, store links in the site), and the storefronts and languages that matter to the business, asking the owner for the revenue or install split. Ask the owner for what is not public, and mark each as received or not: the App Store subtitle, keyword field and promotional text per localization; the Play short and full descriptions; App Analytics and Play Console acquisition exports for the last 28 or 90 days; Android vitals; any Apple Ads search-term report. An audit without them still runs Steps 1 to 3 on public data and lists the rest as not run.
+**Step 0 — Inputs.** Record each app's App Store ID and Google Play package name (from the repository: `app.json`, `Info.plist`, `build.gradle`, store links in the site), and the storefronts and languages that matter to the business, asking the owner for the revenue or install split. Ask the owner once, in one message, for what is not public, and mark each as received or asked for: the App Store subtitle, keyword field and promotional text per localization; the Play short and full descriptions; App Analytics and Play Console acquisition exports for the last 28 or 90 days; Android vitals; any Apple Ads search-term report. Start Steps 1 to 3 on public data while the owner answers. A source still missing gets the ways in [references/tools.md](references/tools.md) ("Ways to obtain each source") tried in order before it is reported as `not obtained: <source> — tried <command or tool> — needs <the owner's export or login>`.
 
 **Step 1 — Baseline.**
 
@@ -55,9 +54,9 @@ The two fetching modes read public data only: Apple's lookup API (at most 10 sto
 | 2 | Does the App Store listing use every field Apple's search matches, within Apple's rules? | [references/app-store.md](references/app-store.md) | No iOS app |
 | 3 | Does the Google Play listing say what the app does within Google's limits and policy, and is the app above Play's quality thresholds? | [references/google-play.md](references/google-play.md) | No Android app |
 | 4 | Is each keyword chosen on evidence, relevant, and placed where the store reads it? | [references/keywords.md](references/keywords.md) | Never |
-| 5 | Can the owner see where installs come from and whether a change helped? | [references/measurement.md](references/measurement.md) | Never; without the exports, list AM-* as not run |
+| 5 | Can the owner see where installs come from and whether a change helped? | [references/measurement.md](references/measurement.md) | Never; without the exports, obtain them by the ways in `references/tools.md`, then report AM-* as `not obtained:` with each way tried |
 
-**Step 6 — App and website.** The association files, store badges and storefront agreement on the site are the site audit's TS-37; whether the site's store links carry campaign tokens, and whether the banner and manifest name the same app, are `acquisition-audit`'s XL-01 to XL-04. Run those where the repository carries those skills; otherwise check by hand that every store link on the site carries Apple's `pt` and `ct` or Play's `utm_source` (AM-03) and name the rest as not run.
+**Step 6 — App and website.** The association files, store badges and storefront agreement on the site are the site audit's TS-37; whether the site's store links carry campaign tokens, and whether the banner and manifest name the same app, are `acquisition-audit`'s XL-01 to XL-04. Run those where the repository carries those skills; otherwise check by hand that every store link on the site carries Apple's `pt` and `ct` or Play's `utm_source` (AM-03) and report the rest as `not obtained: <check> — tried a read of the site's store links — needs the skill`.
 
 **Step 7 — Report.** Fill the template; every finding cites a check ID and its evidence.
 
@@ -125,4 +124,4 @@ Apps: <App Store ID, storefronts read> | <Play package, locales read> | Inputs r
 
 ## Scope boundaries
 
-This skill audits store listings. The website is the `seo-geo-growth-audit` skill's; who the audience is, whether app stores are a fitting lane at all, paid store ads as a lane, and the links between the app, the site and other properties are `acquisition-audit`'s, which also owns the combined report when more than one of the three runs. Where the repository does not carry them, name the gap and do not improvise their checks. In-app onboarding, retention and monetisation are out of scope.
+This skill audits store listings. The website is the `seo-geo-growth-audit` skill's; who the audience is, whether app stores are a fitting channel at all, paid store ads as a channel, and the links between the app, the site and other properties are `acquisition-audit`'s, which also owns the combined report when more than one of the three runs. Where the repository does not carry them, name the gap and do not improvise their checks. A report that stands alone carries the coverage line (`<ran> of <applicable> checks ran; <n> need you (<items>); <m> need a resource this machine lacks (<items>)`); the combined report's line comes from `acquisition-audit`. In-app onboarding, retention and monetisation are out of scope.

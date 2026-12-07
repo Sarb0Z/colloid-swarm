@@ -9,6 +9,7 @@ The machinery that turns organic visitors into recorded leads. Audit for capture
 - Conversion element checks (LC-16 to LC-25)
 - Lead magnet and list checks (LC-26 to LC-32)
 - Mailing checks (LC-33 to LC-35)
+- Email authentication and lead-endpoint checks (LC-44 to LC-46; sources: https://www.rfc-editor.org/rfc/rfc7208, https://www.rfc-editor.org/rfc/rfc6376, https://www.rfc-editor.org/rfc/rfc7489, https://support.google.com/a/answer/81126, https://owasp.org/API-Security/editions/2023/en/0x00-header/; named here and not re-read on 2026-12-07)
 - Claim and CTA integrity checks (LC-36 to LC-43)
 - Reference: landing-page order in shipped products
 - Adaptable pattern: partial lead capture
@@ -73,6 +74,14 @@ The machinery that turns organic visitors into recorded leads. Audit for capture
 | LC-33 | Bounce and complaint feedback reaches a suppression list the sender honours; a fallback provider takes over only on transient errors (4xx, network), never on configuration errors it would mask | The provider webhook handler and the send path |
 | LC-34 | Unsubscribe works in one click by POST (`List-Unsubscribe` with `List-Unsubscribe-Post`), and the GET link shows a confirmation page that changes nothing — mail scanners prefetch links; list mail carries the sender's legal footer | Read the unsubscribe routes and a rendered template |
 | LC-35 | Every emailed button has a plain-link fallback beneath it and renders in Outlook; confirmation and sign-in links resolve to the environment's own origin, which is on the auth provider's redirect allowlist | Render the templates; trigger a signup from staging and follow the link |
+
+## Email authentication and lead-endpoint checks
+
+| ID | Check | Verify by |
+|----|-------|-----------|
+| LC-44 | A domain that collects leads and sends mail to them authenticates its mail: an SPF record (RFC 7208) naming the sending services, DKIM signing for each service that sends as the domain (RFC 6376), and a DMARC record (RFC 7489) with a policy and a reporting address. Google's and Yahoo's sender rules require SPF and DKIM and a DMARC record of at least `p=none` for bulk senders; a domain with no DMARC record is Worth doing, SPF or DKIM missing on a domain that mails leads is Serious. Note each service the profile names (the form relay, the newsletter tool) and check it signs | `dns-email.json` in the run folder: `dig +short TXT <domain>`, `dig +short TXT _dmarc.<domain>`, and `dig +short TXT <selector>._domainkey.<domain>` for each selector the sending services document; a selector that cannot be guessed is `not obtained:` with `needs operator: the service's DKIM selector` |
+| LC-45 | A lead endpoint accepts only what its form sends and limits what one caller can do. It checks the origin or a token, takes only the declared fields up to a stated size, answers one status for success and one for failure, limits calls per address, and does not let the response reveal whether an address is already on file (LC-29). OWASP's API security list names unrestricted resource consumption and unrestricted access to a sensitive business flow among the top API risks. This adds the endpoint's own limits to LC-13 to LC-15 | The route's code; send a body twice the stated size and a field the form lacks to a test environment and read both answers |
+| LC-46 | The site passes the claims it makes about itself. A page that says it is fast, accessible, secure, private or "SEO-friendly" is tested against that claim: its speed lab result, an accessibility scan, its security headers and its tag list. A claim the site fails is a finding on the claim (LC-37), not on the check it failed. Working rule | Each such claim in the sampled pages' text; the check that tests it |
 
 ## Claim and CTA integrity checks
 

@@ -11,20 +11,23 @@ One audit run reads the site once, into one folder, and every later step reads t
 
 ## Run folder
 
-`<product repository>/seo-audit/runs/<YYYY-MM-DD>/` (a second run that day appends `-2`, `-3`). The whole `seo-audit/` folder stays out of git through `.git/info/exclude`.
+`<product repository>/seo-audit/runs/<YYYY-MM-DD>/` (a second run that day is `<YYYY-MM-DD>-02`, then `-03`; `runs/latest` is a symlink to the newest, for audit, page and topic runs alike). The crawl reads at most 800 pages (`--max`: 1,000 less a 200-page reserve for the probes). The whole `seo-audit/` folder stays out of git through `.git/info/exclude`.
 
 | File | Written by | Holds |
 |---|---|---|
-| `settings.json` | `collect.py` | What the engine reads: the profile's banned and verify lists, check overrides, `outsideChecks` on |
+| `settings.json` | `collect.py` | What the engine reads: the profile's banned and verify lists, brand and trailing-slash settings |
 | `seo-crawl.json` | engine `seo-crawl.mjs` | Pages, findings, passes, `notChecked`, render sample, lab speed, outbound links, AI-bot probe, robots, redirects (the engine's own schema) |
 | `seo-diff.json` | engine `seo-diff.mjs` | Changes since the previous run's crawl |
 | `quick-audit.txt` | `quick-audit.sh` | `[PASS\|WARN\|FAIL\|SKIP\|DATA] <ID> - <detail>` lines for repository checks and the live checks the engine lacks |
 | `dns-email.json` | probe | SPF, DMARC, DKIM selectors, MX, CAA, DNSSEC, each with the command that read it |
-| `hosts.json` | probe | Every host found for the domain (certificate log and DNS): status, `X-Robots-Tag`, robots meta, robots.txt, whether it serves a login page |
+| `hosts.json` | probe | Every host found for the domain (crt.sh and Cert Spotter, both asked every run, plus the common names in DNS): status, `X-Robots-Tag`, robots meta, robots.txt, whether it serves a login page; `certificateLogs` says whether each log answered and how many names it gave |
 | `index-status.json` | probe | Each `site:` query, the engine page read, the result count and URLs, or the bot wall met |
 | `third-parties.json` | probe | Per sampled page, each outside host it loaded and how many requests |
 | `addresses.txt` | `collect.py` and every probe | Every address read, one per line, so the page budget can be counted |
-| `coverage.json`, `coverage.txt` | `collect.py` | Below |
+| `search-status.json` | `search-status.py` | Search Console and index status read for TS-52 |
+| `helpers/<area>.json` | the lead | Each helper's return, saved as it came |
+| `merge.json` | the lead | Where each engine finding, helper finding and lead probe went in the report |
+| `coverage.json`, `coverage.txt` | `collect.py`, then `coverage.py merge` | Below |
 
 ## Coverage
 
@@ -37,7 +40,9 @@ Every check the run could have made ends in exactly one of four states:
 | `ruled-out` | The owner ruled it out | `ruling`: the profile line and its source |
 | `not-obtained` | The evidence is missing | `tried`: each way attempted, a command or tool in a code span with its result; `needs`: one of `operator: <what>`, `money: <what>`, `vantage: <what>`, `restart: <server>` |
 
-A `not-obtained` item never has an empty `tried`. A way still untried that needs nothing from the operator is tried before the item is written.
+A `not-obtained` item never has an empty `tried`, and each entry reads ``<command or tool>` → <its result>``; `coverage.py` refuses any other form, in a helper's return too. A way still untried that needs nothing from the operator is tried before the item is written.
+
+`coverage.json` also records the run (`run.mode`, `run.topic`) and `areas`, the helper areas whose returns `merge` requires: the seven website areas for an audit, plus `stores` when the crawl found the site's own app links, or the topic's one area. When acquisition is in scope, the lead also dispatches the `channels` helper; `merge` does not require that return, so the lead checks it is there. A ruling read from the draft profile is a `pending` item with source `profile:draft` and the ruling as its reason, waiting for the owner; only the approved profile rules a check out.
 
 ```json
 {
@@ -47,7 +52,7 @@ A `not-obtained` item never has an empty `tried`. A way still untried that needs
     { "check": "MD-05", "source": "engine", "state": "not-applicable", "evidence": "no <video> or video embed on 16 pages" },
     { "check": "GE-01", "source": "quick-audit", "state": "ruled-out", "ruling": "profile: no llms.txt (plans/aeo-plan.md:3)" },
     { "check": "PF-19", "source": "engine", "state": "not-obtained",
-      "tried": ["`seo-crawl.mjs --outside` — PageSpeed answered 429 without a key"],
+      "tried": ["`seo-crawl.mjs --outside` → PageSpeed answered 429 without a key"],
       "needs": "operator: a free PageSpeed Insights API key in seo-audit/.env" }
   ],
   "totals": { "ran": 0, "notApplicable": 0, "ruledOut": 0, "notObtained": { "operator": 0, "money": 0, "vantage": 0, "restart": 0 } }
@@ -64,13 +69,21 @@ Two more keys sit beside `items`, outside the four states and the coverage line.
 
 `applicable` is every item less the `not-applicable` and `ruled-out` ones.
 
+`pending` holds every engine finding (`engineFinding` id such as `C-011`, `check`, `reason`) and every crawl note (`source: "engine-note"`). `python3 -I scripts/coverage.py merge <run> <run>/helpers/*.json` fails, naming each, when a pending finding or note is in no bucket of a helper return, or when a check the area lists is in no bucket of that area's return. An accepted exception whose `sourceKind` is `code-comment` or `draft-profile` counts as a finding, never a pass.
+
+`merge.json` is `{"entries": [{"from": ..., "to": ...}]}`. `from` is `engine:<id>`, `helper:<area>:finding:<check>`, `helper:<area>:notObtained:<check>` or `lead:<probe>`; `to` is `report:<exact heading>`, `merged:<other from>` or `rejected:<evidence>`. `python3 -I scripts/coverage.py check <run> <report.md>` fails on an unmapped entry, a missing heading, a "What is healthy" line naming a check a helper returned as a finding, or a `vantage:` need absent from "Not obtained"; it prints `merge check: ok` when none applies.
+
+`coverage.py merge` exits 1 and lists every gap, writing nothing, when a pending item or a listed check sits in no bucket, and exits 2 on a malformed return. It reads each area's checks from that area's "Reference files:" or "Skill and files:" line in `helpers.md` (ranges expanded; only two-letter-prefix IDs count). Each merged item carries an `outcome`: `finding`, `pass`, `accepted-exception` (an owner ruling only) or `rejected`.
+
+A step that failed appears as a `not-obtained` item whose `tried` entry reads "`<command>` → exit <n>: <stderr line>". TS-52 is pending from `probe:search-status`, which reads `search-status.json`.
+
 ## Helper return format
 
-Each area helper returns one JSON block in its reply and writes nothing:
+Each area helper returns one JSON block in its reply and writes nothing; `area` is one of the nine slugs `crawl`, `render`, `content`, `schema`, `ai`, `analytics`, `trust`, `channels`, `stores` (the Areas of `helpers.md`, in order), and the lead saves the return as `helpers/<slug>.json`:
 
 ```json
 {
-  "area": "trust-security-email",
+  "area": "trust",
   "findings": [
     { "check": "TS-28", "engineRule": "TRUST-01", "severity": "Worth doing", "owner": "agent",
       "title": "The Content-Security-Policy allows inline scripts", "what": "…", "fix": "…",
@@ -80,7 +93,9 @@ Each area helper returns one JSON block in its reply and writes nothing:
   "passes": [ { "check": "TS-23", "detail": "…", "evidence": [ { "url": "https://claims-org.example/", "detail": "certificate valid to 2027-02-11" } ] } ],
   "notApplicable": [ { "check": "…", "evidence": "…" } ],
   "ruledOut": [ { "check": "…", "ruling": "…" } ],
-  "notObtained": [ { "check": "…", "what": "…", "tried": ["`…` — …"], "needs": "operator: …" } ],
+  "acceptedExceptions": [ { "check": "…", "engineFinding": "C-011 or null", "ruling": "…", "source": "docs/discoverability-profile.md:12", "sourceKind": "owner-ruling | code-comment | draft-profile" } ],
+  "rejected": [ { "engineFinding": "C-012", "check": "…", "evidence": "…" } ],
+  "notObtained": [ { "check": "…", "what": "…", "tried": ["`<command or tool>` → <its result>"], "needs": "operator: …" } ],
   "pagesFetched": 3
 }
 ```
@@ -88,7 +103,9 @@ Each area helper returns one JSON block in its reply and writes nothing:
 - `severity` is one of the skill's words: `Blocking`, `Serious`, `Worth doing`, `Marginal`.
 - `owner` is `agent` (a code fix the agent can make after approval) or `owner` (content, facts, accounts, business decisions).
 - Every finding and every pass carries at least one evidence entry with a `url` (a page or a run-folder file) or a `file` and `line`.
-- `engineRule` is set when the evidence came from the engine.
+- `engineRule` is set when the evidence came from the engine; a finding or pass may also carry `engineFinding`, the id of the pending finding it settles.
+- `rejected` names the engine finding (or, for a crawl note, `note` in its place) the helper found wrong, with the evidence.
+- Every pending item in the area, and every check the area lists, appears in exactly one bucket.
 
 ## Page budget
 

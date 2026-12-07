@@ -21,12 +21,27 @@ from the page, on the day.
 
 ## First-party, the owner's account
 
-| Source | Answers | Reach it | Without it |
+| Source | Answers | Reach it | When every way in the next table has failed |
 |--------|---------|----------|------------|
 | App Store Connect, App Analytics | Impressions, product page views, downloads, conversion, by source type and territory; peer benchmarks; campaigns | The owner's export; the Analytics Reports API | AM-* not run for iOS |
 | App Store Connect, listing | Subtitle, keyword field, promotional text, localizations, custom product pages, tests | The owner copies the values; the App Store Connect API for their own app | AS-02 to AS-04 not run |
 | Apple Ads | Search popularity of a term (1 to 5 in the interface; 1 to 100 by API, for terms with at least 500 searches, in about 90 countries); search-term reports for the owner's campaigns | The owner's Apple Ads account, free to open; the Apple Ads Platform API | Keyword evidence class "Apple Ads popularity" is unavailable; say so |
 | Google Play Console | Listing visitors, clicks, sources, search terms, UTM source and campaign, benchmarks; Android vitals; experiments; custom store listings | The owner's export; downloadable reports; the Play Developer Reporting API for vitals; the Play Developer API (`edits.listings`) for their own listing text | GP-13 and AM-* not run for Android |
+
+## Ways to obtain each source
+
+A source the audit lacks is obtained before a check is reported as not run. Each row lists the ways in order, cheapest first. The owner's login and key are asked for once, in the first message of the audit, and never used before the owner agrees. An item still missing is reported as `not obtained: <source> — tried <command or tool> — needs <thing>`, naming every way tried.
+
+| Source | Ways, in order |
+|--------|----------------|
+| Public listing, App Store | `scripts/store-listing.py apple` (Apple's lookup API); the listing page read in the browser, one page at a time |
+| Public listing, Google Play | `scripts/store-listing.py play`; the listing page read in the browser, one page at a time |
+| App Store Connect, App Analytics | The owner's export (CSV from the console); the Analytics Reports API with a key the owner puts in the product's `seo-audit/.env`; the owner's login, read by the owner in the browser |
+| App Store Connect, listing fields | The owner pastes the subtitle, keyword field and promotional text; the App Store Connect API with the owner's key; the owner's login |
+| Apple Ads search-term reports and popularity | The owner's Apple Ads export; the Apple Ads Platform API with the owner's credentials; a third-party estimate labelled as such (keyword volume classes) |
+| Google Play Console | The owner's downloadable reports; the Play Developer Reporting API with a service account the owner names in `.env`; the owner's login |
+| Android vitals | The Play Console export; the Play Developer Reporting API |
+| A competitor's listing | The public listing, read as above; a third-party tool's free tier, labelled an estimate; a paid tool only after the owner agrees to the cost |
 
 ## Third-party, modelled
 
