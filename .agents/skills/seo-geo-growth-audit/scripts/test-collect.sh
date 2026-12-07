@@ -84,8 +84,10 @@ for site in site zero; do
 done
 
 repo="$(product repo-review)"
-for n in 1 2; do "$py" -I "$here/collect.py" --mode review --dir "$engine/test/fixture-zero" --repo "$repo" >/dev/null 2>&1 || fail "review run $n"; done
-second="$(ls -d "$repo"/seo-audit/review/*/ | grep -v history | sort | tail -1)"
+for n in 1 2; do "$py" -I "$here/collect.py" --mode review --dir "$engine/test/fixture-zero" --repo "$repo" >"$scratch/review-$n.out" 2>&1 || fail "review run $n"; done
+# The folder collect.py names: a name sort puts `<date>-2` before `<date>`.
+second="$(sed -n 's/^run folder: //p' "$scratch/review-2.out")"
+[ -n "$second" ] && [ "$second" != "$(sed -n 's/^run folder: //p' "$scratch/review-1.out")" ] || fail "review runs did not name two run folders"
 "$py" -I - "$second/seo-diff.json" <<'PY' || fail "review against its own baseline"
 import json, sys
 d = json.load(open(sys.argv[1]))
