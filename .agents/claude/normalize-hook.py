@@ -225,7 +225,11 @@ def normalize(payload, policy, repo):
         out["session_id"] = payload.get("session_id", "")
     elif policy == "stop-investigate.sh":
         out["stop_hook_active"] = bool(payload.get("stop_hook_active", False))
-        out["transcript_path"] = payload.get("transcript_path", "")
+        # A cell's SubagentStop names the lead's session in `transcript_path`
+        # and its own in `agent_transcript_path`; the cell is judged on its own.
+        out["cell"] = bool((payload.get("agent_id") or "").strip())
+        out["transcript_path"] = (payload.get("agent_transcript_path") if out["cell"] else None) \
+            or payload.get("transcript_path", "")
         message = payload.get("last_assistant_message")
         out["last_assistant_message"] = message if isinstance(message, str) else ""
     elif policy == "session-start.sh":

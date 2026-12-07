@@ -125,7 +125,8 @@
     },
     "stop_investigate": {
       "enabled": true,
-      "ratchet_check": true
+      "ratchet_check": true,
+      "unchecked_check": true
     },
     "provenance_gate": {
       "enabled": true
