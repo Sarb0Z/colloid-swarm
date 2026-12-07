@@ -115,8 +115,14 @@ def collect(prop, run_dir, key_file, days, urls, session_for, today):
         need = "operator: the service account file at the path GSC_SERVICE_ACCOUNT_JSON names"
         tried = ["%s — %s is not a readable file" % (cmd, key_file)]
         return {"property": prop, "coverage": [item("SI-01", False, None, tried, need)]}
-    session = session_for(key_file)
-    data = {"property": prop, "searchAnalytics": analytics(session, prop, days, today)}
+    try:
+        session = session_for(key_file)
+    except (OSError, ValueError, KeyError) as err:
+        need = "operator: a service account key file Google issued (JSON, with client_email and private_key) at the path GSC_SERVICE_ACCOUNT_JSON names"
+        tried = ["%s — %s could not be read as a service account key: %s" % (cmd, key_file, str(err)[:200])]
+        return {"property": prop, "coverage": [item("SI-01", False, None, tried, need)]
+                + ([item("TS-54", False, None, tried, need)] if urls else [])}
+    data ={"property": prop, "searchAnalytics": analytics(session, prop, days, today)}
     data["inspections"] = inspect(session, prop, urls) if urls else []
     sa_error = data["searchAnalytics"].get("error")
     need = "operator: the service account added to the Search Console property %s (Settings > Users and permissions)" % prop

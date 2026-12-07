@@ -95,6 +95,20 @@ if [i["state"] for i in data["coverage"]] != ["ran", "ran"]:
 print("ok    with a key the last 28 days of final data and each inspected URL's index state are read, and both items ran")
 
 
+# 2b. A key file that is not a service account key: the items are not-obtained naming the parse error, no crash.
+def unreadable(key_file):
+    raise ValueError("Service account info was not in the expected format, missing fields client_email")
+
+
+assert gsc.main(["--property", PROP, "--run-dir", str(run), "--inspect", "https://app.claims-org.example/login"],
+                unreadable, today) == 0
+data = json.loads((run / "gsc.json").read_text())
+if [(i["check"], i["state"]) for i in data["coverage"]] != [("SI-01", "not-obtained"), ("TS-54", "not-obtained")] \
+        or "missing fields client_email" not in data["coverage"][0]["tried"][0]:
+    fail("an unreadable key: %r" % data["coverage"])
+print("ok    a key file that is not a service account key makes both items not-obtained, quoting why, without a crash")
+
+
 # 3. The account is not a user on the property: Google's 403 becomes a not-obtained item naming it.
 class Refusing(Session):
     def post(self, url, json=None, timeout=None):
