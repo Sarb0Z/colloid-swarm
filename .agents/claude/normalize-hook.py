@@ -230,6 +230,9 @@ def normalize(payload, policy, repo):
         tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
         message = tool_input.get("message")
         out["cell"] = True
+        out["handback"] = True
+        agent_id = payload.get("agent_id")
+        out["agent_id"] = agent_id if isinstance(agent_id, str) else ""
         out["stop_hook_active"] = False
         out["transcript_path"] = ""
         out["last_assistant_message"] = message if isinstance(message, str) else ""

@@ -9,6 +9,7 @@
 .agents/.wrap-head-*
 .agents/.provenance-*
 .agents/.ui-pending-*
+.agents/.handback-refused-*
 .agents/.teardown-pending-*
 .agents/.writers-live*
 .agents/.writers-turn-*

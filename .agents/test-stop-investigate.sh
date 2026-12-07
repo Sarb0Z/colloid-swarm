@@ -256,7 +256,7 @@ ok    "a turn with no assistant text returns an empty line"
 
 # The unchecked class: the root contract's Missing evidence rule. A report that
 # calls something unchecked without naming what was tried bounces once; the
-# form ``not obtained: <what> — tried `<command>` — needs <thing>`` passes.
+# form ``not obtained: <what> — tried `<command>` → <its result> — needs <thing>`` passes.
 # Seam: the policy and unchecked_lines.py on plain messages and through the real
 # adapter and normalizer. Catches the class missing, the form or an exemption
 # not disarming it, and a cell judged on the lead's transcript. Misses how a
@@ -338,10 +338,10 @@ ok    "adapter: a cell's SubagentStop is judged on its own transcript"
 # call's `message`; no assistant text carries it. The PreToolUse registration
 # judges that message before the lead receives it, and a refusal (exit 2) goes
 # back to the cell. The lead's transcript ends unchecked to show it is not read.
-handback() {  # <report> -> sets rc
+handback() {  # <report> [agent id] -> sets rc
   set +e
-  jq -nc --arg lead "$scratch/lead.jsonl" --arg msg "$1" \
-    '{hook_event_name:"PreToolUse",agent_id:"a1",agent_type:"general-purpose",transcript_path:$lead,tool_name:"SubagentHandback",tool_input:{message:$msg},tool_use_id:"t1"}' \
+  jq -nc --arg lead "$scratch/lead.jsonl" --arg msg "$1" --arg id "${2:-a1}" \
+    '{hook_event_name:"PreToolUse",agent_id:$id,agent_type:"general-purpose",transcript_path:$lead,tool_name:"SubagentHandback",tool_input:{message:$msg},tool_use_id:"t1"}' \
     | bash "$scratch/.agents/claude/adapter.sh" --agent subagent stop-investigate.sh >/dev/null 2>"$scratch/err"
   rc=$?
   set -e
@@ -349,6 +349,10 @@ handback() {  # <report> -> sets rc
 handback "$(printf 'RESULT: probes done.\nNot checked: the staging robots.txt.')"
 [[ $rc -eq 2 ]] && grep -q 'not obtained: <what>' "$scratch/err" \
   || fail "adapter: a handback with a bare unchecked line must be refused with the form named: exit $rc, $(<"$scratch/err")"
+handback "$(printf 'RESULT: probes done.\nNot checked: the staging robots.txt.')"
+[[ $rc -eq 0 ]] || fail "adapter: a cell's second handback must go through, as a Stop bounces once: exit $rc"
+handback 'The webhook signature is not verified in `api/hook.ts:12`.' a2
+[[ $rc -eq 2 ]] || fail "adapter: another cell's first unchecked handback must still be refused: exit $rc"
 handback 'not obtained: the staging robots.txt — tried `curl -sI https://staging.claims-org.example/robots.txt` → 401 — needs operator: a staging login'
 [[ $rc -eq 0 ]] || fail "adapter: a handback in the form must pass: exit $rc, $(<"$scratch/err")"
 handback 'Every scenario ran; `curl -sI /` answered 200.'

@@ -41,13 +41,22 @@ unchecked="$(printf '%s\n' "$toggles" | sed -n '3p')"
 # One interpreter for every field. The message goes last because it is the one
 # field that may span lines. `cell` is set when the payload is a spawned cell's
 # SubagentStop, whose transcript the normalizer has already swapped in.
-parsed="$(python3 "$lib/payload.py" stop_hook_active=false cell=false transcript_path last_assistant_message)"
+parsed="$(python3 "$lib/payload.py" stop_hook_active=false cell=false handback=false agent_id transcript_path last_assistant_message)"
 stop_active="$(printf '%s\n' "$parsed" | sed -n '1p')"
 cell="$(printf '%s\n' "$parsed" | sed -n '2p')"
-transcript="$(printf '%s\n' "$parsed" | sed -n '3p')"
-last_msg="$(printf '%s\n' "$parsed" | tail -n +4)"
+handback="$(printf '%s\n' "$parsed" | sed -n '3p')"
+agent_id="$(printf '%s\n' "$parsed" | sed -n '4p')"
+transcript="$(printf '%s\n' "$parsed" | sed -n '5p')"
+last_msg="$(printf '%s\n' "$parsed" | tail -n +6)"
 
 [[ "$stop_active" == "yes" ]] && exit 0
+# A handback is refused once per cell, as a Stop bounces once: the marker plays
+# the part stop_hook_active plays there, so a resent report goes through.
+refused=""
+if [[ "$handback" == "yes" ]]; then
+  refused="$repo/.agents/.handback-refused-${agent_id//[^A-Za-z0-9_-]/}"
+  [[ -f "$refused" ]] && exit 0
+fi
 if [[ -z "$last_msg" && -n "$transcript" && -f "$transcript" ]]; then
   last_msg="$(python3 "$lib/last-message.py" "$transcript")"
 fi
@@ -57,7 +66,7 @@ fi
 # The unchecked class: a report that calls something not checked, unverified or
 # unknown without naming what was tried. The root contract's Missing evidence
 # rule asks for the item to be obtained first and, when it cannot be, reported as
-# ``not obtained: <what> — tried `<command>` — needs <thing>``. It is the only
+# ``not obtained: <what> — tried `<command>` → <its result> — needs <thing>``. It is the only
 # class a cell's report is held to: the hedge and ratchet classes judge the
 # lead's own ending.
 unchecked_gate() {
@@ -75,6 +84,7 @@ where <thing> is what only the operator holds (a login, a key, a payment, an
 approval), money, a vantage point this machine lacks, or a restart. The lines:
 EOF
   printf '%s\n' "$lines" | sed 's/^/  /' >&2
+  [[ -n "$refused" ]] && : > "$refused"
   exit 2
 }
 

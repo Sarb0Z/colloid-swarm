@@ -8,7 +8,7 @@ clean; always exits 0. A line offends when its prose says something was not
 checked, verified, measured, run, tested or obtained, or is unverified,
 unchecked or unknown, and the line has no `tried` followed by a code span
 naming the command or tool. The root contract's form is
-``not obtained: <what> — tried `<command>` — needs <thing>``.
+``not obtained: <what> — tried `<command>` → <its result> — needs <thing>``.
 
 Prose is the line with code spans, fenced blocks and double-quoted phrases
 removed, so a command, a quoted error or a sentence quoting a rule is not read
