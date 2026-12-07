@@ -65,6 +65,4 @@ def read_profile(repo):
 
 def settings_for(profile):
     """The run's settings.json, which the engine reads beside its crawl file."""
-    keep = {k: profile[k] for k in ("banned", "verify", "brand", "trailingSlash") if k in profile}
-    checks = profile.get("checks") if isinstance(profile.get("checks"), dict) else {}
-    return {"profile": keep, "checks": checks, "outsideChecks": True}
+    return {"profile": {k: profile[k] for k in ("banned", "verify", "brand", "trailingSlash") if k in profile}}

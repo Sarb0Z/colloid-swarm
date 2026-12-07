@@ -44,6 +44,146 @@ MD
   printf '%s' "$r"
 }
 
+# collect.py's own decisions, in-process with every step replaced by a recorded answer (no process, no network):
+# what a failed, unreadable or malformed step leaves, the page budget, the environments, run folders, --other.
+repo="$(product repo-steps)"
+printf '# Profile\n\n```json site-audit\n{ "leadPages": ["/contact/"], "market": "US", "checks": {"META-01": "off"} }\n```\n' \
+  >"$repo/seo-audit/profile.draft.md"
+"$py" -I - "$here" "$repo" <<'PY' || fail "collect.py step rows"
+import datetime, importlib.util, json, sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("collect", sys.argv[1] + "/collect.py")
+collect = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(collect)
+repo = Path(sys.argv[2])
+refs = repo / "refs"
+refs.mkdir()
+(refs / "engine-map.md").write_text("| PERF-01 | Speed | PF-17 |\n| TRUST-01 | Headers | TS-28 |\n| CRAWL-09 | Bot protection | TS-30 |\n")
+collect.REFERENCES = refs  # the map this run reads; the skill's own lives in references/
+(repo / "seo-audit" / ".env").write_text("PSI_API_KEY=k-psi\n")
+SITE = "https://claims-org.example/"
+TODAY = datetime.date(2026, 12, 7)
+calls, crawl_exit = [], [0]
+CRAWL = {"startUrl": SITE, "pages": [{"url": SITE, "status": 200}],
+         "stats": {"sitemapFiles": [{"url": "https://claims-org.example/sitemap.xml", "status": 200}]},
+         "outboundLinks": {"asked": ["https://partner.example/guide"]}, "sameAsAsked": ["https://x.com/claims"],
+         "aiBotProbe": {"asked": [SITE]}, "passed": [{"rule": "PERF-01"}],
+         "findings": [{"rule": "TRUST-01", "id": "C-001", "title": "Headers"}], "notes": ["A note."],
+         "notChecked": [{"rule": "CRAWL-09", "reason": "A local crawl can't see CDN or WAF behaviour toward Googlebot."}]}
+
+
+def runner(cmd, env, cwd):
+    calls.append((cmd, env))
+    line = " ".join(cmd)
+    out_dir = Path(cmd[cmd.index("--out-dir") + 1]) if "--out-dir" in cmd else Path(cwd)
+    if "seo-crawl.mjs" in line:
+        if crawl_exit[0]:
+            return crawl_exit[0], "", "Error: crawl died\n"
+        Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps(CRAWL))
+    elif "seo-diff.mjs" in line:
+        Path(cmd[cmd.index("--out") + 1]).write_text("{}")
+    elif "quick-audit.sh" in line:
+        return 0, "[PASS] TS-21 - robots source found\n", ""
+    elif "dns_email.py" in line:
+        (out_dir / "dns-email.json").write_text(json.dumps({"coverage": [{"check": "LC-44", "source": "probe:dns-email", "state": "ran"}]}))
+    elif "hosts.py" in line:
+        (out_dir / "hosts.json").write_text("{ not json")
+    elif "index_status.mjs" in line:
+        return 1, "", "TypeError: boom\n"
+    elif "third_parties.mjs" in line:
+        (out_dir / "third-parties.json").write_text(json.dumps({"coverage": [
+            {"check": "AA-30", "source": "probe:third-parties", "state": "ran", "evidence": "third-parties.json#/pages"}]}))
+    elif "gsc.py" in line:
+        (Path(cmd[cmd.index("--run-dir") + 1]) / "gsc.json").write_text(json.dumps({"coverage": [
+            {"check": "SI-01", "source": "probe:gsc", "state": "not-obtained", "tried": ["`gsc.py` — no key"], "needs": "operator: a key"}]}))
+    elif "search-status.py" in line:
+        return 0, "[DATA] TS-52 - no incident in the window\n", ""
+    return 0, "", ""
+
+
+def run(*extra):
+    calls.clear()
+    collect.main(["--url", SITE, "--repo", str(repo)] + list(extra), runner, lambda url: "PK\n", TODAY)
+    folder = (repo / "seo-audit" / "runs" / "latest").resolve()
+    return folder, json.loads((folder / "coverage.json").read_text())
+
+
+def by(data, check):
+    return [i for i in data["items"] if i["check"] == check]
+
+
+def command(word):
+    return next((c, e) for c, e in calls if any(word in part for part in c))
+
+
+folder, data = run()
+crawl_cmd, crawl_env = command("seo-crawl.mjs")
+assert crawl_cmd[crawl_cmd.index("--max") + 1] == str(1000 - collect.PROBE_RESERVE), crawl_cmd
+print("ok    the crawl's --max leaves the named probe reserve of the 1,000-page budget")
+qa_cmd, qa_env = command("quick-audit.sh")
+assert crawl_env.get("PSI_API_KEY") == "k-psi" and "PSI_API_KEY" not in qa_env and qa_env["QA_ADDRESS_LOG"], qa_env.keys()
+print("ok    quick-audit.sh runs in the probes' scrubbed environment: the engine has the PageSpeed key, quick-audit.sh does not")
+lc, hosts, ts54 = by(data, "LC-44"), [i for i in by(data, "TS-54") if i["source"] == "probe:hosts"], [i for i in by(data, "TS-54") if i["source"] == "probe:index-status"]
+assert lc[0]["state"] == "not-obtained" and "→ malformed coverage item" in lc[0]["tried"][0], lc
+assert hosts[0]["state"] == "not-obtained" and "→ unreadable hosts.json" in hosts[0]["tried"][0], hosts
+assert ts54[0]["state"] == "not-obtained" and ts54[0]["tried"][0].endswith("→ exit 1: TypeError: boom") and ts54[0]["needs"].startswith("operator:"), ts54
+assert ts54[0]["tried"][0].startswith("`node "), ts54
+print("ok    a malformed probe item, an unreadable probe file and a probe that exited 1 each leave a not-obtained item naming the command and what went wrong")
+tp_cmd, _ = command("third_parties.mjs")
+assert tp_cmd[tp_cmd.index("--page") + 1] == "https://claims-org.example/contact/", tp_cmd
+print("ok    the profile's lead pages go to third_parties.mjs as --page")
+reads = (folder / "addresses.txt").read_text().split()
+for url in ("https://claims-org.example/robots.txt", "https://claims-org.example/sitemap.xml", "https://partner.example/guide",
+            "https://x.com/claims", collect.GEO_IP, collect.SEARCH_STATUS_FEED):
+    assert url in reads, (url, reads)
+print("ok    addresses.txt lists the engine's robots.txt, sitemap, outbound, sameAs and AI-probe reads, the geo-IP and search-status reads")
+market = [i for i in data["items"] if i["source"] == "probe:vantage"]
+assert sorted(i["check"] for i in market) == ["AA-30", "PF-15", "PF-18"] and market[0]["needs"] == "vantage: a browser in US", market
+assert "this machine's address is in PK" in market[0]["tried"][0], market
+print("ok    a machine outside the profile's market leaves PF-15, PF-18 and AA-30 needing a browser there")
+status = json.loads((folder / "search-status.json").read_text())
+assert (status["from"], status["to"], status["lines"]) == ("2026-09-08", "2026-12-07", ["[DATA] TS-52 - no incident in the window"]), status
+assert [p["check"] for p in data["pending"] if p["source"] == "probe:search-status"] == ["TS-52"], data["pending"]
+print("ok    the first run reads 90 days of Search Status incidents into search-status.json, and TS-52 waits for the crawl helper")
+assert json.loads((folder / "settings.json").read_text()) == {"profile": {}}, (folder / "settings.json").read_text()
+assert any(s["step"] == "analytics block" and "BlockedByClient" in s["note"] and "googletagmanager.com" in s["note"] for s in data["steps"]), data["steps"]
+print("ok    settings.json carries no checks or outsideChecks, and the run records what the engine's browser refused")
+assert any(p.get("engineFinding") == "C-001" for p in data["pending"]) and any(p["source"] == "engine-note" for p in data["pending"]), data["pending"]
+si = by(data, "SI-01")[0]
+assert "web search of each picked target phrase" in si["needs"], si
+print("ok    engine findings and notes wait for a helper, and SI-01's need names the lead's web search")
+
+crawl_exit[0] = 3
+second, data = run()
+assert second.name == "2026-12-07-02" and (repo / "seo-audit" / "runs" / "latest").resolve() == second, second
+status = json.loads((second / "search-status.json").read_text())
+assert status["from"] == "2026-12-07", status
+engine = [i for i in data["items"] if i["source"] == "engine"]
+assert sorted((i["check"], i["engineRule"]) for i in engine) == [("PF-17", "PERF-01"), ("TS-28", "TRUST-01"), ("TS-30", "CRAWL-09")], engine
+assert all(i["state"] == "not-obtained" and i["tried"][0].endswith("→ exit 3: Error: crawl died") for i in engine), engine
+print("ok    a second run the same day is <date>-02 and latest points at it, Search Status reads from the last run, and a crawl that exited 3 leaves every mapped rule not-obtained")
+
+crawl_exit[0] = 0
+CRAWL["notChecked"] = [{"rule": "TRUST-01", "reason": "Outside checks are off. With the owner's go-ahead, --outside reads the headers."}]
+CRAWL["findings"] = []
+third, data = run("--other")
+qa_cmd, _ = command("quick-audit.sh")
+assert Path(qa_cmd[-1]).resolve() == repo.resolve() and SITE not in qa_cmd, qa_cmd
+assert by(data, "TS-28") == [{"check": "TS-28", "source": "engine", "state": "ruled-out", "engineRule": "TRUST-01",
+                              "ruling": "policy: not run on a site the operator does not own"}], by(data, "TS-28")
+PROBES = {"dns_email.py", "hosts.py", "index_status.mjs", "third_parties.mjs", "gsc.py"}
+assert not [Path(p).name for c, _e in calls for p in c if Path(p).name in PROBES], calls
+print("ok    on another's site quick-audit.sh reads only the repository, held-back rules are ruled out by policy, and no probe runs")
+
+calls.clear()
+collect.main(["--url", SITE, "--repo", str(repo), "--mode", "topic", "--topic", "trust"], runner, lambda url: "US", TODAY)
+ran = [Path(p).name for c, _e in calls for p in c if Path(p).name in PROBES]
+assert ran == ["dns_email.py"], ran
+assert (repo / "seo-audit" / "topic" / "trust" / "latest" / "coverage.json").is_file()
+print("ok    the trust topic runs dns_email.py and no other probe, into topic/trust/<date> with latest beside it")
+PY
+
 check_run() {  # check_run <run folder> <port> <label>
   "$py" -I - "$1" "$2" "$3" <<'PY' || fail "$3: run folder rows"
 import json, re, sys
@@ -59,8 +199,9 @@ for i in items:
     if i["state"] == "not-obtained":
         assert i["tried"] and all(re.search(r"`[^`]+` — ", t) for t in i["tried"]), i
         assert i["needs"].split(":")[0] in ("operator", "money", "vantage", "restart"), i
-ran = sum(i["state"] == "ran" for i in items)
-applicable = sum(i["state"] in ("ran", "not-obtained") for i in items)
+missing = {i["check"] for i in items if i["state"] == "not-obtained"}
+ran = len({i["check"] for i in items if i["state"] == "ran"} - missing)
+applicable = ran + len(missing)
 line = (run / "coverage.txt").read_text().strip().splitlines()[-1]
 assert line.startswith("Coverage: %d of %d checks ran;" % (ran, applicable)), (label, line)
 assert line == data["line"], (line, data["line"])
@@ -102,8 +243,8 @@ before="$(cd "$repo/seo-audit" && find . -type f ! -path './page/*' ! -path './t
 "$py" -I "$here/collect.py" --mode topic --topic schema --url "http://127.0.0.1:$port_site/" --repo "$repo" >/dev/null 2>&1 || fail "topic mode"
 after="$(cd "$repo/seo-audit" && find . -type f ! -path './page/*' ! -path './topic/*' -exec shasum {} + | sort)"
 [ "$before" = "$after" ] || fail "page or topic mode changed files outside their folders"
-[ -f "$repo/seo-audit/page/coverage.json" ] && [ -f "$repo/seo-audit/topic/schema/coverage.json" ] || fail "scoped coverage missing"
-"$py" -I - "$repo/seo-audit/topic/schema/coverage.json" <<'PY' || fail "topic coverage holds another topic's rule"
+[ -f "$repo/seo-audit/page/latest/coverage.json" ] && [ -f "$repo/seo-audit/topic/schema/latest/coverage.json" ] || fail "scoped coverage missing"
+"$py" -I - "$repo/seo-audit/topic/schema/latest/coverage.json" <<'PY' || fail "topic coverage holds another topic's rule"
 import json, sys
 items = json.load(open(sys.argv[1]))["items"]
 area = ("SCHEMA-", "MEDIA-", "LOCAL-", "SHOP-")  # helpers.md Area 4: structured data and media

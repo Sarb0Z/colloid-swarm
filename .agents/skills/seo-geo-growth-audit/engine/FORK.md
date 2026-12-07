@@ -36,9 +36,9 @@ import and this closure:
 | `google/` | `search-console.mjs`, `session.mjs` |
 | `data/` | every file, read or not: `ai-bots.json`, `analytics-block.json` (patch P1's), `business-types.json`, `google-rich-results.json` and `schema-vocab.json` are read by the closure; `ai-referrers.json`, `platform-steps.json`, `rules-checked.json` and `build-schema-vocab.mjs` are carried unread; `NOTICE` is the repository's notice file |
 
-`lib/score.mjs` is not carried, so the crawl JSON is not filtered by the
-`checks.off` and `checks.severity` overrides in `seo-audit/settings.json`;
-whoever reads the crawl applies them.
+`lib/score.mjs` is not carried, so the crawl JSON is never filtered by check
+overrides; `collect.py` writes none into the run's `settings.json`, and the
+profile's `rulings` settle checks in `coverage.json` instead.
 
 ## Tests
 
@@ -110,4 +110,6 @@ engine:
   installed with `npm i -g lighthouse@12`, never a project's `node_modules`.
 - A site that is not the product's own is crawled only with `--polite` (at most
   200 pages) and never with `--outside`, `--check-live` or `--outbound-links`.
+  The product's own site is crawled with `--max` 1,000 less `PROBE_RESERVE`, the
+  pages kept for `quick-audit.sh` and the probes.
 - `--psi-endpoint`, `--crux-endpoint` and `--allow-remote` are never passed.
