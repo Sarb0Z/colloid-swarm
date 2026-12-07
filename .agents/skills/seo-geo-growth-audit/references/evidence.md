@@ -56,6 +56,8 @@ A `not-obtained` item never has an empty `tried`. A way still untried that needs
 
 `source` is `engine`, `quick-audit`, `probe:<name>` or `helper:<area>`. `check` is our check ID; an engine rule with no mapped ID keeps the engine's rule ID until `engine-map.md` gives it one.
 
+Two more keys sit beside `items`, outside the four states and the coverage line. `pending` lists the engine and quick-audit items whose reason names no outside resource, only a judgement (a link or structured-data finding to weigh): each carries `check`, `source`, `reason` and, from the engine, `engineRule`, and the helper whose area holds the check settles it as a finding, a pass, `notApplicable` or `ruledOut`. `steps` lists each command the run started, with its exit code and the end of its output, so a step that failed shows why.
+
 `coverage.txt` prints one row per item and, last, the coverage line the report quotes:
 
 `Coverage: <ran> of <applicable> checks ran; <n> need you (<items>); <m> need a resource this machine lacks (<items>).`
