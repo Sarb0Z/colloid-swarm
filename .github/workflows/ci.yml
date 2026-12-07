@@ -74,6 +74,21 @@ jobs:
       - name: SEO audit comparison and search-status tools
         run: .agents/skills/seo-geo-growth-audit/scripts/test-site-tools.sh
 
+      - name: SEO audit run folder on the engine's fixture sites
+        run: .agents/skills/seo-geo-growth-audit/scripts/test-collect.sh
+
+      - name: SEO engine offline tests
+        run: .agents/skills/seo-geo-growth-audit/scripts/test-engine.sh
+
+      - name: SEO audit probes
+        run: .agents/skills/seo-geo-growth-audit/scripts/test-probes.sh
+
+      - name: SEO Search Console reader
+        run: .agents/skills/seo-geo-growth-audit/scripts/test-gsc.sh
+
+      - name: SEO audit coverage states
+        run: .agents/skills/seo-geo-growth-audit/scripts/test-coverage.sh
+
       - name: App store listing reader and linter
         run: .agents/skills/app-store-audit/scripts/test-store-listing.sh
 

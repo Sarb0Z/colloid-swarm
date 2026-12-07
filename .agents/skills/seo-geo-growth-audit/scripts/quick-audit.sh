@@ -60,7 +60,13 @@ srcgrep() { grep -rE "${GX[@]}" "$@" "$REPO_DIR" 2>/dev/null; }
 # Every request: GET or HEAD only, http(s) only (redirects included), the URL passed as --url and taken
 # literally (-g), so brackets and braces in a sitemap or link URL never expand into extra requests.
 # --compressed: some CDNs send a cached gzip body even when the client never asked for one.
-req() { curl -s -g --compressed --proto =http,https --proto-redir =http,https --max-time "$TIMEOUT" -A "$UA" "$@"; }
+# QA_ADDRESS_LOG names a file that gets each requested URL, one a line, so an audit can count its page budget.
+req() {
+  if [ -n "${QA_ADDRESS_LOG:-}" ]; then
+    local a next=""; for a in "$@"; do [ "$next" = 1 ] && printf '%s\n' "$a" >>"$QA_ADDRESS_LOG"; next=""; [ "$a" = --url ] && next=1; done
+  fi
+  curl -s -g --compressed --proto =http,https --proto-redir =http,https --max-time "$TIMEOUT" -A "$UA" "$@"
+}
 # body CURL-ARGS... -> at most MAX_BODY bytes: --max-filesize refuses a declared larger body, head -c
 # cuts an undeclared one. Returns curl's exit status; a %{stderr} write-out survives the cut.
 body() { req --max-filesize "$MAX_BODY" "$@" | head -c "$MAX_BODY"; return "${PIPESTATUS[0]}"; }
@@ -147,10 +153,15 @@ body_is_html() { # on the last fetch_doc: the body opens as an HTML document
   case "$head" in '<!doctypehtml'*|'<html>'*|'<html'[a-z]*'='*) return 0;; esac
   return 1
 }
-# live_file PATH ID [STATUS] -> 0 when PATH serves a real file; otherwise emits STATUS (default FAIL) for ID
+# live_file PATH ID [STATUS] -> 0 when PATH serves a real file, read through fetch_doc_chain's redirects;
+# otherwise emits STATUS (default FAIL) for ID. Needs sample_hosts to have run.
 live_file() {
   local st="${3:-FAIL}"
-  fetch_doc "$BASE_URL$1"
+  fetch_doc_chain "$BASE_URL$1"
+  case "$DOC_REDIR" in
+    off) emit WARN "$2" "live $1 redirects to $DOC_REDIR_TO, off the audited host pair - not followed by this audit"; return 1;;
+    many) emit "$st" "$2" "live $1 redirects more than 5 times"; return 1;;
+  esac
   if [ "$DOC_RC" = 63 ]; then emit WARN "$2" "live $1 declares a body over the $((MAX_BODY / 1048576)) MB audit cap - not read"; return 1; fi
   if [ "$DOC_CODE" != 200 ]; then emit "$st" "$2" "live $1 -> $DOC_CODE"; return 1; fi
   if [ -z "$DOC_BODY" ]; then emit "$st" "$2" "live $1 -> 200 with an empty body"; return 1; fi
@@ -363,8 +374,11 @@ else
   emit WARN PF-04 "generic check: $NOLAZY <img> line(s) without loading= (review manually)"
 fi
 # AA vendor + AA-07 instrumentation depth + PF-17 web-vitals + dormant code
-VENDOR=$(srcgrep -l "${INC[@]}" 'googletagmanager|gtag\(|dataLayer|plausible|posthog|fathom|matomo|umami|segment|clarity\.ms' | head -5)
-EVENTS=$(srcgrep -n "${INC[@]}" "dataLayer\.push|gtag\('event'|\.track\(" | grep -v 'gtm.start' | wc -l | tr -d ' ')
+# Segment by its loader (cdn.segment.com/analytics.js) or package name only: the bare word names CSS classes and
+# UI controls, and a bare analytics.js is as often a site's own file.
+VENDOR=$(srcgrep -l "${INC[@]}" 'googletagmanager|gtag\(|dataLayer|plausible|posthog|fathom|matomo|umami|cdn\.segment\.com/analytics\.js|@segment/analytics|clarity\.ms' | head -5)
+# A track( call bare or as a method: `track('signup')` from an analytics import as well as `posthog.track(`.
+EVENTS=$(srcgrep -n "${INC[@]}" "dataLayer\.push|gtag\('event'|(^|[^A-Za-z0-9_\$])track\(" | grep -v 'gtm.start' | wc -l | tr -d ' ')
 if [ -n "$VENDOR" ]; then
   emit PASS AA-01 "analytics vendor code present ($(echo "$VENDOR" | head -1))"
   [ "$EVENTS" -gt 0 ] && emit PASS AA-07 "$EVENTS custom event push(es) found" \
@@ -375,7 +389,15 @@ grep -q '"web-vitals"' "$PKG" 2>/dev/null && emit PASS PF-17 "web-vitals depende
 DORMANT=$(srcgrep -n "${INC[@]}" '^[[:space:]]*//.*(dataLayer|web-vitals|onLCP|onCLS|onINP|PerfLog|analytics)' | wc -l | tr -d ' ')
 [ "$DORMANT" -gt 3 ] && emit WARN PF-17 "$DORMANT commented-out instrumentation line(s) - dormant code is not measurement"
 # AA-10 UTM handling
-srcgrep -ql "${INC[@]}" 'utm_' && emit PASS AA-10 "UTM handling present" || emit WARN AA-10 "no UTM parameter handling found"
+# In a git checkout only tracked files count: an untracked or excluded old report or export carries utm_ links
+# without the site handling them.
+if git -C "$REPO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  UTM_SPECS=(); for i in "${INC[@]}"; do UTM_SPECS+=("${i#--include=}"); done
+  for d in "${GX[@]}"; do UTM_SPECS+=(":(exclude,glob)**/${d#--exclude-dir=}/**"); done
+  git -C "$REPO_DIR" grep -qE 'utm_' -- "${UTM_SPECS[@]}" 2>/dev/null
+else
+  srcgrep -ql "${INC[@]}" 'utm_'
+fi && emit PASS AA-10 "UTM handling present" || emit WARN AA-10 "no UTM parameter handling found"
 # LC-14 write-endpoint protection sweep
 WRITE_ROUTES=$(srcgrep -l --include='route.*' --include='*.js' --include='*.ts' 'POST' | grep -iE 'contact|lead|comment|subscribe|delete' | head -20)
 if [ -n "$WRITE_ROUTES" ]; then
@@ -411,9 +433,14 @@ else
   [ "${BASE_URL#https://}" != "$BASE_URL" ] && emit PASS TS-23 "HTTPS base" || emit FAIL TS-23 "BASE_URL is not HTTPS"
   HTTP_RED=$(probe "http://$HOST/")
   case "$HTTP_RED" in 301|308) emit PASS TS-23 "http -> https redirects ($HTTP_RED)";; 000) emit WARN TS-23 "http variant unreachable";; *) emit WARN TS-23 "http variant returned $HTTP_RED (expect 301/308)";; esac
+  # A local address (a dev server, a fixture) has no www/apex pair, and nothing off it is requested.
+  LOCAL_SITE=""; case "${HOST%%/*}" in localhost|localhost:*|127.*|'[::1]'*) LOCAL_SITE=1;; esac
   case "$HOST" in www.*) ALT="${HOST#www.}";; *) ALT="www.$HOST";; esac
-  ALT_CODE=$(probe "https://$ALT/")
-  case "$ALT_CODE" in 301|308) emit PASS TS-23 "www/apex variant redirects ($ALT_CODE)";; 200) emit FAIL TS-23 "both $HOST and $ALT serve 200 - duplicate host";; 000) emit WARN TS-23 "alt host $ALT unreachable (may be unconfigured DNS)";; *) emit WARN TS-23 "alt host $ALT returned $ALT_CODE";; esac
+  if [ -n "$LOCAL_SITE" ]; then emit SKIP TS-23 "a local address has no www/apex pair - not probed"
+  else
+    ALT_CODE=$(probe "https://$ALT/")
+    case "$ALT_CODE" in 301|308) emit PASS TS-23 "www/apex variant redirects ($ALT_CODE)";; 200) emit FAIL TS-23 "both $HOST and $ALT serve 200 - duplicate host";; 000) emit WARN TS-23 "alt host $ALT unreachable (may be unconfigured DNS)";; *) emit WARN TS-23 "alt host $ALT returned $ALT_CODE";; esac
+  fi
   # robots live (table R), crawler blocks (table G) + GE-04 AI crawler policy
   if live_robots; then
     ROBOTS=$DOC_BODY
@@ -511,15 +538,22 @@ else
     [ "$SM_OFF" -eq 0 ] || SM_TAIL="$SM_TAIL; $SM_OFF named on another host, not fetched"
     if grep -qE '<([A-Za-z0-9]+:)?sitemapindex' <<<"$SM"; then
       emit PASS TS-01 "live sitemap index with $NLOC children: $SM_FIRST$SM_TAIL"
-      BAD=0; CHECKED=0
+      BAD=0; CHECKED=0; UNREAD=0
       for u in $LOCS; do
         [ "$CHECKED" -ge "$MAX_CHILDREN" ] && break
         CHECKED=$((CHECKED+1))
         head_doc "$u"
+        case "$DOC_CODE" in
+          301|302|303|307|308) fetch_doc_chain "$u"
+            case "$DOC_REDIR" in
+              off) emit WARN TS-02 "index child $u redirects to $DOC_REDIR_TO, off the audited host pair - not followed by this audit"; UNREAD=$((UNREAD+1)); continue;;
+              many) BAD=$((BAD+1)); emit FAIL TS-02 "index child $u redirects more than 5 times"; continue;;
+            esac;;
+        esac
         if [ "$DOC_CODE" != 200 ]; then BAD=$((BAD+1)); emit FAIL TS-02 "index child $u -> $DOC_CODE"
         elif html_type; then BAD=$((BAD+1)); emit FAIL TS-02 "index child $u answers with an HTML page - a catch-all route is serving it"; fi
       done
-      [ "$BAD" -eq 0 ] && emit PASS TS-02 "all $CHECKED index children resolve 200"
+      [ "$BAD" -eq 0 ] && [ "$UNREAD" -eq 0 ] && emit PASS TS-02 "all $CHECKED index children resolve 200"
       FIRST=$(printf '%s\n' "$LOCS" | head -1)
       SAMPLE=$(fetch "$FIRST" | tr -d '\n\r' | grep -oE '<loc>[^<]+</loc>' | sed -e 's/<loc>//' -e 's|</loc>||' | head -3)
       SBAD=0
@@ -559,11 +593,16 @@ else
       http://*|https://*) ;;
       *) OG="$BASE_URL/$OG";;
     esac
-    head_doc "$OG" -L
-    case "$DOC_CODE $(printf '%s' "$DOC_TYPE" | tr 'A-Z' 'a-z')" in
-      "200 image/"*) emit PASS TS-17 "og:image resolves ($OG -> $DOC_TYPE)";;
-      *) emit FAIL TS-17 "og:image $OG -> $DOC_CODE ${DOC_TYPE:-no content-type} - link previews get no image";;
-    esac
+    case "$OG" in "${BASE_URL%/}"/*) OG_LOCAL=1;; *) OG_LOCAL="";; esac
+    if [ -n "$LOCAL_SITE" ] && [ -z "$OG_LOCAL" ]; then
+      emit SKIP TS-17 "og:image $OG is off the local site - not fetched by a local audit; check it on the deployed site"
+    else
+      head_doc "$OG" -L
+      case "$DOC_CODE $(printf '%s' "$DOC_TYPE" | tr 'A-Z' 'a-z')" in
+        "200 image/"*) emit PASS TS-17 "og:image resolves ($OG -> $DOC_TYPE)";;
+        *) emit FAIL TS-17 "og:image $OG -> $DOC_CODE ${DOC_TYPE:-no content-type} - link previews get no image";;
+      esac
+    fi
   fi
   grep -q 'name="twitter:card"' <<<"$HP" && emit PASS TS-18 "twitter:card present" || emit WARN TS-18 "twitter:card missing"
   NLD=$(printf '%s' "$HP" | grep -o 'application/ld+json' | wc -l | tr -d ' ')

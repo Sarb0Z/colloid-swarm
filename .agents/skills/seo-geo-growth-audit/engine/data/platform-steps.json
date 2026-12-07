@@ -1,0 +1,62 @@
+{
+  "checked": "2026-12-04",
+  "note": "Where each fix goes on each website builder, from its own help pages. Builders change their menus, so each section names its source; a step marked (unconfirmed) wasn't on an official page when checked.",
+  "platforms": {
+    "WordPress": {
+      "titles": "WordPress has no field for a page's meta description. Use an SEO plugin (Yoast SEO or Rank Math, below).",
+      "schema": "WordPress adds no JSON-LD of its own (unconfirmed). Use the SEO plugin, or paste the JSON-LD into the theme's <head> with a header-code plugin.",
+      "robots": "WordPress serves a virtual robots.txt. Edit it with the SEO plugin; a robots.txt file uploaded to the site's root takes its place, so remove any old one first.",
+      "redirects": "WordPress has no redirect manager (unconfirmed). Use Rank Math (free) or Yoast SEO Premium.",
+      "noindex": "Per page: the SEO plugin's Advanced settings. Settings > Reading > \"Discourage search engines\" sets noindex on the whole site: leave it off on a live site.",
+      "sources": ["https://developer.wordpress.org/reference/functions/wp_get_canonical_url/", "https://developer.wordpress.org/rest-api/using-the-rest-api/discovery/"]
+    },
+    "Yoast SEO": {
+      "titles": "One page: edit the page > Yoast SEO > Search appearance > Edit snippet (SEO title, meta description). Many: Yoast SEO > Tools > Bulk editor.",
+      "schema": "Yoast adds Organization, WebSite, WebPage and Article on its own. Add only the types below it doesn't, with a header-code plugin.",
+      "robots": "Yoast SEO > Tools > File editor.",
+      "redirects": "Yoast SEO Premium only: Yoast SEO > Redirects (301, 302, 307, 410). Many at once: import a CSV there (UTF-8, one redirect a line; existing ones are skipped).",
+      "noindex": "Edit the page > Yoast SEO > Advanced > \"Allow search engines to show this content\" = No. The Canonical URL field is on the same tab.",
+      "sources": ["https://yoast.com/help/yoast-seo-tools-settings/", "https://yoast.com/help/how-do-i-noindex-urls/", "https://yoast.com/help/import-redirects/"]
+    },
+    "Rank Math": {
+      "titles": "One page: the Rank Math box on the page. Many: Rank Math SEO > Titles & Meta > turn on Bulk Editing for the post type, then edit from the post list.",
+      "schema": "Rank Math adds its own schema type per page. Add only the types below it doesn't; importing custom JSON-LD is Rank Math PRO.",
+      "robots": "Rank Math SEO > Advanced Mode > General Settings > Edit robots.txt. Delete any robots.txt file in the site's root first, or the edits do nothing.",
+      "redirects": "Turn on the Redirections module (Advanced Mode), then Rank Math SEO > Redirections > Add New. Importing a CSV is Rank Math PRO. The home page can't be redirected.",
+      "noindex": "The Rank Math box on the page > Advanced > No Index. The Canonical URL field is on the same tab.",
+      "sources": ["https://rankmath.com/kb/bulk-editing-in-rank-math/", "https://rankmath.com/kb/setting-up-redirections/", "https://rankmath.com/kb/advanced-tab/"]
+    },
+    "Shopify": {
+      "titles": "A page: Online Store > Pages > the page > Search engine listing preview > Edit website SEO (page title, description). The home page: Online Store > Preferences. Shopify allows titles up to 70 characters.",
+      "schema": "Shopify themes already print Product and Article. Add only the types below they don't: Online Store > Themes > Edit code, in the template or theme.liquid.",
+      "robots": "Don't upload a robots.txt. Add the robots.txt.liquid template (Online Store > Themes > Edit code > Add a new template > robots) and change only the rules you need, so Shopify keeps its defaults up to date.",
+      "redirects": "Content > Menus > View URL redirects > Create (Redirect from, Redirect to); many at once: Import a CSV there. Shopify only redirects an address that no longer exists, and won't redirect /cart, /collections or /products themselves.",
+      "noindex": "A page, post or product: set the seo.hidden metafield to 1 (it also leaves the sitemap and the store's search).",
+      "sources": ["https://help.shopify.com/en/manual/online-store/menus-and-links/url-redirect", "https://help.shopify.com/en/manual/promoting-marketing/seo/hide-a-page-from-search-engines", "https://shopify.dev/docs/api/liquid/filters/structured_data"]
+    },
+    "Wix": {
+      "titles": "The editor > Pages > More Actions > SEO basics (Title tag, Meta description). Wix Stores products: dashboard > Products > Edit SEO Settings.",
+      "schema": "The page's SEO basics > Advanced SEO > Structured Data Markup > Add New Markup: JSON-LD, under 7,000 characters each, up to 5 per page. Wix already adds some types (Product, Blog Posting, Event): don't add those twice.",
+      "robots": "Dashboard > SEO & GEO > Tools and settings > Robots.txt Editor > View File > edit > Save. Wix updates it itself when you publish.",
+      "redirects": "Dashboard > SEO & GEO > Tools and settings > URL Redirect Manager > New Redirect; many at once: Import redirects (a CSV, old URL then new URL, 500 rows a file).",
+      "noindex": "The page's SEO basics: turn off \"Let search engines index this page\". Changing a page's canonical there can drop it from the sitemap.",
+      "sources": ["https://support.wix.com/en/article/adding-structured-data-markup-to-your-sites-pages-2546962", "https://support.wix.com/en/article/using-the-robots-meta-tag", "https://support.wix.com/en/article/changing-the-canonical-tags-for-your-sites-pages"]
+    },
+    "Squarespace": {
+      "titles": "Pages panel > the page's gear > SEO (SEO title up to 100 characters, description up to 400). The home page uses the site-wide SEO settings.",
+      "schema": "Squarespace adds its own schema for blog posts, events, products, the business and the website, and it can't be changed or removed. Other types go in Code Injection, on the Core plan or higher (unconfirmed).",
+      "robots": "Squarespace's robots.txt can't be edited. Settings > Crawlers can only block all search engines or the known AI crawlers.",
+      "redirects": "Settings > URL mappings: one line each, like /old-page -> /new-page 301. The old page must be deleted first, and / and addresses with ? can't be redirected. No CSV import.",
+      "noindex": "The page's gear > SEO > Hide Page from Search Results (not on the home page).",
+      "sources": ["https://support.squarespace.com/hc/en-us/articles/206744067-How-does-Squarespace-optimize-my-site-for-search-results"]
+    },
+    "Webflow": {
+      "titles": "Pages panel > Page settings > SEO settings (title tag, meta description); CMS pages take theirs from fields.",
+      "schema": "Page settings > Custom code > Inside <head> tag; site-wide: Site settings > Custom code (unconfirmed).",
+      "robots": "Site settings > SEO > Indexing, then publish; needs a paid site plan (unconfirmed).",
+      "redirects": "Site settings > Publishing > 301 redirects, then publish; needs a paid site plan. Importing a CSV there replaces every redirect already set (unconfirmed).",
+      "noindex": "Page settings > SEO settings: turn off Sitemap indexing and publish (unconfirmed).",
+      "sources": ["https://help.webflow.com/hc/en-us/articles/33961294898835-How-do-I-set-up-redirects-in-Webflow", "https://help.webflow.com/hc/en-us/articles/33961357265299-Custom-code-in-head-and-body-tags"]
+    }
+  }
+}

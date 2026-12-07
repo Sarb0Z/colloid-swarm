@@ -4,7 +4,7 @@
 # Shares quick-audit.sh's emit, fetch_page, row_field, sitemap_locs, the DOC_* helpers, and its
 # BASE_URL, SAMPLE_N, MAX_LINKS, MAX_BODY, WORK, PAGES, STOP, HERE, ROBOTS, SM_OK_URLS (the on-site sitemaps
 # LIVE read, in order), PLATFORM.
-# Bounds: SAMPLE_N pages, MAX_LINKS link probes, 3 favicon files, 4 requests at a time, MAX_BODY per
+# Bounds: SAMPLE_N pages, MAX_LINKS link probes, 3 favicon files, IN_FLIGHT (2) requests at a time, MAX_BODY per
 # body, http(s) on the audited host and its www/apex pair only, no redirect followed. With no readable
 # sitemap, the homepage's internal links are the sample. A blocked, timed-out, truncated,
 # or crashed step is a SKIP or WARN with its reason, never a FAIL. Page analysis is analyze-pages.py,
@@ -12,13 +12,15 @@
 PYTHON="${PYTHON:-python3}"
 SITEMAP_CAP=10   # sitemap files fetched to build the pool, nested indexes included
 
-# fetch_wave LIST DIR: fetch every "ID<tab>URL<tab>MODE" line of LIST, 4 at a time, until STOP exists
+IN_FLIGHT=2      # requests at a time: the audit's page budget allows two (references/evidence.md)
+
+# fetch_wave LIST DIR: fetch every "ID<tab>URL<tab>MODE" line of LIST, IN_FLIGHT at a time, until STOP exists
 fetch_wave() {
   local id u m rest n=0
   while IFS='	' read -r id u m rest; do
     [ ! -e "$STOP" ] || break
     fetch_page "$id" "$u" "$m" "$2" </dev/null &
-    n=$((n + 1)); [ $((n % 4)) -ne 0 ] || wait
+    n=$((n + 1)); [ $((n % IN_FLIGHT)) -ne 0 ] || wait
   done <"$1"
   wait
 }

@@ -34,6 +34,8 @@ python3 .agents/test-guard-publish.py
 .agents/test-qa-fingerprint.sh
 .agents/test-suite-runner.sh
 .agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh
+.agents/skills/seo-geo-growth-audit/scripts/test-collect.sh
+.agents/skills/seo-geo-growth-audit/scripts/test-engine.sh
 .agents/test-workloop-inbox.sh
 # colloid-only
 .agents/test-export.sh
@@ -101,6 +103,9 @@ python3 .agents/test-sources-matcher.py
 python3 .agents/test-relink-sessions.py
 python3 .agents/test-proxy-names.py
 .agents/skills/seo-geo-growth-audit/scripts/test-site-tools.sh
+.agents/skills/seo-geo-growth-audit/scripts/test-probes.sh
+.agents/skills/seo-geo-growth-audit/scripts/test-gsc.sh
+.agents/skills/seo-geo-growth-audit/scripts/test-coverage.sh
 .agents/skills/app-store-audit/scripts/test-store-listing.sh
 .agents/skills/acquisition-audit/scripts/test-surfaces.sh
 .agents/skills/acquisition-audit/scripts/test-segments.sh

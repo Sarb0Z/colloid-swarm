@@ -525,11 +525,11 @@ has "$s" "[PASS] AA-29 - third-party script hosts (3): cdn.shopify.com, cdn.vend
 has "$s" "1 auth redirect(s) (expected)" "a link to a login redirect"
 has "$s" "[PASS] TS-37 - /.well-known/assetlinks.json answers 200 application/json without a redirect" "a footer Play link with its association file"
 [ "$(hits "GET /.well-known/apple-app-site-association 127.0.0.1:$port")" = 0 ] || fail "App Store links in page content do not trigger an association fetch"
-[ "$(cat "$scratch/peak")" -le 4 ] || fail "at most 4 requests in flight, saw $(cat "$scratch/peak")"
+[ "$(cat "$scratch/peak")" -le 2 ] || fail "at most 2 requests in flight, saw $(cat "$scratch/peak")"
 has "$s" "[WARN] TS-36 - 2 malformed URL value(s) in href, src, canonical, or JSON-LD: $base/links-good" "malformed hrefs do not stop the sample"
 rest="$(grep -v '^\[WARN\] TS-36 - 2 malformed URL value' <<<"$s")"
 for st in FAIL WARN SKIP; do lacks "$rest" "[$st]" "the good fixture"; done
-ok "the good fixture's look-alikes raise nothing; URLs go out literally, 4 at a time, decoded"
+ok "the good fixture's look-alikes raise nothing; URLs go out literally, 2 at a time, decoded"
 
 serve sample-prelaunch; out="$(audit_live)"; s="$(section "$out")"
 has "$s" "[FAIL] TS-46 - the homepage carries noindex (3 of 3 analyzed pages do); right only for a private surface or before launch (rerun with --ignore-noindex to audit the pages)" "a homepage with noindex"

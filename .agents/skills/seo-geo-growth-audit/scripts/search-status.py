@@ -9,6 +9,7 @@ first (TS-52). An incident with no end is still running. A feed that could not b
 SKIP line. Exit 0 when the script ran; 2 on a usage error or an unreadable --file.
 """
 import datetime
+import http.client
 import json
 import sys
 import urllib.request
@@ -66,7 +67,9 @@ def parse_args(argv):
 
 
 def fetch_feed(url):
-    """The feed's text. Raises OSError (urllib's errors are subclasses) when it cannot be read."""
+    """The feed's text. Raises OSError (urllib's errors are subclasses) when it cannot be read,
+    ValueError for a URL urllib cannot open, and http.client.HTTPException for a malformed URL
+    (a non-numeric port) or a broken response (a body cut mid-chunk, a bad status line)."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         return response.read(MAX_BYTES).decode("utf-8", errors="replace")
@@ -128,7 +131,7 @@ def main(argv, fetch, read):
     else:
         try:
             text = fetch(feed)
-        except OSError as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             print("[SKIP] TS-52 - feed not fetched (%s): %s" % (feed, error))
             return 0
         source = feed

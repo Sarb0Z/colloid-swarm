@@ -40,6 +40,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"<html><title>Access denied</title></html>")
             return
+        if path.startswith("/short"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"400\r\n<html><title>Cut</title>")
+            self.wfile.flush()
+            self.close_connection = True
+            return
         if path.endswith("/"):
             path += "index.html"
         full = os.path.join(ROOT, path.lstrip("/"))
@@ -87,6 +96,30 @@ HTML
 cat >"$site/d/manifest.json" <<'JSON'
 {"name":"Acme","related_applications":[{"platform":"play","id":"com.acme"}],"prefer_related_applications":false}
 JSON
+mkdir -p "$site/e" "$site/f" "$site/g"
+for page in index 2; do
+  cat >"$site/e/$page.html" <<'HTML'
+<!doctype html><html><head><title>Twice</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Acme","sameAs":["https://x.com/acme"]}</script>
+</head><body>no profile links</body></html>
+HTML
+done
+cat >"$site/f/index.html" <<'HTML'
+<!doctype html><html><head><title>App only</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Acme App","sameAs":["https://x.com/acmeapp"]}</script>
+</head><body><footer><a href="https://x.com/acme">X</a></footer></body></html>
+HTML
+cat >"$site/g/index.html" <<'HTML'
+<!doctype html><html><head><title>Nested</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Acme","publisher":{"@type":"Organization","name":"Acme","sameAs":["https://www.linkedin.com/company/acme"]}}</script>
+</head><body><footer><a href="https://www.linkedin.com/company/acme">LinkedIn</a></footer></body></html>
+HTML
+mkdir -p "$site/h"
+cat >"$site/h/index.html" <<'HTML'
+<!doctype html><html><head><title>Product</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Product","name":"Widget","brand":{"@type":"Organization","name":"BrandCo","sameAs":["https://x.com/brandco"]},"review":{"@type":"Review","author":{"@type":"Organization","name":"Reviewer","sameAs":["https://x.com/reviewer"]}}}]}</script>
+</head><body><footer><a href="https://x.com/acme">X</a></footer></body></html>
+HTML
 echo '<html><head><title>Plain</title></head><body>home</body></html>' >"$site/p/index.html"
 for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
   echo "<html><head><title>P$n</title></head><body>page $n<form><input type=\"email\"></form></body></html>" >"$site/p/$n.html"
@@ -166,6 +199,35 @@ run "$base/blocked/"
 has "[SKIP]"
 grep -qF "[WARN]" "$out" && fail "WARN on a bot wall"
 ok "7 bot wall"
+
+# 8. One unlinked sameAs URL declared on two pages is one WARN
+run "$base/e/" --url "$base/e/2.html"
+[ "$code" = 0 ] || fail "row 8 exit $code"
+count "[WARN] XL-06" 1
+ok "8 a sameAs URL repeated across pages is reported once"
+
+# 9. A SoftwareApplication is not the organization
+run "$base/f/"
+has "[SKIP] XL-06 - no Organization JSON-LD node found"
+grep -qF "acmeapp" "$out" && { cat "$out" >&2; fail "the app's sameAs was read as the organization's"; }
+ok "9 a SoftwareApplication node is not taken for the organization"
+
+# 10. An Organization nested under another node is found
+run "$base/g/"
+has "[PASS] XL-06 - header/footer profiles and sameAs agree (1)"
+ok "10 an Organization nested as a WebSite's publisher is read"
+
+# 10b. A product's brand or a review's author is another organization, not the site's
+run "$base/h/"
+has "[SKIP] XL-06 - no Organization JSON-LD node found"
+grep -qE "brandco|reviewer" "$out" && { cat "$out" >&2; fail "a brand's or a reviewer's sameAs was read as the site's"; }
+ok "10b an Organization nested as a product's brand or a review's author is not the site's"
+
+# 11. A connection cut mid-body is a SKIP, not a crash
+run "$base/short/"
+[ "$code" = 0 ] || { cat "$scratch/err.txt" >&2; fail "row 11 exit $code"; }
+line_has "[SKIP] FETCH" "/short/"
+ok "11 a body cut short is a SKIP"
 
 # 12. Interpreter under test is the one named; python3.8 runs the same rows when installed
 if command -v python3.8 >/dev/null 2>&1 && [ "$py" != python3.8 ]; then
