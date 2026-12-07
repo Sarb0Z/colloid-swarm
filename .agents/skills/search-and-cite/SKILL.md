@@ -5,11 +5,7 @@ description: Use when a turn rests on an external fact — a library API, a vers
 
 # Search and cite
 
-This skill ends two failures: an external fact asserted from memory, unsearched
-and uncited, and its quieter twin — one search, one dead page, and the claim made
-anyway. Two moves end both: a **cheap inline lookup** for a single known fact,
-or a **delegated researcher cell** for anything load-bearing; either way the
-claim ends tied to a URL.
+This skill prevents two failures: asserting an external fact from memory without searching, and making a claim anyway after one dead page. Use a **cheap inline lookup** for a single known fact or a **delegated researcher cell** for any critical claim; either way, tie the claim to a URL.
 
 Nothing here can force the search: a claim from memory makes no tool call, so no
 hook sees it. The scaffold makes searching cheap and disciplined and leaves an
@@ -45,7 +41,7 @@ Use the fast path for a **single, well-known, low-stakes fact**:
 - "What's the latest stable Postgres major?"
 
 **Delegate a researcher cell** when the answer is **multi-claim, contested,
-version-sensitive, or load-bearing** (a wrong answer changes the code that
+version-sensitive, or high-impact** (a wrong answer changes the code that
 ships):
 - "Is library X compatible with Y across our version range, and what's the
   migration path?"
@@ -54,7 +50,7 @@ ships):
 - anything touching security or data integrity, where one source is not enough.
 
 Where the line is unclear and being wrong costs something real, delegate: the
-researcher demands two independent sources per load-bearing claim and keeps its
+researcher demands two independent sources per critical claim and keeps its
 search context out of yours.
 
 ## Delegating a researcher
@@ -97,7 +93,7 @@ two personalities. Kimi and `agy` do not inject a start stamp, so prepend one th
 
 ### Other engines — `agy` and generic dispatch
 
-Under `agy`, dispatch `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[your research question]')` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks load-bearing claims, and returns `CLAIMS / SOURCES / GAPS` — what it found, not what it wishes it found.
+Under `agy`, dispatch `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[your research question]')` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
 <!-- colloid-only -->
 
 On Kimi and `agy`, prepend the genome stamp here too — `[genome stamp] +
@@ -148,8 +144,8 @@ observation of something outside the repository. Write it to
 `.agents/knowledge/research/` with its index line, per the entry contract in
 `.agents/knowledge/README.md`.
 
-**An inline lookup files nothing.** One fact earns no entry, and a store
-padded with one-line entries is a store nobody opens.
+**An inline lookup files nothing.** One fact does not warrant an entry, and a store
+padded with one-line entries goes unread.
 
 You file, never the cell: it answers one angle, and only you hold the question
 that angle was cut from, so only you can write an entry that reads as an answer

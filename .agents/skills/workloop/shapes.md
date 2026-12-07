@@ -160,8 +160,8 @@ lanes and comes back to the lead.
 
 ## Bake-off
 
-*Two caching designs both look right for the search endpoint.* The choice is
-worth paying for twice (5), so ask for designs, not builds:
+*Two caching designs both look right for the search endpoint.* The choice
+justifies paying for two attempts (5), so ask for designs, not builds:
 
 ```text
 READ-ONLY. Design request-level caching for GET /search in services/api:

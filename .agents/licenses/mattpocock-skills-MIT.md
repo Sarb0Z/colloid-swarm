@@ -65,6 +65,9 @@ source in these ways:
 - Its description adds three Fix triggers: no command that goes red on the
   defect can be built, its first run does not make the cause plain, or a fix
   has failed.
+- Phase 1 drops the loop-forcing pep talk ("Be aggressive. Be creative. Refuse
+  to give up.") and "genuinely" from the loop-exit heading; Phase 2 replaces
+  "load-bearing" with "required" / "necessary".
 
 ## Adapted text at a later commit
 

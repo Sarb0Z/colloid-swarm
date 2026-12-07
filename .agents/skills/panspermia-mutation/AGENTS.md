@@ -9,7 +9,7 @@ paths:
 
 ## Business Invariants
 - The skill depends on the genome/mutagen layer (`genome.sh`, `mutagen.sh`, `genomes.md`). It is colloid-only and cannot run in a satellite, which strips that layer. Do not adapt it for satellite use.
-- The selection step is load-bearing. This is variation *and* selection: an edit that drops the blind run or the fitness pick reduces it to a plain parallel dispatch, which the tool already does natively — the skill then has no reason to exist.
+- The selection step is required. This is variation *and* selection: dropping the blind run or the fitness pick reduces it to a plain parallel dispatch, which the host already does natively.
 
 ## Abnormal Cases and Rationale
 - None recorded yet.

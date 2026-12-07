@@ -38,7 +38,7 @@ runner's config, the CI workflows, the pre-push or deploy scripts and the
 slowest test files; run the suite once and time it, unless running it is the
 problem. Fix in this order: the verdict (section 1), then isolation (2), then
 time (3), then speed (4 and 5). A fast suite whose verdict lies is worse than
-a slow honest one.
+a slow accurate one.
 
 ## 1. The verdict
 

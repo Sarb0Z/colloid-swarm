@@ -32,7 +32,7 @@ and you may depart from them by stating why.
    then build against it at once. A lane added with `--depends-on` cannot
    claim until that lane is reviewed, so use it only where the consumer needs
    the producer's code, not just its contract.
-5. **Is the choice between approaches worth paying for several times?** Only
+5. **Does the choice between approaches justify paying for several attempts?** Only
    then a **bake-off**: every attempt costs its full tokens and time. Prefer
    read-only cells that return competing designs to writers that each build
    one, keep it to two or three, and decide the selection rule before
@@ -186,9 +186,7 @@ your prompt, naming its agent id, its session and its cause.
 - An `AGENT PARKED:` line reads `claude respawn <id>`; run that instead of a
   `SendMessage`.
 
-A lane's own review stays `brief <run> <lane> --role reviewer`, which names
-the commits and the `review --tip` handoff; a review cell is for what is not a
-lane, such as a plan. A run started without `--verify` is a read-only fan-out:
+A lane's own review stays `brief <run> <lane> --role reviewer` (commits and `review --tip` handoff); a review cell is for non-lane work such as a plan. A run started without `--verify` is a read-only fan-out:
 it is finished once every cell is back, with no QA record and no composed test,
 so `qa` and `integrate` say there is nothing for them, and `add-lane` refuses it. When a writer will follow the cells, start with
 `init … --lane` instead and add the cells beside it. A read-only cell you
@@ -368,7 +366,7 @@ accept the lane and file it. Reopen verdicts are counted, not submissions: a
 re-submit a peer's commit forced, or an attention cycle, spends no round. A
 review after a lane's fourth reopen verdict is refused unless
 `review --ruling "<operator's words>"` is given, and the ruling is stored in the
-review ref; this is deliberately stricter than the playbook's same-shape rule.
+review ref; this is stricter than the playbook's same-shape rule.
 
 `release-stale` makes an interrupted claim resumable, erasing neither evidence nor
 a pending attention item. It refuses a lane whose writer's newest notification
@@ -496,5 +494,4 @@ wants a current passing composed test, which `land` runs itself.
 `check --recorded` judges from what is recorded and never runs the test; the
 session end uses it.
 
-The default ceiling is eight lanes; each further lane requires `--allow-more`
-when added, so the lead accepts the coordination cost deliberately.
+The default ceiling is eight lanes; each further lane requires `--allow-more` so the lead accepts the coordination cost explicitly.
