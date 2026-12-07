@@ -112,7 +112,7 @@ with the error type, and the run goes on to the next paper.
 
 - One request at a time. A base delay per host plus random jitter. `fetch` defaults
   to 1500 ms and 1200 ms. `push` defaults to 500 ms and 300 ms.
-- A cap on requests per host per run. `fetch`: 25. `push`: 1000, or the sink's
+- A cap on requests per host per run. `fetch`: 200. `push`: 1000, or the sink's
   `MAX_REQUESTS_PER_HOST`. The request after the cap stops the run with exit code 3.
   Papers the run did not reach are left as they were.
 - Each retry counts against the cap.

@@ -179,21 +179,21 @@ class DryRunTests(FetchCase):
 
 class RunLimitTests(FetchCase):
     def test_the_host_cap_stops_the_run_and_leaves_later_papers_untouched(self) -> None:
-        keys = [f"p-{n:02d}" for n in range(30)]
+        keys = [f"p-{n:03d}" for n in range(205)]
         manifest = write_manifest(self.base, [{"key": key, "doi": f"10.1/{key}"} for key in keys])
         routes = {f"/{key}.pdf": serve(200, PDF) for key in keys}
         with FakeServer(routes) as server:
             urls = {key: f"{server.base}/{key}.pdf" for key in keys}
             write_plugin(self.plugins, "sources", "one.py", source_text("one", urls))
             run = self.fetch(manifest=manifest)
-            self.assertEqual(len(server.requests), 25)
+            self.assertEqual(len(server.requests), 200)
         self.assertEqual(run.code, 3)
-        self.assertTrue(any("25" in line and "cap" in line for line in run.out))
+        self.assertTrue(any("200" in line and "cap" in line for line in run.out))
         states = self.states()
-        self.assertEqual(len(states), 25)
-        self.assertNotIn("p-25", states)
+        self.assertEqual(len(states), 200)
+        self.assertNotIn("p-200", states)
         self.assertTrue(run.out[-2].startswith("! stopped"))
-        self.assertTrue(run.out[-1].startswith("stopped early: fetched 25"))
+        self.assertTrue(run.out[-1].startswith("stopped early: fetched 200"))
 
     def test_limit_stops_after_that_many_papers_reach_a_source(self) -> None:
         routes = {f"/{key}.pdf": serve(200, PDF) for key in KEYS}

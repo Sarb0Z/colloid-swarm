@@ -65,8 +65,12 @@ A browser a browsing server keeps open between calls, from the call that opens i
 _Avoid_: session (which means an agent session), stealth session
 
 **Bounded run**:
-The pages one task reads from one walled site, one after another, within the page limit the rules set. Anything larger is a crawl.
+The pages one task reads from one site other than the product's own, across all its agents, within the page limit the rules set. Anything larger is a crawl.
 _Avoid_: crawl, scrape, batch
+
+**Own site**:
+The website of the product an audit is for. An audit may read more of it than of any other site, two requests at a time, every address listed; a competitor's site is read as a bounded run.
+_Avoid_: our site, target site, client site
 
 ## Terminal
 

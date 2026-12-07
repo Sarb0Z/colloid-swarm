@@ -26,7 +26,7 @@ LOCKED = 4
 
 FETCH_DELAY_MS = 1500
 FETCH_JITTER_MS = 1200
-FETCH_HOST_CAP = 25
+FETCH_HOST_CAP = 200
 # A push calls the operator's own catalogue, not a publisher's pages, and one
 # paper takes several requests. A sink may declare its own cap.
 PUSH_DELAY_MS = 500

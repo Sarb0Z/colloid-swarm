@@ -108,7 +108,7 @@ def make_http(
     *,
     delay_ms: int = 1000,
     jitter_ms: int = 0,
-    max_per_host: int = 25,
+    max_per_host: int = 200,
     host_intervals_ms: Mapping[str, int] | None = None,
     read_only: bool = False,
 ) -> tuple[Http, list[str]]:
