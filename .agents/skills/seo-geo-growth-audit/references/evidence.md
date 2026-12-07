@@ -20,7 +20,7 @@ One audit run reads the site once, into one folder, and every later step reads t
 | `seo-diff.json` | engine `seo-diff.mjs` | Changes since the previous run's crawl |
 | `quick-audit.txt` | `quick-audit.sh` | `[PASS\|WARN\|FAIL\|SKIP\|DATA] <ID> - <detail>` lines for repository checks and the live checks the engine lacks |
 | `dns-email.json` | probe | SPF, DMARC, DKIM selectors, MX, CAA, DNSSEC, each with the command that read it |
-| `hosts.json` | probe | Every host found for the domain (certificate log and DNS): status, `X-Robots-Tag`, robots meta, robots.txt, whether it serves a login page |
+| `hosts.json` | probe | Every host found for the domain (crt.sh and Cert Spotter, both asked every run, plus the common names in DNS): status, `X-Robots-Tag`, robots meta, robots.txt, whether it serves a login page; `certificateLogs` says whether each log answered and how many names it gave |
 | `index-status.json` | probe | Each `site:` query, the engine page read, the result count and URLs, or the bot wall met |
 | `third-parties.json` | probe | Per sampled page, each outside host it loaded and how many requests |
 | `addresses.txt` | `collect.py` and every probe | Every address read, one per line, so the page budget can be counted |
