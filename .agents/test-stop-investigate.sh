@@ -266,6 +266,8 @@ blocks "The CrUX field data is unverified."
 blocks "I couldn't verify the sitemap from here."
 blocks "It is unknown whether the app hosts are indexed."
 blocks "not obtained: field LCP — tried PageSpeed — needs a key"
+blocks 'The `robots.txt` change is unverified.'
+blocks 'The deploy was not run; `make deploy` is the command.'
 ok    "an unchecked line with no command tried blocks"
 
 passes 'not obtained: field LCP — tried `curl https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=https://example.com/` (429) — needs operator: a free PageSpeed Insights API key'
@@ -274,6 +276,10 @@ passes 'The suite passed: `make test` printed 212 passed.'
 passes 'The hook bounces a line such as "not checked: X" that names no command.'
 passes 'The engine writes each skipped rule under `not checked`.'
 passes 'F3 unverified: `pytest -k cache` could not import the module.'
+passes '- Finding 7: unverified — `node judge.mjs stub.html` printed nothing.'
+passes 'Do not run the migration until the operator approves it.'
+passes 'The QA cell must not run `deploy-check.mjs` against production.'
+passes 'HANDOFF: qa-verifier — Acceptance 10, not run on the live site'
 passes "$(printf 'Two scenarios ran.\n```\nnot checked: sample output\n```\nBoth passed.')"
 passes "$(printf 'EXECUTED\n- A1 confirmed: `curl -sI /` answered 200\nCOVERAGE GAPS\n- A4 not run: the brief names no staging log command\n- A5 unverified on Safari')"
 blocks "$(printf 'COVERAGE GAPS\n- A4 not run\nOBSERVATIONS\nThe cache is not verified.')"

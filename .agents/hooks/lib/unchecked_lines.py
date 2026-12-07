@@ -12,9 +12,11 @@ naming the command or tool. The root contract's form is
 
 Prose is the line with code spans, fenced blocks and double-quoted phrases
 removed, so a command, a quoted error or a sentence quoting a rule is not read
-as a claim. Two report shapes that other contracts fix are exempt: a disprove
-label (`confirmed`, `refuted`, `unverified`) on a line that carries its command
-in a code span, and the lines under a qa-verifier `COVERAGE GAPS` or
+as a claim, and "do not run" or "must not run" is an instruction, not a report.
+Three report shapes that other contracts fix are exempt: a disprove label
+(`confirmed`, `refuted`, `unverified`) that opens its line or follows a colon,
+on a line that carries its command in a code span; the hostile-review
+`HANDOFF:` line; and the lines under a qa-verifier `COVERAGE GAPS` or
 `OBSTACLES MET` heading, up to the next all-capitals heading.
 """
 from __future__ import annotations
@@ -23,6 +25,8 @@ import re
 import sys
 
 UNCHECKED = re.compile(
+    # "do not run" and "must not run" are instructions, not reports.
+    r"(?<!\bdo )(?<!\bdoes )(?<!\bmust )(?<!\bshould )(?<!\bnever )(?<!\bwill )"
     r"\bnot (?:checked|verified|measured|run|tested|obtained)\b"
     r"|\bun(?:verified|checked|tested|measured)\b"
     r"|\bcould(?:n['’]?t| not) (?:check|verify|confirm|measure|reach|test)\b"
@@ -33,7 +37,14 @@ UNCHECKED = re.compile(
 TRIED = re.compile(r"\btried\b.*`[^`\n]+`", re.IGNORECASE)
 SPAN = re.compile(r"``.+?``|`[^`\n]*`")
 QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”')
-LABEL = re.compile(r"\b(?:confirmed|refuted|unverified)\b", re.IGNORECASE)
+# A disprove label opens its line (after a bullet, a number or a finding ID) or follows a colon.
+LABEL = re.compile(
+    r"^\s*(?:[-*]|\d+[.)])?\s*(?:\*\*)?(?:[A-Z]+-?\d+[a-z]?\s*[:.]?\s*)?(?:\*\*)?(?:confirmed|refuted|unverified)\b"
+    r"|:\s*(?:\*\*)?(?:confirmed|refuted|unverified)\b",
+    re.IGNORECASE,
+)
+# The hostile-review contract's handoff line names missing evidence for the lead to route.
+HANDOFF = re.compile(r"^\s*HANDOFF:")
 FENCE = re.compile(r"^\s*(?:```|~~~)")
 GAPS_HEAD = re.compile(r"^\s*(?:#+\s*)?(?:COVERAGE GAPS|OBSTACLES MET)\b")
 ANY_HEAD = re.compile(r"^\s*(?:#+\s*)?[A-Z][A-Z ]{3,}:?\s*$")
@@ -55,6 +66,8 @@ def offending(message: str) -> list[str]:
         if in_gaps and not ANY_HEAD.match(line):
             continue
         in_gaps = False
+        if HANDOFF.match(line):
+            continue
         without_code = SPAN.sub("", line)
         hits = {m.group(0).lower() for m in UNCHECKED.finditer(QUOTED.sub("", without_code))}
         if not hits or TRIED.search(line):
