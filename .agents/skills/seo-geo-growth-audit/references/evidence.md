@@ -24,7 +24,10 @@ One audit run reads the site once, into one folder, and every later step reads t
 | `index-status.json` | probe | Each `site:` query, the engine page read, the result count and URLs, or the bot wall met |
 | `third-parties.json` | probe | Per sampled page, each outside host it loaded and how many requests |
 | `addresses.txt` | `collect.py` and every probe | Every address read, one per line, so the page budget can be counted |
-| `coverage.json`, `coverage.txt` | `collect.py` | Below |
+| `search-status.json` | `search-status.py` | Search Console and index status read for TS-52 |
+| `helpers/<area>.json` | the lead | Each helper's return, saved as it came |
+| `merge.json` | the lead | Where each engine finding, helper finding and lead probe went in the report |
+| `coverage.json`, `coverage.txt` | `collect.py`, then `coverage.py merge` | Below |
 
 ## Coverage
 
@@ -62,6 +65,10 @@ A `not-obtained` item never has an empty `tried`. A way still untried that needs
 
 `applicable` is every item less the `not-applicable` and `ruled-out` ones.
 
+`pending` holds every engine finding (`engineFinding` id such as `C-011`, `check`, `reason`) and every crawl note (`source: "engine-note"`). `python3 -I scripts/coverage.py merge <run> <run>/helpers/*.json` fails, naming each, when a pending finding or note is in no bucket of a helper return, or when a check the area lists is in no bucket of that area's return. An accepted exception whose `sourceKind` is `code-comment` or `draft-profile` counts as a finding, never a pass.
+
+`merge.json` is `{"entries": [{"from": ..., "to": ...}]}`. `from` is `engine:<id>`, `helper:<area>:finding:<check>`, `helper:<area>:notObtained:<check>` or `lead:<probe>`; `to` is `report:<exact heading>`, `merged:<other from>` or `rejected:<evidence>`. `python3 -I scripts/coverage.py check <run> <report.md>` fails on an unmapped entry, a missing heading, a "What is healthy" line naming a check a helper returned as a finding, or a `vantage:` need absent from "Not obtained"; it prints `merge check: ok` when none applies.
+
 ## Helper return format
 
 Each area helper returns one JSON block in its reply and writes nothing:
@@ -78,6 +85,8 @@ Each area helper returns one JSON block in its reply and writes nothing:
   "passes": [ { "check": "TS-23", "detail": "…", "evidence": [ { "url": "https://claims-org.example/", "detail": "certificate valid to 2027-02-11" } ] } ],
   "notApplicable": [ { "check": "…", "evidence": "…" } ],
   "ruledOut": [ { "check": "…", "ruling": "…" } ],
+  "acceptedExceptions": [ { "check": "…", "engineFinding": "C-011 or null", "ruling": "…", "source": "docs/discoverability-profile.md:12", "sourceKind": "owner-ruling | code-comment | draft-profile" } ],
+  "rejected": [ { "engineFinding": "C-012", "check": "…", "evidence": "…" } ],
   "notObtained": [ { "check": "…", "what": "…", "tried": ["`…` — …"], "needs": "operator: …" } ],
   "pagesFetched": 3
 }
@@ -86,7 +95,9 @@ Each area helper returns one JSON block in its reply and writes nothing:
 - `severity` is one of the skill's words: `Blocking`, `Serious`, `Worth doing`, `Marginal`.
 - `owner` is `agent` (a code fix the agent can make after approval) or `owner` (content, facts, accounts, business decisions).
 - Every finding and every pass carries at least one evidence entry with a `url` (a page or a run-folder file) or a `file` and `line`.
-- `engineRule` is set when the evidence came from the engine.
+- `engineRule` is set when the evidence came from the engine; a finding or pass may also carry `engineFinding`, the id of the pending finding it settles.
+- `rejected` names the engine finding (or, for a crawl note, `note` in its place) the helper found wrong, with the evidence.
+- Every pending item in the area, and every check the area lists, appears in exactly one bucket.
 
 ## Page budget
 
