@@ -223,6 +223,16 @@ def normalize(payload, policy, repo):
     elif policy == "provenance-gate.sh":
         out["transcript_path"] = payload.get("transcript_path", "")
         out["session_id"] = payload.get("session_id", "")
+    elif policy == "stop-investigate.sh" and payload.get("tool_name") == "SubagentHandback":
+        # A cell hands its report back through this call, not as assistant text,
+        # so the report is judged here, before the lead receives it; a refusal
+        # returns to the cell, which resends the report in the form.
+        tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        message = tool_input.get("message")
+        out["cell"] = True
+        out["stop_hook_active"] = False
+        out["transcript_path"] = ""
+        out["last_assistant_message"] = message if isinstance(message, str) else ""
     elif policy == "stop-investigate.sh":
         out["stop_hook_active"] = bool(payload.get("stop_hook_active", False))
         # A cell's SubagentStop names the lead's session in `transcript_path`

@@ -334,4 +334,25 @@ subagent_stop "$scratch/cell-gap.jsonl" main
 [[ $rc -eq 0 ]] || fail "adapter: the main selector must skip a cell's SubagentStop: exit $rc"
 ok    "adapter: a cell's SubagentStop is judged on its own transcript"
 
+# A cell on Claude Code ends by calling SubagentHandback with its report as the
+# call's `message`; no assistant text carries it. The PreToolUse registration
+# judges that message before the lead receives it, and a refusal (exit 2) goes
+# back to the cell. The lead's transcript ends unchecked to show it is not read.
+handback() {  # <report> -> sets rc
+  set +e
+  jq -nc --arg lead "$scratch/lead.jsonl" --arg msg "$1" \
+    '{hook_event_name:"PreToolUse",agent_id:"a1",agent_type:"general-purpose",transcript_path:$lead,tool_name:"SubagentHandback",tool_input:{message:$msg},tool_use_id:"t1"}' \
+    | bash "$scratch/.agents/claude/adapter.sh" --agent subagent stop-investigate.sh >/dev/null 2>"$scratch/err"
+  rc=$?
+  set -e
+}
+handback "$(printf 'RESULT: probes done.\nNot checked: the staging robots.txt.')"
+[[ $rc -eq 2 ]] && grep -q 'not obtained: <what>' "$scratch/err" \
+  || fail "adapter: a handback with a bare unchecked line must be refused with the form named: exit $rc, $(<"$scratch/err")"
+handback 'not obtained: the staging robots.txt — tried `curl -sI https://staging.claims-org.example/robots.txt` → 401 — needs operator: a staging login'
+[[ $rc -eq 0 ]] || fail "adapter: a handback in the form must pass: exit $rc, $(<"$scratch/err")"
+handback 'Every scenario ran; `curl -sI /` answered 200.'
+[[ $rc -eq 0 ]] || fail "adapter: a clean handback must pass even when the lead's transcript ends unchecked: exit $rc, $(<"$scratch/err")"
+ok    "adapter: a cell's SubagentHandback report is judged before the lead receives it"
+
 printf '\nALL PASS\n'

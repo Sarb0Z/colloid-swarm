@@ -11,7 +11,9 @@
 # ("I can't"), an unchecked report is about evidence ("not verified"),
 # disclaiming is about ownership ("not mine"). Hedges are checked first — a
 # give-up is the harder failure — so a turn doing two shows only the first
-# reason. A cell's SubagentStop runs the unchecked class alone.
+# reason. A cell's report runs the unchecked class alone: at its SubagentHandback
+# call (PreToolUse, where a refusal returns to the cell) or, for a cell that ends
+# in plain text, at its SubagentStop.
 #
 # They read different text. A hedge is a way of ending, so it is judged on the
 # last message alone: a mid-turn question the model then answered itself is
