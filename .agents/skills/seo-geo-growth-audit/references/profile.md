@@ -56,7 +56,7 @@ What the run can read, by what, and what is missing. A missing connection is a n
 | Connection | Present? | How it is read (an export, a key name in seo-audit/.env, a login) |
 |------------|----------|----------------------|
 | Search Console | | `GSC_SERVICE_ACCOUNT_JSON` or an export |
-| Bing Webmaster Tools | | `BING_WEBMASTER_API_KEY` or an export |
+| Bing Webmaster Tools | | an export in `seo-audit/exports/` (no key is read for Bing) |
 | PageSpeed Insights and CrUX | | `PSI_API_KEY`, `CRUX_API_KEY` |
 | Product analytics | | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_HOST`, or an export |
 | CRM or lead store | | read by the owner, or a test lead |
@@ -85,4 +85,4 @@ The one block `collect.py` reads. Every key is optional; a ruling here is the sa
 - The helpers read the profile before the run folder. A helper that finds a page the profile keeps out of search in the index returns a finding; one that finds a page the profile wants found blocked returns a finding with the profile line as evidence.
 - A pass that a project rule contradicts goes back to the lead for a re-check (SKILL.md, "Merge").
 - The report's "Target phrases" table starts from the profile's table.
-- When the run learns a new ruling or exception, the lead adds it to the draft or, once approved, proposes the line to the owner. The agent never edits the approved file.
+- When the run learns a new ruling or exception, the lead adds it to the draft or, once approved, proposes the line to the owner. A ruling in the draft never rules a check out: `collect.py` turns each into a pending item for the owner (source `profile:draft`), and only rulings in the approved `docs/discoverability-profile.md` become ruled-out. The agent never edits the approved file.
