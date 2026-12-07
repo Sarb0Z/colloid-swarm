@@ -35,6 +35,16 @@ FAKE
 chmod +x "$scratch/bin/npm"
 export PATH="$scratch/bin:$PATH"
 
+# --- the checkout lock, from outside provision.sh ----------------------------
+# hold_lock <lock> <marker> <secs>: a background holder of the lock that creates
+# <marker> once it holds it; the caller reads its PID from $!.
+hold_lock() {
+  python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(int(sys.argv[3]))' "$1" "$2" "$3" &
+}
+wait_held() { for _ in $(seq 100); do [[ -f "$1" ]] && return 0; sleep 0.1; done; fail "the holder never took the lock"; }
+lock_free() { python3 -c 'import fcntl, sys; fcntl.flock(open(sys.argv[1], "a"), fcntl.LOCK_EX | fcntl.LOCK_NB)' "$1" 2>/dev/null; }
+
 # --- the main fixture repo ---------------------------------------------------
 dir="$scratch/fixture"
 mkdir -p "$dir"
@@ -180,31 +190,35 @@ rm -f "$scratch/npm.sleep"
 [[ $elapsed -le 15 ]] || fail "deadline run took ${elapsed}s, expected ~4s"
 [[ "$err" == *"did not finish within 3s"* ]] || fail "deadline message missing: $err"
 [[ ! -f "$memo" ]] || fail "memo survived a deadline kill"
-[[ ! -d "$(gitdir "$dir")/colloid-provision.lock" ]] || fail "lock dir survived a deadline kill"
+# The stand-in npm's `sleep 30` outlives the kill; the lock must not live in it.
+lock="$(gitdir "$dir")/colloid-provision.flock"
+lock_free "$lock" || fail "the lock is still held after a deadline kill"
 ok "a stuck install is killed at its deadline and leaves no memo or lock"
 
-# 10b. a lock left by a killed install is taken over, not waited on; a lock
-# whose holder is alive is honoured
-lock="$(gitdir "$dir")/colloid-provision.lock"
-mkdir "$lock"; printf '%s' 999999 > "$lock/pid"
+# 10b. a provision.sh killed mid-install leaves the lock free at once, though the
+# install it started runs on; a live holder's lock is honoured
+printf '30' > "$scratch/npm.sleep"; rm -f "$scratch/npm.ran"
 printf '{"name":"x","lockfileVersion":3,"v":11}\n' > "$dir/package-lock.json"
 git -C "$dir" commit -aqm edit11
-start=$(date +%s)
-(cd "$dir" && PROVISION_DEADLINE=20 "$prov" . >/dev/null 2>&1) || fail "a stale lock blocked provisioning"
-elapsed=$(( $(date +%s) - start ))
-# A takeover that waited out the lock would end at the 20 s deadline; the bound
-# is 15 s for a run that takes about 2 s.
-[[ $elapsed -le 15 ]] || fail "stale-lock takeover took ${elapsed}s"
-[[ ! -d "$lock" ]] || fail "stale lock survived"
-mkdir "$lock"; sleep 30 & sleeper=$!; printf '%s' "$sleeper" > "$lock/pid"
+(cd "$dir" && exec "$prov" . >/dev/null 2>&1) & victim=$!
+for _ in $(seq 100); do [[ -f "$scratch/npm.ran" ]] && break; sleep 0.1; done
+[[ -f "$scratch/npm.ran" ]] || fail "the install to be interrupted never started"
+kill -9 "$victim"; wait "$victim" 2>/dev/null || true
+# The killed script's `sleep 1` may hold the descriptor for up to a second; the
+# install it started sleeps 30 s, so 3 s tells the two apart.
+for _ in $(seq 30); do lock_free "$lock" && break; sleep 0.1; done
+lock_free "$lock" || fail "the lock is still held 3 s after its holder was killed mid-install"
+pkill -f "$scratch/bin/npm" 2>/dev/null || true; rm -f "$scratch/npm.sleep"
+hold_lock "$lock" "$scratch/held10b" 30; holder=$!
+wait_held "$scratch/held10b"
 printf '{"name":"x","lockfileVersion":3,"v":12}\n' > "$dir/package-lock.json"
 git -C "$dir" commit -aqm edit12
 set +e
 err="$(cd "$dir" && PROVISION_DEADLINE=3 "$prov" . 2>&1 >/dev/null)"; rc=$?
 set -e
-kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null || true; rm -rf "$lock"
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null || true
 [[ $rc -eq 1 && "$err" == *"another install has held"* ]] || fail "a live holder's lock was not honoured: rc=$rc $err"
-ok "a dead holder's lock is taken over; a live holder's lock is honoured"
+ok "a holder killed mid-install leaves no lock; a live holder's lock is honoured"
 
 # 10c. with PROVISION_DEADLINE unset the wait for a live holder's lock is 540 s.
 # A stand-in `date +%s` returns a frozen clock plus an offset file, so the row
@@ -222,8 +236,8 @@ echo called >>"$scratch/frozen/calls"
 printf '%s\n' "\$(( $(date +%s) + offset ))"
 EOF
 chmod +x "$scratch/frozen/date"
-lock="$(gitdir "$dir")/colloid-provision.lock"
-mkdir "$lock"; sleep 120 & sleeper=$!; printf '%s' "$sleeper" > "$lock/pid"
+hold_lock "$lock" "$scratch/held10c" 120; sleeper=$!
+wait_held "$scratch/held10c"
 printf '{"name":"x","lockfileVersion":3,"v":13}\n' > "$dir/package-lock.json"
 git -C "$dir" commit -aqm edit13
 rm -f "$scratch/prov10c.rc"
@@ -238,33 +252,26 @@ still_waiting=1; [[ -s "$scratch/prov10c.rc" ]] && still_waiting=0
 printf '540' > "$scratch/frozen/offset"
 for _ in $(seq 600); do [[ -s "$scratch/prov10c.rc" ]] && break; sleep 0.1; done
 kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null || true
-wait "$runner" 2>/dev/null || true; rm -rf "$lock"
+wait "$runner" 2>/dev/null || true
 [[ "$still_waiting" == 1 ]] || fail "the default deadline gave up before 540 s: $(cat "$scratch/prov10c.err")"
 [[ "$(cat "$scratch/prov10c.rc" 2>/dev/null)" == 1 && "$(cat "$scratch/prov10c.err")" == *"held $lock for 540s; giving up"* ]] \
   || fail "the default deadline did not give up at 540 s: rc=$(cat "$scratch/prov10c.rc" 2>/dev/null) $(cat "$scratch/prov10c.err")"
 ok "with PROVISION_DEADLINE unset a live holder's lock is waited on for 540 s"
 
-# 10d. a holder slow to write its PID keeps its lock: here it names itself
-# 1.5 s after the mkdir, past the 1 s a loaded CI runner once outlasted, so
-# two concurrent runs both installed. A lock that never gets a PID is taken
-# over once its 10 s grace ends.
-mkdir "$lock"
-( sleep 1.5; sleep 30 & printf '%s' "$!" > "$lock/pid"; wait ) & namer=$!
+# 10d. a lock file that cannot be opened stops the run at once, by name, instead
+# of reading as another install's lock until the deadline
+mv "$lock" "$lock.moved"; mkdir "$lock"
 printf '{"name":"x","lockfileVersion":3,"v":14}\n' > "$dir/package-lock.json"
 git -C "$dir" commit -aqm edit14
-set +e
-err="$(cd "$dir" && PROVISION_DEADLINE=4 "$prov" . 2>&1 >/dev/null)"; rc=$?
-set -e
-holder="$(cat "$lock/pid" 2>/dev/null || true)"
-[[ -n "$holder" ]] && kill "$holder" 2>/dev/null; wait "$namer" 2>/dev/null || true; rm -rf "$lock"
-[[ $rc -eq 1 && "$err" == *"another install has held"* ]] || fail "a holder that named itself late lost its lock: rc=$rc $err"
-mkdir "$lock"
 start=$(date +%s)
-(cd "$dir" && PROVISION_DEADLINE=30 "$prov" . >/dev/null 2>&1) || fail "a lock that never named a holder blocked provisioning"
+set +e
+err="$(cd "$dir" && PROVISION_DEADLINE=20 "$prov" . 2>&1 >/dev/null)"; rc=$?
+set -e
 elapsed=$(( $(date +%s) - start ))
-[[ $elapsed -ge 9 && $elapsed -le 25 ]] || fail "a lock with no PID was taken over after ${elapsed}s, not after its 10 s grace"
-[[ ! -d "$lock" ]] || fail "the unnamed lock survived its takeover"
-ok "a holder that names itself late keeps its lock; a lock never named is taken over after 10 s"
+rmdir "$lock"; mv "$lock.moved" "$lock"
+[[ $rc -eq 1 && "$err" == *"cannot open the lock file $lock"* ]] || fail "an unopenable lock file: rc=$rc $err"
+[[ $elapsed -le 10 ]] || fail "an unopenable lock file was waited on for ${elapsed}s"
+ok "a lock file that cannot be opened stops the run at once, by name"
 
 # 11. a manager missing from PATH fails by name (prefer a manager absent from
 # both this machine's real PATH root and the restricted PATH below)

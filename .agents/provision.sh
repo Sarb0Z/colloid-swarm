@@ -54,7 +54,8 @@
 #                               matches this one's byte for byte
 #
 # Exit 0 with a `provision:` line on success or when nothing was needed;
-# exit 1 with the reason on stderr otherwise. Bash 3.2 (stock macOS).
+# exit 1 with the reason on stderr otherwise. Bash 3.2 (stock macOS) and
+# python3, which takes the checkout lock.
 
 set -uo pipefail
 
@@ -83,7 +84,7 @@ case "$gitdir" in
   *) echo "provision: git dir did not resolve to an absolute path: $gitdir" >&2; exit 1 ;;
 esac
 memo="$gitdir/colloid-provisioned"
-lockdir="$gitdir/colloid-provision.lock"
+lockfile="$gitdir/colloid-provision.flock"
 
 # The marker is this script's own, so removing what it marks is its job: a
 # command that installs into the tree (a rebuild) would otherwise write
@@ -332,38 +333,35 @@ if current; then
 fi
 
 # --- one install at a time per checkout -------------------------------------
-# mkdir is the atomic test-and-set that stock macOS has; flock is not there.
-# The holder writes its PID inside, so a lock left by a killed install is
-# recognised and taken over rather than waited on until the deadline.
+# flock(2) on fd 9, taken through Python's fcntl because stock macOS ships no
+# flock(1). The lock belongs to the open file, which this shell keeps open, so
+# it outlives the Python call and ends when this script exits or is killed: no
+# lock is ever left behind, so none is taken over. The file is never deleted;
+# deleting it would let a waiter lock a file no one else opens.
 started=$(date +%s)
-holder_pid() { cat "$lockdir/pid" 2>/dev/null; }
-holder_alive() {
-  local pid
-  pid="$(holder_pid)" || return 1
-  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+exec 9>>"$lockfile" || { echo "provision: cannot open the lock file $lockfile" >&2; exit 1; }
+# Exit 75 means another process holds the lock; any other failure (no python3,
+# an unusable descriptor) is not contention and stops the run at once.
+try_lock() {
+  python3 -c 'import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(75)'
 }
-until mkdir "$lockdir" 2>/dev/null; do
-  if ! holder_alive; then
-    # A lock with no PID yet belongs to a holder between its mkdir and its PID
-    # write, which a loaded machine can stretch past a second; it gets 10 s to
-    # name itself. A named holder that is gone crashed, and its lock is taken.
-    if [[ -z "$(holder_pid)" ]]; then
-      for _ in $(seq 100); do
-        [[ -n "$(holder_pid)" || ! -d "$lockdir" ]] && break
-        sleep 0.1
-      done
-    fi
-    holder_alive || rm -rf "$lockdir"
-    continue
+while :; do
+  try_lock && break
+  rc=$?
+  if (( rc != 75 )); then
+    echo "provision: cannot take the lock on $lockfile (exit $rc)" >&2
+    exit 1
   fi
   if (( $(date +%s) - started >= deadline )); then
-    echo "provision: another install has held $lockdir for ${deadline}s; giving up" >&2
+    echo "provision: another install has held $lockfile for ${deadline}s; giving up" >&2
     exit 1
   fi
   sleep 1
 done
-printf '%s' "$$" >"$lockdir/pid"
-trap 'rm -rf "$lockdir" 2>/dev/null' EXIT
 trap 'exit 130' INT TERM HUP
 if current; then
   echo "provision: current $hash"
@@ -388,7 +386,9 @@ run_with_deadline() {
   # $1 = working dir, $2 = log path, rest = command. Returns the command's
   # exit code, or 124 when the deadline killed it.
   local cwd="$1" log="$2"; shift 2
-  ( cd "$cwd" && exec "$@" ) >"$log" 2>&1 &
+  # The install does not inherit the lock: a daemon it leaves running must not
+  # hold the checkout's lock after this script ends.
+  ( exec 9>&-; cd "$cwd" && exec "$@" ) >"$log" 2>&1 &
   local pid=$!
   local budget=$(( deadline - ($(date +%s) - started) ))
   (( budget < 1 )) && budget=1
