@@ -254,4 +254,109 @@ transcript "$(user_row 'run the suite')" \
 [[ "$(last_reply | wc -l | tr -d ' ')" == "1" ]] || fail "a turn with no text must print one empty line"
 ok    "a turn with no assistant text returns an empty line"
 
+# The unchecked class: the root contract's Missing evidence rule. A report that
+# calls something unchecked without naming what was tried bounces once; the
+# form ``not obtained: <what> — tried `<command>` → <its result> — needs <thing>`` passes.
+# Seam: the policy and unchecked_lines.py on plain messages and through the real
+# adapter and normalizer. Catches the class missing, the form or an exemption
+# not disarming it, and a cell judged on the lead's transcript. Misses how a
+# live session rewrites its message after the bounce (the fresh-session run).
+blocks "Not checked: whether the staging login page is indexed."
+blocks "The CrUX field data is unverified."
+blocks "I couldn't verify the sitemap from here."
+blocks "It is unknown whether the app hosts are indexed."
+blocks "not obtained: field LCP — tried PageSpeed — needs a key"
+blocks 'The `robots.txt` change is unverified.'
+blocks 'The deploy was not run; `make deploy` is the command.'
+ok    "an unchecked line with no command tried blocks"
+
+passes 'not obtained: field LCP — tried `curl https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=https://example.com/` (429) — needs operator: a free PageSpeed Insights API key'
+passes 'not obtained: the production migration — tried `migrate --dry-run` on a copy — needs approval for the real run'
+passes 'The suite passed: `make test` printed 212 passed.'
+passes 'The hook bounces a line such as "not checked: X" that names no command.'
+passes 'The engine writes each skipped rule under `not checked`.'
+passes 'F3 unverified: `pytest -k cache` could not import the module.'
+passes '- Finding 7: unverified — `node judge.mjs stub.html` printed nothing.'
+passes 'Do not run the migration until the operator approves it.'
+passes 'The QA cell must not run `deploy-check.mjs` against production.'
+passes 'HANDOFF: qa-verifier — Acceptance 10, not run on the live site'
+passes "$(printf 'Two scenarios ran.\n```\nnot checked: sample output\n```\nBoth passed.')"
+passes "$(printf 'EXECUTED\n- A1 confirmed: `curl -sI /` answered 200\nCOVERAGE GAPS\n- A4 not run: the brief names no staging log command\n- A5 unverified on Safari')"
+blocks "$(printf 'COVERAGE GAPS\n- A4 not run\nOBSERVATIONS\nThe cache is not verified.')"
+ok    "the not-obtained form, code, quotes, fences, disprove labels and coverage gaps pass"
+
+set +e
+printf '%s' '{"last_assistant_message": "Not checked: the robots.txt of staging.", "stop_hook_active": true}' | bash "$policy" >/dev/null 2>&1
+rc=$?
+set -e
+[[ $rc -eq 0 ]] || fail "a second stop (stop_hook_active) must pass the unchecked class"
+ok    "the unchecked class bounces once"
+
+cell_say() {  # <message> -> sets rc, as a cell's normalized SubagentStop
+  set +e
+  printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps({"last_assistant_message": sys.stdin.read(), "stop_hook_active": False, "cell": True}))' \
+    | bash "$policy" >/dev/null 2>"$scratch/err"
+  rc=$?
+  set -e
+}
+cell_say "I'll stop here."
+[[ $rc -eq 0 ]] || fail "a cell's report must not be held to the hedge class"
+cell_say "Not checked: the sitemap index children."
+[[ $rc -eq 2 ]] && grep -q 'not obtained: <what>' "$scratch/err" || fail "a cell's unchecked line must bounce with the form named"
+ok    "a cell's report runs the unchecked class alone"
+
+printf '{"hooks":{"stop_investigate":{"enabled":true,"ratchet_check":true,"unchecked_check":false}}}\n' > "$scratch/.agents/config.json"
+passes "Not checked: whether the staging login page is indexed."
+printf '{"hooks":{"stop_investigate":{"enabled":true,"ratchet_check":true}}}\n' > "$scratch/.agents/config.json"
+ok    "unchecked_check false turns the class off"
+
+# Through the real adapter and normalizer, as Claude Code sends a cell's
+# SubagentStop: `transcript_path` is the lead's session, `agent_transcript_path`
+# the cell's own. The cell is judged on its own text, never the lead's.
+mkdir -p "$scratch/.agents/claude"
+cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$scratch/.agents/claude/"
+printf '%s\n' "$(assistant_row 'Not checked: the lead never looked at the cache.')" > "$scratch/lead.jsonl"
+printf '%s\n' "$(assistant_row 'Every scenario ran; `curl -sI /` answered 200.')" > "$scratch/cell-clean.jsonl"
+printf '%s\n' "$(assistant_row 'Not checked: the sitemap of the app host.')" > "$scratch/cell-gap.jsonl"
+subagent_stop() {  # <cell transcript> <selector> -> sets rc
+  set +e
+  jq -nc --arg lead "$scratch/lead.jsonl" --arg cell "$1" \
+    '{hook_event_name:"SubagentStop",agent_id:"a1",agent_type:"general-purpose",transcript_path:$lead,agent_transcript_path:$cell,stop_hook_active:false}' \
+    | bash "$scratch/.agents/claude/adapter.sh" --agent "$2" stop-investigate.sh >/dev/null 2>"$scratch/err"
+  rc=$?
+  set -e
+}
+subagent_stop "$scratch/cell-gap.jsonl" subagent
+[[ $rc -eq 2 ]] || fail "adapter: a cell whose own transcript ends unchecked must bounce: exit $rc, $(<"$scratch/err")"
+subagent_stop "$scratch/cell-clean.jsonl" subagent
+[[ $rc -eq 0 ]] || fail "adapter: a clean cell must pass even when the lead's transcript ends unchecked: exit $rc, $(<"$scratch/err")"
+subagent_stop "$scratch/cell-gap.jsonl" main
+[[ $rc -eq 0 ]] || fail "adapter: the main selector must skip a cell's SubagentStop: exit $rc"
+ok    "adapter: a cell's SubagentStop is judged on its own transcript"
+
+# A cell on Claude Code ends by calling SubagentHandback with its report as the
+# call's `message`; no assistant text carries it. The PreToolUse registration
+# judges that message before the lead receives it, and a refusal (exit 2) goes
+# back to the cell. The lead's transcript ends unchecked to show it is not read.
+handback() {  # <report> [agent id] -> sets rc
+  set +e
+  jq -nc --arg lead "$scratch/lead.jsonl" --arg msg "$1" --arg id "${2:-a1}" \
+    '{hook_event_name:"PreToolUse",agent_id:$id,agent_type:"general-purpose",transcript_path:$lead,tool_name:"SubagentHandback",tool_input:{message:$msg},tool_use_id:"t1"}' \
+    | bash "$scratch/.agents/claude/adapter.sh" --agent subagent stop-investigate.sh >/dev/null 2>"$scratch/err"
+  rc=$?
+  set -e
+}
+handback "$(printf 'RESULT: probes done.\nNot checked: the staging robots.txt.')"
+[[ $rc -eq 2 ]] && grep -q 'not obtained: <what>' "$scratch/err" \
+  || fail "adapter: a handback with a bare unchecked line must be refused with the form named: exit $rc, $(<"$scratch/err")"
+handback "$(printf 'RESULT: probes done.\nNot checked: the staging robots.txt.')"
+[[ $rc -eq 0 ]] || fail "adapter: a cell's second handback must go through, as a Stop bounces once: exit $rc"
+handback 'The webhook signature is not verified in `api/hook.ts:12`.' a2
+[[ $rc -eq 2 ]] || fail "adapter: another cell's first unchecked handback must still be refused: exit $rc"
+handback 'not obtained: the staging robots.txt — tried `curl -sI https://staging.claims-org.example/robots.txt` → 401 — needs operator: a staging login'
+[[ $rc -eq 0 ]] || fail "adapter: a handback in the form must pass: exit $rc, $(<"$scratch/err")"
+handback 'Every scenario ran; `curl -sI /` answered 200.'
+[[ $rc -eq 0 ]] || fail "adapter: a clean handback must pass even when the lead's transcript ends unchecked: exit $rc, $(<"$scratch/err")"
+ok    "adapter: a cell's SubagentHandback report is judged before the lead receives it"
+
 printf '\nALL PASS\n'

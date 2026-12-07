@@ -155,6 +155,12 @@ command = ".kimi/hooks/adapter.sh proxy-file-guard.sh"
 timeout = 10
 
 [[hooks]]
+event = "PreToolUse"
+matcher = "Bash|Read|ReadFile|Grep"
+command = ".kimi/hooks/adapter.sh audit-keys-guard.sh"
+timeout = 10
+
+[[hooks]]
 event = "PreCompact"
 command = ".kimi/hooks/adapter.sh pre-compact.sh"
 timeout = 10

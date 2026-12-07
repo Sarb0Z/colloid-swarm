@@ -223,9 +223,26 @@ def normalize(payload, policy, repo):
     elif policy == "provenance-gate.sh":
         out["transcript_path"] = payload.get("transcript_path", "")
         out["session_id"] = payload.get("session_id", "")
+    elif policy == "stop-investigate.sh" and payload.get("tool_name") == "SubagentHandback":
+        # A cell hands its report back through this call, not as assistant text,
+        # so the report is judged here, before the lead receives it; a refusal
+        # returns to the cell, which resends the report in the form.
+        tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        message = tool_input.get("message")
+        out["cell"] = True
+        out["handback"] = True
+        agent_id = payload.get("agent_id")
+        out["agent_id"] = agent_id if isinstance(agent_id, str) else ""
+        out["stop_hook_active"] = False
+        out["transcript_path"] = ""
+        out["last_assistant_message"] = message if isinstance(message, str) else ""
     elif policy == "stop-investigate.sh":
         out["stop_hook_active"] = bool(payload.get("stop_hook_active", False))
-        out["transcript_path"] = payload.get("transcript_path", "")
+        # A cell's SubagentStop names the lead's session in `transcript_path`
+        # and its own in `agent_transcript_path`; the cell is judged on its own.
+        out["cell"] = bool((payload.get("agent_id") or "").strip())
+        out["transcript_path"] = (payload.get("agent_transcript_path") if out["cell"] else None) \
+            or payload.get("transcript_path", "")
         message = payload.get("last_assistant_message")
         out["last_assistant_message"] = message if isinstance(message, str) else ""
     elif policy == "session-start.sh":
@@ -296,7 +313,7 @@ def normalize(payload, policy, repo):
         out["cwd"] = payload.get("cwd") or ""
     elif policy == "untrusted-content.sh":
         out["event"] = payload.get("hook_event_name", "")
-    elif policy == "proxy-file-guard.sh":
+    elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh"):
         out["tool_name"] = payload.get("tool_name") or ""
         for key in ("file_path", "path", "command", "output_mode"):
             out[key] = tool_input.get(key) if isinstance(tool_input.get(key), str) else ""

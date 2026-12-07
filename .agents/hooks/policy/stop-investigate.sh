@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Engine-agnostic policy: block end-of-turn when the last assistant
-# message hedges, declares the task out of scope, or disclaims ownership
-# of code it touched.
+# message hedges, declares the task out of scope, reports something unchecked
+# without naming what was tried, or disclaims ownership of code it touched.
 #
-# Input  (stdin JSON): {"last_assistant_message": "...", "transcript_path": "...", "stop_hook_active": bool}
+# Input  (stdin JSON): {"last_assistant_message": "...", "transcript_path": "...", "stop_hook_active": bool, "cell": bool}
 # Output: exit 2 + stderr reason on a match; exit 0 otherwise.
 #
-# Two pattern classes share one hook because their reasons must not interleave
+# Three pattern classes share one hook because their reasons must not interleave
 # on stderr. They are otherwise distinct: hedging is about capability
-# ("I can't"), disclaiming is about ownership ("not mine"). Hedges are checked
-# first — a give-up is the harder failure — so a turn doing both shows only
-# the hedge reason.
+# ("I can't"), an unchecked report is about evidence ("not verified"),
+# disclaiming is about ownership ("not mine"). Hedges are checked first — a
+# give-up is the harder failure — so a turn doing two shows only the first
+# reason. A cell's report runs the unchecked class alone: at its SubagentHandback
+# call (PreToolUse, where a refusal returns to the cell) or, for a cell that ends
+# in plain text, at its SubagentStop.
 #
 # They read different text. A hedge is a way of ending, so it is judged on the
 # last message alone: a mid-turn question the model then answered itself is
@@ -28,24 +31,67 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 lib="$repo/.agents/hooks/lib"
 cfg_path="$repo/.agents/config.json"
 toggles="$(python3 "$lib/config.py" "$cfg_path" \
-  hooks.stop_investigate.enabled=true hooks.stop_investigate.ratchet_check=true)"
+  hooks.stop_investigate.enabled=true hooks.stop_investigate.ratchet_check=true \
+  hooks.stop_investigate.unchecked_check=true)"
 enabled="$(printf '%s\n' "$toggles" | sed -n '1p')"
 ratchet="$(printf '%s\n' "$toggles" | sed -n '2p')"
+unchecked="$(printf '%s\n' "$toggles" | sed -n '3p')"
 [[ "$enabled" == "no" ]] && exit 0
 
-# One interpreter for all three fields. The message goes last because it is the
-# one field that may span lines.
-parsed="$(python3 "$lib/payload.py" stop_hook_active=false transcript_path last_assistant_message)"
+# One interpreter for every field. The message goes last because it is the one
+# field that may span lines. `cell` is set when the payload is a spawned cell's
+# SubagentStop, whose transcript the normalizer has already swapped in.
+parsed="$(python3 "$lib/payload.py" stop_hook_active=false cell=false handback=false agent_id transcript_path last_assistant_message)"
 stop_active="$(printf '%s\n' "$parsed" | sed -n '1p')"
-transcript="$(printf '%s\n' "$parsed" | sed -n '2p')"
-last_msg="$(printf '%s\n' "$parsed" | tail -n +3)"
+cell="$(printf '%s\n' "$parsed" | sed -n '2p')"
+handback="$(printf '%s\n' "$parsed" | sed -n '3p')"
+agent_id="$(printf '%s\n' "$parsed" | sed -n '4p')"
+transcript="$(printf '%s\n' "$parsed" | sed -n '5p')"
+last_msg="$(printf '%s\n' "$parsed" | tail -n +6)"
 
 [[ "$stop_active" == "yes" ]] && exit 0
+# A handback is refused once per cell, as a Stop bounces once: the marker plays
+# the part stop_hook_active plays there, so a resent report goes through.
+refused=""
+if [[ "$handback" == "yes" ]]; then
+  refused="$repo/.agents/.handback-refused-${agent_id//[^A-Za-z0-9_-]/}"
+  [[ -f "$refused" ]] && exit 0
+fi
 if [[ -z "$last_msg" && -n "$transcript" && -f "$transcript" ]]; then
   last_msg="$(python3 "$lib/last-message.py" "$transcript")"
 fi
 
 [[ -z "$last_msg" ]] && exit 0
+
+# The unchecked class: a report that calls something not checked, unverified or
+# unknown without naming what was tried. The root contract's Missing evidence
+# rule asks for the item to be obtained first and, when it cannot be, reported as
+# ``not obtained: <what> — tried `<command>` → <its result> — needs <thing>``. It is the only
+# class a cell's report is held to: the hedge and ratchet classes judge the
+# lead's own ending.
+unchecked_gate() {
+  [[ "$unchecked" == "no" ]] && return 0
+  local lines
+  lines="$(printf '%s' "$last_msg" | python3 "$lib/unchecked_lines.py")"
+  [[ -z "$lines" ]] && return 0
+  cat >&2 <<'EOF'
+Your last message reports something as unchecked without saying what was tried.
+Obtain it the cheapest way that works first: a tool in the session or on the
+machine, a public page in the browser, a short script, a package. Report what is
+still missing as one line, with every command or tool tried inside backticks:
+  not obtained: <what> — tried `<command or tool>` → <its result> — needs <thing>
+where <thing> is what only the operator holds (a login, a key, a payment, an
+approval), money, a vantage point this machine lacks, or a restart. The lines:
+EOF
+  printf '%s\n' "$lines" | sed 's/^/  /' >&2
+  [[ -n "$refused" ]] && : > "$refused"
+  exit 2
+}
+
+if [[ "$cell" == "yes" ]]; then
+  unchecked_gate
+  exit 0
+fi
 
 # Two hedge classes, because only one of them can be legitimate. Giving up on
 # capability, scope, or ownership never is. Asking the user a question is
@@ -101,6 +147,8 @@ EOF
   fi
   exit 2
 fi
+
+unchecked_gate
 
 [[ "$ratchet" == "no" ]] && exit 0
 

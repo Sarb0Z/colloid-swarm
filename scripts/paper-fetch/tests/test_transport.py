@@ -90,7 +90,7 @@ class ClientAgainstServerTests(unittest.TestCase):
         policy = Policy(
             delay_ms=options.pop("delay_ms", 0),
             jitter_ms=0,
-            max_per_host=options.pop("max_per_host", 25),
+            max_per_host=options.pop("max_per_host", 200),
             host_intervals_ms={},
             **options,
         )

@@ -27,7 +27,9 @@ AGENTS.md	weaken an assertion
 AGENTS.md	a hunch does not, so instrument
 AGENTS.md	the most recent change is the first hypothesis
 AGENTS.md	is a missing invariant
-AGENTS.md	state what remains unverified
+AGENTS.md	report what remains unverified in the `not obtained:` form
+AGENTS.md	obtain it before reporting it unchecked, cheapest way first
+AGENTS.md	``not obtained: <what> — tried `<command or tool>` → <its result> — needs <thing>``, with every command or tool tried inside backticks
 AGENTS.md	one cohesive controller
 AGENTS.md	fetch before asserting remote state
 AGENTS.md	Find every implicit state machine.
