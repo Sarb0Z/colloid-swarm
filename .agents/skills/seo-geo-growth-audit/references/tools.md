@@ -15,6 +15,14 @@ through a summarising fetch or an archive copy and was not confirmed as page
 text: confirm it on the vendor's page before relying on it. Prices, quotas and
 plan names change; quote one only from the page, on the day.
 
+## Contents
+
+- Bundled, no account
+- First-party, measured
+- Ways to obtain each source
+- Third-party, modelled
+- Sources
+
 ## Bundled, no account
 
 | Tool | Answers |
@@ -33,8 +41,34 @@ plan names change; quote one only from the page, on the day.
 | Chrome UX Report | Field Core Web Vitals, 28-day, by origin or URL and device | API key, free, 150 queries a minute (`performance.md`) | Search Console's Core Web Vitals report, or the site's own RUM (PF-17) |
 | PageSpeed Insights, Lighthouse | A lab run | API with a key; `npx lighthouse`; Unlighthouse or Lighthouse CI for many pages (open source) | Lab data is optional; field data decides (PF-19) |
 | Rich Results Test, validator.schema.org | Whether markup parses and which rich results it can earn | Browser only; no API found | Parse the JSON-LD locally (the sample does) and read Search Console's enhancement reports |
-| Server and CDN logs | Which crawlers fetched what, and whether a blocked one still did (GE-05) | The owner's host; match against each operator's published address list (`geo.md`) | Crawler compliance is reported as unverified, never assumed |
+| Server and CDN logs | Which crawlers fetched what, and whether a blocked one still did (GE-05) | The owner's host; match against each operator's published address list (`geo.md`) | Crawler compliance is reported as `not obtained:` with the ways tried, never assumed |
 | Analytics (Google Analytics, PostHog, Plausible, Matomo) | Landing pages and conversions by channel (AA-*) | Google Analytics Data API and its official MCP server (`github.com/googleanalytics/google-analytics-mcp`: read-only scope, write tools only with `--allow-write`); hosted MCP servers from PostHog (`https://mcp.posthog.com/mcp`) and Plausible (`https://plausible.io/mcp`, "read-only access", on all plans); Microsoft Clarity's MCP server (`@microsoft/clarity-mcp-server`, OAuth); any CSV export | The analytics layer is audited from code and the network trace only |
+
+## Ways to obtain each source
+
+A source the run folder lacks is obtained before a check is reported as unchecked. Each row lists the ways in order, cheapest first: a tool on the machine, a public page through the browser, a short script, a package (`npx`, `uvx`, the project's manager, Homebrew), a key the operator put in `seo-audit/.env`, the operator's login, then a paid service. Use the first way that works. A way that needs the operator's key or login, money, or a vantage the machine lacks is asked for once, early, in one message, and the work that does not depend on it starts first. Money is spent only after the operator agrees to a named cost.
+
+An item still missing after its ways is written into the run's coverage as `not-obtained` with each way in `tried` (a command or tool in a code span and its result) and one `needs`, and in the report as `not obtained: <what> — tried \`<command or tool>\` — needs <thing>`.
+
+| Source | Ways, in order |
+|--------|----------------|
+| Rendered page, phone and desktop screenshots, text after scripts run | The engine's render sample (`seo-crawl.mjs`, up to 200 pages); headless Chrome on the machine (`chrome --headless --dump-dom`); a Playwright browser already installed (`npx playwright` with its cached Chromium); `npx -y playwright install chromium` |
+| Lab speed (LCP, CLS, TBT, INP traces) | `lighthouse` on PATH; `npx -y lighthouse@12 <url> --output=json` (needs Chrome); the PageSpeed Insights web page in the browser; the PageSpeed Insights API with `PSI_API_KEY` in `.env` (the keyless endpoint answers 429 past a small quota) |
+| Field speed (real-user Core Web Vitals) | The PageSpeed Insights web page in the browser (shows field data when Google has it for the URL or origin); the CrUX Vis page in the browser; the CrUX API with `CRUX_API_KEY` in `.env`; the public CrUX dataset in BigQuery with the operator's Google login; the site's own RUM (PF-17). No field data for a low-traffic site is a finding of its own, not a failure to obtain |
+| Whether a host or page is in a search index | Google Search Console's URL Inspection (the operator's service account named in `.env`, or the operator's login); Bing Webmaster Tools the same way; one `site:` query for the host on a search-engine results page in the browser, read once per host and not repeated or looped (a bot wall is reported with the engine and the query). A search-engine API is a paid way |
+| Search Console and Bing Webmaster data | The operator's exports (what `gsc-intent.py` reads); `GSC_SERVICE_ACCOUNT_JSON` (a path) in `.env`; `BING_WEBMASTER_API_KEY` in `.env`; the operator's login |
+| Structured data validity | `schema-check.mjs` (engine, local); validator.schema.org in the browser; the Rich Results Test in the browser (no API; paste the rendered HTML) |
+| DNS, SPF, DKIM, DMARC, MX, CAA | `dig` on the machine; `nslookup`; DNS over HTTPS with `curl 'https://dns.google/resolve?name=<name>&type=TXT'`. A DKIM selector not guessable from the sending services is the operator's to name |
+| Every host of the domain | `curl 'https://crt.sh/?q=%25.<domain>&output=json'` (certificate transparency); DNS for the names it returns; the profile's list of known hosts; the operator's DNS zone export |
+| Certificates | `openssl s_client -connect <host>:443 -servername <host>`; `curl -vI https://<host>` |
+| Outside hosts a page loads | The browser's network log through the CDP driver (`third_parties.mjs`); a Playwright run listening to `request` events; headless Chrome with `--remote-debugging-port` |
+| Links from other sites | Search Console's Links export (the operator); Bing Webmaster Tools links; the Common Crawl index (keyless); a paid link index only after the operator agrees to a named cost |
+| Which crawlers fetched what | The operator's server or CDN logs and bot analytics (the operator's login or export); the AI-bot probe of the engine's crawl, which tests what the site serves each crawler, not what each crawler fetched |
+| Analytics and conversions | The operator's export; the analytics API with the keys named in `.env` (`POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_HOST`); the operator's login |
+| AI-answer visibility | Search Console's generative AI report and Bing's AI Performance report (the operator); a fixed question list asked of public assistants in the browser, dated and quoted as a sample (`acquisition-audit` TL-06); a keyed API at the operator's cost |
+| Google's ranking updates | `scripts/search-status.py` (the Search Status Dashboard feed) |
+| A page as another country sees it | A hosted lab with a location choice, opened in the browser (WebPageTest lets a run pick one); a machine or colleague in that country, asked through the operator; a proxy or VPN service at the operator's cost. The default is `not obtained: … needs vantage: <country>` once the first two are tried |
+| Pages behind a login | The operator's test account, given to the run; never another person's account |
 
 ## Third-party, modelled
 

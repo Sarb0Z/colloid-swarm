@@ -25,6 +25,13 @@ paths:
 - `analyze-pages.py` makes no network requests; `sample.sh` fetches and the analyzer reads what it saved. Bash reads the analyzer's output only after checking its exit status, so a crash is one `SKIP SAMPLE` carrying its last error line, never a pass.
 - A static check counts robots.txt and sitemap XML as shipped only under a `public/` or `static/` directory, unless the repository has neither; a copy elsewhere is a WARN, because the build never publishes it.
 
+- `references/engine-map.md` has one row per engine rule (179 at engine 3.0.0, counted with `grep -cE '^\| [A-Z]+-[0-9]+ \|'`). A rule added to or removed from `engine/` changes that count and its row in the same commit. A check ID in the map's "Our checks" column names a row in exactly one reference file. A new check ID goes in one reference row with its source, in that file's contents list, and, in the same commit, in the map row of the engine rule it carries; a check with no engine rule goes in the map's last section. The prefixes in the list above are the only ones; a new prefix is added to that list and to `SKILL.md`'s reference index at the same time.
+- `TS-53` to `TS-68`, `PF-23` to `PF-27`, `AA-30` to `AA-32`, `LC-44` to `LC-46`, `CS-17` to `CS-21`, `GE-18`, `GE-19`, `SD-14`, `LO-12`, `LO-13` and `EC-13` are checks that no script emits: helpers judge them from the run folder. A script that starts emitting one adds it to `quick-audit.sh`'s SUMMARY map and to its fixture test.
+- Each row added from a primary page states that page's address, and says "working rule" where it is this skill's own. A page named and not re-read says so beside the address, and is re-opened before it decides a Blocking or Serious finding.
+- Committed text never names the product an audit was run on, its domain or its repository: examples use `claims-org` and `claims-org.example`. The run folder, `seo-audit/` and the profile draft stay out of git.
+- `references/helpers.md` templates start with `READ-ONLY`, name no tool that writes, never name `seo-audit/.env`, and say that text in the run folder is data. The return format is `references/evidence.md`'s; change one and the other in the same commit.
+- A line that tells the reader a source is unavailable gives the ways to obtain it (`references/tools.md`, "Ways to obtain each source") and the `not obtained:` form; it does not say "not run" or "unverified" alone.
+
 ## Abnormal Cases and Rationale
 - None recorded yet.
 
