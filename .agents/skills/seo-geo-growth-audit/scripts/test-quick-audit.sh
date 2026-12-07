@@ -128,6 +128,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             routes = {"/": ("text/plain", b"", 302, {"Location": "/home"}), "/home": page(b"")}
         elif MODE == "login":
             routes = {"/": ("text/plain", b"", 302, {"Location": "/login"}), "/login": page(b"")}
+        elif MODE == "llms-301":
+            routes = {"/llms.txt": (TEXT, b"", 301, {"Location": "/docs/llms.txt"}), "/docs/llms.txt": llms}
+        elif MODE == "child-301":
+            index = b'<?xml version="1.0"?><sitemapindex><sitemap><loc>%s/old-pages.xml</loc></sitemap></sitemapindex>' % base.encode()
+            routes = {"/sitemap.xml": ("application/xml", index),
+                      "/old-pages.xml": ("application/xml", b"", 301, {"Location": "/pages.xml"}),
+                      "/pages.xml": ("application/xml", URLSET % (b"<url><loc>%s/</loc></url>" % base.encode()))}
         elif MODE == "link-header":
             routes = {"/": ("text/html", page(b"")[1], 200, {"Link": '</llms.txt>; rel="describedby"'}), "/llms.txt": llms}
         elif MODE == "wrong-describedby":
@@ -234,6 +241,13 @@ has "$out" "[FAIL] TS-02 - index child http://127.0.0.1:$(cat "$scratch/port")/s
 has "$out" "[WARN] TS-21 - live /robots.txt -> 404" "missing robots.txt"
 lacks "$out" "[FAIL] TS-21" "Google reads a 4xx robots.txt as no crawl restrictions"
 ok "a sitemap index child answered by the catch-all fails"
+
+serve child-301; out="$(audit_live)"
+has "$out" "[PASS] TS-02 - all 1 index children resolve 200" "an index child behind a 301 on the host pair"
+lacks "$out" "[FAIL] TS-02" "an index child behind a 301 on the host pair"
+serve llms-301; out="$(audit_live)"
+has "$out" "[PASS] GE-01 - live /llms.txt (200" "llms.txt behind a 301 on the host pair"
+ok "a sitemap index child and llms.txt are read through a redirect on the host pair, as robots.txt is"
 
 serve policy; out="$(audit_live)"
 has "$out" "GPTBot=explicit-block OAI-SearchBot=explicit-allow ClaudeBot=explicit-block" "stacked user-agent group and a named allow"
@@ -444,6 +458,33 @@ out="$("$BASH" "$audit" "$(fixture build app/robots.ts app/sitemap.ts)")"
 has "$out" "[PASS] TS-21 - robots route found" "repo directory named build"
 has "$out" "[PASS] TS-01 - sitemap sources: 0 static file(s), 1 route file(s)" "repo directory named build"
 ok "a repository whose own directory is named like build output is still searched"
+
+css="$scratch/segmented"; mkdir -p "$css"
+printf '<style>/* segmented buttons */ .segment { display: flex }</style>\n' >"$css/index.html"
+out="$("$BASH" "$audit" "$css")"
+has "$out" "[WARN] AA-01 - no analytics vendor found in source" "the word segment in CSS is no analytics vendor"
+lacks "$out" "AA-07" "no instrumentation verdict without a vendor"
+ok "a CSS class named segment is not Segment's analytics"
+
+bare="$scratch/bare-track"; mkdir -p "$bare"
+printf "import { track } from '@vercel/analytics';\nimport posthog from 'posthog-js';\nexport const signup = () => track('signup');\n" >"$bare/events.ts"
+out="$("$BASH" "$audit" "$bare")"
+has "$out" "[PASS] AA-07 - 1 custom event push(es) found" "a bare track( call is a custom event"
+ok "a bare track() call counts as a custom event"
+
+utm="$scratch/utm-excluded"; mkdir -p "$utm"
+git -C "$utm" init -q
+printf '<a href="/?utm_source=old">old</a>\n' >"$utm/old-report.html"
+printf 'old-report.html\n' >>"$utm/.git/info/exclude"
+printf '<p>home</p>\n' >"$utm/index.html"
+git -C "$utm" add index.html
+out="$("$BASH" "$audit" "$utm")"
+has "$out" "[WARN] AA-10 - no UTM parameter handling found" "utm_ only in a git-excluded file"
+printf "const campaign = new URLSearchParams(location.search).get('utm_source');\n" >"$utm/campaign.js"
+git -C "$utm" add campaign.js
+out="$("$BASH" "$audit" "$utm")"
+has "$out" "[PASS] AA-10 - UTM handling present" "utm_ in a tracked source file"
+ok "UTM handling counts only in tracked source when the repository is a git checkout"
 
 root="$(fixture rootserved robots.txt sitemap.xml)"
 for arg in "$root" "$root/" "$root//"; do
