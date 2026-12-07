@@ -57,10 +57,10 @@ QUICK_NOT_APPLICABLE = re.compile(r"^no .*\b(detected|found)\b|\babsent \(option
 TOPICS = {
     "crawl": ["CRAWL-", "MAP-", "URL-"],
     "render": ["REND-", "PERF-"],
-    "content": ["META-", "CONTENT-", "LINK-", "INTENT-", "BLOG-", "SVC-", "TOOL-"],
+    "content": ["META-", "CONTENT-", "LINK-", "INTENT-", "BLOG-", "SVC-", "TOOL-01", "TOOL-02", "TOOL-03", "TOOL-04", "TOOL-05"],
     "schema": ["SCHEMA-", "MEDIA-", "LOCAL-", "SHOP-"],
     "ai": ["AI-", "MAP-06", "MAP-07"],
-    "analytics": ["LAUNCH-04", "TRUST-03"],
+    "analytics": ["LAUNCH-04", "TRUST-03"] + ["TOOL-%02d" % n for n in range(6, 13)],
     "trust": ["TRUST-"],
     "channels": [],
     "stores": [],
@@ -516,9 +516,13 @@ def main(argv):
         if args[0] == "check":
             entries = json.loads((folder / "merge.json").read_text()).get("entries") or []
             returns = [json.loads(p.read_text()) for p in sorted((folder / "helpers").glob("*.json"))]
+            run = json.loads((folder / "coverage.json").read_text()).get("run") or {}
+            topic = run.get("topic") if run.get("mode") == "topic" else None
             crawl = folder / "seo-crawl.json"
-            ids = [f.get("id") for f in (json.loads(crawl.read_text()).get("findings") or [])] if crawl.exists() else []
-            problems = report_problems(entries, returns, [i for i in ids if i], Path(args[2]).read_text())
+            findings = (json.loads(crawl.read_text()).get("findings") or []) if crawl.exists() else []
+            ids = [f.get("id") for f in findings if isinstance(f, dict) and f.get("id")
+                   and (not topic or in_topic(str(f.get("rule") or ""), topic))]
+            problems = report_problems(entries, returns, ids, Path(args[2]).read_text())
             for line in problems:
                 print(line)
             if not problems:

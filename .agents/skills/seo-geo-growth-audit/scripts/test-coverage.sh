@@ -235,6 +235,14 @@ def check_problems(entries, report, returns=(), findings=(), items=(), run_info=
         return done.returncode, sorted(done.stdout.strip().splitlines())
 
 REPORT = "# Audit\n\n## Orphan pages\n\nNo check named here.\n\n## Titles\n\nC-002: titles repeat.\n\n## Not obtained\n\n- none\n"
+row("item 10: the TOOL-06 to TOOL-12 rules are the analytics area's, not content's",
+    ([r for r in ("TOOL-06", "TOOL-09", "TOOL-12") if cov.in_topic(r, "content")],
+     [r for r in ("TOOL-06", "TOOL-09", "TOOL-12") if cov.in_topic(r, "analytics")]),
+    ([], ["TOOL-06", "TOOL-09", "TOOL-12"]))
+row("item 10: check in a topic run requires entries only for that topic's engine findings",
+    check_problems([], "# Audit\n\n## Not obtained\n", findings=[{"id": "C-001", "rule": "SCHEMA-01"}, {"id": "C-002", "rule": "META-01"}],
+                   run_info={"mode": "topic", "topic": "schema"}),
+    (1, ["no merge entry for engine:C-001"]))
 for tried in ("`x` — y", "`x`"):
     try:
         cov.check_item({"check": "TS-01", "source": "engine", "state": "not-obtained", "tried": [tried], "needs": "operator: y"})

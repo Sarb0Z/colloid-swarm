@@ -433,7 +433,7 @@ def write_coverage(folder, site, args, items, pending, steps, today):
     budget = OTHER_BUDGET if args.other else OWN_BUDGET
     over = sorted(h for h, n in others.items() if n > OTHER_BUDGET) + (["own site"] if own > budget else [])
     data = {
-        "run": {"date": today.isoformat(), "site": site or str(args.dir), "mode": args.mode,
+        "run": {"date": today.isoformat(), "site": site or str(args.dir), "mode": args.mode, "topic": args.topic,
                 "scope": "other" if args.other else "own", "pagesRead": own, "budget": budget,
                 "otherSites": others, "overBudget": over},
         "items": items, "pending": pending, "totals": cov.totals(items), "steps": steps,
