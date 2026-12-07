@@ -489,15 +489,17 @@ def _reaches_report(source, target, seen):
     return False
 
 
-def report_problems(entries, returns, engine_findings, report):
+def report_problems(entries, returns, engine_findings, items, report):
     """One line per way the report fails the merge record (`<run>/merge.json`): a helper finding, a helper
-    notObtained item or an engine finding with no entry; an entry going nowhere known or to a heading the
-    report lacks; a check a helper returned as a finding named under "What is healthy"; a check missing for
-    want of a vantage point left out of "Not obtained"."""
+    notObtained item or an engine finding with no entry; an entry going nowhere known, to a heading the report
+    lacks or whose section does not name its ID, or merged into an entry that reaches no heading; a check a
+    helper returned as a finding named under "What is healthy"; a check whose state in coverage.json's items
+    (collect's own and the merged helpers') is not-obtained, or a helper returned as not obtained, left out of
+    "Not obtained"."""
     problems = []
     froms = {e.get("from") for e in entries if isinstance(e, dict)}
     headings = {text for _lv, text, _n in _headings(report)}
-    found, vantage, wanted = set(), [], ["engine:%s" % f for f in engine_findings]
+    found, absent, wanted = set(), [], ["engine:%s" % f for f in engine_findings]
     for ret in returns:
         area = ret.get("area")
         exceptions = [e for e in ret.get("acceptedExceptions") or [] if e.get("sourceKind") != "owner-ruling"]
@@ -506,8 +508,7 @@ def report_problems(entries, returns, engine_findings, report):
             wanted.append("helper:%s:finding:%s" % (area, entry.get("check")))
         for entry in ret.get("notObtained") or []:
             wanted.append("helper:%s:notObtained:%s" % (area, entry.get("check")))
-            if str(entry.get("needs") or "").startswith("vantage:"):
-                vantage.append(entry.get("check"))
+            absent.append(entry.get("check"))
     problems += ["no merge entry for %s" % w for w in dict.fromkeys(wanted) if w not in froms]
     target = {e.get("from"): str(e.get("to") or "") for e in entries if isinstance(e, dict)}
     for entry in entries:
@@ -525,9 +526,10 @@ def report_problems(entries, returns, engine_findings, report):
     healthy = section(report, "What is healthy")
     problems += ["\"What is healthy\" names %s, which a helper returned as a finding" % c
                  for c in sorted(c for c in found if c and re.search(r"\b%s\b" % re.escape(c), healthy))]
-    missing = section(report, "Not obtained")
-    problems += ["%s needs a vantage point and is not in \"Not obtained\"" % c
-                 for c in dict.fromkeys(vantage) if c and not re.search(r"\b%s\b" % re.escape(c), missing)]
+    listed = section(report, "Not obtained")
+    owed = [c for c, (state, _kind) in check_states(items).items() if state == "not-obtained"] + absent
+    problems += ["%s is not-obtained and is not in \"Not obtained\"" % c
+                 for c in dict.fromkeys(owed) if c and not re.search(r"\b%s\b" % re.escape(c), listed)]
     return problems
 
 
@@ -559,13 +561,14 @@ def main(argv):
         if args[0] == "check":
             entries = json.loads((folder / "merge.json").read_text()).get("entries") or []
             returns = [json.loads(p.read_text()) for p in sorted((folder / "helpers").glob("*.json"))]
-            run = json.loads((folder / "coverage.json").read_text()).get("run") or {}
+            coverage = json.loads((folder / "coverage.json").read_text())
+            run = coverage.get("run") or {}
             topic = run.get("topic") if run.get("mode") == "topic" else None
             crawl = folder / "seo-crawl.json"
             findings = (json.loads(crawl.read_text()).get("findings") or []) if crawl.exists() else []
             ids = [f.get("id") for f in findings if isinstance(f, dict) and f.get("id")
                    and (not topic or in_topic(str(f.get("rule") or ""), topic))]
-            problems = report_problems(entries, returns, ids, Path(args[2]).read_text())
+            problems = report_problems(entries, returns, ids, coverage.get("items") or [], Path(args[2]).read_text())
             for line in problems:
                 print(line)
             if not problems:

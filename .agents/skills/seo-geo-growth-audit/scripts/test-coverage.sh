@@ -211,7 +211,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (1, sorted(["no merge entry for engine:C-012",
                     "merge entry helper:content:notObtained:PF-23 names a heading the report lacks: Speed in the US",
                     "\"What is healthy\" names TS-61, which a helper returned as a finding",
-                    "PF-23 needs a vantage point and is not in \"Not obtained\""])))
+                    "PF-23 is not-obtained and is not in \"Not obtained\""])))
     report.write_text("# Audit\n\n## Orphan pages\n\nC-011, TS-61 ...\n\n## Titles\n\nC-012 ...\n\n## What is healthy\n\n- TS-13 fine\n\n"
                       "## Not obtained\n\n- CS-17\n- PF-23\n\n### Speed in the US\n\nPF-23 ...\n")
     entries = json.loads((run / "merge.json").read_text())["entries"] + [{"from": "engine:C-012", "to": "report:Titles"}]
@@ -245,6 +245,11 @@ row("item 2: a merged: entry must name another entry's from that resolves to rep
                    REPORT, findings=[{"id": "C-001", "rule": "META-01"}, {"id": "C-002", "rule": "META-01"}, {"id": "C-003", "rule": "META-01"}]),
     (1, sorted(["merge entry engine:C-001 is merged into engine:C-009, which does not reach a report heading",
                 "merge entry engine:C-003 is merged into engine:C-003, which does not reach a report heading"])))
+vantage_item = {"check": "PF-15", "source": "probe:vantage", "state": "not-obtained", "tried": ["`GET x` → PK"], "needs": "vantage: a browser in US"}
+bing_item = {"check": "OL-01", "source": "probe:bing", "state": "not-obtained", "tried": ["`x` → none"], "needs": "operator: exports"}
+row("item 3: check requires every not-obtained check in coverage.json under \"Not obtained\"",
+    check_problems([], "# Audit\n\n## Not obtained\n\n- PF-15 needs a browser in the US\n", items=[vantage_item, bing_item]),
+    (1, ["OL-01 is not-obtained and is not in \"Not obtained\""]))
 row("item 10: the TOOL-06 to TOOL-12 rules are the analytics area's, not content's",
     ([r for r in ("TOOL-06", "TOOL-09", "TOOL-12") if cov.in_topic(r, "content")],
      [r for r in ("TOOL-06", "TOOL-09", "TOOL-12") if cov.in_topic(r, "analytics")]),
