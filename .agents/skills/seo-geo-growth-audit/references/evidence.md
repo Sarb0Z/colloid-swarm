@@ -1,0 +1,93 @@
+# Evidence: the run folder an audit reads
+
+One audit run reads the site once, into one folder, and every later step reads that folder. `scripts/collect.py` writes it; the area helpers and the lead read it; nothing else fetches the site except a helper re-checking a finding.
+
+## Contents
+
+- Run folder
+- Coverage
+- Helper return format
+- Page budget
+
+## Run folder
+
+`<product repository>/seo-audit/runs/<YYYY-MM-DD>/` (a second run that day appends `-2`, `-3`). The whole `seo-audit/` folder stays out of git through `.git/info/exclude`.
+
+| File | Written by | Holds |
+|---|---|---|
+| `settings.json` | `collect.py` | What the engine reads: the profile's banned and verify lists, check overrides, `outsideChecks` on |
+| `seo-crawl.json` | engine `seo-crawl.mjs` | Pages, findings, passes, `notChecked`, render sample, lab speed, outbound links, AI-bot probe, robots, redirects (the engine's own schema) |
+| `seo-diff.json` | engine `seo-diff.mjs` | Changes since the previous run's crawl |
+| `quick-audit.txt` | `quick-audit.sh` | `[PASS\|WARN\|FAIL\|SKIP\|DATA] <ID> - <detail>` lines for repository checks and the live checks the engine lacks |
+| `dns-email.json` | probe | SPF, DMARC, DKIM selectors, MX, CAA, DNSSEC, each with the command that read it |
+| `hosts.json` | probe | Every host found for the domain (certificate log and DNS): status, `X-Robots-Tag`, robots meta, robots.txt, whether it serves a login page |
+| `index-status.json` | probe | Each `site:` query, the engine page read, the result count and URLs, or the bot wall met |
+| `third-parties.json` | probe | Per sampled page, each outside host it loaded and how many requests |
+| `addresses.txt` | `collect.py` and every probe | Every address read, one per line, so the page budget can be counted |
+| `coverage.json`, `coverage.txt` | `collect.py` | Below |
+
+## Coverage
+
+Every check the run could have made ends in exactly one of four states:
+
+| State | Means | Carries |
+|---|---|---|
+| `ran` | The evidence was read and judged | `evidence`: a path in the run folder, a URL, or `file:line` |
+| `not-applicable` | The check cannot apply to this site | `evidence` that shows why (no video on the site, no paginated list) |
+| `ruled-out` | The owner ruled it out | `ruling`: the profile line and its source |
+| `not-obtained` | The evidence is missing | `tried`: each way attempted, a command or tool in a code span with its result; `needs`: one of `operator: <what>`, `money: <what>`, `vantage: <what>`, `restart: <server>` |
+
+A `not-obtained` item never has an empty `tried`. A way still untried that needs nothing from the operator is tried before the item is written.
+
+```json
+{
+  "run": { "date": "2026-12-07", "site": "https://claims-org.example", "scope": "own", "pagesRead": 412, "budget": 1000 },
+  "items": [
+    { "check": "TS-13", "source": "engine", "state": "ran", "evidence": "seo-crawl.json#/pages" },
+    { "check": "MD-05", "source": "engine", "state": "not-applicable", "evidence": "no <video> or video embed on 16 pages" },
+    { "check": "GE-01", "source": "quick-audit", "state": "ruled-out", "ruling": "profile: no llms.txt (plans/aeo-plan.md:3)" },
+    { "check": "PF-19", "source": "engine", "state": "not-obtained",
+      "tried": ["`seo-crawl.mjs --outside` — PageSpeed answered 429 without a key"],
+      "needs": "operator: a free PageSpeed Insights API key in seo-audit/.env" }
+  ],
+  "totals": { "ran": 0, "notApplicable": 0, "ruledOut": 0, "notObtained": { "operator": 0, "money": 0, "vantage": 0, "restart": 0 } }
+}
+```
+
+`source` is `engine`, `quick-audit`, `probe:<name>` or `helper:<area>`. `check` is our check ID; an engine rule with no mapped ID keeps the engine's rule ID until `engine-map.md` gives it one.
+
+`coverage.txt` prints one row per item and, last, the coverage line the report quotes:
+
+`Coverage: <ran> of <applicable> checks ran; <n> need you (<items>); <m> need a resource this machine lacks (<items>).`
+
+`applicable` is every item less the `not-applicable` and `ruled-out` ones.
+
+## Helper return format
+
+Each area helper returns one JSON block in its reply and writes nothing:
+
+```json
+{
+  "area": "trust-security-email",
+  "findings": [
+    { "check": "TS-28", "engineRule": "TRUST-01", "severity": "Worth doing", "owner": "agent",
+      "title": "The Content-Security-Policy allows inline scripts", "what": "…", "fix": "…",
+      "evidence": [ { "url": "https://claims-org.example/", "detail": "script-src 'self' 'unsafe-inline'" },
+                    { "file": "next.config.ts", "line": 28, "detail": "the header's source" } ] }
+  ],
+  "passes": [ { "check": "TS-23", "detail": "…", "evidence": [ { "url": "https://claims-org.example/", "detail": "certificate valid to 2027-02-11" } ] } ],
+  "notApplicable": [ { "check": "…", "evidence": "…" } ],
+  "ruledOut": [ { "check": "…", "ruling": "…" } ],
+  "notObtained": [ { "check": "…", "what": "…", "tried": ["`…` — …"], "needs": "operator: …" } ],
+  "pagesFetched": 3
+}
+```
+
+- `severity` is one of the skill's words: `Blocking`, `Serious`, `Worth doing`, `Marginal`.
+- `owner` is `agent` (a code fix the agent can make after approval) or `owner` (content, facts, accounts, business decisions).
+- Every finding and every pass carries at least one evidence entry with a `url` (a page or a run-folder file) or a `file` and `line`.
+- `engineRule` is set when the evidence came from the engine.
+
+## Page budget
+
+One audit reads at most 1,000 pages of the product's own site, two requests at a time, across every agent in it; a site that is not the product's own is read at most 200 pages per task. `collect.py` spends most of the budget; a helper fetches only to re-check a finding, at most 10 pages, and reports them in `pagesFetched`. `addresses.txt` is the count.

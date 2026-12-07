@@ -99,3 +99,13 @@ _Avoid_: agent test, scratch test, temporary test
 **Quarantined test**:
 A sanctioned test the operator let stop blocking until a stated expiry date. It still runs, and its failures are still defects.
 _Avoid_: skipped test, muted test, ignored test
+
+## Audits
+
+**Channel**:
+One way people arrive at a product: search engines, AI answers, app stores, communities, social, review sites, email, partners, product-led loops, paid. The acquisition audit judges each channel's fit and whether it is measured.
+_Avoid_: lane (which means one writer's share of a run), acquisition lane
+
+**Project profile**:
+The kept record of what an audit needs to know about one product before it reads anything: the owner's rulings, the project's own rules, target phrases, pages kept out of search on purpose, accepted exceptions, competitors and connections. The first audit drafts it; it lives in the product's repository once the owner agrees.
+_Avoid_: SEO profile, site config, settings

@@ -181,6 +181,12 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Trigger** — a Codex, agy or Kimi session that wrote or pushed without loading its workflow's skill, seen in a transcript or a review; or one of those hosts becoming a daily driver.
 - **Rework** — per host, a reader for its transcript rows beside `apply()` in `workflow_guard.py`, a registration in its hook file (`.agents/codex/hooks.json`, agy's plugin hooks, `.kimi/config.toml.example`), and firing tests from transcript fixtures of that host; about 150 lines and a test file each.
 
+### vendored-site-engine-size
+
+- **Condition** — The vendored site engine (`seo-geo-growth-audit/engine/`, about 27,000 lines with its import closure) carries 33 files over 300 lines (`crawl/catalog.mjs` 1,904, `seo-crawl.mjs` 997, `crawl/page.mjs` 996, among others), and reading robots.txt, sitemaps and `sameAs` now exists three times: in the engine, in `quick-audit.sh` and in `acquisition-audit/scripts/surfaces.py`. Acceptable: the engine is tested upstream code taken whole (decision `vendored-site-engine`), and splitting it would cost the fork its test parity on the first day.
+- **Trigger** — A fix needed in two of the three readers, or an audit reporting the same robots.txt or sitemap fact two ways.
+- **Rework** — Route `quick-audit.sh`'s live-site robots, sitemap and per-page checks through the run's `seo-crawl.json`, keeping its repository checks, and read `sameAs` in `surfaces.py` from the crawl as well; about 300 lines removed and both test suites rerun.
+
 ### workflow-guard-shell-writes
 
 - **Condition** — the workflow guard holds back file-editing tools and the shell commands the publish or destructive guard acts on. A local mutation through the shell (`brew install`, `launchctl load`, `git commit`, `sed -i`, a `>` redirect into a source file) is neither, so it runs with no workflow skill loaded; each of these returns no scope from `scope()` (probed 2026-12-07). Acceptable: telling a local write from a read in an arbitrary shell command needs a classifier the scaffold does not have, and the file-editing tools carry most writes.

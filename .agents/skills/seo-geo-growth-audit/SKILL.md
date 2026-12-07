@@ -56,7 +56,7 @@ bash scripts/quick-audit.sh --no-repo <base-url>   # live site only, no reposito
 bash scripts/compare-audits.sh <last-run.txt> <this-run.txt>   # what worsened, improved, or stopped being verified
 ```
 
-Save the output beside the report as `<date>-quick-audit.txt`: it is the baseline the next audit compares against, and the report's "Since the last audit" section comes from `compare-audits.sh`.
+Save the output beside the report as `<date>-quick-audit.txt`: it is the baseline the next audit compares against, and the report's "Since the last audit" section comes from `compare-audits.sh`. The run folder, its four coverage states and the helpers' return format are in [references/evidence.md](references/evidence.md).
 
 `--sample N` fetches up to N sitemap pages — 3 per URL family before any family gets a fourth, without following redirects; with no usable sitemap, the homepage's internal links instead — and checks each one's status, indexability, title, description, canonical, hreflang, language, H1, security headers, JSON-LD, inline scripts, and head resources, plus the homepage's favicon (default 40; `0` turns it off). `--max-links N` probes that many of their internal links (default 60). With the defaults the sample adds at most 174 requests (10 index children, 39 pages, 2 per probed link when HEAD is refused, 2 app-association files, 3 favicon files) to the live checks' at most 217 (2 per sitemap-index child, capped by `--max-children`), plus the redirect hops the live checks follow. At most 4 requests run at once, each bounded by `--timeout`.
 
