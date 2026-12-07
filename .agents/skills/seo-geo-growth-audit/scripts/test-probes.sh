@@ -110,10 +110,32 @@ asked.clear()
 pages[CRT] = (200, {}, b"[" + b" " * hosts.MAX_BYTES)
 hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run), "--budget", "50", "--other-budget", "200"],
            get, PUBLIC)
-error = json.loads((run / "hosts.json").read_text())["certificateLog"]["error"]
+error = json.loads((run / "hosts.json").read_text())["certificateLog"]["failed"][0]["error"]
 assert "larger than" in error and "cut" in error, error
-pages[CRT] = (200, {}, crt)
 print("ok    an answer from crt.sh cut at the read limit is named as too large, not as a broken answer")
+
+SPOTTER = "https://api.certspotter.com/v1/issuances?domain=claims-org.example&include_subdomains=true&expand=dns_names"
+pages[CRT] = (503, {}, b"busy")
+pages[SPOTTER] = (200, {}, json.dumps([{"dns_names": ["claims-org.example", "docs.claims-org.example", "other.test"]}]).encode())
+asked.clear()
+hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run), "--budget", "50", "--other-budget", "200"], get, PUBLIC)
+data = json.loads((run / "hosts.json").read_text())
+assert data["certificateLog"]["source"] == "Cert Spotter" and "docs.claims-org.example" in [h["host"] for h in data["hosts"]], data
+assert data["coverage"][0]["state"] == "ran", data["coverage"]
+print("ok    when crt.sh fails, Cert Spotter's names are read, and TS-54 runs on them")
+
+pages[SPOTTER] = (500, {}, b"down")
+asked.clear()
+looked = []
+hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run), "--budget", "50", "--other-budget", "200"], get,
+           lambda h: (looked.append(h), ("dig +short A " + h, ["93.184.215.14"]))[1])
+item = json.loads((run / "hosts.json").read_text())["coverage"][0]
+assert {"app.claims-org.example", "staging.claims-org.example", "api.claims-org.example", "dev.claims-org.example"} <= set(looked), looked
+assert item["state"] == "not-obtained" and item["needs"].startswith("vantage:"), item
+assert [t.split("`")[1].split(" ")[0] for t in item["tried"]] == ["curl", "curl", "dig"], item["tried"]
+pages[CRT] = (200, {}, crt)
+pages.pop(SPOTTER)
+print("ok    when every certificate source fails, the common names are asked of DNS and TS-54 is not-obtained listing each way tried, never ran")
 
 asked.clear()
 inside = lambda h: ("dig +short A " + h, ["10.0.0.7"] if h.startswith("app.") else ["93.184.215.14"])
