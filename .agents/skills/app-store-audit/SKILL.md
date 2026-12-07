@@ -3,7 +3,6 @@ name: app-store-audit
 description: "Audits and improves how a mobile app is found and chosen in Apple's App Store and Google Play (app store optimization, ASO): the listing fields each store says feed its search, keyword-field hygiene, title and description limits and policy, screenshots and previews, ratings and review prompts, localization, custom product pages and store listing experiments, store analytics and campaign links, and the Android quality thresholds that affect visibility. Reads public listing data without an account, lints the owner's listing text against Apple's and Google's published rules, and reports with evidence, labelling every third-party keyword volume or download figure as an estimate. Use for an ASO audit, app store keyword optimization, a low store conversion rate, a listing rewrite, a new storefront or language, or before an app launch. Trigger phrases: ASO, app store optimization, App Store keywords, Google Play listing, store listing conversion, app ratings."
 metadata:
   version: "1.0"
-context: fork
 ---
 
 # App store listing audit

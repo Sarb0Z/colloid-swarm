@@ -3,7 +3,6 @@ name: acquisition-audit
 description: "Audits how a product, website or app wins visitors across every acquisition channel: who actually comes and who should (audience segments from first-party data), which channels fit the product (search, AI answers, app stores, local, marketplaces, video, communities, social, review sites, email, partners, product-led loops, paid), how the site, app, store listings, profiles and newsletter link to each other (cross-linking, sameAs, app banners, campaign-tagged links), whether each channel is measured, and which tools supply trustworthy evidence. Delivers a channel-by-channel verdict with evidence and a plan, routes depth to seo-geo-growth-audit and app-store-audit, and owns the combined report. Use for a growth or acquisition audit, market segmentation of existing traffic, channel selection, a cross-linking review, or choosing analytics and research tools. Trigger phrases: acquisition channels, where should we get users, market segmentation, cross linking, channel fit, growth audit."
 metadata:
   version: "1.0"
-context: fork
 ---
 
 # Acquisition audit: segments, channels, links, measurement, tools
