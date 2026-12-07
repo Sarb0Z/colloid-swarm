@@ -318,14 +318,15 @@ def market_items(market, ctx):
                             "needs": "vantage: a browser in %s" % market}) for c in MARKET_CHECKS]
 
 
-def bing_items(keys):
-    """Not-obtained items for the checks Bing Webmaster Tools answers, while seo-audit/.env holds no key for it."""
-    if keys.get("BING_WEBMASTER_API_KEY"):
+def bing_items(keys, exports):
+    """Not-obtained items for the checks Bing Webmaster Tools answers, while seo-audit/exports/ holds no Bing
+    export. No script reads a Bing key, so only the exports settle them."""
+    if exports.is_dir() and any("bing" in p.name.lower() for p in exports.iterdir()):
         return []
+    key = "a Bing Webmaster key nothing reads yet" if keys.get("BING_WEBMASTER_API_KEY") else "no Bing Webmaster key"
     return [cov.check_item({"check": c, "source": "probe:bing", "state": "not-obtained",
-                            "tried": ["`grep BING_WEBMASTER_API_KEY seo-audit/.env` → not set"],
-                            "needs": "operator: a Bing Webmaster Tools API key as BING_WEBMASTER_API_KEY in seo-audit/.env, "
-                                     "or the site's Bing Webmaster exports (AI Performance, inbound links)"})
+                            "tried": ["`collect.py` → read the run's keys: %s; no export in seo-audit/exports/" % key],
+                            "needs": "operator: Bing Webmaster AI Performance and inbound links exports in seo-audit/exports/"})
             for c in BING_CHECKS]
 
 
@@ -412,7 +413,7 @@ def collect(args, repo, runner, fetch, today):
         items += run_probes(names, site, local, profile, ctx)
     if args.mode == "audit" and not args.other and not local:
         items += run_gsc(site, keys, profile, ctx)
-        items += bing_items(keys)
+        items += bing_items(keys, repo / "seo-audit" / "exports")
         market = str(profile.get("market") or "").upper()
         items += market_items(market, ctx) if market else []
         got, wait = search_status(today, since, ctx)

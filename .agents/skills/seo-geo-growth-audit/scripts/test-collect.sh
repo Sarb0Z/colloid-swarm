@@ -154,8 +154,8 @@ si = by(data, "SI-01")[0]
 assert "web search of each picked target phrase" in si["needs"], si
 print("ok    engine findings and notes wait for a helper, and SI-01's need names the lead's web search")
 bing = [i for i in data["items"] if i["source"] == "probe:bing"]
-assert sorted(i["check"] for i in bing) == ["GE-16", "OL-01"] and all("BING_WEBMASTER_API_KEY" in i["needs"] for i in bing), bing
-print("ok    with no Bing Webmaster key in .env, GE-16 and OL-01 are not-obtained, needing the key or the exports")
+assert sorted(i["check"] for i in bing) == ["GE-16", "OL-01"] and all("seo-audit/exports/" in i["needs"] for i in bing), bing
+print("ok    with no Bing Webmaster export, GE-16 and OL-01 are not-obtained, needing the exports")
 
 crawl_exit[0] = 3
 second, data = run()
@@ -243,6 +243,17 @@ def run():
 
 RULING = '```json site-audit\n{ "rulings": { "URL-07": "no old site to redirect from (owner, 2026-12-07)" } }\n```\n'
 (repo / "seo-audit" / "profile.draft.md").write_text("# Draft\n\n" + RULING)
+data = run()
+bing = [i for i in data["items"] if i["source"] == "probe:bing"]
+row("item 7: the Bing item asks for the exports and says what collect did, naming no key nothing reads",
+    bing and all(i["needs"] == "operator: Bing Webmaster AI Performance and inbound links exports in seo-audit/exports/"
+                 and i["tried"] == ["`collect.py` → read the run's keys: no Bing Webmaster key; no export in seo-audit/exports/"]
+                 for i in bing), bing)
+(repo / "seo-audit" / "exports").mkdir()
+(repo / "seo-audit" / "exports" / "bing-ai-performance.csv").write_text("Page,Citations\n")
+data = run()
+row("item 7: a Bing Webmaster export in seo-audit/exports/ leaves no Bing item",
+    not [i for i in data["items"] if i["source"] == "probe:bing"], data["items"])
 sys.exit(1 if failed else 0)
 PY
 
