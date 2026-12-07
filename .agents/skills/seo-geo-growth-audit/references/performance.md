@@ -9,6 +9,7 @@ Performance is a ranking signal and a conversion multiplier. Audit the build con
 - Rendering strategy checks (PF-10 to PF-16)
 - Measurement checks (PF-17 to PF-20)
 - Third-party and asset weight checks (PF-21 to PF-22)
+- Interaction, navigation and mobile checks (PF-23 to PF-27)
 - Deep-dive commands
 - Anti-patterns
 
@@ -64,6 +65,16 @@ Performance is a ranking signal and a conversion multiplier. Audit the build con
 | PF-21 | Entry routes load no render-blocking stylesheet or script from an origin the site does not control — including fonts, and libraries pulled at run time by dynamic `import()` or module workers. A host that hangs, rather than refuses, leaves the page blank behind a valid padlock, and a browser cache can mask it for a day at a time | List every external origin the entry routes request; simulate a hang, not just a refusal. When the repository carries the `page-load-audit` skill, run its hang-versus-refuse experiment |
 | PF-22 | The published directory ships nothing unused or oversized: no unreferenced files, no raster heavier than its display box needs, no template leftovers | `find public -type f -size +200k`, then grep the source for each file's name; an unreferenced multi-megabyte image is pure cost on every deploy and every crawl |
 
+## Interaction, navigation and mobile checks
+
+| ID | Check | Verify by |
+|----|-------|-----------|
+| PF-23 | Interactions stay fast, and the fixes for a slow Interaction to Next Paint (INP) are in place. web.dev rates INP good at 200 ms or less at the 75th percentile of field visits. The fixes it lists: break up long tasks so the main thread yields between them, do less work in event handlers and defer what the user does not need at once, keep the rendered page small (a large DOM makes every update slower), and move heavy work off the main thread. A field INP over 200 ms is Worth doing, over 500 ms (web.dev's "poor") is Serious | Field INP from the Chrome UX Report (PF-19) or the site's RUM (PF-17); a lab trace (Lighthouse timespan, or `performance` panel) only to find which handler is slow. Lab runs without interaction report no INP |
+| PF-24 | Speculation rules are used only where they pay and never for pages with side effects: `<script type="speculationrules">` can prerender or prefetch the page a visitor is likely to open next. Chrome's documentation asks to avoid pages whose load changes state (logout, cart add, one-time links) and to use the `moderate` or `conservative` eagerness for lists. Absence is Marginal; a rule that prerenders a state-changing URL is Serious | The page source and `Speculation-Rules` header; Chrome DevTools' Application panel shows each rule's status |
+| PF-25 | Pages are eligible for the back/forward cache. web.dev lists what blocks it: an `unload` handler, `Cache-Control: no-store` on the main document, an open connection a page holds (WebSocket, unfinished fetch), and `window.opener` references. A restore from the cache is instant, so a blocker costs every back navigation. Worth doing for a page people navigate between (listings, products) | Chrome DevTools, Application, Back/forward cache, "Test back/forward cache"; in Lighthouse the "Page prevented back/forward cache restoration" audit lists the reasons |
+| PF-26 | Tap targets and the phone menu work. WCAG 2.2 success criterion 2.5.8 asks for a target of at least 24 by 24 CSS pixels (or enough spacing around a smaller one); web.dev recommends about 48 by 48 for touch. The menu opens by touch and closes again, does not cover the page after a choice, and no ad or banner crowds out the content on a phone (TS-48) | The render sample's phone screenshots; Lighthouse's target-size result where it is reported; open the menu in a phone-size window |
+| PF-27 | Each route loads only its own code. A product page does not download the dashboard's bundle, and a marketing page does not download the editor. web.dev's code-splitting guidance splits by route first and by interaction second. Worth doing when a route's JavaScript is more than half code it never runs | Chrome DevTools Coverage on two routes, or Lighthouse's "Reduce unused JavaScript"; the bundle analyzer's per-route output (PF-03) |
+
 ## Deep-dive commands
 
 Lighthouse (needs npx + Chrome; run outside the quick-audit script):
@@ -113,6 +124,7 @@ Read 2026-12-03 unless noted. A statement older than six months is re-opened
 before it decides a blocking or serious finding (this skill's working rule).
 
 - Font loading and `font-display`: https://web.dev/articles/font-best-practices
+- Rows PF-23 to PF-27 (named from the primary pages, not re-read when added on 2026-12-07; re-open one before it decides a Blocking or Serious finding): INP https://web.dev/articles/inp and https://web.dev/articles/optimize-inp; speculation rules https://developer.chrome.com/docs/web-platform/prerender-pages; back/forward cache https://web.dev/articles/bfcache; target size https://www.w3.org/TR/WCAG22/#target-size-minimum and https://web.dev/articles/accessible-tap-targets; code splitting https://web.dev/articles/reduce-javascript-payloads-with-code-splitting
 - Chrome UX Report API (key, quota, percentiles): https://developer.chrome.com/docs/crux/api and https://developer.chrome.com/docs/crux/methodology (eligibility, read by a researcher 2026-12-02)
 - PageSpeed Insights API (key, field data to be discontinued): https://developers.google.com/speed/docs/insights/v5/get-started
 - Core Web Vitals in ranking, other page-experience aspects (read 2026-12-02): https://developers.google.com/search/docs/appearance/page-experience
