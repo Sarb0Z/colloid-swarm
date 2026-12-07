@@ -1,8 +1,10 @@
 """Coverage for one audit run: every check in one of four states, the totals and the coverage line.
 
 Pure functions over parsed data; collect.py reads the files and writes the results. Run as
-`python3 -I coverage.py merge <run folder> <helper-return.json>...` it folds the area helpers' returns
-into the run's coverage.json and coverage.txt and prints the new coverage line last. The states and
+`python3 -I coverage.py merge <run folder> <run>/helpers/<area>.json...` it folds the area helpers'
+returns into the run's coverage.json and coverage.txt, failing while any engine finding, crawl note or
+area check is unaccounted for, and prints the new coverage line last; `coverage.py check <run folder>
+<report.md>` holds the report against the lead's <run>/merge.json (see main). The states and
 the item shape are references/evidence.md's: `ran`, `not-applicable`, `ruled-out`, and `not-obtained`
 with `tried` (each way, a command in a code span with its result) and `needs` (`operator:`, `money:`,
 `vantage:` or `restart:`).
@@ -116,22 +118,38 @@ def _resolve(check, source, reason, tried, ruled, engine_rule, evidence):
     return _item(check, source, state, engine_rule, tried=[tried], needs=needs), None
 
 
+ENGINE_RULE = re.compile(r"\b[A-Z]{2,}-\d{2}\b")
+
+
 def engine_items(crawl, mapping, rulings, command, other_site):
-    """(items, pending) from a seo-crawl.json: a rule with a finding or a pass ran; a notChecked rule
-    is classified by its reason. command is the crawl's command line, quoted in each `tried`. On a site
-    the operator does not own (other_site), a rule the run holds back by design is ruled out by policy."""
-    items, pending, ran = [], [], set()
-    for key, where in (("findings", "seo-crawl.json#/findings"), ("passed", "seo-crawl.json#/passed")):
-        for entry in crawl.get(key) or []:
-            rule = entry.get("rule") if isinstance(entry, dict) else None
-            if rule and rule not in ran:
-                ran.add(rule)
-                items.append(_item(mapping.get(rule, rule), "engine", "ran", rule, evidence=where))
+    """(items, pending) from a seo-crawl.json. A rule with a pass ran. Every finding and every crawl note
+    is pending until a helper settles it (`merge`): a finding as {check, source "engine", engineFinding,
+    engineRule, reason: its title}, a note as {check: the mapped ID of the first engine rule it names, or
+    None; source "engine-note"; note}. A notChecked rule with no finding or pass is classified by its
+    reason. command is the crawl's command line, quoted in each `tried`. On a site the operator does not
+    own (other_site), a rule the run holds back by design is ruled out by policy."""
+    items, pending, judged = [], [], set()
+    for entry in crawl.get("passed") or []:
+        rule = entry.get("rule") if isinstance(entry, dict) else None
+        if rule and rule not in judged:
+            judged.add(rule)
+            items.append(_item(mapping.get(rule, rule), "engine", "ran", rule, evidence="seo-crawl.json#/passed"))
+    for entry in crawl.get("findings") or []:
+        rule = entry.get("rule") if isinstance(entry, dict) else None
+        if not rule:
+            continue
+        judged.add(rule)
+        pending.append({"check": mapping.get(rule, rule), "source": "engine", "engineFinding": entry.get("id"),
+                        "engineRule": rule, "reason": str(entry.get("title") or "")})
+    for note in crawl.get("notes") or []:
+        named = ENGINE_RULE.search(str(note))
+        pending.append({"check": mapping.get(named.group(0)) if named else None, "source": "engine-note",
+                        "note": str(note)})
     for entry in crawl.get("notChecked") or []:
         rule, reason = entry.get("rule"), str(entry.get("reason") or "")
-        if not rule or rule in ran:
+        if not rule or rule in judged:
             continue
-        ran.add(rule)
+        judged.add(rule)
         check = mapping.get(rule, rule)
         if other_site and OTHER_SITE_HELD.search(reason):
             items.append(_item(check, "engine", "ruled-out", rule, ruling=OTHER_SITE_RULING))
@@ -249,9 +267,47 @@ def coverage_text(items, pending):
         detail = i.get("evidence") or i.get("ruling") or "%s; tried %s" % (i.get("needs"), "; ".join(i.get("tried") or []))
         rows.append("%-14s %-8s %-20s %s" % (i["state"], i["check"], i["source"], detail))
     for p in pending:
-        rows.append("%-14s %-8s %-20s %s" % ("pending", p["check"], p["source"], p["reason"]))
+        rows.append("%-14s %-8s %-20s %s" % ("pending", p.get("check") or "-", p["source"],
+                                             p.get("reason") or p.get("note") or ""))
     rows.append(coverage_line(items))
     return "\n".join(rows) + "\n"
+
+
+# A not-obtained item for one of these checks also names the lead's own way to obtain it.
+LEAD_STEPS = {"SI-01": "or the lead's web search of each picked target phrase (search-intent.md SI-01)"}
+
+
+def with_lead_steps(items):
+    """The items, each not-obtained one for a check in LEAD_STEPS with that step added to its needs once."""
+    for item in items:
+        step = LEAD_STEPS.get(item["check"])
+        if step and item["state"] == "not-obtained" and step not in item["needs"]:
+            item["needs"] = "%s; %s" % (item["needs"], step)
+    return items
+
+
+# Helper areas, in references/helpers.md's order (Area 1 is crawl ... Area 9 is stores): a return's `area`.
+AREAS = tuple(TOPICS)
+AREA_HEADING = re.compile(r"^## Area (\d+):", re.M)
+AREA_FILES = re.compile(r"^(?:Reference files|Skill and files):(.*)$", re.M)
+CHECK_RANGE = re.compile(r"\b([A-Z]{2})-(\d+)(?: to \1-(\d+))?")
+ACCEPTED_KINDS = ("owner-ruling", "code-comment", "draft-profile")
+
+
+def area_checks(markdown):
+    """{area slug: [check IDs]} from references/helpers.md: the IDs and ranges each area's "Reference files"
+    (or "Skill and files") line names, ranges expanded with their digits' width kept."""
+    found = {}
+    parts = AREA_HEADING.split(markdown)
+    for number, body in zip(parts[1::2], parts[2::2]):
+        line = AREA_FILES.search(body)
+        ids = []
+        for prefix, start, end in CHECK_RANGE.findall(line.group(1) if line else ""):
+            width = len(start)
+            for n in range(int(start), int(end or start) + 1):
+                ids.append("%s-%0*d" % (prefix, width, n))
+        found[AREAS[int(number) - 1]] = list(dict.fromkeys(ids))
+    return found
 
 
 def _evidence_text(entries):
@@ -263,9 +319,14 @@ def _evidence_text(entries):
     return None
 
 
+BUCKETS = ("findings", "passes", "acceptedExceptions", "rejected", "notApplicable", "ruledOut", "notObtained")
+
+
 def helper_items(ret):
-    """The coverage items of one helper return (references/evidence.md, "Helper return format"): a finding
-    or a pass ran its check. ValueError names a malformed entry."""
+    """The coverage items of one helper return (references/evidence.md, "Helper return format"). A finding,
+    a pass, an accepted exception and a rejected engine finding ran their check, told apart by `outcome`; an
+    accepted exception resting on a code comment or the draft profile is a finding, never a pass. ValueError
+    names a malformed entry."""
     area = ret.get("area") if isinstance(ret, dict) else None
     if not area:
         raise ValueError("a helper return needs its area: %r" % (ret,))
@@ -274,12 +335,22 @@ def helper_items(ret):
     def add(entry, state, **fields):
         if not isinstance(entry, dict) or not entry.get("check"):
             raise ValueError("helper %s: an entry needs its check: %r" % (area, entry))
-        rule = entry.get("engineRule")
-        items.append(check_item(_item(entry["check"], source, state, rule, **fields)))
+        extra = {k: entry[k] for k in ("engineFinding", "note") if entry.get(k)}
+        items.append(check_item(_item(entry["check"], source, state, entry.get("engineRule"), **fields, **extra)))
 
-    for key in ("findings", "passes"):
-        for entry in ret.get(key) or []:
-            add(entry, "ran", evidence=_evidence_text(entry.get("evidence") if isinstance(entry, dict) else None))
+    for entry in ret.get("findings") or []:
+        add(entry, "ran", outcome="finding", evidence=_evidence_text(entry.get("evidence") if isinstance(entry, dict) else None))
+    for entry in ret.get("passes") or []:
+        add(entry, "ran", outcome="pass", evidence=_evidence_text(entry.get("evidence") if isinstance(entry, dict) else None))
+    for entry in ret.get("acceptedExceptions") or []:
+        kind = entry.get("sourceKind") if isinstance(entry, dict) else None
+        if kind not in ACCEPTED_KINDS or not entry.get("ruling"):
+            raise ValueError("helper %s: an accepted exception needs a ruling and a sourceKind of %s: %r"
+                             % (area, ", ".join(ACCEPTED_KINDS), entry))
+        add(entry, "ran", outcome="accepted-exception" if kind == "owner-ruling" else "finding",
+            evidence=entry.get("source"), exception=entry["ruling"], sourceKind=kind)
+    for entry in ret.get("rejected") or []:
+        add(entry, "ran", outcome="rejected", evidence=entry.get("evidence") if isinstance(entry, dict) else None)
     for entry in ret.get("notApplicable") or []:
         add(entry, "not-applicable", evidence=entry.get("evidence") if isinstance(entry, dict) else None)
     for entry in ret.get("ruledOut") or []:
@@ -290,16 +361,45 @@ def helper_items(ret):
     return items
 
 
-def merge(data, returns):
-    """coverage.json's data with every helper return folded in: their items added, and each pending item whose
-    check or engine rule a helper returned settled (removed). Returns the new data."""
-    added = [i for ret in returns for i in helper_items(ret)]
+def merge_gaps(pending, returns, areas):
+    """Each reason the returns cannot settle the run, as a line: a pending engine finding or crawl note that
+    no bucket of any return names, an area return that leaves out a check its area lists, an unknown area."""
+    gaps = []
+    named = [e for ret in returns for key in BUCKETS for e in ret.get(key) or [] if isinstance(e, dict)]
+    findings = {e["engineFinding"] for e in named if e.get("engineFinding")}
+    notes = {str(e["note"]).strip() for e in named if e.get("note")}
+    for p in pending:
+        if p.get("engineFinding") and p["engineFinding"] not in findings:
+            gaps.append("engine finding %s (%s, %s) is in no helper's return" % (p["engineFinding"], p.get("engineRule"), p.get("reason")))
+        elif p.get("source") == "engine-note" and str(p.get("note")).strip() not in notes:
+            gaps.append("crawl note is in no helper's return: %s" % p.get("note"))
+    for ret in returns:
+        area = ret.get("area")
+        if area not in areas:
+            gaps.append("helper return for an unknown area %r (areas: %s)" % (area, ", ".join(AREAS)))
+            continue
+        given = {e.get("check") for key in BUCKETS for e in ret.get(key) or [] if isinstance(e, dict)}
+        missing = [c for c in areas[area] if c not in given]
+        if missing:
+            gaps.append("helper %s leaves out %d of its area's checks: %s" % (area, len(missing), ", ".join(missing)))
+    return gaps
+
+
+def merge(data, returns, areas):
+    """(coverage.json's data with every helper return folded in, gaps). The returns' items are added and every
+    pending item they settle is removed: an engine finding or crawl note a bucket names, or a judgement item
+    whose check or engine rule a return covers. With any gap (merge_gaps) the data comes back unchanged."""
+    pending = data.get("pending") or []
+    added = with_lead_steps([i for ret in returns for i in helper_items(ret)])
+    gaps = merge_gaps(pending, returns, areas)
+    if gaps:
+        return data, gaps
     checks = {i["check"] for i in added}
     rules = {i["engineRule"] for i in added if i.get("engineRule")}
     items = list(data.get("items") or []) + added
-    pending = [p for p in data.get("pending") or []
-               if p.get("check") not in checks and not (p.get("engineRule") and p["engineRule"] in rules)]
-    return dict(data, items=items, pending=pending, totals=totals(items), line=coverage_line(items))
+    left = [p for p in pending if not p.get("engineFinding") and p.get("source") != "engine-note"
+            and p.get("check") not in checks and not (p.get("engineRule") and p["engineRule"] in rules)]
+    return dict(data, items=items, pending=left, totals=totals(items), line=coverage_line(items)), []
 
 
 def in_topic(rule, topic):
@@ -329,22 +429,108 @@ def page_budget(addresses, own_host):
     return own, others
 
 
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+MERGE_TO = re.compile(r"^(report|merged|rejected):.+")
+
+
+def _headings(report):
+    return [(len(m.group(1)), m.group(2), n) for n, line in enumerate(report.splitlines())
+            for m in [HEADING.match(line)] if m]
+
+
+def section(report, name):
+    """The text under the first heading whose text contains name (any case), up to the next heading of the
+    same or a higher level; empty when there is none."""
+    lines, heads = report.splitlines(), _headings(report)
+    for i, (level, text, start) in enumerate(heads):
+        if name.lower() in text.lower():
+            end = next((n for lv, _t, n in heads[i + 1:] if lv <= level), len(lines))
+            return "\n".join(lines[start + 1:end])
+    return ""
+
+
+def report_problems(entries, returns, engine_findings, report):
+    """One line per way the report fails the merge record (`<run>/merge.json`): a helper finding, a helper
+    notObtained item or an engine finding with no entry; an entry going nowhere known or to a heading the
+    report lacks; a check a helper returned as a finding named under "What is healthy"; a check missing for
+    want of a vantage point left out of "Not obtained"."""
+    problems = []
+    froms = {e.get("from") for e in entries if isinstance(e, dict)}
+    headings = {text for _lv, text, _n in _headings(report)}
+    found, vantage, wanted = set(), [], ["engine:%s" % f for f in engine_findings]
+    for ret in returns:
+        area = ret.get("area")
+        exceptions = [e for e in ret.get("acceptedExceptions") or [] if e.get("sourceKind") != "owner-ruling"]
+        for entry in (ret.get("findings") or []) + exceptions:
+            found.add(entry.get("check"))
+            wanted.append("helper:%s:finding:%s" % (area, entry.get("check")))
+        for entry in ret.get("notObtained") or []:
+            wanted.append("helper:%s:notObtained:%s" % (area, entry.get("check")))
+            if str(entry.get("needs") or "").startswith("vantage:"):
+                vantage.append(entry.get("check"))
+    problems += ["no merge entry for %s" % w for w in dict.fromkeys(wanted) if w not in froms]
+    for entry in entries:
+        to = str(entry.get("to") or "")
+        if not MERGE_TO.match(to):
+            problems.append("merge entry %s goes to %r, not report:, merged: or rejected:" % (entry.get("from"), to))
+        elif to.startswith("report:") and to[len("report:"):] not in headings:
+            problems.append("merge entry %s names a heading the report lacks: %s" % (entry.get("from"), to[len("report:"):]))
+    healthy = section(report, "What is healthy")
+    problems += ["\"What is healthy\" names %s, which a helper returned as a finding" % c
+                 for c in sorted(c for c in found if c and re.search(r"\b%s\b" % re.escape(c), healthy))]
+    missing = section(report, "Not obtained")
+    problems += ["%s needs a vantage point and is not in \"Not obtained\"" % c
+                 for c in dict.fromkeys(vantage) if c and not re.search(r"\b%s\b" % re.escape(c), missing)]
+    return problems
+
+
+HELPERS_MD = Path(__file__).resolve().parent.parent / "references" / "helpers.md"
+USAGE = ("usage: coverage.py merge <run folder> <helper-return.json>... [--helpers helpers.md]\n"
+         "       coverage.py check <run folder> <report.md>\n")
+
+
 def main(argv):
-    """`coverage.py merge <run folder> <helper-return.json>...`: fold the helpers' returns into the run's
-    coverage.json and coverage.txt and print the new coverage line last. Exit 0 when merged, 2 on a usage
-    error or a return that is not the helper format (nothing is written then)."""
-    if len(argv) < 3 or argv[0] != "merge":
-        sys.stderr.write("usage: coverage.py merge <run folder> <helper-return.json>...\n")
+    """`merge <run folder> <helper.json>... [--helpers PATH]`: fold the helpers' returns into the run's
+    coverage.json and coverage.txt and print the new coverage line last; exit 1 naming each gap (merge_gaps),
+    nothing written. `check <run folder> <report.md>`: hold the report against <run>/merge.json and the
+    returns in <run>/helpers/; exit 1 with one line per problem, else print `merge check: ok`. Exit 2 on a
+    usage error or a file that is not the expected format."""
+    args = list(argv)
+    helpers_md = HELPERS_MD
+    if "--helpers" in args:
+        at = args.index("--helpers")
+        if at + 1 >= len(args):
+            sys.stderr.write(USAGE)
+            return 2
+        helpers_md = Path(args.pop(at + 1))
+        args.pop(at)
+    if len(args) < 3 or args[0] not in ("merge", "check") or (args[0] == "check" and len(args) != 3):
+        sys.stderr.write(USAGE)
         return 2
-    folder = Path(argv[1])
-    target = folder / "coverage.json"
+    folder = Path(args[1])
     try:
+        if args[0] == "check":
+            entries = json.loads((folder / "merge.json").read_text()).get("entries") or []
+            returns = [json.loads(p.read_text()) for p in sorted((folder / "helpers").glob("*.json"))]
+            crawl = folder / "seo-crawl.json"
+            ids = [f.get("id") for f in (json.loads(crawl.read_text()).get("findings") or [])] if crawl.exists() else []
+            problems = report_problems(entries, returns, [i for i in ids if i], Path(args[2]).read_text())
+            for line in problems:
+                print(line)
+            if not problems:
+                print("merge check: ok")
+            return 1 if problems else 0
+        target = folder / "coverage.json"
         data = json.loads(target.read_text())
-        returns = [json.loads(Path(p).read_text()) for p in argv[2:]]
-        merged = merge(data, returns)
-    except (OSError, ValueError) as err:
-        sys.stderr.write("coverage.py merge: %s\n" % err)
+        returns = [json.loads(Path(p).read_text()) for p in args[2:]]
+        merged, gaps = merge(data, returns, area_checks(helpers_md.read_text()))
+    except (OSError, ValueError, AttributeError) as err:
+        sys.stderr.write("coverage.py %s: %s\n" % (args[0], err))
         return 2
+    if gaps:
+        for line in gaps:
+            print(line)
+        return 1
     target.write_text(json.dumps(merged, indent=2) + "\n")
     (folder / "coverage.txt").write_text(coverage_text(merged["items"], merged["pending"]))
     print(merged["line"])
