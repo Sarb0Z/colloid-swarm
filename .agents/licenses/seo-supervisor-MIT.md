@@ -3,8 +3,9 @@
 Text and rules in the files below are adapted from
 https://github.com/m-zaman-khan/seo-supervisor (branch `main`, commit
 `b00c304ec73b12e1caccff62ede3e9d7dc64d4cd`, v2.0.0) by Zaman Khan, under the MIT
-License below. No upstream file is carried whole, and no upstream code is copied:
-the script logic is re-implemented in Python.
+License below. In the table's files no upstream file is carried whole and no
+upstream code is copied: the script logic is re-implemented in Python. The
+vendored engine, below, is the exception.
 
 | Local file | Adapted material | Upstream path |
 | --- | --- | --- |
@@ -22,6 +23,19 @@ repository check and OL-03's bounded status loop are this repository's own;
 check lines instead of a JSON file and computes click rate from clicks and
 impressions; upstream's keyword ideas, competitor analysis, cluster-map file,
 "Worth a look" link list and link imports are not adapted.
+
+## Vendored engine (v3.0.0)
+
+`skills/seo-geo-growth-audit/engine/` carries upstream files whole, from
+commit `960379b` (v3.0.0), path `skills/seo-supervisor/scripts/`, with offline
+tests and fixtures from `test/`. `engine/FORK.md` lists every file carried and
+every local patch. The MIT License below covers that code.
+
+`engine/data/schema-vocab.json` is not MIT: it is derived from the Schema.org
+vocabulary, version 30.1, and is shared under the Creative Commons
+Attribution-ShareAlike 3.0 licence (CC BY-SA 3.0,
+https://creativecommons.org/licenses/by-sa/3.0/), as upstream's `NOTICE` says;
+that notice sits beside it as `engine/data/NOTICE`.
 
 ## License
 
