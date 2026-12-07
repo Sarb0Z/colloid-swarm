@@ -108,18 +108,18 @@ def collect(prop, run_dir, key_file, days, urls, session_for, today):
     cmd = "`%s --property %s --run-dir %s`" % (COMMAND, prop, run_dir.name)
     if not key_file:
         need = "operator: a Search Console service account JSON file, its path as GSC_SERVICE_ACCOUNT_JSON in seo-audit/.env, the account added to %s as a user" % prop
-        tried = ["%s — GSC_SERVICE_ACCOUNT_JSON is not set in seo-audit/.env" % cmd]
+        tried = ["%s → GSC_SERVICE_ACCOUNT_JSON is not set in seo-audit/.env" % cmd]
         return {"property": prop, "coverage": [item("SI-01", False, None, tried, need)]
                 + ([item("TS-54", False, None, tried, need)] if urls else [])}
     if not Path(key_file).is_file():
         need = "operator: the service account file at the path GSC_SERVICE_ACCOUNT_JSON names"
-        tried = ["%s — %s is not a readable file" % (cmd, key_file)]
+        tried = ["%s → %s is not a readable file" % (cmd, key_file)]
         return {"property": prop, "coverage": [item("SI-01", False, None, tried, need)]}
     try:
         session = session_for(key_file)
     except (OSError, ValueError, KeyError) as err:
         need = "operator: a service account key file Google issued (JSON, with client_email and private_key) at the path GSC_SERVICE_ACCOUNT_JSON names"
-        tried = ["%s — %s could not be read as a service account key: %s" % (cmd, key_file, str(err)[:200])]
+        tried = ["%s → %s could not be read as a service account key: %s" % (cmd, key_file, str(err)[:200])]
         return {"property": prop, "coverage": [item("SI-01", False, None, tried, need)]
                 + ([item("TS-54", False, None, tried, need)] if urls else [])}
     data ={"property": prop, "searchAnalytics": analytics(session, prop, days, today)}
@@ -127,11 +127,11 @@ def collect(prop, run_dir, key_file, days, urls, session_for, today):
     sa_error = data["searchAnalytics"].get("error")
     need = "operator: the service account added to the Search Console property %s (Settings > Users and permissions)" % prop
     cover = [item("SI-01", not sa_error, "gsc.json#/searchAnalytics (%d rows)" % len(data["searchAnalytics"].get("rows") or []),
-                  ["%s — %s" % (cmd, sa_error)], need)]
+                  ["%s → %s" % (cmd, sa_error)], need)]
     if urls:
         bad = [i for i in data["inspections"] if i.get("error")]
         cover.append(item("TS-54", len(bad) < len(data["inspections"]), "gsc.json#/inspections",
-                          ["%s — %s" % (cmd, bad[0]["error"] if bad else "no inspection ran")], need))
+                          ["%s → %s" % (cmd, bad[0]["error"] if bad else "no inspection ran")], need))
     data["coverage"] = cover
     return data
 

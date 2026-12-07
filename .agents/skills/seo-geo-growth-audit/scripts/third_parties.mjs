@@ -194,7 +194,7 @@ async function main() {
   const command = `node third_parties.mjs --site ${site.href}${args.local ? " --local" : ""}`;
   const base = { site: site.href, local: args.local, leadPages, ignoredPages: args.page.filter(u => !onSite(u)) };
   const notObtained = (why, needs) => [
-    { check: "AA-30", source: "probe:third-parties", state: "not-obtained", tried: [`\`${command}\` — ${why}`], needs },
+    { check: "AA-30", source: "probe:third-parties", state: "not-obtained", tried: [`\`${command}\` → ${why}`], needs },
   ];
   if (budget === 0) {
     write(out, { ...base, pages: [], coverage: notObtained("not read: the own-site page budget is spent (--budget 0)", BUDGET_NEED) });

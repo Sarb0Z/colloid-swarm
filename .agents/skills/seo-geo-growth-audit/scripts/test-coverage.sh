@@ -58,7 +58,7 @@ row("a profile ruling on our mapped ID is ruled-out, whatever the reason says",
 row("a missing key is not-obtained, needs the operator, under our mapped ID",
     (by["PERF-01"]["state"], by["PERF-01"]["check"], by["PERF-01"]["needs"].split(":")[0]), ("not-obtained", "PF-17", "operator"))
 row("each not-obtained `tried` quotes the command in a code span",
-    by["PERF-01"]["tried"][0].startswith("`%s` — " % CMD), True)
+    by["PERF-01"]["tried"][0].startswith("`%s` → " % CMD), True)
 row("Googlebot's own addresses are a vantage point", by["CRAWL-09"]["needs"].split(":")[0], "vantage")
 row("outside checks left off for a local site need the deployed site, not a PageSpeed key",
     cov.classify("Outside checks are off. With the owner's go-ahead, --outside fetches real-user speed data from Google PageSpeed Insights", None),
@@ -90,8 +90,8 @@ row("a line that is not a check ID is no item", "SAMPLE" in qby, False)
 na = {"check": "MD-05", "source": "engine", "state": "not-applicable", "evidence": "no video"}
 ro = {"check": "GE-01", "source": "quick-audit", "state": "ruled-out", "ruling": "profile: no llms.txt"}
 ran = {"check": "TS-13", "source": "engine", "state": "ran", "evidence": "seo-crawl.json#/pages"}
-op = {"check": "PF-19", "source": "engine", "state": "not-obtained", "tried": ["`x` — 429"], "needs": "operator: a key"}
-vp = {"check": "TS-54", "source": "probe:index-status", "state": "not-obtained", "tried": ["`y` — wall"], "needs": "vantage: a US address"}
+op = {"check": "PF-19", "source": "engine", "state": "not-obtained", "tried": ["`x` → 429"], "needs": "operator: a key"}
+vp = {"check": "TS-54", "source": "probe:index-status", "state": "not-obtained", "tried": ["`y` → wall"], "needs": "vantage: a US address"}
 row("the coverage line leaves not-applicable and ruled-out items out of the applicable count",
     cov.coverage_line([na, ro, ran, op, vp]),
     "Coverage: 1 of 3 checks ran; 1 need you (PF-19); 1 need a resource this machine lacks (TS-54).")
@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory() as tmp:
                          "title": "t", "evidence": [{"file": "app/related.ts", "line": 4}]}],
            "passes": [], "notApplicable": [], "ruledOut": [], "acceptedExceptions": [],
            "rejected": [{"note": "Public origin was mapped.", "check": "TS-61", "evidence": "seo-crawl.json#/notes: a local build"}],
-           "notObtained": [{"check": "CS-17", "what": "w", "tried": ["`jq .pages seo-crawl.json` — no cost text"], "needs": "operator: the price list"}],
+           "notObtained": [{"check": "CS-17", "what": "w", "tried": ["`jq .pages seo-crawl.json` → no cost text"], "needs": "operator: the price list"}],
            "pagesFetched": 0}
     merge = lambda *paths: subprocess.run([sys.executable, "-I", sys.argv[1] + "/coverage.py", "merge", str(run)]
                                           + [str(p) for p in paths] + ["--helpers", str(helpers_md)], capture_output=True, text=True)
@@ -187,14 +187,14 @@ with tempfile.TemporaryDirectory() as tmp:
     row("an accepted exception resting on a code comment is a finding; one on the owner's ruling is an accepted exception",
         [i["outcome"] for i in exc], ["finding", "accepted-exception"])
     row("a not-obtained SI-01 also names the lead's web search of the picked target phrases",
-        cov.with_lead_steps([{"check": "SI-01", "source": "probe:gsc", "state": "not-obtained", "tried": ["`x` — y"],
+        cov.with_lead_steps([{"check": "SI-01", "source": "probe:gsc", "state": "not-obtained", "tried": ["`x` → y"],
                               "needs": "operator: a Search Console key"}])[0]["needs"],
         "operator: a Search Console key; or the lead's web search of each picked target phrase (search-intent.md SI-01)")
 
     (run / "helpers").mkdir()
     (run / "helpers" / "content.json").write_text(json.dumps(dict(ret, notObtained=[
-        {"check": "CS-17", "tried": ["`x` — y"], "needs": "operator: the price list"},
-        {"check": "PF-23", "tried": ["`x` — y"], "needs": "vantage: a browser in the US"}])))
+        {"check": "CS-17", "tried": ["`x` → y"], "needs": "operator: the price list"},
+        {"check": "PF-23", "tried": ["`x` → y"], "needs": "vantage: a browser in the US"}])))
     (run / "seo-crawl.json").write_text(json.dumps({"findings": [{"id": "C-011", "rule": "LINK-02"}, {"id": "C-012", "rule": "META-01"}]}))
     report = run / "report.md"
     report.write_text("# Audit\n\n## Orphan pages\n\nTS-61 ...\n\n## What is healthy\n\n- TS-61 links are fine\n\n## Not obtained\n\n- CS-17\n")
@@ -218,6 +218,33 @@ with tempfile.TemporaryDirectory() as tmp:
     (run / "merge.json").write_text(json.dumps({"entries": entries}))
     passed = check()
     row("check prints `merge check: ok` when every item is accounted for", (passed.returncode, passed.stdout.strip()), (0, "merge check: ok"))
+
+# Final review rows: each names its review item.
+def check_problems(entries, report, returns=(), findings=(), items=(), run_info=None, pending=()):
+    with tempfile.TemporaryDirectory() as tmp:
+        run = Path(tmp)
+        (run / "helpers").mkdir()
+        for ret in returns:
+            (run / "helpers" / (ret["area"] + ".json")).write_text(json.dumps(ret))
+        (run / "seo-crawl.json").write_text(json.dumps({"findings": list(findings)}))
+        (run / "coverage.json").write_text(json.dumps({"run": run_info or {"mode": "audit"}, "items": list(items), "pending": list(pending)}))
+        (run / "merge.json").write_text(json.dumps({"entries": entries}))
+        (run / "report.md").write_text(report)
+        done = subprocess.run([sys.executable, "-I", sys.argv[1] + "/coverage.py", "check", str(run), str(run / "report.md")],
+                              capture_output=True, text=True)
+        return done.returncode, sorted(done.stdout.strip().splitlines())
+
+REPORT = "# Audit\n\n## Orphan pages\n\nNo check named here.\n\n## Titles\n\nC-002: titles repeat.\n\n## Not obtained\n\n- none\n"
+for tried in ("`x` — y", "`x`"):
+    try:
+        cov.check_item({"check": "TS-01", "source": "engine", "state": "not-obtained", "tried": [tried], "needs": "operator: y"})
+        row("item 11: a tried entry not in the form `<command>` → <result> is refused: %r" % tried, "accepted", "refused")
+    except ValueError:
+        row("item 11: a tried entry not in the form `<command>` → <result> is refused: %r" % tried, "refused", "refused")
+row("item 11: the engine's tried reads `<command>` → <reason>",
+    cov.engine_items({"notChecked": [{"rule": "PERF-01", "reason": "PageSpeed answered 429 without a key; set PSI_API_KEY."}]},
+                     {}, {}, "node seo-crawl.mjs", False)[0][0]["tried"],
+    ["`node seo-crawl.mjs` → PageSpeed answered 429 without a key; set PSI_API_KEY."])
 
 own, others = cov.page_budget([
     "https://claims-org.example/", "https://claims-org.example/", "https://www.claims-org.example/a",

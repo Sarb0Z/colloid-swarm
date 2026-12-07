@@ -154,7 +154,7 @@ def engine_items(crawl, mapping, rulings, command, other_site):
         if other_site and OTHER_SITE_HELD.search(reason):
             items.append(_item(check, "engine", "ruled-out", rule, ruling=OTHER_SITE_RULING))
             continue
-        item, wait = _resolve(check, "engine", reason, "`%s` — %s" % (command, reason),
+        item, wait = _resolve(check, "engine", reason, "`%s` → %s" % (command, reason),
                               rulings.get(check) or rulings.get(rule), rule, None)
         items.extend([item] if item else [])
         pending.extend([wait] if wait else [])
@@ -179,11 +179,15 @@ def quick_items(text, rulings, command):
         if QUICK_NOT_APPLICABLE.search(detail) and not rulings.get(check):
             items.append(_item(check, "quick-audit", "not-applicable", evidence="quick-audit.txt:%d %s" % (number, detail)))
             continue
-        item, wait = _resolve(check, "quick-audit", detail, "`%s` — SKIP: %s" % (command, detail),
+        item, wait = _resolve(check, "quick-audit", detail, "`%s` → SKIP: %s" % (command, detail),
                               rulings.get(check), None, None)
         items.extend([item] if item else [])
         pending.extend([wait] if wait else [])
     return items, pending
+
+
+# Each way tried: the command in a code span, an arrow, and what it gave (the contract's not-obtained form).
+TRIED_FORM = re.compile(r"^`[^`]+` → \S")
 
 
 def check_item(item):
@@ -193,8 +197,8 @@ def check_item(item):
         raise ValueError("coverage item needs check, source and one of %s: %r" % (", ".join(STATES), item))
     if state == "not-obtained":
         tried, needs = item.get("tried"), str(item.get("needs") or "")
-        if not tried or not all(isinstance(t, str) and re.search(r"`[^`]+`", t) for t in tried):
-            raise ValueError("a not-obtained item needs each `tried` entry to name a command in a code span: %r" % item)
+        if not tried or not all(isinstance(t, str) and TRIED_FORM.match(t) for t in tried):
+            raise ValueError("a not-obtained item needs each `tried` entry in the form `<command>` → <its result>: %r" % item)
         if needs.split(":", 1)[0] not in NEEDS:
             raise ValueError("a not-obtained item's needs starts with one of %s: %r" % (", ".join(NEEDS), item))
     elif state == "ruled-out" and not item.get("ruling"):

@@ -132,9 +132,9 @@ export function coverageOf(queries, command, why) {
     ];
   const tried = Object.keys(ENGINES).map(engine => {
     const q = queries.find(q => q.engine === engine);
-    if (!q) return `\`${command}\` — ${engine}: ${why || "not asked"}`;
+    if (!q) return `\`${command}\` → ${engine}: ${why || "not asked"}`;
     const what = q.state === "error" ? q.error : q.title ? `${q.state} (“${q.title}”)` : q.state;
-    return `\`${command}\` — ${engine} for ${q.query}: ${what}`;
+    return `\`${command}\` → ${engine} for ${q.query}: ${what}`;
   });
   return [
     {

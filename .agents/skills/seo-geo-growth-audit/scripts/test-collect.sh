@@ -96,7 +96,7 @@ def runner(cmd, env, cwd):
             {"check": "AA-30", "source": "probe:third-parties", "state": "ran", "evidence": "third-parties.json#/pages"}]}))
     elif "gsc.py" in line:
         (Path(cmd[cmd.index("--run-dir") + 1]) / "gsc.json").write_text(json.dumps({"coverage": [
-            {"check": "SI-01", "source": "probe:gsc", "state": "not-obtained", "tried": ["`gsc.py` — no key"], "needs": "operator: a key"}]}))
+            {"check": "SI-01", "source": "probe:gsc", "state": "not-obtained", "tried": ["`gsc.py` → no key"], "needs": "operator: a key"}]}))
     elif "search-status.py" in line:
         return 0, "[DATA] TS-52 - no incident in the window\n", ""
     return 0, "", ""
@@ -187,6 +187,62 @@ assert (repo / "seo-audit" / "topic" / "trust" / "latest" / "coverage.json").is_
 print("ok    the trust topic runs dns_email.py and no other probe, into topic/trust/<date> with latest beside it")
 PY
 
+# Final review rows (items 5, 7, 8), each reported on its own.
+review="$scratch/repo-review-items"; mkdir -p "$review/seo-audit" "$review/docs"; git -C "$review" init -q
+"$py" -I - "$here" "$review" <<'PY' || fail "collect.py review-item rows"
+import datetime, importlib.util, json, re, sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("collect", sys.argv[1] + "/collect.py")
+collect = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(collect)
+repo = Path(sys.argv[2])
+refs = repo / "refs"
+refs.mkdir()
+(refs / "engine-map.md").write_text("| URL-07 | Old-URL redirects | TS-11 |\n")
+collect.REFERENCES = refs
+SITE, TODAY = "https://claims-org.example/", datetime.date(2026, 12, 7)
+qa = {"code": 0, "out": "[PASS] TS-21 - robots source found\n"}
+failed = []
+
+
+def row(name, ok, detail):
+    print(("ok    %s" if ok else "FAIL  %s\n      %r") % ((name,) if ok else (name, detail)))
+    if not ok:
+        failed.append(name)
+
+
+def runner(cmd, env, cwd):
+    line = " ".join(cmd)
+    if "seo-crawl.mjs" in line:
+        Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps({"startUrl": SITE, "pages": [], "notChecked": [
+            {"rule": "URL-07", "reason": "No redirect list given. Pass --urls (old site URLs)."}]}))
+    elif "seo-diff.mjs" in line:
+        Path(cmd[cmd.index("--out") + 1]).write_text("{}")
+    elif "quick-audit.sh" in line:
+        return qa["code"], qa["out"], "" if qa["code"] != 124 else "timed out after 7200 s"
+    elif "--out-dir" in cmd:
+        name = {"dns_email.py": "dns-email", "hosts.py": "hosts", "index_status.mjs": "index-status", "third_parties.mjs": "third-parties"}
+        probe = next(n for k, n in name.items() if k in line)
+        check = collect.PROBE_CHECKS[probe][0]
+        (Path(cmd[cmd.index("--out-dir") + 1]) / (probe + ".json")).write_text(json.dumps({"coverage": [
+            {"check": check, "source": "probe:" + probe, "state": "ran", "evidence": "x"}]}))
+    elif "gsc.py" in line:
+        (Path(cmd[cmd.index("--run-dir") + 1]) / "gsc.json").write_text(json.dumps({"coverage": [
+            {"check": "SI-01", "source": "probe:gsc", "state": "ran", "evidence": "x"}]}))
+    return 0, "", ""
+
+
+def run():
+    collect.main(["--url", SITE, "--repo", str(repo)], runner, lambda url: "US", TODAY)
+    return json.loads(((repo / "seo-audit" / "runs" / "latest").resolve() / "coverage.json").read_text())
+
+
+RULING = '```json site-audit\n{ "rulings": { "URL-07": "no old site to redirect from (owner, 2026-12-07)" } }\n```\n'
+(repo / "seo-audit" / "profile.draft.md").write_text("# Draft\n\n" + RULING)
+sys.exit(1 if failed else 0)
+PY
+
 bare="$scratch/repo-bare"; mkdir -p "$bare"; git -C "$bare" init -q
 set +e; "$py" -I "$here/collect.py" --url "https://claims-org.example/" --repo "$bare" >/dev/null 2>"$scratch/bare.err"; code=$?; set -e
 [ "$code" = 2 ] && [ "$(wc -l <"$scratch/bare.err" | tr -d ' ')" = 1 ] && grep -q "seo-audit/profile.draft.md" "$scratch/bare.err" \
@@ -207,7 +263,7 @@ states = {i["state"] for i in items}
 assert states == {"ran", "not-applicable", "ruled-out", "not-obtained"}, "%s: states %r" % (label, states)
 for i in items:
     if i["state"] == "not-obtained":
-        assert i["tried"] and all(re.search(r"`[^`]+` — ", t) for t in i["tried"]), i
+        assert i["tried"] and all(re.match(r"`[^`]+` → ", t) for t in i["tried"]), i
         assert i["needs"].split(":")[0] in ("operator", "money", "vantage", "restart"), i
 missing = {i["check"] for i in items if i["state"] == "not-obtained"}
 ran = len({i["check"] for i in items if i["state"] == "ran"} - missing)

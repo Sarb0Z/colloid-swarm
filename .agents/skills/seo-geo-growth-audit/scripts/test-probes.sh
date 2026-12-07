@@ -42,7 +42,7 @@ PY
 ok "hosts.py --local reads only the site's own home page and robots.txt, and records their robots signals"
 
 "$py" -I - "$here" "$scratch/run" <<'PY' || fail "recorded-answer rows"
-import importlib.util, json, sys
+import importlib.util, json, re, sys
 from pathlib import Path
 
 
@@ -146,6 +146,7 @@ item = json.loads((run / "hosts.json").read_text())["coverage"][0]
 assert {"app.claims-org.example", "staging.claims-org.example", "api.claims-org.example", "dev.claims-org.example"} <= set(looked), looked
 assert item["state"] == "not-obtained" and item["needs"].startswith("vantage:"), item
 assert [t.split("`")[1].split(" ")[0] for t in item["tried"]] == ["curl", "curl", "dig"], item["tried"]
+assert all(re.match(r"^`[^`]+` → ", t) for t in item["tried"]), "item 11: tried reads `<command>` → <result>: %r" % item["tried"]
 pages[CRT] = (200, {}, crt)
 pages.pop(SPOTTER)
 print("ok    when every certificate source fails, the common names are asked of DNS and TS-54 is not-obtained listing each way tried, never ran")
@@ -197,7 +198,7 @@ assert.equal(ran[0].state, "ran");
 assert.match(ran[0].evidence, /google: blocked 1; bing: none 1; duckduckgo: unreadable 1/);
 const none = coverageOf([q("google", "blocked", { title: "Before you continue" }), q("bing", "unreadable"), q("duckduckgo", "blocked")], "node index_status.mjs --site https://claims-org.example/", null);
 assert.equal(none[0].state, "not-obtained");
-assert.deepEqual(none[0].tried.map(t => t.split(" — ")[1].split(" ")[0]), ["google", "bing", "duckduckgo"]);
+assert.deepEqual(none[0].tried.map(t => t.split(" → ")[1].split(" ")[0]), ["google", "bing", "duckduckgo"]);
 console.log("ok    TS-54 ran when one engine answered readably, its evidence naming each engine's state; else not-obtained with each engine tried");
 
 const listed = [{ host: "docs.claims-org.example", home: {} }, { host: "app.claims-org.example", home: { login: true } },

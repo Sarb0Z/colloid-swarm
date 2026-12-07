@@ -68,7 +68,7 @@ def read_records(zone, query):
 def coverage(zone, records, commands):
     failed = [c for c in commands if c["answer"] is None]
     if commands and len(failed) == len(commands):
-        tried = ["`%s` — %s" % (failed[0]["command"], failed[0]["error"] or "no answer")]
+        tried = ["`%s` → %s" % (failed[0]["command"], failed[0]["error"] or "no answer")]
         need = "vantage: a DNS resolver this machine can reach"
         return [{"check": "LC-44", "source": "probe:dns-email", "state": "not-obtained", "tried": tried, "needs": need}]
     return [{"check": "LC-44", "source": "probe:dns-email", "state": "ran",
@@ -90,7 +90,7 @@ def main(argv, query):
         data = {"zone": zone, "records": None, "commands": [],
                 "coverage": [{"check": "LC-44", "source": "probe:dns-email", "state": "not-applicable", "evidence": why}]}
     elif not shutil.which("dig"):
-        tried = ["`dig` — not on PATH"]
+        tried = ["`dig` → not on PATH"]
         data = {"zone": zone, "records": None, "commands": [],
                 "coverage": [{"check": "LC-44", "source": "probe:dns-email", "state": "not-obtained", "tried": tried,
                               "needs": "operator: dig on PATH (brew install bind)"}]}

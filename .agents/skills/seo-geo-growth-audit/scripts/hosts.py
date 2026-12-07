@@ -133,12 +133,13 @@ def certspotter_query(zone):
     return "https://api.certspotter.com/v1/issuances?domain=%s&include_subdomains=true&expand=dns_names" % quote(zone)
 
 
-# Each certificate source, asked in order until one answers: its name, its query, and the names in one row.
+# Each certificate source, every one asked on every run and its names united: its name, its query, and the names
+# in one row of its answer.
 CERT_SOURCES = (
     ("crt.sh", crt_query, lambda row: str(row.get("name_value", "")).split("\n")),
     ("Cert Spotter", certspotter_query, lambda row: [str(n) for n in row.get("dns_names") or []]),
 )
-# Names asked of DNS when no certificate source answered.
+# Names asked of DNS on every run beside the certificate logs' names, which can leave a host out.
 COMMON_NAMES = ("app", "staging", "api", "dev", "www")
 
 
@@ -237,18 +238,18 @@ def main(argv, get, resolve):
             elif ips:
                 data["hosts"].append(describe(reader, host, "https"))
         data["skipped"] = candidates[MAX_HOSTS:]
-        tried = ["`curl '%s'` — %s" % (q, e) for _s, q, e in failed]
+        tried = ["`curl '%s'` → %s" % (q, e) for _s, q, e in failed]
         read_any = any(h["home"].get("status") for h in data["hosts"])
         unread = any(e.startswith("not read:") for _s, _q, e in failed)
         if reader.refused and (not read_any or unread):
-            tried = tried or ["`python3 -I hosts.py --site %s` — %s" % (args.site, BUDGET_SPENT % "own")]
+            tried = tried or ["`python3 -I hosts.py --site %s` → %s" % (args.site, BUDGET_SPENT % "own")]
             tried[-1] += " (own-site budget given %d, other-site %d)" % (args.budget, args.other_budget)
             data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-obtained", "tried": tried,
                                  "needs": BUDGET_NEED}]
         elif not answered:
             # The common names DNS answered for are listed, but a domain's other hosts are not known without a
             # certificate log, so TS-54 never ran.
-            tried.append("`dig +short A <name>.%s` for %s — %d answered" % (
+            tried.append("`dig +short A <name>.%s` → for %s, %d answered" % (
                 zone, ", ".join(COMMON_NAMES), sum(1 for h in guessed if (data["dns"].get(h) or {}).get("a"))))
             data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-obtained", "tried": tried,
                                  "needs": "vantage: crt.sh or Cert Spotter answering from this machine (rerun later)"}]

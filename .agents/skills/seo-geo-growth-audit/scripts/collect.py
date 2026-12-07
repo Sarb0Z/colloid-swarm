@@ -323,7 +323,7 @@ def bing_items(keys):
     if keys.get("BING_WEBMASTER_API_KEY"):
         return []
     return [cov.check_item({"check": c, "source": "probe:bing", "state": "not-obtained",
-                            "tried": ["`grep BING_WEBMASTER_API_KEY seo-audit/.env` — not set"],
+                            "tried": ["`grep BING_WEBMASTER_API_KEY seo-audit/.env` → not set"],
                             "needs": "operator: a Bing Webmaster Tools API key as BING_WEBMASTER_API_KEY in seo-audit/.env, "
                                      "or the site's Bing Webmaster exports (AI Performance, inbound links)"})
             for c in BING_CHECKS]
