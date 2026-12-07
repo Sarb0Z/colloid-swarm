@@ -453,6 +453,42 @@ def section(report, name):
     return ""
 
 
+def heading_section(report, heading):
+    """The text under the heading whose text is exactly heading, up to the next heading of its level or higher."""
+    lines, heads = report.splitlines(), _headings(report)
+    for i, (level, text, start) in enumerate(heads):
+        if text == heading:
+            end = next((n for lv, _t, n in heads[i + 1:] if lv <= level), len(lines))
+            return "\n".join(lines[start + 1:end])
+    return ""
+
+
+def _named_id(source):
+    """The engine finding id or check ID a merge entry's `from` names: engine:<id> or helper:<area>:<kind>:<check>;
+    None for lead:<probe>."""
+    parts = str(source or "").split(":")
+    if parts[0] == "engine" and len(parts) == 2:
+        return parts[1]
+    if parts[0] == "helper" and len(parts) == 4:
+        return parts[3]
+    return None
+
+
+def _reaches_report(source, target, seen):
+    """Whether following merged: entries from source ends at a report: heading, without a loop."""
+    while source not in seen:
+        seen.add(source)
+        to = target.get(source)
+        if to is None:
+            return False
+        if to.startswith("report:"):
+            return True
+        if not to.startswith("merged:"):
+            return False
+        source = to[len("merged:"):]
+    return False
+
+
 def report_problems(entries, returns, engine_findings, report):
     """One line per way the report fails the merge record (`<run>/merge.json`): a helper finding, a helper
     notObtained item or an engine finding with no entry; an entry going nowhere known or to a heading the
@@ -473,12 +509,19 @@ def report_problems(entries, returns, engine_findings, report):
             if str(entry.get("needs") or "").startswith("vantage:"):
                 vantage.append(entry.get("check"))
     problems += ["no merge entry for %s" % w for w in dict.fromkeys(wanted) if w not in froms]
+    target = {e.get("from"): str(e.get("to") or "") for e in entries if isinstance(e, dict)}
     for entry in entries:
-        to = str(entry.get("to") or "")
+        source, to = entry.get("from"), str(entry.get("to") or "")
         if not MERGE_TO.match(to):
-            problems.append("merge entry %s goes to %r, not report:, merged: or rejected:" % (entry.get("from"), to))
-        elif to.startswith("report:") and to[len("report:"):] not in headings:
-            problems.append("merge entry %s names a heading the report lacks: %s" % (entry.get("from"), to[len("report:"):]))
+            problems.append("merge entry %s goes to %r, not report:, merged: or rejected:" % (source, to))
+        elif to.startswith("report:"):
+            heading, named = to[len("report:"):], _named_id(source)
+            if heading not in headings:
+                problems.append("merge entry %s names a heading the report lacks: %s" % (source, heading))
+            elif named and not re.search(r"\b%s\b" % re.escape(named), heading_section(report, heading)):
+                problems.append("merge entry %s goes to \"%s\", whose section does not name %s" % (source, heading, named))
+        elif to.startswith("merged:") and not _reaches_report(to[len("merged:"):], target, {source}):
+            problems.append("merge entry %s is merged into %s, which does not reach a report heading" % (source, to[len("merged:"):]))
     healthy = section(report, "What is healthy")
     problems += ["\"What is healthy\" names %s, which a helper returned as a finding" % c
                  for c in sorted(c for c in found if c and re.search(r"\b%s\b" % re.escape(c), healthy))]

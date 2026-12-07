@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory() as tmp:
         {"check": "PF-23", "tried": ["`x` → y"], "needs": "vantage: a browser in the US"}])))
     (run / "seo-crawl.json").write_text(json.dumps({"findings": [{"id": "C-011", "rule": "LINK-02"}, {"id": "C-012", "rule": "META-01"}]}))
     report = run / "report.md"
-    report.write_text("# Audit\n\n## Orphan pages\n\nTS-61 ...\n\n## What is healthy\n\n- TS-61 links are fine\n\n## Not obtained\n\n- CS-17\n")
+    report.write_text("# Audit\n\n## Orphan pages\n\nC-011, TS-61 ...\n\n## What is healthy\n\n- TS-61 links are fine\n\n## Not obtained\n\n- CS-17\n")
     (run / "merge.json").write_text(json.dumps({"entries": [
         {"from": "engine:C-011", "to": "report:Orphan pages"},
         {"from": "helper:content:finding:TS-61", "to": "merged:engine:C-011"},
@@ -212,8 +212,8 @@ with tempfile.TemporaryDirectory() as tmp:
                     "merge entry helper:content:notObtained:PF-23 names a heading the report lacks: Speed in the US",
                     "\"What is healthy\" names TS-61, which a helper returned as a finding",
                     "PF-23 needs a vantage point and is not in \"Not obtained\""])))
-    report.write_text("# Audit\n\n## Orphan pages\n\nTS-61 ...\n\n## Titles\n\n## What is healthy\n\n- TS-13 fine\n\n"
-                      "## Not obtained\n\n- CS-17\n- PF-23\n\n### Speed in the US\n")
+    report.write_text("# Audit\n\n## Orphan pages\n\nC-011, TS-61 ...\n\n## Titles\n\nC-012 ...\n\n## What is healthy\n\n- TS-13 fine\n\n"
+                      "## Not obtained\n\n- CS-17\n- PF-23\n\n### Speed in the US\n\nPF-23 ...\n")
     entries = json.loads((run / "merge.json").read_text())["entries"] + [{"from": "engine:C-012", "to": "report:Titles"}]
     (run / "merge.json").write_text(json.dumps({"entries": entries}))
     passed = check()
@@ -235,6 +235,16 @@ def check_problems(entries, report, returns=(), findings=(), items=(), run_info=
         return done.returncode, sorted(done.stdout.strip().splitlines())
 
 REPORT = "# Audit\n\n## Orphan pages\n\nNo check named here.\n\n## Titles\n\nC-002: titles repeat.\n\n## Not obtained\n\n- none\n"
+row("item 2: a report: entry needs its check or engine finding id inside that heading's section",
+    check_problems([{"from": "engine:C-001", "to": "report:Orphan pages"}, {"from": "engine:C-002", "to": "report:Titles"}],
+                   REPORT, findings=[{"id": "C-001", "rule": "LINK-02"}, {"id": "C-002", "rule": "META-01"}]),
+    (1, ["merge entry engine:C-001 goes to \"Orphan pages\", whose section does not name C-001"]))
+row("item 2: a merged: entry must name another entry's from that resolves to report:",
+    check_problems([{"from": "engine:C-002", "to": "report:Titles"}, {"from": "engine:C-001", "to": "merged:engine:C-009"},
+                    {"from": "engine:C-003", "to": "merged:engine:C-003"}],
+                   REPORT, findings=[{"id": "C-001", "rule": "META-01"}, {"id": "C-002", "rule": "META-01"}, {"id": "C-003", "rule": "META-01"}]),
+    (1, sorted(["merge entry engine:C-001 is merged into engine:C-009, which does not reach a report heading",
+                "merge entry engine:C-003 is merged into engine:C-003, which does not reach a report heading"])))
 row("item 10: the TOOL-06 to TOOL-12 rules are the analytics area's, not content's",
     ([r for r in ("TOOL-06", "TOOL-09", "TOOL-12") if cov.in_topic(r, "content")],
      [r for r in ("TOOL-06", "TOOL-09", "TOOL-12") if cov.in_topic(r, "analytics")]),
