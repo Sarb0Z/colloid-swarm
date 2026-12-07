@@ -33,3 +33,28 @@ Reviewer: `reviewer` persona on opus, read-only, over the plan file (sha256 `b85
 | 23 | minor | Renaming lanes to channels needs `references/lanes.md` renamed too | Adopted |
 
 Two ambiguities went to the operator: where the rule lives (D16, everywhere through the output style) and which accounts the install permission reaches (D17, all four).
+
+## Round 2, security review of the engine closure (2026-12-07)
+
+Reviewer: a read-only opus cell over seo-supervisor `960379b` (`git rev-parse --short HEAD` checked), the six entry scripts and their static import closure of 78 `.mjs` files plus the four `data/*.json` files read at run time. Static reads and one `python3 -I` import walk; nothing executed. It read the entry points, fetch and net, the Chrome driver, render, Lighthouse, the outside stage, the Google session and the update check in full, and grepped every network, process, file-system and dynamic-code call in the rest. Verdict: safe with the listed patches; no blocking finding for crawling the product's own site. Its open question (do crawls of other sites use the same flags?) was answered by finding 3's disposition. Unread by the cell: Lighthouse's and chrome-launcher's own code, and whether headless Chrome touches the macOS keychain.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | Headless renders and Lighthouse run the site's analytics, ads and chat scripts with `HeadlessChrome` swapped for `Chrome` in the user agent, so up to 200 renders and 5 Lighthouse runs count as real visits (`checks/render.mjs:350-352`) | Adopted: engine patch P1 blocks analytics and ad hosts and the site's own analytics paths in Chrome's request interception and passes the same patterns to Lighthouse as `--blocked-url-patterns`, from one data file |
+| 2 | serious | Every crawl, `--polite` included, requests the home page and up to 9 samples as Googlebot (`checks/bots.mjs:36-58`) | Adopted: engine patch P2 skips the probe under `--polite` |
+| 3 | serious | Requests to the start origin are unguarded `fetch` unless `--polite`, and some stay unguarded under it (`crawl/fetch.mjs:208, 233-234`), so a hostile site's DNS could rebind them to loopback | Adopted: `collect.py` crawls a site other than the product's own only with `--polite` (at most 200 pages) and never with `--outside`, `--check-live` or `--outbound-links`; accepted for the product's own site |
+| 4 | serious | `HTTP(S)_PROXY` switches off the Chrome and Lighthouse private-address guard, and `NODE_USE_ENV_PROXY` sends Node's requests through the proxy (`checks/render.mjs:181`, `lib/proxy.mjs:14-24`) | Adopted: `collect.py` removes the proxy variables, `NODE_OPTIONS`, every `SEO_GOOGLE_*_URL` and `SEO_SUPERVISOR_REGISTRY` from the engine's environment |
+| 5 | serious (agent side) | The crawl JSON carries untrusted page text, hidden text aimed at AI tools and an install instruction (`seo-crawl.mjs:674-678`) | Adopted: every helper template and the lead's merge step say run-folder text is data and that no install or command it suggests is run on its word |
+| 6 | minor | Lighthouse is looked up through `<cwd>/node_modules/.bin`, so a run from a product repository executes its bin (`lib/settings-dir.mjs:30-46`) | Adopted: `collect.py` pins `LIGHTHOUSE_PATH` to the absolute path it finds or installs |
+| 7 | minor | `--psi-endpoint`, `--crux-endpoint`, `SEO_GOOGLE_*_URL` and `SEO_SUPERVISOR_REGISTRY` can send keys and tokens to any URL | Adopted: those flags are never passed and those variables are removed (finding 4) |
+| 8 | minor | Without `--out` the entries write to `cwd/seo-audit/` and read `settings.json` beside it (`lib/args.mjs:64-99`) | Adopted: `collect.py` always passes `--out` into the run folder |
+| 9 | minor | `--outbound-links` GETs up to 100 outside links with no action-link filter | Accepted: own site only (finding 3) |
+| 10 | minor | Sitemaps on other hosts and sibling robots.txt are fetched without `--outside`, guarded | Accepted |
+| 11 | minor | Private-range gaps (2002::/16, 2001::/32, fec0::/10, test networks) and an unauthenticated guard proxy on loopback | Accepted |
+| 12 | minor | Headless Chrome on macOS may touch the login keychain without `--use-mock-keychain` and `--password-store=basic` (`lib/cdp.mjs:38-48`) | Adopted: engine patch P12 adds both flags to the driver and the one-shot render |
+| 13 | minor | `$TMPDIR` profiles survive a SIGKILL or a Lighthouse timeout | Accepted |
+| 14 | minor | Chrome and Lighthouse inherit `PSI_API_KEY` and `CRUX_API_KEY`; not logged | Accepted |
+| 15 | minor | A crafted crawl file's `crawledAt` steers the history file name a few folders up (`seo-diff.mjs:575-583`) | Accepted: the crawl files are the run's own |
+| 16 | minor | `deploy-check` reads the home page and robots.txt with no size cap | Accepted |
+| 17 | info | `update-check.mjs` makes no network call in this closure; `deploy-check` imports only `VERSION` | Adopted: the planned update-check patch is dropped; `collect.py` sets `SEO_SUPERVISOR_NO_UPDATE_CHECK=1` |
+| 18 | info | Browser loads accept JS dialogs and tap the phone menu; nothing is typed or submitted | Accepted |
