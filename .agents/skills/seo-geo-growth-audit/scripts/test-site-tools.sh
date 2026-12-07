@@ -80,6 +80,8 @@ has "$T/st3.txt" "the feed's earliest incident begins 2026-09-24" "status: a win
 lacks "$T/st3.txt" '[PASS]' "status: no PASS for a window the feed does not cover"
 status --feed http://127.0.0.1:9/incidents.json --from 2026-11-01 --to 2026-11-30 >"$T/st4.txt" 2>&1; code $? 0 "status: an unreachable feed still exits 0"
 has "$T/st4.txt" '[SKIP] TS-52 - feed not fetched' "status: an unreachable feed is a SKIP line"
+status --feed http://127.0.0.1:bad/incidents.json --from 2026-11-01 --to 2026-11-30 >"$T/st6.txt" 2>&1; code $? 0 "status: a malformed --feed URL still exits 0"
+has "$T/st6.txt" '[SKIP] TS-52 - feed not fetched' "status: a malformed --feed URL is a SKIP line, not a traceback"
 printf 'not json' >"$T/bad.json"
 status --file "$T/bad.json" --from 2026-11-01 --to 2026-11-30 >"$T/st5.txt" 2>&1; code $? 0 "status: a feed that is not JSON exits 0"
 has "$T/st5.txt" '[SKIP] TS-52' "status: a feed that is not JSON is a SKIP"
