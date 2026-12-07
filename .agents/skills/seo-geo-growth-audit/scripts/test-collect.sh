@@ -184,6 +184,13 @@ assert (repo / "seo-audit" / "topic" / "trust" / "latest" / "coverage.json").is_
 print("ok    the trust topic runs dns_email.py and no other probe, into topic/trust/<date> with latest beside it")
 PY
 
+bare="$scratch/repo-bare"; mkdir -p "$bare"; git -C "$bare" init -q
+set +e; "$py" -I "$here/collect.py" --url "https://claims-org.example/" --repo "$bare" >/dev/null 2>"$scratch/bare.err"; code=$?; set -e
+[ "$code" = 2 ] && [ "$(wc -l <"$scratch/bare.err" | tr -d ' ')" = 1 ] && grep -q "seo-audit/profile.draft.md" "$scratch/bare.err" \
+  && grep -q "SKILL.md step 1" "$scratch/bare.err" && [ ! -e "$bare/seo-audit/runs" ] \
+  || { cat "$scratch/bare.err" >&2; fail "an own-site audit with no profile did not refuse to start (exit $code)"; }
+ok "an audit of the product's own site with no profile refuses to start with one line naming the draft and SKILL.md step 1"
+
 check_run() {  # check_run <run folder> <port> <label>
   "$py" -I - "$1" "$2" "$3" <<'PY' || fail "$3: run folder rows"
 import json, re, sys

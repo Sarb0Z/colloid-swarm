@@ -28,8 +28,9 @@ Keys come from <repo>/seo-audit/.env (created 0600 when absent; the whole seo-au
 in .git/info/exclude); PSI_API_KEY and CRUX_API_KEY go only into the engine's environment. Logins and
 add-ons live in ~/.local/share/site-audit/<repo>-<hash>/. The profile's run settings may name
 `leadPages` (pages third_parties.mjs loads first) and `market` (an ISO country code: when this
-machine's public address is elsewhere, PF-15, PF-18 and AA-30 need a browser there). Exit 0 when it
-ran, 2 on a usage error.
+machine's public address is elsewhere, PF-15, PF-18 and AA-30 need a browser there). An audit of the
+product's own site refuses to start until docs/discoverability-profile.md or seo-audit/profile.draft.md
+exists (SKILL.md step 1). Exit 0 when it ran, 2 on a usage error.
 """
 import argparse
 import datetime
@@ -457,6 +458,10 @@ def parse(argv):
 
 def main(argv, runner, fetch, today):
     args, repo = parse(argv)
+    if args.mode == "audit" and not args.other and not any((repo / p).exists() for p in repo_io.PROFILES):
+        sys.stderr.write("collect.py: no profile at %s: draft seo-audit/profile.draft.md first (SKILL.md step 1), so its "
+                         "market, lead pages and rulings reach this run\n" % repo)
+        return 2
     folder = collect(args, repo, runner, fetch, today)
     print(json.loads((folder / "coverage.json").read_text())["line"])
     print("run folder: %s" % folder)
