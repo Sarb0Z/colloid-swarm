@@ -55,7 +55,7 @@ An item still missing after its ways is written into the run's coverage as `not-
 | Rendered page, phone and desktop screenshots, text after scripts run | The engine's render sample (`seo-crawl.mjs`, up to 200 pages); headless Chrome on the machine (`chrome --headless --dump-dom`); a Playwright browser already installed (`npx playwright` with its cached Chromium); `npx -y playwright install chromium` |
 | Lab speed (LCP, CLS, TBT, INP traces) | `lighthouse` on PATH; `npx -y lighthouse@12 <url> --output=json` (needs Chrome); the PageSpeed Insights web page in the browser; the PageSpeed Insights API with `PSI_API_KEY` in `.env` (the keyless endpoint answers 429 past a small quota) |
 | Field speed (real-user Core Web Vitals) | The PageSpeed Insights web page in the browser (shows field data when Google has it for the URL or origin); the CrUX Vis page in the browser; the CrUX API with `CRUX_API_KEY` in `.env`; the public CrUX dataset in BigQuery with the operator's Google login; the site's own RUM (PF-17). No field data for a low-traffic site is a finding of its own, not a failure to obtain |
-| Whether a host or page is in a search index | Google Search Console's URL Inspection (the operator's service account named in `.env`, or the operator's login); Bing Webmaster Tools the same way; one `site:` query for the host on a search-engine results page in the browser, read once per host and not repeated or looped (a bot wall is reported with the engine and the query). A search-engine API is a paid way |
+| Whether a host or page is in a search index | Google Search Console's URL Inspection (the operator's service account named in `.env`, or the operator's login); Bing Webmaster Tools the same way; one `site:` query for the host on a search-engine results page in the browser, read once per host and not repeated or looped (a challenge page the browser cannot pass is a not-obtained item naming the engine and the query). A search-engine API is a paid way |
 | Search Console and Bing Webmaster data | The operator's exports (what `gsc-intent.py` reads); `GSC_SERVICE_ACCOUNT_JSON` (a path) in `.env`; `BING_WEBMASTER_API_KEY` in `.env`; the operator's login |
 | Structured data validity | `schema-check.mjs` (engine, local); validator.schema.org in the browser; the Rich Results Test in the browser (no API; paste the rendered HTML) |
 | DNS, SPF, DKIM, DMARC, MX, CAA | `dig` on the machine; `nslookup`; DNS over HTTPS with `curl 'https://dns.google/resolve?name=<name>&type=TXT'`. A DKIM selector not guessable from the sending services is the operator's to name |
@@ -96,9 +96,13 @@ Rules for using them:
 - A link "toxicity" score is not a reason to disavow: Google's disavow help
   limits that to "a considerable number of spammy, artificial, or low-quality
   links" that caused, or will likely cause, a manual action (OL-04).
-- No automated queries to Google Search: its spam policies name "scraping
-  results for rank-checking purposes" as a violation. Rank data comes from
-  Search Console.
+- No rank checks from search results pages: Google's spam policies name
+  "scraping results for rank-checking purposes or other types of automated
+  access to Google Search conducted without express permission". Rank data
+  comes from Search Console. The one results-page read,
+  a `site:` query per host for whether it is indexed (the table above), sets
+  that policy aside under the output style's rule on public pages, and the
+  report names it in one line.
 - Connecting a vendor's MCP server is the owner's choice and needs their
   account: add it to the repository's MCP registry, or ask for an export.
 
@@ -106,7 +110,7 @@ Rules for using them:
 
 - Google on third-party tools (updated 2026-06-05, read 2026-12-03): https://developers.google.com/search/docs/fundamentals/third-party-seo
 - Search Console API limits (read 2026-12-02): https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data and https://developers.google.com/webmaster-tools/limits
-- Google's spam policies, machine-generated traffic (read 2026-12-02): https://developers.google.com/search/docs/essentials/spam-policies
+- Google's spam policies, machine-generated traffic (read 2026-12-07): https://developers.google.com/search/docs/essentials/spam-policies
 - Disavow (reported 2026-12-02): https://support.google.com/webmasters/answer/2648487
 - Bing's AI Performance report (read 2026-12-02): https://blogs.bing.com/webmaster/2026/2/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview/
 - IndexNow (read 2026-12-02): https://www.indexnow.org/faq
