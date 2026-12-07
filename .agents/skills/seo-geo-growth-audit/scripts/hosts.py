@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """hosts.py: every host found for the site's domain, and how each one presents itself to search engines.
 
-Usage: python3 -I hosts.py --site URL --out-dir DIR --budget N [--local]
+Usage: python3 -I hosts.py --site URL --out-dir DIR --budget N --other-budget M [--local]
 
-Finds hosts in the certificate-transparency log (crt.sh's JSON) and DNS (`dig`), then for each host,
-at most MAX_HOSTS, reads its home page (status after up to 5 redirects, X-Robots-Tag, robots meta,
-whether it lands on a login page) and its robots.txt. GET only, 15-second timeout, 1 MB read. Every
-address read goes to DIR/addresses.txt; hosts stop once --budget addresses are spent. --local (a
-loopback site) reads only the site's own host. Writes DIR/hosts.json with a `coverage` list (TS-54).
-Exit 0 when it ran, 2 on a usage error.
+Finds hosts in the certificate-transparency log (crt.sh's JSON, unexpired certificates, one row each)
+and DNS (`dig`), then for each host, at most MAX_HOSTS, reads its home page (status after up to 5
+redirects, X-Robots-Tag, robots meta, whether it lands on a login page) and its robots.txt. A host that
+resolves to a private, loopback or reserved address is listed and not read. GET only, 15-second
+timeout, 1 MB read. Every address read goes to DIR/addresses.txt; reads of the site's own host pair
+stop once --budget are spent, and reads of every other host (crt.sh and the domain's other hosts)
+once --other-budget are. A spent budget that leaves TS-54 unread makes it not-obtained, needing a new
+task. --local (a loopback site) reads only the site's own host. Writes DIR/hosts.json with a
+`coverage` list (TS-54). Exit 0 when it ran, 2 on a usage error.
 """
 import argparse
 import http.client
+import ipaddress
 import json
 import re
 import shutil
@@ -31,6 +35,24 @@ LOGIN_PATH = re.compile(r"/(log-?in|sign-?in|auth|sso|account/login)(/|$|\?)", r
 PASSWORD_INPUT = re.compile(r"<input[^>]+type=[\"']?password", re.I)
 ROBOTS_META = re.compile(r"<meta[^>]+name=[\"']?(robots|googlebot)[\"']?[^>]*>", re.I)
 CONTENT = re.compile(r"content=[\"']([^\"']*)", re.I)
+BUDGET_SPENT = "not read: the %s-site page budget is spent"
+BUDGET_NEED = "operator: a new task to read past the page budget"
+
+
+def crt_query(zone):
+    """crt.sh's JSON for every certificate name under the zone, unexpired and one row per certificate."""
+    return "https://crt.sh/?q=%s&output=json&exclude=expired&deduplicate=Y" % quote("%." + zone)
+
+
+def ip_addresses(lines):
+    """The IP addresses among dig's answer lines; a CNAME line names a host and is left out."""
+    found = []
+    for line in lines:
+        try:
+            found.append(ipaddress.ip_address(line))
+        except ValueError:
+            continue
+    return found
 
 
 def fetch(url):
@@ -62,15 +84,20 @@ def dig_a(host):
 
 
 class Reader:
-    """Every GET goes through read(), which logs the address and stops at the budget."""
+    """Every GET goes through read(), which logs the address and stops at the budget it spends: the site's own
+    host pair spends `own`, every other host (crt.sh, the domain's other hosts) spends `other`."""
 
-    def __init__(self, get, log, budget):
-        self.get, self.log, self.left = get, log, budget
+    def __init__(self, get, log, site_host, own, other):
+        self.get, self.log, self.pair = get, log, zone_of(site_host)
+        self.left = {"own": own, "other": other}
+        self.refused = []
 
     def read(self, url):
-        if self.left <= 0:
-            return None, "the page budget is spent"
-        self.left -= 1
+        kind = "own" if zone_of(urlsplit(url).hostname or "") == self.pair else "other"
+        if self.left[kind] <= 0:
+            self.refused.append(url)
+            return None, BUDGET_SPENT % kind
+        self.left[kind] -= 1
         with self.log.open("a") as handle:
             handle.write(url + "\n")
         try:
@@ -101,9 +128,12 @@ def zone_of(host):
 
 def ct_hosts(reader, zone):
     """Host names the certificate log holds for the zone; (names, wildcards, error)."""
-    got, err = reader.read("https://crt.sh/?q=%s&output=json" % quote("%." + zone))
+    got, err = reader.read(crt_query(zone))
     if got is None or got[0] != 200:
         return [], [], err or "crt.sh answered %s" % got[0]
+    if len(got[2]) >= MAX_BYTES:
+        return [], [], ("crt.sh's answer is larger than the %d MB this probe reads, so it was cut and is not whole JSON: "
+                        "the domain has more unexpired certificates than one read holds" % (MAX_BYTES // (1024 * 1024)))
     try:
         rows = json.loads(got[2].decode("utf-8", "replace"))
     except ValueError:
@@ -142,13 +172,15 @@ def main(argv, get, resolve):
     parser = argparse.ArgumentParser(prog="hosts.py")
     parser.add_argument("--site", required=True)
     parser.add_argument("--out-dir", required=True, type=Path)
-    parser.add_argument("--budget", type=int, required=True)
+    parser.add_argument("--budget", type=int, required=True, help="own-site pages this probe may read")
+    parser.add_argument("--other-budget", type=int, required=True,
+                        help="pages it may read on every other host together (crt.sh, the domain's other hosts)")
     parser.add_argument("--local", action="store_true")
     args = parser.parse_args(argv)
     parts = urlsplit(args.site)
     if parts.scheme not in ("http", "https") or not parts.hostname or not args.out_dir.is_dir():
         parser.error("--site must be an http(s) URL and --out-dir an existing folder")
-    reader = Reader(get, args.out_dir / "addresses.txt", args.budget)
+    reader = Reader(get, args.out_dir / "addresses.txt", parts.hostname, args.budget, args.other_budget)
     site_host = parts.netloc.lower()
     zone = zone_of(parts.hostname)
     data = {"zone": zone, "certificateLog": None, "dns": {}, "wildcards": [], "hosts": []}
@@ -158,19 +190,28 @@ def main(argv, get, resolve):
         data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-applicable", "evidence": why}]
     else:
         names, wild, ct_error = ct_hosts(reader, zone)
-        data["certificateLog"] = {"query": "https://crt.sh/?q=%25." + zone + "&output=json", "error": ct_error}
+        data["certificateLog"] = {"query": crt_query(zone), "error": ct_error}
         data["wildcards"] = wild
         candidates = sorted(set(names) | {parts.hostname.lower(), zone, "www." + zone})
         for host in candidates[:MAX_HOSTS]:
             cmd, addrs = resolve(host) if shutil.which("dig") else ("dig (not on PATH)", None)
             data["dns"][host] = {"command": cmd, "a": addrs}
-            if addrs:
+            ips = ip_addresses(addrs or [])
+            if any(not ip.is_global for ip in ips):
+                data["dns"][host]["skipped"] = "resolves to a private, loopback or reserved address, which is not read"
+            elif ips:
                 data["hosts"].append(describe(reader, host, "https"))
         data["skipped"] = candidates[MAX_HOSTS:]
         tried = []
         if ct_error:
-            tried.append("`curl 'https://crt.sh/?q=%%25.%s&output=json'` — %s" % (zone, ct_error))
-        if ct_error and len(data["hosts"]) <= 2:
+            tried.append("`curl '%s'` — %s" % (crt_query(zone), ct_error))
+        read_any = any(h["home"].get("status") for h in data["hosts"])
+        if reader.refused and (not read_any or ct_error and ct_error.startswith("not read:")):
+            tried = tried or ["`python3 -I hosts.py --site %s` — %s" % (args.site, BUDGET_SPENT % "own")]
+            tried[-1] += " (own-site budget given %d, other-site %d)" % (args.budget, args.other_budget)
+            data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-obtained", "tried": tried,
+                                 "needs": BUDGET_NEED}]
+        elif ct_error and len(data["hosts"]) <= 2:
             data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-obtained", "tried": tried,
                                  "needs": "vantage: crt.sh answering from this machine (rerun later)"}]
         else:

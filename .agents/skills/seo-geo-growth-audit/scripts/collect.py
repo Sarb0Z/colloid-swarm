@@ -210,13 +210,13 @@ def run_gsc(site, folder, keys, profile, env, runner, steps):
 def run_probes(site, local, folder, probe_env, runner, steps):
     """The four probes, each writing its JSON with a `coverage` list into the run folder."""
     own_used = cov.page_budget(read_lines(folder / "addresses.txt"), urlsplit(site).hostname)[0]
-    common = ["--site", site, "--out-dir", str(folder), "--budget", str(max(OWN_BUDGET - own_used, 0))]
-    common += ["--local"] if local else []
+    own_left = ["--budget", str(max(OWN_BUDGET - own_used, 0))]
+    common = ["--site", site, "--out-dir", str(folder)] + (["--local"] if local else [])
     py = [sys.executable, "-I"]
     probes = (("dns-email", py + [str(HERE / "dns_email.py")], "dns-email.json"),
-              ("hosts", py + [str(HERE / "hosts.py")], "hosts.json"),
+              ("hosts", py + [str(HERE / "hosts.py")] + own_left + ["--other-budget", str(OTHER_BUDGET)], "hosts.json"),
               ("index-status", ["node", str(HERE / "index_status.mjs")], "index-status.json"),
-              ("third-parties", ["node", str(HERE / "third_parties.mjs")], "third-parties.json"))
+              ("third-parties", ["node", str(HERE / "third_parties.mjs")] + own_left, "third-parties.json"))
     items = []
     for name, base, out_name in probes:
         cmd = base + common

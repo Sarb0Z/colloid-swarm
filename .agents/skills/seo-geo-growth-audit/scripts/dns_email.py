@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """dns_email.py: the domain's mail authentication and DNS records, each with the command that read it.
 
-Usage: python3 -I dns_email.py --site URL --out-dir DIR [--budget N] [--local]
+Usage: python3 -I dns_email.py --site URL --out-dir DIR [--local]
 
 Reads SPF, the TXT verification tokens, DMARC, DKIM at common selectors, MX, CAA and DNSSEC (a DS
 record at the parent) with `dig`, and writes DIR/dns-email.json with a `coverage` list (LC-44 mail
-authentication, GE-16 search-engine verification). DNS answers are not page reads, so nothing goes
-to addresses.txt. --local (a loopback site) reads nothing: the checks do not apply. --budget is
-accepted for collect.py's common arguments and unused. Exit 0 when it ran, 2 on a usage error.
+authentication). The verification tokens are kept as data under records.verification; whether a search engine
+verified the site is a helper's judgement, not this probe's. DNS answers are not page reads, so nothing goes
+to addresses.txt. --local (a loopback site) reads nothing: the checks do not apply. Exit 0 when it ran, 2 on a usage error.
 """
 import argparse
 import json
@@ -70,19 +70,15 @@ def coverage(zone, records, commands):
     if commands and len(failed) == len(commands):
         tried = ["`%s` — %s" % (failed[0]["command"], failed[0]["error"] or "no answer")]
         need = "vantage: a DNS resolver this machine can reach"
-        return [{"check": c, "source": "probe:dns-email", "state": "not-obtained", "tried": tried, "needs": need}
-                for c in ("LC-44", "GE-16")]
+        return [{"check": "LC-44", "source": "probe:dns-email", "state": "not-obtained", "tried": tried, "needs": need}]
     return [{"check": "LC-44", "source": "probe:dns-email", "state": "ran",
-             "evidence": "dns-email.json#/records (SPF, DMARC, DKIM, MX for %s)" % zone},
-            {"check": "GE-16", "source": "probe:dns-email", "state": "ran",
-             "evidence": "dns-email.json#/records/verification"}]
+             "evidence": "dns-email.json#/records (SPF, DMARC, DKIM, MX for %s)" % zone}]
 
 
 def main(argv, query):
     parser = argparse.ArgumentParser(prog="dns_email.py")
     parser.add_argument("--site", required=True)
     parser.add_argument("--out-dir", required=True, type=Path)
-    parser.add_argument("--budget", type=int, default=0)
     parser.add_argument("--local", action="store_true")
     args = parser.parse_args(argv)
     host = urlsplit(args.site).hostname
@@ -92,13 +88,12 @@ def main(argv, query):
     if args.local:
         why = "%s is a loopback address, which has no public DNS or mail records" % host
         data = {"zone": zone, "records": None, "commands": [],
-                "coverage": [{"check": c, "source": "probe:dns-email", "state": "not-applicable", "evidence": why}
-                             for c in ("LC-44", "GE-16")]}
+                "coverage": [{"check": "LC-44", "source": "probe:dns-email", "state": "not-applicable", "evidence": why}]}
     elif not shutil.which("dig"):
         tried = ["`dig` — not on PATH"]
         data = {"zone": zone, "records": None, "commands": [],
-                "coverage": [{"check": c, "source": "probe:dns-email", "state": "not-obtained", "tried": tried,
-                              "needs": "operator: dig on PATH (brew install bind)"} for c in ("LC-44", "GE-16")]}
+                "coverage": [{"check": "LC-44", "source": "probe:dns-email", "state": "not-obtained", "tried": tried,
+                              "needs": "operator: dig on PATH (brew install bind)"}]}
     else:
         records, commands = read_records(zone, query)
         data = {"zone": zone, "records": records, "commands": commands, "coverage": coverage(zone, records, commands)}
