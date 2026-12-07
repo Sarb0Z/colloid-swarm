@@ -102,6 +102,10 @@ _Avoid_: skipped test, muted test, ignored test
 
 ## Audits
 
+**Not-obtained item**:
+A check, lookup or measurement still missing after the session tried every way open to it, reported with each way tried and the one thing that would obtain it: the operator's login, key, payment or approval, money, a vantage point the machine lacks, or a restart.
+_Avoid_: not checked, unverified, skipped, out of scope
+
 **Channel**:
 One way people arrive at a product: search engines, AI answers, app stores, communities, social, review sites, email, partners, product-led loops, paid. The acquisition audit judges each channel's fit and whether it is measured.
 _Avoid_: lane (which means one writer's share of a run), acquisition lane
