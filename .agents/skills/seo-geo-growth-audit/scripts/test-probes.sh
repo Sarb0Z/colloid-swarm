@@ -135,4 +135,40 @@ assert [i["check"] for i in dead] == ["LC-44"], dead
 assert dead[0]["state"] == "not-obtained" and dead[0]["tried"][0].startswith("`dig +short TXT x`"), dead
 print("ok    dns_email.py reads SPF, verification, DMARC and DKIM from the answers, emits LC-44 alone (the tokens stay data), and a dead resolver is not-obtained with its command")
 PY
+node --input-type=module - "$here" <<'JS' || fail "index_status.mjs rows"
+import assert from "node:assert/strict";
+const { judge, unwrap, coverageOf, hostsToAsk } = await import(process.argv[2] + "/index_status.mjs");
+const seen = o => ({ href: "https://www.bing.com/search?q=x", title: "", results: [], count: null, none: false, text: "", ...o });
+assert.equal(judge(seen({ results: ["https://claims-org.example/a"] })).state, "results");
+assert.equal(judge(seen({ none: true, text: "There are no results" })).state, "none");
+assert.equal(judge(seen({ title: "Before you continue to Google", href: "https://consent.google.com/m?x" })).state, "blocked");
+assert.equal(judge(seen({ href: "https://www.google.com/sorry/index?continue=x", text: "Our systems have detected unusual traffic" })).state, "blocked");
+assert.equal(judge(seen({ title: "site:claims-org.example - Search", text: "a page with neither results nor a no-results message" })).state, "unreadable");
+const target = "https://claims-org.example/pricing?a=1";
+const ck = `https://www.bing.com/ck/a?!&&p=abc&u=a1${Buffer.from(target).toString("base64url")}&ntb=1`;
+assert.deepEqual(judge(seen({ results: [ck] })).results, [target]);
+assert.equal(unwrap("https://www.google.com/url?q=https://claims-org.example/&sa=U"), "https://claims-org.example/");
+console.log("ok    index_status.mjs judges results, none, blocked (challenge or consent) and unreadable, and unwraps Bing's click links");
+
+const q = (engine, state, extra = {}) => ({ host: "claims-org.example", engine, query: "site:claims-org.example", state, ...extra });
+const ran = coverageOf([q("google", "blocked", { title: "Before you continue" }), q("bing", "none"), q("duckduckgo", "unreadable")], "node index_status.mjs --site https://claims-org.example/", null);
+assert.equal(ran[0].state, "ran");
+assert.match(ran[0].evidence, /google: blocked 1; bing: none 1; duckduckgo: unreadable 1/);
+const none = coverageOf([q("google", "blocked", { title: "Before you continue" }), q("bing", "unreadable"), q("duckduckgo", "blocked")], "node index_status.mjs --site https://claims-org.example/", null);
+assert.equal(none[0].state, "not-obtained");
+assert.deepEqual(none[0].tried.map(t => t.split(" — ")[1].split(" ")[0]), ["google", "bing", "duckduckgo"]);
+console.log("ok    TS-54 ran when one engine answered readably, its evidence naming each engine's state; else not-obtained with each engine tried");
+
+const listed = [{ host: "docs.claims-org.example", home: {} }, { host: "app.claims-org.example", home: { login: true } },
+  { host: "claims-org.example", home: {} }, { host: "www.claims-org.example", home: {} }];
+assert.deepEqual(hostsToAsk("www.claims-org.example", listed),
+  ["www.claims-org.example", "claims-org.example", "app.claims-org.example", "docs.claims-org.example"]);
+assert.equal(hostsToAsk("claims-org.example", Array.from({ length: 30 }, (_, i) => ({ host: `h${i}.claims-org.example` }))).length, 10);
+console.log("ok    index_status.mjs asks about the apex and www first, then login-serving hosts, then every other host in hosts.json, ten at most");
+JS
+ln -s "$here/index_status.mjs" "$scratch/index-link.mjs"
+set +e; node "$scratch/index-link.mjs" >/dev/null 2>"$scratch/link.err"; code=$?; set -e
+[ "$code" = 2 ] && grep -q "Usage: node index_status.mjs --site URL --out-dir DIR \[--local\]" "$scratch/link.err" \
+  || fail "index_status.mjs run through a symlink did not reach its usage check (exit $code)"
+ok "index_status.mjs runs its main through a symlinked path, and its usage line names no --budget"
 printf 'all probe rows pass\n'

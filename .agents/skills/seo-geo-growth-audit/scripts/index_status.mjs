@@ -2,34 +2,50 @@
 // @ts-check
 // index_status.mjs: what search engines show for each of the site's hosts, read from their result pages.
 //
-// Usage: node index_status.mjs --site URL --out-dir DIR --budget N [--local]
+// Usage: node index_status.mjs --site URL --out-dir DIR [--local]
 //
-// For each host in DIR/hosts.json (the site's own host when that file is missing), at most MAX_HOSTS, asks Bing and
-// DuckDuckGo's HTML page for `site:<host>` in the engine's guarded Chrome, one page each, and records the result
-// count Bing prints and the result URLs both list. A page that shows a challenge, a CAPTCHA or no result list at all
-// is recorded as a bot wall with what it showed, never as "not indexed". Each result page read goes to
-// DIR/addresses.txt; each search engine is another site, read at most 2 × MAX_HOSTS times here. --local (a loopback
-// site) asks nothing: a local address is in no index. Writes DIR/index-status.json with a `coverage` list (TS-54).
-// Exit 0 when it ran, 2 on a usage error.
+// For each host in DIR/hosts.json (the site's own host when that file is missing), at most MAX_HOSTS (the apex and
+// www first, then the hosts serving a login page, then the rest), asks Google, then Bing, then DuckDuckGo's HTML page
+// for `site:<host>` in the engine's guarded Chrome: one query per engine per host. Each answer is judged as
+// `results` (result URLs parsed), `none` (the engine's own no-results message), `blocked` (a challenge, CAPTCHA or
+// consent page) or `unreadable` (anything else), never as "not indexed" without the engine saying so. `none` from one
+// engine is evidence for that engine only. Each result page read goes to DIR/addresses.txt; each search engine is
+// another site, read at most MAX_HOSTS times here. --local (a loopback site) asks nothing: a local address is in no
+// index. Writes DIR/index-status.json with a `coverage` list (TS-54): ran when at least one engine gave a readable
+// answer, else not-obtained with each engine tried. Exit 0 when it ran, 2 on a usage error.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { findBrowser, openSession } from "../engine/checks/render.mjs";
+import { isMain } from "../engine/lib/is-main.mjs";
 
 const MAX_HOSTS = 10;
 const LOAD_MS = 30000;
-const WALL = /captcha|unusual traffic|are you a robot|verify you are human|challenge|access denied|blocked/i;
-// Each engine: its result page for a query, and the script that reads it in the page. The script returns
-// { title, results: [urls], count: text or null, list: whether the result list element exists, text }.
-const ENGINES = {
+const WALL =
+  /captcha|unusual traffic|are you a robot|verify you are human|not a robot|bots use duckduckgo|before you continue|consent|challenge|access denied/i;
+const WALL_URL = /\/sorry\/|consent\.|\/challenge|captcha/i;
+// Each engine, in the order asked: its result page for a query, and the script that reads it in the page. The script
+// returns { href, title, results: [urls], count: text or null, none: whether the engine's no-results message shows,
+// text }.
+export const ENGINES = {
+  google: {
+    url: q => `https://www.google.com/search?q=${encodeURIComponent(q)}&num=50&hl=en`,
+    read: `(() => ({
+      href: location.href,
+      title: document.title,
+      results: [...document.querySelectorAll("#search a:has(h3)")].map(a => a.href),
+      count: document.querySelector("#result-stats")?.textContent?.trim() || null,
+      none: /did not match any documents|No results found for/i.test(document.querySelector("#topstuff, #search, #botstuff")?.innerText || ""),
+      text: (document.body?.innerText || "").slice(0, 400),
+    }))()`,
+  },
   bing: {
     url: q => `https://www.bing.com/search?q=${encodeURIComponent(q)}&count=50&setlang=en`,
     read: `(() => ({
+      href: location.href,
       title: document.title,
       results: [...document.querySelectorAll("#b_results li.b_algo h2 a")].map(a => a.href),
       count: document.querySelector(".sb_count")?.textContent?.trim() || null,
-      list: !!document.querySelector("#b_results"),
       none: !!document.querySelector("#b_results .b_no"),
       text: (document.body?.innerText || "").slice(0, 400),
     }))()`,
@@ -37,10 +53,10 @@ const ENGINES = {
   duckduckgo: {
     url: q => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
     read: `(() => ({
+      href: location.href,
       title: document.title,
       results: [...document.querySelectorAll("a.result__a")].map(a => a.href),
       count: null,
-      list: !!document.querySelector("#links, .results"),
       none: !!document.querySelector(".no-results"),
       text: (document.body?.innerText || "").slice(0, 400),
     }))()`,
@@ -48,17 +64,87 @@ const ENGINES = {
 };
 
 function usage(msg) {
-  process.stderr.write(`index_status.mjs: ${msg}\nUsage: node index_status.mjs --site URL --out-dir DIR --budget N [--local]\n`);
+  process.stderr.write(`index_status.mjs: ${msg}\nUsage: node index_status.mjs --site URL --out-dir DIR [--local]\n`);
   process.exit(2);
 }
 
-/** What one result page shows: results, none, or a wall with its evidence. */
+/** A result link as the result's own address: Bing's /ck/a click wrapper carries it base64url-encoded in `u` after
+ * an "a1" prefix, Google's /url wrapper in `q` or `url`. Anything else is returned as it is. @param {string} href */
+export function unwrap(href) {
+  let u;
+  try {
+    u = new URL(href);
+  } catch {
+    return href;
+  }
+  if (/(^|\.)bing\.com$/.test(u.hostname) && u.pathname === "/ck/a") {
+    const v = u.searchParams.get("u") || "";
+    if (v.startsWith("a1")) {
+      const target = Buffer.from(v.slice(2), "base64url").toString("utf8");
+      if (URL.canParse(target)) return target;
+    }
+    return href;
+  }
+  if (/(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === "/url") {
+    const target = u.searchParams.get("q") || u.searchParams.get("url");
+    if (target && URL.canParse(target)) return target;
+  }
+  return href;
+}
+
+/** What one result page shows: results (parsed URLs), none (the engine's no-results message), blocked (a challenge,
+ * CAPTCHA or consent page) or unreadable (none of these, so nothing can be said about the index). */
 export function judge(seen) {
-  if (seen.results.length) return { state: "results", results: seen.results, count: seen.count };
+  const results = (seen.results || []).map(unwrap);
+  if (results.length) return { state: "results", results, count: seen.count };
   if (seen.none) return { state: "none", count: seen.count };
-  if (!seen.list || WALL.test(seen.title) || WALL.test(seen.text))
-    return { state: "wall", title: seen.title, text: seen.text.slice(0, 200) };
-  return { state: "none", count: seen.count };
+  if (WALL_URL.test(seen.href || "") || WALL.test(seen.title || "") || WALL.test(seen.text || ""))
+    return { state: "blocked", title: seen.title, text: (seen.text || "").slice(0, 200) };
+  return { state: "unreadable", title: seen.title, text: (seen.text || "").slice(0, 200) };
+}
+
+/** The hosts to ask about, at most MAX_HOSTS: the site's host, its apex and www, then hosts.json's hosts serving a
+ * login page, then the rest in hosts.json's order. */
+export function hostsToAsk(siteHost, listed) {
+  const apex = siteHost.replace(/^www\./, "");
+  const rows = Array.isArray(listed) ? listed.filter(h => typeof h?.host === "string") : [];
+  const login = rows.filter(h => h.home?.login).map(h => h.host);
+  return [...new Set([siteHost, apex, `www.${apex}`, ...login, ...rows.map(h => h.host)])].slice(0, MAX_HOSTS);
+}
+
+/** TS-54's coverage from the queries: ran when any engine gave a readable answer (results or none), its evidence
+ * naming each engine's states; else not-obtained with each engine's attempt. */
+export function coverageOf(queries, command, why) {
+  const byEngine = Object.keys(ENGINES).map(engine => {
+    const counts = {};
+    for (const q of queries.filter(q => q.engine === engine)) counts[q.state] = (counts[q.state] || 0) + 1;
+    const said = Object.entries(counts).map(([state, n]) => `${state} ${n}`);
+    return `${engine}: ${said.join(", ") || "not asked"}`;
+  });
+  if (queries.some(q => q.state === "results" || q.state === "none"))
+    return [
+      {
+        check: "TS-54",
+        source: "probe:index-status",
+        state: "ran",
+        evidence: `index-status.json#/queries (${byEngine.join("; ")}; "none" is evidence for that engine only)`,
+      },
+    ];
+  const tried = Object.keys(ENGINES).map(engine => {
+    const q = queries.find(q => q.engine === engine);
+    if (!q) return `\`${command}\` — ${engine}: ${why || "not asked"}`;
+    const what = q.state === "error" ? q.error : q.title ? `${q.state} (“${q.title}”)` : q.state;
+    return `\`${command}\` — ${engine} for ${q.query}: ${what}`;
+  });
+  return [
+    {
+      check: "TS-54",
+      source: "probe:index-status",
+      state: "not-obtained",
+      tried,
+      needs: "operator: a Search Console service account (URL Inspection) for the hosts no result page answered",
+    },
+  ];
 }
 
 async function ask(session, engine, query) {
@@ -83,7 +169,6 @@ async function main() {
       options: {
         site: { type: "string" },
         "out-dir": { type: "string" },
-        budget: { type: "string" },
         local: { type: "boolean", default: false },
       },
     }));
@@ -105,9 +190,7 @@ async function main() {
   }
   const hostsFile = join(outDir, "hosts.json");
   const listed = existsSync(hostsFile) ? JSON.parse(readFileSync(hostsFile, "utf8")).hosts : null;
-  const hosts = [
-    ...new Set([site.hostname, ...(Array.isArray(listed) ? listed.map(h => h?.host).filter(h => typeof h === "string") : [])]),
-  ].slice(0, MAX_HOSTS);
+  const hosts = hostsToAsk(site.hostname, listed);
   let browser = null,
     why = "no Chrome, Edge or Chromium found";
   try {
@@ -117,7 +200,7 @@ async function main() {
   }
   const queries = [];
   if (browser) {
-    const session = await openSession(browser, "https://www.bing.com/");
+    const session = await openSession(browser, "https://www.google.com/");
     try {
       for (const host of hosts)
         for (const engine of Object.keys(ENGINES)) {
@@ -130,24 +213,8 @@ async function main() {
       await session.close();
     }
   }
-  const answered = new Set(queries.filter(q => q.state === "results" || q.state === "none").map(q => q.host));
-  const walls = queries.filter(q => q.state === "wall" || q.state === "error");
-  const coverage =
-    browser && answered.size === hosts.length
-      ? [{ check: "TS-54", source: "probe:index-status", state: "ran", evidence: `index-status.json#/queries (${hosts.length} host(s))` }]
-      : [
-          {
-            check: "TS-54",
-            source: "probe:index-status",
-            state: "not-obtained",
-            tried:
-              browser && walls.length
-                ? walls.slice(0, 4).map(q => `\`${command}\` — ${q.engine} for ${q.query}: ${q.state === "wall" ? `bot wall (“${q.title}”)` : q.error}`)
-                : [`\`${command}\` — ${browser ? "no result page answered" : why}`],
-            needs: "operator: a Search Console service account (URL Inspection) for the hosts no result page answered",
-          },
-        ];
+  const coverage = coverageOf(queries, command, browser ? null : why);
   writeFileSync(out, JSON.stringify({ site: site.href, hosts, queries, coverage }, null, 2) + "\n");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (isMain(import.meta.url)) await main();
