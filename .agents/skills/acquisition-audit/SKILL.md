@@ -63,7 +63,7 @@ Its `[DATA]` lines are evidence, not verdicts. Build the observed segment table 
 
 **Step 6 — Tools.** Load [references/tools.md](references/tools.md) before quoting any figure the product's own data did not produce, and to tell the owner which missing first-party source would change a "not measured" verdict.
 
-**Step 7 — Report.** Fill the template. When `seo-geo-growth-audit` or `app-store-audit` also ran, this report is the combined one: their scorecards become channel rows and their findings join one list ranked Blocking, Serious, Worth doing, Marginal, each keeping its check ID, and the report carries their coverage line (the site skill's `coverage.txt`) beside its own count of channels measured. The report gets no score.
+**Step 7 — Report.** Fill the template. When `seo-geo-growth-audit` or `app-store-audit` also ran, this report is the combined one: their scorecards become channel rows and their findings join one list ranked Blocking, Serious, Worth doing, Marginal, each keeping its check ID, and the report carries their merged coverage line (the one `coverage.py merge` printed last in the site skill's run folder) beside its own count of channels measured. The report gets no score.
 
 **Step 8 — Approval.** Present the plan; change nothing before the owner agrees. Profiles, listings, emails and anything published under the brand are the owner's to change.
 
@@ -83,7 +83,7 @@ A choice only the owner can make (which segments to pursue, which channels to dr
 ```markdown
 # Acquisition audit — <product> (<date>)
 Surfaces: <sites, apps, listings, profiles, lists> | Inputs received: <exports, period> | Not received: <list>
-Coverage: <the line from the run's coverage.txt, or, when no run folder was made, "<ran> of <applicable> checks ran; <n> need you (<items>); <m> need a resource this machine lacks (<items>)" counted by hand from the channel matrix>
+Coverage: <the merged line from the run's coverage.txt, or, when no run folder was made, "<ran> of <applicable> checks ran; <n> need you (<items>); <m> need a resource this machine lacks (<items>)" counted by hand from the channel matrix>
 
 ## Surfaces
 | Surface | Where declared (site, repository, owner) | Links to it from the site | Links back | Measured by |
@@ -122,7 +122,7 @@ Coverage: <the line from the run's coverage.txt, or, when no run folder was made
 | [references/segments.md](references/segments.md) | Observed segments from exports, target segments from the owner, the gap, landing surfaces, labelling of audience figures (SG-*) | Step 1, always |
 | [references/channels.md](references/channels.md) | The fit test, the channel catalogue with evidence, prerequisites and platform rules per channel, verdicts (CH-*) | Step 2, always |
 | [references/cross-linking.md](references/cross-linking.md) | What the site declares, internal links, subdomains and several domains, link exchanges, `sameAs`, site and app, owned profiles, syndication, hreflang, and lore to leave out (XL-*) | Step 4, always |
-| [references/measurement.md](references/measurement.md) | Campaign naming, channel-to-channel mapping, direct traffic, web and store joins, conversions per channel (MS-*) | Step 5, always |
+| [references/measurement.md](references/measurement.md) | Campaign naming, channel to analytics channel-group mapping, direct traffic, web and store joins, conversions per channel (MS-*) | Step 5, always |
 | [references/tools.md](references/tools.md) | Rules for using tools, first-party sources by channel with the providers' stated limits and terms, third-party tools and how their numbers are made (TL-*) | Step 6, and before quoting any outside figure |
 
 ## Verify
