@@ -67,8 +67,8 @@ unchecked_gate() {
 Your last message reports something as unchecked without saying what was tried.
 Obtain it the cheapest way that works first: a tool in the session or on the
 machine, a public page in the browser, a short script, a package. Report what is
-still missing as
-  not obtained: <what> — tried `<command or tool>` — needs <thing>
+still missing as one line, with every command or tool tried inside backticks:
+  not obtained: <what> — tried `<command or tool>` → <its result> — needs <thing>
 where <thing> is what only the operator holds (a login, a key, a payment, an
 approval), money, a vantage point this machine lacks, or a restart. The lines:
 EOF
