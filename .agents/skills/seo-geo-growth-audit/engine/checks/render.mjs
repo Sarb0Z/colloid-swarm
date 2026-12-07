@@ -9,6 +9,7 @@ import { connect, isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHROME_FLAGS, containerArgs, launchChrome, ownProxyArgs, quietProfile, removeProfile } from "../lib/cdp.mjs";
+import { isAnalyticsHost, isAnalyticsRequest } from "../lib/analytics-block.mjs";
 import { chromeProxyArgs } from "../lib/proxy.mjs";
 import { redact } from "../lib/redact.mjs";
 import { installedBrowser } from "../lib/settings-dir.mjs";
@@ -162,6 +163,8 @@ export async function addressCheck(siteUrl, { dns = lookup } = {}) {
   const seen = new Map();
   return host => {
     host = bare(host);
+    // Local patch P1 (FORK.md): analytics and ads hosts are refused, so an audit load is never counted as a visit.
+    if (isAnalyticsHost(host)) return Promise.resolve(null);
     if (!seen.has(host))
       seen.set(
         host,
@@ -291,10 +294,16 @@ const NO_SW = "delete Navigator.prototype.serviceWorker";
 // 50. https://developer.mozilla.org/en-US/docs/Web/API/SecurityPolicyViolationEvent
 const CSP_WATCH =
   'window.__seoCsp = []; document.addEventListener("securitypolicyviolation", e => { if (window.__seoCsp.length < 50) window.__seoCsp.push([e.effectiveDirective, e.blockedURI]); });';
-export async function guardTab(page, checkAddress) {
-  page.on("Fetch.requestPaused", ({ requestId, request }) => {
+// siteOrigin: the audited site's origin, whose first-party analytics proxy paths are refused too (local patch P1).
+export async function guardTab(page, checkAddress, siteOrigin) {
+  page.on("Fetch.requestPaused", ({ requestId, request, resourceType }) => {
     const u = new URL(request.url);
-    (/^https?:$/.test(u.protocol) ? checkAddress(u.hostname) : Promise.resolve(true))
+    (isAnalyticsRequest(request.url, siteOrigin, resourceType)
+      ? Promise.resolve(null)
+      : /^https?:$/.test(u.protocol)
+        ? checkAddress(u.hostname)
+        : Promise.resolve(true)
+    )
       .then(ok =>
         page.send(
           ok ? "Fetch.continueRequest" : "Fetch.failRequest",
@@ -342,7 +351,7 @@ async function renderIn(session, url, timeoutMs, dns, navigated = [], blocked = 
   let timer;
   try {
     const budget = new Promise(ok => page.on("Emulation.virtualTimeBudgetExpired", ok));
-    await guardTab(page, checkAddress);
+    await guardTab(page, checkAddress, new URL(url).origin);
     page.on("Page.frameNavigated", p => {
       if (!p.frame.parentId) navigated.push(p.frame.url);
     });

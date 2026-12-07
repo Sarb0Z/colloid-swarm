@@ -46,7 +46,8 @@ lookup or browser start in a test process), `helpers.mjs`, `serve.mjs`,
 `page-checks`, `page-tech`, `platform`, `profile-settings`, `public-origin`,
 `render-diff`, `review-crawler`, `robots-match`, `robots`, `server-headers`,
 `serving`, `share-images`, `site-move`, `sitemap-cross`, `technical`, `tls`
-(each `<name>.test.mjs`).
+(each `<name>.test.mjs`). `analytics-block.test.mjs` is this fork's own, for
+patch P1.
 
 Left out, because each also reads a file this fork does not carry: `crawl`,
 `llms-txt` and `schema-rules` (upstream's `rules/*.md` text), `business-type`
@@ -73,3 +74,4 @@ Each is its own commit, after the unmodified drop.
 | Patch | Files | What changed | Why |
 |---|---|---|---|
 | Test layout | `test/*.test.mjs`, `test/helpers.mjs` | Imports of `../skills/seo-supervisor/scripts/<file>` read `../<file>`, and `SCRIPTS` in `helpers.mjs` is the engine folder | The engine sits one level up from `test/` here; no test's assertions changed |
+| P1 (review finding 1) | `data/analytics-block.json`, `lib/analytics-block.mjs`, `checks/render.mjs`, `checks/chrome-load.mjs`, `checks/lighthouse.mjs`, `test/analytics-block.test.mjs` | Analytics and ads hosts, and the site's own analytics proxy paths (`/ingest/`, `/e/`, subresources only), are refused in a render or Chrome load (`addressCheck` and `guardTab`, which the one-shot render's guard proxy and the phone and desktop loads also go through) and passed to Lighthouse as `--blocked-url-patterns` | A headless render swaps its user agent to a visitor's, so without the block each audit load is counted as a visit in the site's analytics |

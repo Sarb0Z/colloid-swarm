@@ -10,6 +10,7 @@ import { labLcpParts, labLcpElement } from "./speed.mjs";
 import { CHROME_FLAGS, containerArgs, ownProxyArgs, quietProfile, removeProfile } from "../lib/cdp.mjs";
 import { redact } from "../lib/redact.mjs";
 import { startGuard } from "./render.mjs";
+import { lighthouseBlockedPatterns } from "../lib/analytics-block.mjs";
 
 const CATEGORIES = {
   performance: "performance",
@@ -163,6 +164,8 @@ export async function runLighthouse(bin, url, { chromePath, timeoutMs = 90000, h
     `--output-path=${report}`,
     "--quiet",
     `--chrome-flags=${chromeFlags}`,
+    // Local patch P1 (FORK.md): analytics and ads requests are blocked, so a Lighthouse run is never counted as a visit.
+    ...lighthouseBlockedPatterns(new URL(url).origin).map(p => `--blocked-url-patterns=${p}`),
     `--only-categories=performance,seo,accessibility,best-practices${agenticFlag(bin)}`,
   ];
   const env = chromePath ? { ...process.env, CHROME_PATH: chromePath } : process.env;

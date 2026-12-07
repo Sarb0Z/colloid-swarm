@@ -55,7 +55,7 @@ export async function visit(chrome, url, { device, userAgent, lab = false, settl
     }
   });
   const load = async () => {
-    await guardTab(page, checkAddress);
+    await guardTab(page, checkAddress, new URL(url).origin);
     await page.send("Page.enable");
     await page.send("Page.setLifecycleEventsEnabled", { enabled: true });
     await page.send("Page.bringToFront"); // a background tab gets no animation frames
