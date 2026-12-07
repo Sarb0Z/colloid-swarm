@@ -3,9 +3,10 @@
 
 Usage: python3 -I hosts.py --site URL --out-dir DIR --budget N --other-budget M [--local]
 
-Finds hosts in the certificate-transparency log (crt.sh's JSON, unexpired certificates, one row each;
-when crt.sh fails, Cert Spotter's issuances API) and DNS (`dig`); when both logs fail it asks DNS for
-the common names (app, staging, api, dev, www) and TS-54 is not-obtained, never ran. Then for each host, at most MAX_HOSTS, reads its home page (status after up to 5
+Finds hosts in both certificate-transparency logs, crt.sh's JSON (unexpired certificates, one row each)
+and Cert Spotter's issuances API, their names united since either can miss names the other holds, plus
+the common names (app, staging, api, dev, www) asked of DNS (`dig`). hosts.json records per log whether
+it answered; TS-54 runs only when at least one did, else it is not-obtained. Then for each host, at most MAX_HOSTS, reads its home page (status after up to 5
 redirects, X-Robots-Tag, robots meta, whether it lands on a login page) and its robots.txt. A host that
 resolves to a private, loopback or reserved address is listed and not read. GET only, 15-second
 timeout, 1 MB read. Every address read goes to DIR/addresses.txt; reads of the site's own host pair
@@ -164,15 +165,16 @@ def cert_names(reader, zone, source):
 
 
 def ct_hosts(reader, zone):
-    """(names, wildcards, the source that answered or None, [(source name, query, error)] for each that failed),
-    asking crt.sh, then Cert Spotter."""
-    failed = []
+    """(names, wildcards, logs) from every certificate source, their names united: one log can hold names the
+    other leaves out. logs is one {source, query, answered, error, names} per source, in order asked."""
+    names, wild, logs = set(), set(), []
     for source in CERT_SOURCES:
-        names, wild, err = cert_names(reader, zone, source)
-        if err is None:
-            return names, wild, source[0], failed
-        failed.append((source[0], source[1](zone), err))
-    return [], [], None, failed
+        found, found_wild, err = cert_names(reader, zone, source)
+        names.update(found)
+        wild.update(found_wild)
+        logs.append({"source": source[0], "query": source[1](zone), "answered": err is None, "error": err,
+                     "names": len(found) + len(found_wild)})
+    return sorted(names), sorted(wild), logs
 
 
 def describe(reader, host, scheme):
@@ -211,17 +213,21 @@ def main(argv, get, resolve):
     reader = Reader(get, args.out_dir / "addresses.txt", parts.hostname, args.budget, args.other_budget)
     site_host = parts.netloc.lower()
     zone = zone_of(parts.hostname)
-    data = {"zone": zone, "certificateLog": None, "dns": {}, "wildcards": [], "hosts": []}
+    data = {"zone": zone, "certificateLogs": [], "dns": {}, "wildcards": [], "hosts": []}
     if args.local:
         data["hosts"].append(describe(reader, site_host, parts.scheme))
         why = "%s is a loopback address: no certificate log or DNS lists other hosts" % parts.hostname
         data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-applicable", "evidence": why}]
     else:
-        names, wild, answered, failed = ct_hosts(reader, zone)
-        data["certificateLog"] = {"source": answered, "failed": [{"source": s, "query": q, "error": e} for s, q, e in failed]}
+        names, wild, logs = ct_hosts(reader, zone)
+        data["certificateLogs"] = logs
         data["wildcards"] = wild
-        guessed = {"%s.%s" % (n, zone) for n in COMMON_NAMES} if answered is None else set()
-        candidates = sorted(set(names) | guessed | {parts.hostname.lower(), zone, "www." + zone})
+        guessed = {"%s.%s" % (n, zone) for n in COMMON_NAMES}
+        answered = any(log["answered"] for log in logs)
+        failed = [(log["source"], log["query"], log["error"]) for log in logs if not log["answered"]]
+        # Certificate names first, so a cut at MAX_HOSTS drops a guessed name before a logged one.
+        logged = sorted(set(names) | {parts.hostname.lower(), zone, "www." + zone})
+        candidates = logged + sorted(guessed - set(logged))
         for host in candidates[:MAX_HOSTS]:
             cmd, addrs = resolve(host) if shutil.which("dig") else ("dig (not on PATH)", None)
             data["dns"][host] = {"command": cmd, "a": addrs}
@@ -239,7 +245,7 @@ def main(argv, get, resolve):
             tried[-1] += " (own-site budget given %d, other-site %d)" % (args.budget, args.other_budget)
             data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-obtained", "tried": tried,
                                  "needs": BUDGET_NEED}]
-        elif answered is None:
+        elif not answered:
             # The common names DNS answered for are listed, but a domain's other hosts are not known without a
             # certificate log, so TS-54 never ran.
             tried.append("`dig +short A <name>.%s` for %s — %d answered" % (
@@ -247,8 +253,10 @@ def main(argv, get, resolve):
             data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "not-obtained", "tried": tried,
                                  "needs": "vantage: crt.sh or Cert Spotter answering from this machine (rerun later)"}]
         else:
+            said = "; ".join("%s %s" % (log["source"], "answered, %d name(s)" % log["names"] if log["answered"]
+                                         else "failed: %s" % log["error"]) for log in logs)
             data["coverage"] = [{"check": "TS-54", "source": "probe:hosts", "state": "ran",
-                                 "evidence": "hosts.json#/hosts (%d host(s) read)" % len(data["hosts"])}]
+                                 "evidence": "hosts.json#/hosts (%d host(s) read; %s)" % (len(data["hosts"]), said)}]
     data["budgetLeft"] = reader.left
     (args.out_dir / "hosts.json").write_text(json.dumps(data, indent=2) + "\n")
     return 0

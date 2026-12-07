@@ -80,7 +80,8 @@ assert hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run
                    "--other-budget", "200"], get, PUBLIC) == 0
 data = json.loads((run / "hosts.json").read_text())
 found = sorted(h["host"] for h in data["hosts"])
-assert found == ["app.claims-org.example", "claims-org.example", "www.claims-org.example"], found
+assert found == ["api.claims-org.example", "app.claims-org.example", "claims-org.example", "dev.claims-org.example",
+                 "staging.claims-org.example", "www.claims-org.example"], found
 assert data["wildcards"] == ["*.claims-org.example"], data["wildcards"]
 assert asked[0] == CRT, asked[0]
 app = [h for h in data["hosts"] if h["host"] == "app.claims-org.example"][0]
@@ -110,7 +111,7 @@ asked.clear()
 pages[CRT] = (200, {}, b"[" + b" " * hosts.MAX_BYTES)
 hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run), "--budget", "50", "--other-budget", "200"],
            get, PUBLIC)
-error = json.loads((run / "hosts.json").read_text())["certificateLog"]["failed"][0]["error"]
+error = json.loads((run / "hosts.json").read_text())["certificateLogs"][0]["error"]
 assert "larger than" in error and "cut" in error, error
 print("ok    an answer from crt.sh cut at the read limit is named as too large, not as a broken answer")
 
@@ -120,9 +121,21 @@ pages[SPOTTER] = (200, {}, json.dumps([{"dns_names": ["claims-org.example", "doc
 asked.clear()
 hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run), "--budget", "50", "--other-budget", "200"], get, PUBLIC)
 data = json.loads((run / "hosts.json").read_text())
-assert data["certificateLog"]["source"] == "Cert Spotter" and "docs.claims-org.example" in [h["host"] for h in data["hosts"]], data
+assert [l["answered"] for l in data["certificateLogs"]] == [False, True] and "docs.claims-org.example" in [h["host"] for h in data["hosts"]], data
 assert data["coverage"][0]["state"] == "ran", data["coverage"]
 print("ok    when crt.sh fails, Cert Spotter's names are read, and TS-54 runs on them")
+
+pages[CRT] = (200, {}, json.dumps([{"name_value": "www.claims-org.example"}]).encode())
+pages[SPOTTER] = (200, {}, json.dumps([{"dns_names": ["app.claims-org.example", "staging.claims-org.example",
+                                                      "api.staging.claims-org.example"]}]).encode())
+asked.clear()
+hosts.main(["--site", "https://claims-org.example/", "--out-dir", str(run), "--budget", "50", "--other-budget", "200"], get, PUBLIC)
+data = json.loads((run / "hosts.json").read_text())
+assert CRT in asked and SPOTTER in asked, asked
+assert {"app.claims-org.example", "staging.claims-org.example", "api.staging.claims-org.example", "www.claims-org.example"} <= {h["host"] for h in data["hosts"]}, data["hosts"]
+assert [(l["source"], l["answered"]) for l in data["certificateLogs"]] == [("crt.sh", True), ("Cert Spotter", True)], data["certificateLogs"]
+pages[CRT] = (503, {}, b"busy")
+print("ok    both certificate logs are asked every time and their names united, so a host only Cert Spotter lists is read")
 
 pages[SPOTTER] = (500, {}, b"down")
 asked.clear()
