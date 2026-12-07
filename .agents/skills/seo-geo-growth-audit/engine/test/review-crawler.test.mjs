@@ -5,8 +5,8 @@ import { createServer } from "node:http";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import tls from "node:tls";
-import { compareRendered } from "../skills/seo-supervisor/scripts/checks/render.mjs";
-import { checkLive } from "../skills/seo-supervisor/scripts/checks/tls.mjs";
+import { compareRendered } from "../checks/render.mjs";
+import { checkLive } from "../checks/tls.mjs";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
 

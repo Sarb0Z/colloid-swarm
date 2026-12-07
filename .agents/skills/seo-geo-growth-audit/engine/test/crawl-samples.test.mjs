@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { sampleUrls } from "../skills/seo-supervisor/scripts/checks/speed.mjs";
+import { sampleUrls } from "../checks/speed.mjs";
 
 const ORIGIN = "https://site.example";
 // 50+ distinct words of main text, so a page is long enough to compare (as in data-checks.test.mjs).

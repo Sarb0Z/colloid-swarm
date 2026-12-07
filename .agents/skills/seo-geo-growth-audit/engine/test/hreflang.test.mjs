@@ -9,7 +9,7 @@ import {
   checkLanguages,
   linkHreflang,
   mergeHreflang,
-} from "../skills/seo-supervisor/scripts/checks/hreflang.mjs";
+} from "../checks/hreflang.mjs";
 
 // Pages are crawled locally while their hreflang links use the public origin, as on a real pre-launch audit.
 const LOCAL = "http://127.0.0.1:4000";

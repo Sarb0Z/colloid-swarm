@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { readHeaderFile } from "../skills/seo-supervisor/scripts/crawl/fetch.mjs";
+import { readHeaderFile } from "../crawl/fetch.mjs";
 
 const BASIC = "Basic " + Buffer.from("user:s3cret-pass").toString("base64");
 const TOKEN = "tok_9f8e7d6c5b4a";

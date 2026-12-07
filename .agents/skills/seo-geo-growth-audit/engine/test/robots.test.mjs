@@ -73,7 +73,7 @@ test("pages robots.txt blocks for Googlebot are judged as blocked, not as conten
 });
 
 test("pages Search Console shows that robots.txt blocks for Googlebot are search-page-blocked", async () => {
-  const { gscFindings } = await import("../skills/seo-supervisor/scripts/gsc-import.mjs");
+  const { gscFindings } = await import("../gsc-import.mjs");
   const L = "http://localhost:3000",
     T = (clicks, impressions) => ({ clicks, impressions, ctr: 0, position: 5 });
   const traffic = {
@@ -185,7 +185,7 @@ test("files on the site's other hosts are judged by those hosts' robots.txt, rea
 });
 
 test("an hreflang link to a page robots.txt blocks for Googlebot is the low hreflang-target-blocked", async () => {
-  const { checkHreflang, CHECKS } = await import("../skills/seo-supervisor/scripts/checks/hreflang.mjs");
+  const { checkHreflang, CHECKS } = await import("../checks/hreflang.mjs");
   const L = "http://127.0.0.1:4000",
     versions = [
       { lang: "en", href: "https://example.com/en/" },
@@ -223,8 +223,8 @@ test("an hreflang link to a page robots.txt blocks for Googlebot is the low href
 });
 
 test("Bingbot follows its own group, else User-agent: *, and robots-blocks-bing says when that keeps Bing out", async () => {
-  const { checkRobots } = await import("../skills/seo-supervisor/scripts/checks/robots.mjs");
-  const { CHECKS } = await import("../skills/seo-supervisor/scripts/crawl/catalog.mjs");
+  const { checkRobots } = await import("../checks/robots.mjs");
+  const { CHECKS } = await import("../crawl/catalog.mjs");
   const found = txt => {
     const out = [];
     checkRobots(
@@ -286,8 +286,8 @@ test("a Bing-only noindex is bing-noindex, and noindex-blocked checks Bingbot's 
 });
 
 test("Crawl-delay in the group Bingbot obeys caps its URLs a day; medium once the site has more", async () => {
-  const { bingDelay, parseRobots } = await import("../skills/seo-supervisor/scripts/checks/robots.mjs");
-  const { CHECKS } = await import("../skills/seo-supervisor/scripts/crawl/catalog.mjs");
+  const { bingDelay, parseRobots } = await import("../checks/robots.mjs");
+  const { CHECKS } = await import("../crawl/catalog.mjs");
   const run = (txt, urls) => {
     const found = [],
       notes = [];
@@ -315,7 +315,7 @@ test("Crawl-delay in the group Bingbot obeys caps its URLs a day; medium once th
 });
 
 test("robots.txt paths and URLs are compared percent-encoded, so Disallow: /über/ covers /%C3%BCber/", async () => {
-  const { allowedBy, groupOf, parseRobots } = await import("../skills/seo-supervisor/scripts/lib/robots.mjs");
+  const { allowedBy, groupOf, parseRobots } = await import("../lib/robots.mjs");
   const g = groupOf(
     parseRobots("User-agent: *\nDisallow: /über/\nDisallow: /caf%c3%a9/\nDisallow: /%62az/\nAllow: /über/frei/\n")
       .google,
@@ -335,7 +335,7 @@ test("robots.txt paths and URLs are compared percent-encoded, so Disallow: /übe
 });
 
 test("a Content-Signals: line is told the field is Content-Signal, singular", async () => {
-  const { robotsLint } = await import("../skills/seo-supervisor/scripts/checks/robots.mjs");
+  const { robotsLint } = await import("../checks/robots.mjs");
   assert.deepEqual(robotsLint("User-agent: *\nContent-Signals: search=yes, ai-train=no\nAllow: /\n"), [
     [
       "robots-line-ignored",
@@ -345,7 +345,7 @@ test("a Content-Signals: line is told the field is Content-Signal, singular", as
 });
 
 test("a path both disallowed and allowed in one group is flagged: Google applies the Allow", async () => {
-  const { robotsLint } = await import("../skills/seo-supervisor/scripts/checks/robots.mjs");
+  const { robotsLint } = await import("../checks/robots.mjs");
   const hits = robotsLint(
     "User-agent: *\nDisallow: /cart/\nAllow: /cart/\n\nUser-agent: Googlebot\nDisallow: /cart/\n\nUser-agent: Bingbot\nAllow: /cart/\n",
   ).filter(([id]) => id === "robots-allow-disallow");
@@ -380,7 +380,7 @@ test("robots.txt with old Mac line endings (a bare CR) is read line by line, as 
     parseRobots: parse,
     groupOf: group,
     allowedBy: allowed,
-  } = await import("../skills/seo-supervisor/scripts/lib/robots.mjs");
+  } = await import("../lib/robots.mjs");
   const g = group(parse("User-agent: *\rDisallow: /private/\r"), "googlebot");
   assert.equal(allowed(g, "/private/x"), false);
   assert.equal(allowed(g, "/public/"), true);

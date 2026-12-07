@@ -1,7 +1,7 @@
 // A sitemap may list another host's URLs when that host's robots.txt names the sitemap (sitemaps.org cross-submits).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { crossDeclared } from "../skills/seo-supervisor/scripts/checks/sitemap.mjs";
+import { crossDeclared } from "../checks/sitemap.mjs";
 
 test("sitemap-origin: a host of the same site whose robots.txt names the sitemap may be listed; others aren't asked", async () => {
   const SM = "https://www.example.com/sitemap.xml";

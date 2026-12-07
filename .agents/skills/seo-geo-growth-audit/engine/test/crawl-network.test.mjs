@@ -8,10 +8,10 @@ import { Readable, pipeline } from "node:stream";
 import { createGzip } from "node:zlib";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { createFetcher, isLocal, isPublic as fetchIsPublic } from "../skills/seo-supervisor/scripts/crawl/fetch.mjs";
-import { isPublic as netIsPublic } from "../skills/seo-supervisor/scripts/lib/net.mjs";
-import { probeSite } from "../skills/seo-supervisor/scripts/checks/probes.mjs";
-import { blockOf, challengeOf } from "../skills/seo-supervisor/scripts/checks/bots.mjs";
+import { createFetcher, isLocal, isPublic as fetchIsPublic } from "../crawl/fetch.mjs";
+import { isPublic as netIsPublic } from "../lib/net.mjs";
+import { probeSite } from "../checks/probes.mjs";
+import { blockOf, challengeOf } from "../checks/bots.mjs";
 
 const ORIGIN = "https://site.example";
 // Over 50 distinct main words, so the Markdown comparison takes the page.

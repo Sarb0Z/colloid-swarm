@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { CHECKS } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
+import { CHECKS } from "../crawl/catalog.mjs";
 
 const O = "https://site.example";
 const COPY = "Our engineers fix leaks, radiators and hot water faults across the city every day of the week. ".repeat(

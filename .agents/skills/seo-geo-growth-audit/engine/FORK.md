@@ -61,6 +61,15 @@ Run from this folder:
 node --import ./test/offline.mjs --test --test-timeout=120000 --test-force-exit test/*.test.mjs
 ```
 
+The security review read the same closure: 78 `.mjs` files (11 at the top
+level, 38 in `checks/`, 11 in `crawl/`, 2 in `google/`, 16 in `lib/`) and the
+`data/*.json` read at run time. The walk above and the review's list agree
+file for file.
+
 ## Local patches
 
-None.
+Each is its own commit, after the unmodified drop.
+
+| Patch | Files | What changed | Why |
+|---|---|---|---|
+| Test layout | `test/*.test.mjs`, `test/helpers.mjs` | Imports of `../skills/seo-supervisor/scripts/<file>` read `../<file>`, and `SCRIPTS` in `helpers.mjs` is the engine folder | The engine sits one level up from `test/` here; no test's assertions changed |

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { deployCheck, textOf } from "../skills/seo-supervisor/scripts/deploy-check.mjs";
+import { deployCheck, textOf } from "../deploy-check.mjs";
 
 const SITE = "http://site.test";
 // routes: path -> [status, body, headers]; any other path answers 404.

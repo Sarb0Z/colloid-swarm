@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { createServer as createTlsServer } from "node:tls";
 import { join } from "node:path";
-import { CHECKS, checkLive, tlsCert, oldTlsVersions } from "../skills/seo-supervisor/scripts/checks/tls.mjs";
+import { CHECKS, checkLive, tlsCert, oldTlsVersions } from "../checks/tls.mjs";
 import { SCRIPTS, tmp } from "./helpers.mjs";
 
 const DAY = 864e5,

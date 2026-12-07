@@ -5,14 +5,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { attrs, decode, refreshOf } from "../skills/seo-supervisor/scripts/lib/html.mjs";
-import { analyze, readLight } from "../skills/seo-supervisor/scripts/crawl/page.mjs";
-import { CHECKS } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
-import { readPage } from "../skills/seo-supervisor/scripts/checks/bots.mjs";
-import { trustFeatures } from "../skills/seo-supervisor/scripts/checks/trust.mjs";
-import { agentFeatures } from "../skills/seo-supervisor/scripts/checks/agents.mjs";
-import { hintsOf } from "../skills/seo-supervisor/scripts/checks/media.mjs";
-import { identityDrift, lateHead, ugcLinks } from "../skills/seo-supervisor/scripts/checks/page.mjs";
+import { attrs, decode, refreshOf } from "../lib/html.mjs";
+import { analyze, readLight } from "../crawl/page.mjs";
+import { CHECKS } from "../crawl/catalog.mjs";
+import { readPage } from "../checks/bots.mjs";
+import { trustFeatures } from "../checks/trust.mjs";
+import { agentFeatures } from "../checks/agents.mjs";
+import { hintsOf } from "../checks/media.mjs";
+import { identityDrift, lateHead, ugcLinks } from "../checks/page.mjs";
 
 const ctx = {
   start: new URL("https://site.example/"),

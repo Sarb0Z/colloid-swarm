@@ -2,7 +2,7 @@
 // https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec#url-matching-based-on-path-values
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowedBy } from "../skills/seo-supervisor/scripts/lib/robots.mjs";
+import { allowedBy } from "../lib/robots.mjs";
 
 const blocks = (rule, path) => !allowedBy({ rules: [{ allow: false, path: rule }] }, path);
 

@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
-export const SKILL = join(ROOT, "skills", "seo-supervisor");
-export const SCRIPTS = join(SKILL, "scripts");
+export const SCRIPTS = ROOT;
 // Every folder goes when the test process exits; without this each run left about 700 behind in the system temp.
 const made = [];
 process.on("exit", () => {

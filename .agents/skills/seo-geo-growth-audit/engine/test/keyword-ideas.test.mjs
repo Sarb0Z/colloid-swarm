@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { keywordIdeas, ideasMarkdown } from "../skills/seo-supervisor/scripts/keyword-ideas.mjs";
+import { keywordIdeas, ideasMarkdown } from "../keyword-ideas.mjs";
 
 const CLI = join(SCRIPTS, "keyword-ideas.mjs");
 const q = (query, impressions, position, clicks = 0) => ({

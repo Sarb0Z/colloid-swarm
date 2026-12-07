@@ -4,9 +4,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { CHECKS, RULES } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
-import { cutMidWord, dateProblems, pageDates, yearAhead } from "../skills/seo-supervisor/scripts/checks/content.mjs";
-import { norm } from "../skills/seo-supervisor/scripts/lib/html.mjs";
+import { CHECKS, RULES } from "../crawl/catalog.mjs";
+import { cutMidWord, dateProblems, pageDates, yearAhead } from "../checks/content.mjs";
+import { norm } from "../lib/html.mjs";
 
 async function crawlPages(pages) {
   const dir = tmp(),

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { pageOf } from "../skills/seo-supervisor/scripts/crawl/fetch.mjs";
+import { pageOf } from "../crawl/fetch.mjs";
 
 const ORIGIN = "https://site.example";
 const COPY =

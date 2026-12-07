@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { errorTraceOf } from "../skills/seo-supervisor/scripts/checks/serving.mjs";
+import { errorTraceOf } from "../checks/serving.mjs";
 
 const page = (title, body = "", head = "") =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${head}</head><body><h1>${title}</h1>${body}</body></html>`;
@@ -133,7 +133,7 @@ test("sitemap URLs on admin, staging or draft paths that answer 200 are flagged,
 });
 
 test("Product markup only JavaScript adds carries Google's Shopping caveat; other late schema doesn't", async () => {
-  const { renderFindings } = await import("../skills/seo-supervisor/scripts/checks/render.mjs");
+  const { renderFindings } = await import("../checks/render.mjs");
   const ld = t =>
     `<script type="application/ld+json">{"@context":"https://schema.org","@type":"${t}","name":"Kettle"}</script>`;
   const html = (head = "") =>
@@ -148,7 +148,7 @@ test("Product markup only JavaScript adds carries Google's Shopping caveat; othe
 });
 
 test("blocked by the site's own CSP: each directive with the hosts it blocked", async () => {
-  const { cspDetail, CHECKS } = await import("../skills/seo-supervisor/scripts/checks/render.mjs");
+  const { cspDetail, CHECKS } = await import("../checks/render.mjs");
   // csp-blocks fires in the Chrome suite (test/browser/render-details.test.mjs); its words are checked here.
   assert.deepEqual(CHECKS["csp-blocks"].slice(0, 2), ["TRUST-01", "medium"]);
   assert.equal(

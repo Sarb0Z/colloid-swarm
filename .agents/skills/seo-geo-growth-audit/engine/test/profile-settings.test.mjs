@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { profileArgs } from "../skills/seo-supervisor/scripts/lib/args.mjs";
+import { profileArgs } from "../lib/args.mjs";
 
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Plumbers in Leeds | Acme</title>
 <meta name="description" content="Plumbers in Leeds."></head><body><main><h1>Plumbers in Leeds</h1>

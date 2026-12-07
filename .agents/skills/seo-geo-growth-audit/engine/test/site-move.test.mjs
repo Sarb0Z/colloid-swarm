@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { CHECKS } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
-import { oldDomainNamed, oldUrls } from "../skills/seo-supervisor/scripts/checks/links.mjs";
-import { readRedirectRules } from "../skills/seo-supervisor/scripts/checks/redirect-rules.mjs";
-import { deployCheck } from "../skills/seo-supervisor/scripts/deploy-check.mjs";
-import { suggester } from "../skills/seo-supervisor/scripts/lib/suggest.mjs";
+import { CHECKS } from "../crawl/catalog.mjs";
+import { oldDomainNamed, oldUrls } from "../checks/links.mjs";
+import { readRedirectRules } from "../checks/redirect-rules.mjs";
+import { deployCheck } from "../deploy-check.mjs";
+import { suggester } from "../lib/suggest.mjs";
 
 const O = "https://site.example";
 const store = () => {

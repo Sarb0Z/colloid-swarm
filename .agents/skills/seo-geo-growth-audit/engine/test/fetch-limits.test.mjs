@@ -10,9 +10,9 @@ import { Worker } from "node:worker_threads";
 import { gzipSync } from "node:zlib";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { createFetcher, pinnedFetch } from "../skills/seo-supervisor/scripts/crawl/fetch.mjs";
-import { findSitemaps } from "../skills/seo-supervisor/scripts/checks/sitemap.mjs";
-import { bodyUpTo } from "../skills/seo-supervisor/scripts/lib/http.mjs";
+import { createFetcher, pinnedFetch } from "../crawl/fetch.mjs";
+import { findSitemaps } from "../checks/sitemap.mjs";
+import { bodyUpTo } from "../lib/http.mjs";
 
 const COPY =
   "Our engineers repair boilers, radiators, pumps and leaking pipes across Leeds, Bradford, Harrogate and York. Every visit starts with a written estimate, careful diagnosis and honest advice about replacement versus repair.";
@@ -372,7 +372,7 @@ import(${JSON.stringify(url)}).then(async ({ findSitemaps }) => {
 });
 
 test("a page is decoded by its own charset: BOM, then the header, then a <meta charset>, else UTF-8", async () => {
-  const { decodeAs } = await import("../skills/seo-supervisor/scripts/crawl/fetch.mjs");
+  const { decodeAs } = await import("../crawl/fetch.mjs");
   const cp1251 = Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]); // Привет
   assert.equal(decodeAs(cp1251, "text/html; charset=windows-1251"), "Привет");
   const sjis = Buffer.concat([Buffer.from('<meta charset="shift_jis">'), Buffer.from([0x82, 0xb1, 0x82, 0xf1])]);
@@ -417,7 +417,7 @@ test("pinnedFetch keeps a HEAD a HEAD, so another site's status is asked without
   const dns = (name, opts, cb) =>
     opts?.all ? cb(null, [{ address: "127.0.0.1", family: 4 }]) : cb(null, "127.0.0.1", 4);
   try {
-    const { pinnedFetch } = await import("../skills/seo-supervisor/scripts/crawl/fetch.mjs");
+    const { pinnedFetch } = await import("../crawl/fetch.mjs");
     const res = await pinnedFetch(`http://127.0.0.1:${port}/`, { headers: {}, method: "HEAD" }, dns).catch(e => e);
     assert.deepEqual(methods.slice(-1), ["HEAD"], String(res?.message ?? ""));
   } finally {

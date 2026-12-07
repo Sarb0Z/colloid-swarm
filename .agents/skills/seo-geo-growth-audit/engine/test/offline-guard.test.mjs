@@ -7,8 +7,8 @@ import { createServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sleep } from "../skills/seo-supervisor/scripts/checks/crawl.mjs";
-import { checkSpeed } from "../skills/seo-supervisor/scripts/checks/speed.mjs";
+import { sleep } from "../checks/crawl.mjs";
+import { checkSpeed } from "../checks/speed.mjs";
 import { ROOT, SCRIPTS, tmp } from "./helpers.mjs";
 
 const GUARD = pathToFileURL(join(ROOT, "test", "offline.mjs")).href;

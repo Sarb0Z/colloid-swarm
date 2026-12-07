@@ -2,7 +2,7 @@
 // shows that builder's steps. Only WordPress documents its marker; the rest are widely seen ones.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { platformOf } from "../skills/seo-supervisor/scripts/checks/platform.mjs";
+import { platformOf } from "../checks/platform.mjs";
 
 const H = (o = {}) => new Headers(o);
 

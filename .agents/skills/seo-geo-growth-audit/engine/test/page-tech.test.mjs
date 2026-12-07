@@ -9,17 +9,17 @@ import {
   compareRendered,
   renderFindings,
   scriptRedirect,
-} from "../skills/seo-supervisor/scripts/checks/render.mjs";
-import { labLcpElement } from "../skills/seo-supervisor/scripts/checks/speed.mjs";
-import { mediaData } from "../skills/seo-supervisor/scripts/checks/assets.mjs";
-import { htmlImages } from "../skills/seo-supervisor/scripts/checks/media.mjs";
-import { chromeLcpElement } from "../skills/seo-supervisor/scripts/checks/visual.mjs";
-import { probeSite } from "../skills/seo-supervisor/scripts/checks/probes.mjs";
-import { checkHreflang, otherSiteTargets } from "../skills/seo-supervisor/scripts/checks/hreflang.mjs";
-import { CHECKS as TECH } from "../skills/seo-supervisor/scripts/checks/technical.mjs";
-import { CHECKS as TLS } from "../skills/seo-supervisor/scripts/checks/tls.mjs";
-import { CHECKS } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
-import { createFindings } from "../skills/seo-supervisor/scripts/lib/findings.mjs";
+} from "../checks/render.mjs";
+import { labLcpElement } from "../checks/speed.mjs";
+import { mediaData } from "../checks/assets.mjs";
+import { htmlImages } from "../checks/media.mjs";
+import { chromeLcpElement } from "../checks/visual.mjs";
+import { probeSite } from "../checks/probes.mjs";
+import { checkHreflang, otherSiteTargets } from "../checks/hreflang.mjs";
+import { CHECKS as TECH } from "../checks/technical.mjs";
+import { CHECKS as TLS } from "../checks/tls.mjs";
+import { CHECKS } from "../crawl/catalog.mjs";
+import { createFindings } from "../lib/findings.mjs";
 
 const doc = ({ title = "Boilers", body = "", ld = /** @type {string[]} */ ([]) } = {}) =>
   `<!doctype html><html><head><title>${title}</title>${ld.map(t => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"${t}"}</script>`).join("")}</head><body>${body}</body></html>`;

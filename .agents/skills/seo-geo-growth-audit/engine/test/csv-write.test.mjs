@@ -2,7 +2,7 @@
 // spreadsheet would run as a formula (OWASP, CSV Injection).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCsv, toCsv } from "../skills/seo-supervisor/scripts/lib/csv.mjs";
+import { parseCsv, toCsv } from "../lib/csv.mjs";
 
 test("toCsv: quotes, a BOM for Excel, and no formulas from page text", () => {
   const out = toCsv([

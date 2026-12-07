@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { compareRendered, findBrowser } from "../skills/seo-supervisor/scripts/checks/render.mjs";
+import { compareRendered, findBrowser } from "../checks/render.mjs";
 import { serve } from "./serve.mjs";
 import { ROOT, SCRIPTS, node, tmp } from "./helpers.mjs";
 

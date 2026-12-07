@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
-import { renderFindings } from "../skills/seo-supervisor/scripts/checks/render.mjs";
+import { renderFindings } from "../checks/render.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
 import {
   affiliateLinks,
@@ -18,7 +18,7 @@ import {
   schemaIds,
   ugcLinks,
   undefinedIds,
-} from "../skills/seo-supervisor/scripts/checks/page.mjs";
+} from "../checks/page.mjs";
 
 const COPY =
   "Our engineers fix leaks, radiators and hot water faults across the city every day of the week, with a clear written estimate before any work starts and a tidy finish afterwards. ".repeat(

@@ -5,16 +5,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { actionLink } from "../skills/seo-supervisor/scripts/crawl/queue.mjs";
-import { sameSite } from "../skills/seo-supervisor/scripts/crawl/fetch.mjs";
-import { CHECKS, RULES } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
-import { createFindings } from "../skills/seo-supervisor/scripts/lib/findings.mjs";
-import { checkOutbound } from "../skills/seo-supervisor/scripts/checks/outbound.mjs";
+import { actionLink } from "../crawl/queue.mjs";
+import { sameSite } from "../crawl/fetch.mjs";
+import { CHECKS, RULES } from "../crawl/catalog.mjs";
+import { createFindings } from "../lib/findings.mjs";
+import { checkOutbound } from "../checks/outbound.mjs";
 import {
   checkSitemapEntries,
   checkSitemapFiles,
   findSitemaps,
-} from "../skills/seo-supervisor/scripts/checks/sitemap.mjs";
+} from "../checks/sitemap.mjs";
 
 const ORIGIN = "https://site.example";
 const COPY =
@@ -182,7 +182,7 @@ test("a 429, or a 503 with Retry-After, the crawl still gets after its pause is 
       ["/c/", 503, false],
     ],
   );
-  const { gscFindings } = await import("../skills/seo-supervisor/scripts/gsc-import.mjs");
+  const { gscFindings } = await import("../gsc-import.mjs");
   const traffic = Object.fromEntries(
     ["/a/", "/b/", "/c/"].map(p => [p, { clicks: 5, impressions: 100, ctr: 0.05, position: 3 }]),
   );

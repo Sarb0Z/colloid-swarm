@@ -5,10 +5,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { isA, isBusinessType, isLocalBusinessType } from "../skills/seo-supervisor/scripts/lib/business.mjs";
-import { localFeatures } from "../skills/seo-supervisor/scripts/checks/local.mjs";
-import { checkJsonLd } from "../skills/seo-supervisor/scripts/schema-check.mjs";
-import { reviewEventProblems } from "../skills/seo-supervisor/scripts/checks/schema.mjs";
+import { isA, isBusinessType, isLocalBusinessType } from "../lib/business.mjs";
+import { localFeatures } from "../checks/local.mjs";
+import { checkJsonLd } from "../schema-check.mjs";
+import { reviewEventProblems } from "../checks/schema.mjs";
 
 const ORIGIN = "https://site.example";
 const COPY =
@@ -39,8 +39,8 @@ const findingOf = (r, check) => r.findings.find(f => f.check === check);
 
 // ---------- Shared schema checks ----------
 test("the crawler's schema helpers come from checks/schema.mjs, and schema-check.mjs re-exports the same ones", async () => {
-  const shared = await import("../skills/seo-supervisor/scripts/checks/schema.mjs"),
-    cli = await import("../skills/seo-supervisor/scripts/schema-check.mjs");
+  const shared = await import("../checks/schema.mjs"),
+    cli = await import("../schema-check.mjs");
   for (const k of [
     "ISO_4217",
     "SUPERSEDED",
@@ -145,7 +145,7 @@ test("an organization's return policy needs applicableCountry with returnPolicyC
 
 // ---------- One rule id for review-target-conflict ----------
 test("schema-check reports review-target-conflict under SCHEMA-01, as the crawler does", async () => {
-  const { CHECKS } = await import("../skills/seo-supervisor/scripts/checks/hygiene.mjs");
+  const { CHECKS } = await import("../checks/hygiene.mjs");
   const [issue] = checkJsonLd(
     JSON.stringify({
       "@context": "https://schema.org",

@@ -5,7 +5,7 @@ import { request } from "node:http";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { serveFolder } from "../skills/seo-supervisor/scripts/crawl/folder.mjs";
+import { serveFolder } from "../crawl/folder.mjs";
 
 const page = (title, body = "") =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`;

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { searchHourly } from "../skills/seo-supervisor/scripts/deploy-check.mjs";
+import { searchHourly } from "../deploy-check.mjs";
 
 const CLI = join(SCRIPTS, "deploy-check.mjs"),
   SITE = "https://www.example.com";

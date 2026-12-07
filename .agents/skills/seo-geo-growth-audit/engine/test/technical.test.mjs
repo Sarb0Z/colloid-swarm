@@ -4,11 +4,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
 import { SCRIPTS, node, tmp } from "./helpers.mjs";
-import { checkOutbound, CHECKS as OUTBOUND_CHECKS } from "../skills/seo-supervisor/scripts/checks/outbound.mjs";
-import { cookieProblems, CHECKS } from "../skills/seo-supervisor/scripts/checks/technical.mjs";
-import { sameAsProfiles } from "../skills/seo-supervisor/scripts/checks/links.mjs";
-import { analyze } from "../skills/seo-supervisor/scripts/crawl/page.mjs";
-import { CHECKS as CATALOG } from "../skills/seo-supervisor/scripts/crawl/catalog.mjs";
+import { checkOutbound, CHECKS as OUTBOUND_CHECKS } from "../checks/outbound.mjs";
+import { cookieProblems, CHECKS } from "../checks/technical.mjs";
+import { sameAsProfiles } from "../checks/links.mjs";
+import { analyze } from "../crawl/page.mjs";
+import { CHECKS as CATALOG } from "../crawl/catalog.mjs";
 
 // Pages ({ "/path/": html }) and sitemaps ({ "/file.xml": xml body }; the top-level ones are listed in robots.txt),
 // crawled as https://example.com. headers: response headers by path; args go to the crawler.
