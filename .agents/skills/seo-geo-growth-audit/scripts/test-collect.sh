@@ -184,6 +184,9 @@ collect.main(["--url", SITE, "--repo", str(repo), "--mode", "topic", "--topic", 
 ran = [Path(p).name for c, _e in calls for p in c if Path(p).name in PROBES]
 assert ran == ["dns_email.py"], ran
 assert (repo / "seo-audit" / "topic" / "trust" / "latest" / "coverage.json").is_file()
+topic_areas = json.loads((repo / "seo-audit" / "topic" / "trust" / "latest" / "coverage.json").read_text())["areas"]
+assert topic_areas == ["trust"] and data["areas"] == ["crawl", "render", "content", "schema", "ai", "analytics", "trust"], (topic_areas, data["areas"])
+print("ok    item 1: coverage.json names the areas merge needs a return from: the seven website areas, or the topic's one")
 print("ok    the trust topic runs dns_email.py and no other probe, into topic/trust/<date> with latest beside it")
 PY
 

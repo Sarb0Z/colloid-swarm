@@ -418,15 +418,23 @@ def collect(args, repo, runner, fetch, today):
         got, wait = search_status(today, since, ctx)
         items += got
         pending += wait
-    write_coverage(folder, site, args, cov.with_lead_steps(items), pending, steps, today)
+    write_coverage(folder, site, args, cov.with_lead_steps(items), pending, steps, today, required_areas(args, crawl))
     return folder
+
+
+def required_areas(args, crawl):
+    """The helper areas `coverage.py merge` needs a return from: a topic run its one area; otherwise the seven
+    website areas, and app stores when the crawl found the site presenting its own app (appLinks)."""
+    if args.mode == "topic":
+        return [args.topic]
+    return list(cov.WEBSITE_AREAS) + (["stores"] if (crawl or {}).get("appLinks") else [])
 
 
 def read_lines(path):
     return path.read_text().splitlines() if path.exists() else []
 
 
-def write_coverage(folder, site, args, items, pending, steps, today):
+def write_coverage(folder, site, args, items, pending, steps, today, areas):
     for item in items:
         cov.check_item(item)
     own, others = cov.page_budget(read_lines(folder / "addresses.txt"), urlsplit(site).hostname or "")
@@ -436,7 +444,7 @@ def write_coverage(folder, site, args, items, pending, steps, today):
         "run": {"date": today.isoformat(), "site": site or str(args.dir), "mode": args.mode, "topic": args.topic,
                 "scope": "other" if args.other else "own", "pagesRead": own, "budget": budget,
                 "otherSites": others, "overBudget": over},
-        "items": items, "pending": pending, "totals": cov.totals(items), "steps": steps,
+        "areas": areas, "items": items, "pending": pending, "totals": cov.totals(items), "steps": steps,
         "line": cov.coverage_line(items),
     }
     (folder / "coverage.json").write_text(json.dumps(data, indent=2) + "\n")

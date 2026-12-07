@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory() as tmp:
             {"check": "TS-43", "source": "quick-audit", "reason": "favicon not checked"},
             {"check": "TS-61", "source": "engine", "engineFinding": "C-011", "engineRule": "LINK-02", "reason": "Orphan pages"},
             {"check": None, "source": "engine-note", "note": "Public origin was mapped."}]
-    (run / "coverage.json").write_text(json.dumps({"run": {}, "items": base, "pending": pend,
+    (run / "coverage.json").write_text(json.dumps({"run": {}, "areas": ["content"], "items": base, "pending": pend,
                                                     "totals": cov.totals(base), "line": cov.coverage_line(base)}))
     ret = {"area": "content",
            "findings": [{"check": "TS-61", "engineRule": "LINK-03", "engineFinding": "C-011", "severity": "Marginal", "owner": "agent",
@@ -220,6 +220,24 @@ with tempfile.TemporaryDirectory() as tmp:
     row("check prints `merge check: ok` when every item is accounted for", (passed.returncode, passed.stdout.strip()), (0, "merge check: ok"))
 
 # Final review rows: each names its review item.
+with tempfile.TemporaryDirectory() as tmp:
+    run = Path(tmp)
+    helpers_md = run / "helpers.md"
+    helpers_md.write_text("## Area 1: crawl\n\nReference files: x (TS-01).\n\n## Area 2: render\n\nReference files: none.\n\n"
+                          "## Area 3: content\n\nReference files: x (TS-61).\n")
+    content = {"area": "content", "passes": [{"check": "TS-61", "evidence": [{"url": "https://claims-org.example/"}]}]}
+    (run / "content.json").write_text(json.dumps(content))
+    merge_run = lambda data: ((run / "coverage.json").write_text(json.dumps(data)), subprocess.run(
+        [sys.executable, "-I", sys.argv[1] + "/coverage.py", "merge", str(run), str(run / "content.json"), "--helpers", str(helpers_md)],
+        capture_output=True, text=True))[1]
+    done = merge_run({"run": {"mode": "audit"}, "areas": ["crawl", "content"], "items": [], "pending": []})
+    row("item 1: merge fails naming each area the run requires that sent no return",
+        (done.returncode, done.stdout.strip().splitlines()), (1, ["helper area crawl sent no return"]))
+    done = merge_run({"run": {"mode": "audit"}, "items": [], "pending": []})
+    row("item 1: a coverage.json that names no areas requires the seven website areas",
+        (done.returncode, done.stdout.strip().splitlines()),
+        (1, ["helper area %s sent no return" % a for a in ("crawl", "render", "schema", "ai", "analytics", "trust")]))
+
 def check_problems(entries, report, returns=(), findings=(), items=(), run_info=None, pending=()):
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)

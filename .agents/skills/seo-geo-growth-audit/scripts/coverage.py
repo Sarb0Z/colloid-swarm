@@ -292,6 +292,8 @@ def with_lead_steps(items):
 
 # Helper areas, in references/helpers.md's order (Area 1 is crawl ... Area 9 is stores): a return's `area`.
 AREAS = tuple(TOPICS)
+# The areas every website audit needs a return from; channels and stores join when collect.py knows they apply.
+WEBSITE_AREAS = AREAS[:7]
 AREA_HEADING = re.compile(r"^## Area (\d+):", re.M)
 AREA_FILES = re.compile(r"^(?:Reference files|Skill and files):(.*)$", re.M)
 CHECK_RANGE = re.compile(r"\b([A-Z]{2})-(\d+)(?: to \1-(\d+))?")
@@ -365,10 +367,12 @@ def helper_items(ret):
     return items
 
 
-def merge_gaps(pending, returns, areas):
-    """Each reason the returns cannot settle the run, as a line: a pending engine finding or crawl note that
-    no bucket of any return names, an area return that leaves out a check its area lists, an unknown area."""
-    gaps = []
+def merge_gaps(pending, returns, areas, required):
+    """Each reason the returns cannot settle the run, as a line: an area the run requires that sent no return,
+    a pending engine finding or crawl note that no bucket of any return names, an area return that leaves out
+    a check its area lists, an unknown area."""
+    sent = {ret.get("area") for ret in returns}
+    gaps = ["helper area %s sent no return" % a for a in required if a not in sent]
     named = [e for ret in returns for key in BUCKETS for e in ret.get(key) or [] if isinstance(e, dict)]
     findings = {e["engineFinding"] for e in named if e.get("engineFinding")}
     notes = {str(e["note"]).strip() for e in named if e.get("note")}
@@ -395,7 +399,7 @@ def merge(data, returns, areas):
     whose check or engine rule a return covers. With any gap (merge_gaps) the data comes back unchanged."""
     pending = data.get("pending") or []
     added = with_lead_steps([i for ret in returns for i in helper_items(ret)])
-    gaps = merge_gaps(pending, returns, areas)
+    gaps = merge_gaps(pending, returns, areas, data.get("areas") or WEBSITE_AREAS)
     if gaps:
         return data, gaps
     checks = {i["check"] for i in added}
