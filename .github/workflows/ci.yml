@@ -303,6 +303,9 @@ jobs:
       - name: Proxy env-file guard
         run: .agents/test-proxy-file-guard.sh
 
+      - name: Audit keys-file guard
+        run: .agents/test-audit-keys-guard.sh
+
       - name: Root contract size
         run: python3 .agents/lint-contract.py
 

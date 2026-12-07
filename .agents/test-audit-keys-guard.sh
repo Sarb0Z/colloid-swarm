@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seams under test, each fired through Claude's real adapter and normalizer:
+# Seams under test, each fired through a host's real adapter and normalizer (Claude for every row, Codex and Kimi for their own rows):
 # - Read file_path, Grep path and the Bash, Monitor and PowerShell command -> catches each spelling of an audit's keys file `seo-audit/.env` (absolute, relative, ./, ~/, $HOME/, quoted, dot-dot, --opt=PATH, after an assignment) and a content Grep or an rg/grep over its folder; misses a path built any other way (a variable, a glob, a link, `cd seo-audit` and a bare `.env`) and a search from an ancestor folder.
 # - Allowed calls (the run folder's files, collect.py, a listing of the folder, a file-list Grep, an `.env` elsewhere, `.env.example`) -> catches over-denial; misses a tool name this test does not fire.
 # - The switch off and a missing decision script -> catches a guard that cannot be turned off or that blocks on its own failure; misses a config that loads but is wrong.
@@ -15,10 +15,14 @@ ok() { printf 'ok    %s\n' "$*"; }
 home="$scratch/home"
 dir="$home/proj"
 sentinel="SENTINEL-psi-key-4b2e"
-mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/seo-audit/runs/2026-12-07" "$dir/scripts"
+mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" \
+  "$dir/.codex/hooks" "$dir/.kimi/hooks" "$dir/seo-audit/runs/2026-12-07" "$dir/scripts"
 cp "$repo/.agents/hooks/policy/audit-keys-guard.sh" "$dir/.agents/hooks/policy/"
 cp "$repo"/.agents/hooks/lib/{config,write_targets,proxy-file-guard,audit-keys-guard}.py "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
+cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
+cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
+cp "$repo/.kimi/hooks/adapter.sh" "$repo/.kimi/hooks/normalize-hook.py" "$dir/.kimi/hooks/"
 
 keys="$dir/seo-audit/.env"
 printf 'PSI_API_KEY=%s\n' "$sentinel" > "$keys"
@@ -30,10 +34,17 @@ printf 'DATABASE_URL=local\n' > "$dir/.env"
 config="$dir/.agents/config.json"
 
 rc=0; out=""; err=""
-# <payload>: sets rc, out and err; HOME is the fixture's so ~ and $HOME resolve inside it.
+host=claude
+# <payload>: sets rc, out and err through $host's adapter; HOME is the fixture's so ~ and $HOME resolve inside it.
 fire() {
+  local adapter
+  case "$host" in
+    claude) adapter="$dir/.agents/claude/adapter.sh" ;;
+    codex) adapter="$dir/.codex/hooks/adapter.sh" ;;
+    kimi) adapter="$dir/.kimi/hooks/adapter.sh" ;;
+  esac
   set +e
-  out="$(printf '%s' "$1" | HOME="$home" CLAUDE_PROJECT_DIR="$dir" bash "$dir/.agents/claude/adapter.sh" audit-keys-guard.sh 2>"$scratch/err")"
+  out="$(printf '%s' "$1" | HOME="$home" CLAUDE_PROJECT_DIR="$dir" bash "$adapter" audit-keys-guard.sh 2>"$scratch/err")"
   rc=$?
   set -e
   err="$(cat "$scratch/err")"
@@ -88,6 +99,18 @@ allowed "Bash ls of the folder" "$(shell Bash 'ls -la seo-audit/')"
 allowed "Bash cat of the coverage table" "$(shell Bash 'cat seo-audit/coverage.txt')"
 allowed "Bash cat of an .env outside the folder" "$(shell Bash 'cat .env')"
 allowed "a call that never names the folder" "$(tool Read "{\"file_path\":\"$dir/scripts/x.py\"}")"
+
+# Codex reads files only through its shell; Kimi has Read, ReadFile and Grep as well.
+for host in codex kimi; do
+  denied "$host shell cat of the file" "$(shell Bash 'cat seo-audit/.env')"
+  denied "$host shell source then env" "$(shell Bash 'source ./seo-audit/.env && env')"
+  allowed "$host shell cat of the coverage table" "$(shell Bash 'cat seo-audit/coverage.txt')"
+done
+host=kimi
+denied "kimi Read of the file" "$(tool Read "{\"file_path\":\"$keys\"}")"
+denied "kimi ReadFile of the file" "$(tool ReadFile '{"path":"seo-audit/.env"}')"
+allowed "kimi Read of a run file" "$(tool Read '{"file_path":"seo-audit/runs/2026-12-07/coverage.json"}')"
+host=claude
 
 printf '{"hooks":{"audit_keys_guard":{"enabled":false}}}\n' > "$config"
 allowed "the switch off" "$(tool Read "{\"file_path\":\"$keys\"}")"
