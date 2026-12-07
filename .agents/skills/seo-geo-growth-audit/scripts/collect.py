@@ -209,6 +209,25 @@ def step_items(data, checks, source, command):
     return items
 
 
+# Where quick-audit.sh, sample.sh and analyze-pages.py name a check they print: `emit <STATUS> <ID>`,
+# `live_file <path> <ID>`, a tab-separated `<STATUS>\t<ID>\t` line, and a quoted "<ID>" in the analyzer.
+QA_EMIT = re.compile(r"emit (?:PASS|FAIL|WARN|SKIP|DATA) ([A-Z]{2}-\d{2})\b|live_file \S+ ([A-Z]{2}-\d{2})\b|\\t([A-Z]{2}-\d{2})\\t")
+QA_ANALYZER = re.compile(r"\"([A-Z]{2}-\d{2})\"")
+
+
+def quick_audit_checks(repository_only):
+    """The checks quick-audit.sh owes a run, read from its sources: with repository_only (another's site, no
+    address given), only those its STATIC section prints."""
+    source = (HERE / "quick-audit.sh").read_text()
+    static = source.split('echo "## STATIC"', 1)[1].split('echo "## LIVE"', 1)[0]
+    if repository_only:
+        texts, analyzer = [static], ""
+    else:
+        texts, analyzer = [source, (HERE / "sample.sh").read_text()], (HERE / "analyze-pages.py").read_text()
+    found = [g for t in texts for m in QA_EMIT.finditer(t) for g in m.groups() if g] + QA_ANALYZER.findall(analyzer)
+    return list(dict.fromkeys(found))
+
+
 def crawl_reads(crawl, local):
     """Every address the engine read that seo-crawl.json records: its pages, robots.txt, its sitemap files
     (a local build's named on the address the crawler asked), the outbound links and sameAs profiles it
@@ -417,6 +436,10 @@ def collect(args, repo, runner, fetch, today):
         got, wait = cov.quick_items(out, rulings, show(qa))
         items += got
         pending += wait
+        if code != 0:
+            printed = {i["check"] for i in got} | {p["check"] for p in wait}
+            unprinted = [c for c in quick_audit_checks(args.other) if c not in printed]
+            items += cov.failed_step(unprinted, "quick-audit", show(qa), exit_text(code, err), STEP_NEED)
     if not args.other and args.mode in ("audit", "topic"):
         names = list(PROBE_CHECKS) if args.mode == "audit" else list(cov.TOPIC_PROBES.get(args.topic, ()))
         items += run_probes(names, site, local, profile, ctx)

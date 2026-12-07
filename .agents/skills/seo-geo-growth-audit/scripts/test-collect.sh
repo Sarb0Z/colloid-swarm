@@ -263,6 +263,15 @@ row("item 7: a Bing Webmaster export in seo-audit/exports/ leaves no Bing item",
 data = run()
 url07 = [i for i in data["items"] if i.get("engineRule") == "URL-07"]
 row("item 5: a ruling in the approved profile is ruled-out", [i["state"] for i in url07] == ["ruled-out"], url07)
+
+for code in (1, 124):
+    qa.update(code=code)
+    data = run()
+    owed = {i["check"]: i for i in data["items"] if i["source"] == "quick-audit" and i["state"] == "not-obtained"}
+    row("item 8: quick-audit.sh exiting %d leaves a failed-step item for each owed check it did not print" % code,
+        "TS-01" in owed and "TS-21" not in owed and re.search(r"→ exit %d" % code, owed.get("TS-01", {"tried": [""]})["tried"][0]),
+        sorted(owed)[:5])
+qa.update(code=0)
 sys.exit(1 if failed else 0)
 PY
 
