@@ -106,7 +106,9 @@ after="$(cd "$repo/seo-audit" && find . -type f ! -path './page/*' ! -path './to
 "$py" -I - "$repo/seo-audit/topic/schema/coverage.json" <<'PY' || fail "topic coverage holds another topic's rule"
 import json, sys
 items = json.load(open(sys.argv[1]))["items"]
-assert items and all(i.get("engineRule", "SCHEMA-").startswith("SCHEMA-") for i in items), items
+area = ("SCHEMA-", "MEDIA-", "LOCAL-", "SHOP-")  # helpers.md Area 4: structured data and media
+assert items and all(i.get("engineRule", "SCHEMA-").startswith(area) for i in items), items
+assert any(i.get("engineRule", "").startswith("SCHEMA-") for i in items), items
 PY
 ok "page and topic modes write only their own folders, and topic coverage keeps its topic's rules"
 

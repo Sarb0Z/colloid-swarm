@@ -1,6 +1,8 @@
 """Coverage for one audit run: every check in one of four states, the totals and the coverage line.
 
-Pure functions over parsed data; collect.py reads the files and writes the results. The states and
+Pure functions over parsed data; collect.py reads the files and writes the results. Run as
+`python3 -I coverage.py merge <run folder> <helper-return.json>...` it folds the area helpers' returns
+into the run's coverage.json and coverage.txt and prints the new coverage line last. The states and
 the item shape are references/evidence.md's: `ran`, `not-applicable`, `ruled-out`, and `not-obtained`
 with `tried` (each way, a command in a code span with its result) and `needs` (`operator:`, `money:`,
 `vantage:` or `restart:`).
@@ -9,7 +11,10 @@ A reason that names no outside resource is a judgement a helper or the lead make
 run already holds (read the related-content code, put one URL through the Rich Results Test). It is
 listed under `pending` with its reason instead of being forced into a state; the lead settles it.
 """
+import json
 import re
+import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 STATES = ("ran", "not-applicable", "ruled-out", "not-obtained")
@@ -36,15 +41,31 @@ NEEDS_RULES = (
 )
 NEEDS_COMPILED = tuple((re.compile(p, re.I), kind, text) for p, kind, text in NEEDS_RULES)
 
+# What collect.py never runs on another's site (--other: --polite only, no --outside, --check-live,
+# --outbound-links or Googlebot comparison): the engine's reason for each of those rules.
+OTHER_SITE_HELD = re.compile(r"Outside checks are off|--outside|--check-live|--outbound-links|--ai-bot-probe|"
+                             r"behaviou?r toward Googlebot|Googlebot comparison|isn't visible locally", re.I)
+OTHER_SITE_RULING = "policy: not run on a site the operator does not own"
+
 QUICK_LINE = re.compile(r"^\[(PASS|FAIL|WARN|SKIP|DATA)\] ([A-Z]{2}-\d+) - (.*)$")
 QUICK_NOT_APPLICABLE = re.compile(r"^no .*\b(detected|found)\b|\babsent \(optional\)|\bnothing to compare\b", re.I)
 
-# The engine's topics (upstream lib/topics.mjs): rule prefixes or full IDs per area word.
+# Topic mode's topics are the nine helper areas (references/helpers.md, Areas 1-9): the engine rule prefixes or
+# full rule IDs each area reads, and the probes each area runs. Channels and app stores have no engine rules.
 TOPICS = {
-    "schema": ["SCHEMA-"], "local": ["LOCAL-"], "hreflang": ["META-05", "META-08"], "ai-search": ["AI-"],
-    "speed": ["PERF-", "MEDIA-"], "links": ["LINK-"], "content": ["CONTENT-", "INTENT-"], "metadata": ["META-"],
-    "indexing": ["CRAWL-", "MAP-", "REND-"], "urls": ["URL-"], "trust": ["TRUST-"], "shop": ["SHOP-"],
+    "crawl": ["CRAWL-", "MAP-", "URL-"],
+    "render": ["REND-", "PERF-"],
+    "content": ["META-", "CONTENT-", "LINK-", "INTENT-", "BLOG-", "SVC-", "TOOL-"],
+    "schema": ["SCHEMA-", "MEDIA-", "LOCAL-", "SHOP-"],
+    "ai": ["AI-", "MAP-06", "MAP-07"],
+    "analytics": ["LAUNCH-04", "TRUST-03"],
+    "trust": ["TRUST-"],
+    "channels": [],
+    "stores": [],
 }
+TOPIC_PROBES = {"crawl": ("hosts", "index-status"), "analytics": ("third-parties",), "trust": ("dns-email",)}
+APPLICABLE = ("ran", "not-obtained")
+YOU, LACK = ("operator", "money"), ("vantage", "restart")
 
 
 def classify(reason, ruled):
@@ -95,9 +116,10 @@ def _resolve(check, source, reason, tried, ruled, engine_rule, evidence):
     return _item(check, source, state, engine_rule, tried=[tried], needs=needs), None
 
 
-def engine_items(crawl, mapping, rulings, command):
+def engine_items(crawl, mapping, rulings, command, other_site):
     """(items, pending) from a seo-crawl.json: a rule with a finding or a pass ran; a notChecked rule
-    is classified by its reason. command is the crawl's command line, quoted in each `tried`."""
+    is classified by its reason. command is the crawl's command line, quoted in each `tried`. On a site
+    the operator does not own (other_site), a rule the run holds back by design is ruled out by policy."""
     items, pending, ran = [], [], set()
     for key, where in (("findings", "seo-crawl.json#/findings"), ("passed", "seo-crawl.json#/passed")):
         for entry in crawl.get(key) or []:
@@ -111,6 +133,9 @@ def engine_items(crawl, mapping, rulings, command):
             continue
         ran.add(rule)
         check = mapping.get(rule, rule)
+        if other_site and OTHER_SITE_HELD.search(reason):
+            items.append(_item(check, "engine", "ruled-out", rule, ruling=OTHER_SITE_RULING))
+            continue
         item, wait = _resolve(check, "engine", reason, "`%s` — %s" % (command, reason),
                               rulings.get(check) or rulings.get(rule), rule, None)
         items.extend([item] if item else [])
@@ -161,23 +186,59 @@ def check_item(item):
     return item
 
 
-def totals(items):
-    out = {"ran": 0, "notApplicable": 0, "ruledOut": 0, "notObtained": {k: 0 for k in NEEDS}}
+def failed_step(checks, source, command, result, needs, engine_rules=None):
+    """One not-obtained item per check a failed step would have produced. result is `exit <n>` or the parse
+    error; engine_rules maps each check to its engine rule when the step was the engine crawl."""
+    return [_item(check, source, "not-obtained", (engine_rules or {}).get(check),
+                  tried=["`%s` → %s" % (command, result)], needs=needs) for check in checks]
+
+
+def _need_kind(item):
+    return item["needs"].split(":", 1)[0]
+
+
+def check_states(items):
+    """{check: (state, needs kind or None)} in first-seen order. A check ran only when every item for it that
+    could apply ran; one not-obtained item makes it not-obtained (its kind the operator's or money's when any
+    item needs those, so it is asked for once). A check with no applicable item is ruled-out when any item
+    rules it out, else not-applicable."""
+    grouped = {}
     for item in items:
-        state = item["state"]
+        grouped.setdefault(item["check"], []).append(item)
+    states = {}
+    for check, group in grouped.items():
+        missing = [i for i in group if i["state"] == "not-obtained"]
+        if missing:
+            kinds = [_need_kind(i) for i in missing]
+            states[check] = ("not-obtained", next((k for k in kinds if k in YOU), kinds[0]))
+        elif any(i["state"] == "ran" for i in group):
+            states[check] = ("ran", None)
+        elif any(i["state"] == "ruled-out" for i in group):
+            states[check] = ("ruled-out", None)
+        else:
+            states[check] = ("not-applicable", None)
+    return states
+
+
+def totals(items):
+    """Distinct checks in each state, and the not-obtained ones by what they need."""
+    out = {"ran": 0, "notApplicable": 0, "ruledOut": 0, "notObtained": {k: 0 for k in NEEDS}}
+    for state, kind in check_states(items).values():
         if state == "not-obtained":
-            out["notObtained"][item["needs"].split(":", 1)[0]] += 1
+            out["notObtained"][kind] += 1
         else:
             out[{"ran": "ran", "not-applicable": "notApplicable", "ruled-out": "ruledOut"}[state]] += 1
     return out
 
 
 def coverage_line(items):
-    """The line the report quotes: ran of applicable; what needs the operator; what this machine lacks."""
-    applicable = [i for i in items if i["state"] in ("ran", "not-obtained")]
-    ran = sum(1 for i in applicable if i["state"] == "ran")
-    you = [i["check"] for i in applicable if i["state"] == "not-obtained" and i["needs"].split(":")[0] in ("operator", "money")]
-    lack = [i["check"] for i in applicable if i["state"] == "not-obtained" and i["needs"].split(":")[0] in ("vantage", "restart")]
+    """The line the report quotes, counting distinct checks: ran of applicable; what needs the operator; what
+    this machine lacks. Each check ID is listed once."""
+    states = check_states(items)
+    applicable = [c for c, (state, _k) in states.items() if state in APPLICABLE]
+    ran = sum(1 for c in applicable if states[c][0] == "ran")
+    you = [c for c in applicable if states[c][0] == "not-obtained" and states[c][1] in YOU]
+    lack = [c for c in applicable if states[c][0] == "not-obtained" and states[c][1] in LACK]
     return "Coverage: %d of %d checks ran; %d need you (%s); %d need a resource this machine lacks (%s)." % (
         ran, len(applicable), len(you), ", ".join(you) or "none", len(lack), ", ".join(lack) or "none")
 
@@ -191,6 +252,54 @@ def coverage_text(items, pending):
         rows.append("%-14s %-8s %-20s %s" % ("pending", p["check"], p["source"], p["reason"]))
     rows.append(coverage_line(items))
     return "\n".join(rows) + "\n"
+
+
+def _evidence_text(entries):
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and entry.get("url"):
+            return str(entry["url"])
+        if isinstance(entry, dict) and entry.get("file"):
+            return "%s:%s" % (entry["file"], entry.get("line", ""))
+    return None
+
+
+def helper_items(ret):
+    """The coverage items of one helper return (references/evidence.md, "Helper return format"): a finding
+    or a pass ran its check. ValueError names a malformed entry."""
+    area = ret.get("area") if isinstance(ret, dict) else None
+    if not area:
+        raise ValueError("a helper return needs its area: %r" % (ret,))
+    source, items = "helper:%s" % area, []
+
+    def add(entry, state, **fields):
+        if not isinstance(entry, dict) or not entry.get("check"):
+            raise ValueError("helper %s: an entry needs its check: %r" % (area, entry))
+        rule = entry.get("engineRule")
+        items.append(check_item(_item(entry["check"], source, state, rule, **fields)))
+
+    for key in ("findings", "passes"):
+        for entry in ret.get(key) or []:
+            add(entry, "ran", evidence=_evidence_text(entry.get("evidence") if isinstance(entry, dict) else None))
+    for entry in ret.get("notApplicable") or []:
+        add(entry, "not-applicable", evidence=entry.get("evidence") if isinstance(entry, dict) else None)
+    for entry in ret.get("ruledOut") or []:
+        add(entry, "ruled-out", ruling=entry.get("ruling") if isinstance(entry, dict) else None)
+    for entry in ret.get("notObtained") or []:
+        add(entry, "not-obtained", tried=entry.get("tried") if isinstance(entry, dict) else None,
+            needs=entry.get("needs") if isinstance(entry, dict) else None)
+    return items
+
+
+def merge(data, returns):
+    """coverage.json's data with every helper return folded in: their items added, and each pending item whose
+    check or engine rule a helper returned settled (removed). Returns the new data."""
+    added = [i for ret in returns for i in helper_items(ret)]
+    checks = {i["check"] for i in added}
+    rules = {i["engineRule"] for i in added if i.get("engineRule")}
+    items = list(data.get("items") or []) + added
+    pending = [p for p in data.get("pending") or []
+               if p.get("check") not in checks and not (p.get("engineRule") and p["engineRule"] in rules)]
+    return dict(data, items=items, pending=pending, totals=totals(items), line=coverage_line(items))
 
 
 def in_topic(rule, topic):
@@ -218,3 +327,29 @@ def page_budget(addresses, own_host):
         elif host:
             others[host] = others.get(host, 0) + 1
     return own, others
+
+
+def main(argv):
+    """`coverage.py merge <run folder> <helper-return.json>...`: fold the helpers' returns into the run's
+    coverage.json and coverage.txt and print the new coverage line last. Exit 0 when merged, 2 on a usage
+    error or a return that is not the helper format (nothing is written then)."""
+    if len(argv) < 3 or argv[0] != "merge":
+        sys.stderr.write("usage: coverage.py merge <run folder> <helper-return.json>...\n")
+        return 2
+    folder = Path(argv[1])
+    target = folder / "coverage.json"
+    try:
+        data = json.loads(target.read_text())
+        returns = [json.loads(Path(p).read_text()) for p in argv[2:]]
+        merged = merge(data, returns)
+    except (OSError, ValueError) as err:
+        sys.stderr.write("coverage.py merge: %s\n" % err)
+        return 2
+    target.write_text(json.dumps(merged, indent=2) + "\n")
+    (folder / "coverage.txt").write_text(coverage_text(merged["items"], merged["pending"]))
+    print(merged["line"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

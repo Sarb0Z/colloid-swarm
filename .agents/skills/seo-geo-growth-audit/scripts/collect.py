@@ -150,7 +150,7 @@ def collect(args, repo, runner):
     addresses = folder / "addresses.txt"
     if crawl_file.exists():
         crawl = json.loads(crawl_file.read_text())
-        got, wait = cov.engine_items(crawl, mapping, rulings, show(cmd))
+        got, wait = cov.engine_items(crawl, mapping, rulings, show(cmd), args.other)
         if args.mode == "topic":
             got = [i for i in got if cov.in_topic(i.get("engineRule", ""), args.topic)]
             wait = [p for p in wait if cov.in_topic(p.get("engineRule", ""), args.topic)]
