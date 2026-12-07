@@ -158,6 +158,9 @@
     },
     "proxy_file_guard": {
       "enabled": true
+    },
+    "audit_keys_guard": {
+      "enabled": true
     }
   }
 }
