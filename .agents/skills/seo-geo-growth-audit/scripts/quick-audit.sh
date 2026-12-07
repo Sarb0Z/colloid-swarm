@@ -60,7 +60,13 @@ srcgrep() { grep -rE "${GX[@]}" "$@" "$REPO_DIR" 2>/dev/null; }
 # Every request: GET or HEAD only, http(s) only (redirects included), the URL passed as --url and taken
 # literally (-g), so brackets and braces in a sitemap or link URL never expand into extra requests.
 # --compressed: some CDNs send a cached gzip body even when the client never asked for one.
-req() { curl -s -g --compressed --proto =http,https --proto-redir =http,https --max-time "$TIMEOUT" -A "$UA" "$@"; }
+# QA_ADDRESS_LOG names a file that gets each requested URL, one a line, so an audit can count its page budget.
+req() {
+  if [ -n "${QA_ADDRESS_LOG:-}" ]; then
+    local a next=""; for a in "$@"; do [ "$next" = 1 ] && printf '%s\n' "$a" >>"$QA_ADDRESS_LOG"; next=""; [ "$a" = --url ] && next=1; done
+  fi
+  curl -s -g --compressed --proto =http,https --proto-redir =http,https --max-time "$TIMEOUT" -A "$UA" "$@"
+}
 # body CURL-ARGS... -> at most MAX_BODY bytes: --max-filesize refuses a declared larger body, head -c
 # cuts an undeclared one. Returns curl's exit status; a %{stderr} write-out survives the cut.
 body() { req --max-filesize "$MAX_BODY" "$@" | head -c "$MAX_BODY"; return "${PIPESTATUS[0]}"; }

@@ -228,6 +228,14 @@ lacks "$out" "homepage probe ended" "a 200 homepage raises no probe warning"
 has "$out" "[PASS] TS-27" "real 404"
 ok "real files pass and a missing page answers 404"
 
+: >"$scratch/addresses.txt"
+QA_ADDRESS_LOG="$scratch/addresses.txt" audit_live >/dev/null
+log="$(cat "$scratch/addresses.txt")"
+has "$log" "http://127.0.0.1:$(cat "$scratch/port")/robots.txt" "the address log lists robots.txt"
+has "$log" "http://127.0.0.1:$(cat "$scratch/port")/sitemap.xml" "the address log lists the sitemap"
+lacks "$(grep -vE "^https?://(www\.)?127\.0\.0\.1:$(cat "$scratch/port")/" "$scratch/addresses.txt" || true)" "http" "the address log holds only the audited host pair's addresses"
+ok "QA_ADDRESS_LOG receives every address the audit requests"
+
 serve empty; out="$(audit_live)"
 has "$out" "[WARN] TS-01 - live /sitemap.xml lists no <loc> entries" "empty sitemap of a repository that ships none"
 has "$out" "[WARN] TS-21 - live /robots.txt -> 200 with an empty body" "empty robots.txt"
