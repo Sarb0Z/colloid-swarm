@@ -218,10 +218,12 @@ ok "index_status.mjs runs its main through a symlinked path, and its usage line 
 # from [::1] (a third). Run through a symlink, with room for two pages.
 mkdir -p "$scratch/tp/site/about" "$scratch/tp/site/contact" "$scratch/tp/site/lead" "$scratch/tp/frame" "$scratch/tp/pixel" "$scratch/tp/run"
 printf '<html><body><p>about</p></body></html>' >"$scratch/tp/site/about/index.html"
-printf '<html><body><p>lead</p></body></html>' >"$scratch/tp/site/lead/index.html"
 printf '<html><body><p>home</p></body></html>' >"$scratch/tp/site/index.html"
 printf 'GIF89a' >"$scratch/tp/pixel/p.gif"
 serve "$scratch/tp/pixel" ::1 pixel
+# The lead page asks a third host for an image 6 s after it loads, as a late payment or form script would.
+printf '<html><body><p>lead</p><script>onload = () => setTimeout(() => { new Image().src = "http://[::1]:%s/late.gif"; }, 6000);</script></body></html>' \
+  "$port_pixel" >"$scratch/tp/site/lead/index.html"
 printf '<html><body><img src="http://[::1]:%s/p.gif"></body></html>' "$port_pixel" >"$scratch/tp/frame/f.html"
 serve "$scratch/tp/frame" 127.0.0.1 frame
 serve "$scratch/tp/site" 127.0.0.1 tpsite
@@ -240,6 +242,7 @@ const [file, site, framePort, pixelPort] = process.argv.slice(2);
 const data = JSON.parse(readFileSync(file, "utf8"));
 assert.deepEqual(data.pages.map(p => p.url), [`${site}/lead/`, `${site}/contact/`], "the lead page, then the page with a form");
 assert.deepEqual(data.ignoredPages, ["https://elsewhere.example/"]);
+assert.ok(data.pages[0].hosts.some(h => h.host === "[::1]"), `a lead page's request 6 s after load is recorded: ${JSON.stringify(data.pages[0])}`);
 const contact = data.pages[1];
 assert.equal(contact.form, true);
 const pixel = contact.hosts.find(h => h.host === "[::1]");

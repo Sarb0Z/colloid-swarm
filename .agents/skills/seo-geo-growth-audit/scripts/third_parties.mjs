@@ -29,6 +29,9 @@ const SCAN_MS = 15000;
 const SCAN_BYTES = 1024 * 1024;
 const LOAD_MS = 30000;
 const SETTLE_MS = 3000;
+// A lead page or a page with a form waits longer after its load event: a payment or form script can load its
+// vendor seconds later (a 15 s wait on a live access-request page showed js.stripe.com, which 3 s missed).
+const FOCUS_SETTLE_MS = 12000;
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i;
 const FORM = /<form[\s>]/i;
 const BUDGET_NEED = "operator: a new task to read past the page budget";
@@ -129,7 +132,7 @@ async function watchTarget(page, target, frameUrl, ctx) {
   await target.send("Target.setAutoAttach", { autoAttach: true, flatten: true, waitForDebuggerOnStart: true });
 }
 
-async function loadOne(session, url, siteOrigin, local) {
+async function loadOne(session, url, siteOrigin, local, settleMs) {
   const page = await session.newPage({ isolated: true });
   const ctx = {
     seen: new Map(),
@@ -148,7 +151,7 @@ async function loadOne(session, url, siteOrigin, local) {
       loaded.then(() => false),
       new Promise(ok => setTimeout(ok, LOAD_MS, true)),
     ]);
-    await new Promise(ok => setTimeout(ok, SETTLE_MS));
+    await new Promise(ok => setTimeout(ok, settleMs));
     const hosts = [...ctx.seen.values()]
       .map(r => ({ ...r, types: [...r.types].sort(), frames: [...r.frames].sort() }))
       .sort((a, b) => a.host.localeCompare(b.host));
@@ -218,7 +221,8 @@ async function main() {
   try {
     for (const url of urls) {
       log(url);
-      const got = await loadOne(session, url, site.origin, args.local).catch(e => ({ url, error: String(e.message || e), hosts: [] }));
+      const settle = withForm.has(url) || leadPages.includes(url) ? FOCUS_SETTLE_MS : SETTLE_MS;
+      const got = await loadOne(session, url, site.origin, args.local, settle).catch(e => ({ url, error: String(e.message || e), hosts: [] }));
       pages.push({ ...got, form: withForm.has(url), lead: leadPages.includes(url) });
     }
   } finally {
