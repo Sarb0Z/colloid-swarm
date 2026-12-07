@@ -2,8 +2,9 @@
 
 What each store tells the owner about where installs come from, and the checks
 that make a listing change measurable. Everything here is first-party data the
-owner exports or reads; ask for it in Step 0 and list a check as not run when
-its input is missing.
+owner exports or reads; ask for it once in Step 0, try the ways in `tools.md` ("Ways to obtain each
+source"), and report a check as `not obtained:` with each way tried when its
+input is still missing.
 
 ## Checks
 
