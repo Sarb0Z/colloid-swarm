@@ -137,8 +137,8 @@ consumption.
 
 ### Occupancy
 
-Holding time carries more slack than arrival rate, so cap it deliberately
-instead of inheriting it. A timeout is the limit on how long one occupant may
+Holding time carries more slack than arrival rate, so set an explicit cap
+instead of inheriting a default. A timeout is the limit on how long one occupant may
 hold a slot, which makes an unset or generous timeout a capacity decision taken
 by default. Release a reservation before slow work that does not need to hold
 it. Where one path must not starve another, give them separate pools rather

@@ -44,7 +44,7 @@ Practice: none of these is decisive alone; two or more agreeing signals, confirm
 - **Documented.** Zero-click exposure is real: in a March 2025 panel of US Google users, visits with an AI summary clicked a traditional result 8% of the time against 15% without one, and clicked a source cited in the summary 1% of the time (Pew Research Center, 2025-07-22). Question-form and long queries trigger summaries most.
 - **Documented.** Doorway abuse includes pages "targeted at specific regions or cities that funnel users to one page" and "substantially similar pages that are closer to search results than a clearly defined, browseable hierarchy"; scaled content abuse is many pages generated mainly to manipulate rankings, however they are made (developers.google.com/search/docs/essentials/spam-policies).
 - **Documented.** Star ratings in Organization or LocalBusiness markup are ineligible when the entity controls the reviews about itself, including through an embedded third-party reviews widget (developers.google.com/search/docs/appearance/structured-data/review-snippet).
-- **Documented.** Microsoft's guidance for Bing and Copilot recommends clear headings, tables, and FAQ sections (blogs.bing.com/webmaster, 2026-02-10, the AI Performance report launch post) and warns against hiding answers in tabs or expandable menus (about.ads.microsoft.com, 2025-10-08), where Google says no special structure is needed; answer-shaped content (GE-10 to GE-13) earns its place with readers and non-Google engines, not as a Google lever.
+- **Documented.** Microsoft's guidance for Bing and Copilot recommends clear headings, tables, and FAQ sections (blogs.bing.com/webmaster, 2026-02-10, the AI Performance report launch post) and warns against hiding answers in tabs or expandable menus (about.ads.microsoft.com, 2025-10-08), where Google says no special structure is needed; answer-shaped content (GE-10 to GE-13) helps readers and non-Google engines, not Google rankings.
 
 ## Motion profiles
 
@@ -70,7 +70,7 @@ Each profile: the intents and page types that carry the motion; the structured d
 
 ### M3 Local or service-area lead generation
 
-- **Pages:** one page per real location; a page per genuinely served area; service-in-city pages only where each carries distinct, real local substance; the Business Profile.
+- **Pages:** one page per real location; a page per actively served area; service-in-city pages only where each carries distinct, real local substance; the Business Profile.
 - **Markup (documented):** LocalBusiness per location in its most specific subtype; Organization; Breadcrumb. `Service` and `areaServed` earn no Google feature. Own-review stars are ineligible.
 - **AI answers (documented):** Google states that Business Profile information helps local businesses appear in AI responses (developers.google.com/search/docs/fundamentals/ai-optimization-guide); Microsoft states that keeping a Bing Places listing current keeps address, hours, and contact details "eligible for inclusion in AI-generated responses" (blogs.bing.com/webmaster, 2026-02-10). Local ranking rests on relevance, distance, and prominence.
 - **Conversion:** call or form lead, then booked or won job. Measure calls by source, form-to-job rate, and per-location review flow.

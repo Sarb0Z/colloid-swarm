@@ -49,7 +49,7 @@ Use these consistently in the report:
 | 🟠 HIGH | Privilege escalation, persistent XSS, IDOR |
 | 🟡 MEDIUM | Rate limit missing on sensitive endpoint, info disclosure |
 | 🔵 LOW | Minor info leak, missing security header, UX-only issue |
-| ⚪ INFO | Best practice gap, not exploitable but worth fixing |
+| ⚪ INFO | Best practice gap, not exploitable |
 
 Rate the control that failed, not the defect class. Where these rules and the
 table's examples disagree, the rules win:
