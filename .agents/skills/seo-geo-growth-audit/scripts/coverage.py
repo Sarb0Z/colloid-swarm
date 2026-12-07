@@ -20,17 +20,17 @@ RULED_OUT = re.compile(r"^\s*ruled out by the owner\b", re.I)
 # The first pattern that matches a reason names what it needs. The text after the kind is the item's
 # `needs`, so it reads as the ask the lead puts to the operator.
 NEEDS_RULES = (
+    (r"Outside checks are off|outside checks", "vantage", "the deployed site: outside checks run only against a public address"),
     (r"PSI_API_KEY|PageSpeed", "operator", "a free PageSpeed Insights API key as PSI_API_KEY in seo-audit/.env"),
     (r"CRUX_API_KEY|speed trend", "operator", "a free CrUX API key as CRUX_API_KEY in seo-audit/.env"),
     (r"Search Console|URL Inspection|query data", "operator",
      "a Search Console service account file named by GSC_SERVICE_ACCOUNT_JSON in seo-audit/.env"),
     (r"--banned|--verify|claim lists", "operator", "the profile's banned and verify claim lists"),
     (r"--urls|redirect list|old site", "operator", "the old site's URL list, or the host's redirect rules file"),
-    (r"ask the owner|content plan|publish flags", "operator", "the owner's answer or the content plan"),
+    (r"ask the owner|content plan", "operator", "the owner's answer or the content plan"),
     (r"Google's IP addresses|CDN or WAF|firewall|isn't visible locally", "vantage",
      "a request from Google's own addresses: Search Console's URL Inspection live test"),
     (r"once the site is live|deployed site|build folder has no", "vantage", "the deployed site"),
-    (r"Outside checks are off|outside checks", "vantage", "the deployed site: outside checks run only against a public address"),
     (r"paid|subscription|credits", "money", "a paid plan"),
     (r"restart", "restart", "a session restart"),
 )

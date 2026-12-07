@@ -52,6 +52,9 @@ row("a missing key is not-obtained, needs the operator, under our mapped ID",
 row("each not-obtained `tried` quotes the command in a code span",
     by["PERF-01"]["tried"][0].startswith("`%s` — " % CMD), True)
 row("Googlebot's own addresses are a vantage point", by["CRAWL-09"]["needs"].split(":")[0], "vantage")
+row("outside checks left off for a local site need the deployed site, not a PageSpeed key",
+    cov.classify("Outside checks are off. With the owner's go-ahead, --outside fetches real-user speed data from Google PageSpeed Insights", None),
+    ("not-obtained", "vantage: the deployed site: outside checks run only against a public address"))
 row("a judgement from evidence already held waits for a helper", [p["engineRule"] for p in pending], ["LINK-03"])
 for item in items:
     cov.check_item(item)
