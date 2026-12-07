@@ -74,6 +74,9 @@ STEP_NEED = "operator: the failed step fixed and the run repeated (its output is
 DAY_FOLDER = re.compile(r"^(\d{4}-\d{2}-\d{2})(-\d{2,})?$")
 GEO_IP = "https://ipapi.co/country/"
 MARKET_CHECKS = ("PF-15", "PF-18", "AA-30")
+# What Bing Webmaster Tools holds for checks the run cannot read without it: GE-16's Bing half (the AI
+# Performance report) and OL-01's links from other sites (references/tools.md, "Ways to obtain each source").
+BING_CHECKS = ("GE-16", "OL-01")
 SEARCH_STATUS_FEED = "https://status.search.google.com/incidents.json"
 SEARCH_STATUS_DAYS = 90
 # The checks each probe writes, so a probe that fails still leaves one item per check.
@@ -315,6 +318,17 @@ def market_items(market, ctx):
                             "needs": "vantage: a browser in %s" % market}) for c in MARKET_CHECKS]
 
 
+def bing_items(keys):
+    """Not-obtained items for the checks Bing Webmaster Tools answers, while seo-audit/.env holds no key for it."""
+    if keys.get("BING_WEBMASTER_API_KEY"):
+        return []
+    return [cov.check_item({"check": c, "source": "probe:bing", "state": "not-obtained",
+                            "tried": ["`grep BING_WEBMASTER_API_KEY seo-audit/.env` — not set"],
+                            "needs": "operator: a Bing Webmaster Tools API key as BING_WEBMASTER_API_KEY in seo-audit/.env, "
+                                     "or the site's Bing Webmaster exports (AI Performance, inbound links)"})
+            for c in BING_CHECKS]
+
+
 def search_status(today, since, ctx):
     """search-status.py for the days since the last run (or SEARCH_STATUS_DAYS), into search-status.json:
     TS-52 waits for the crawl helper (Area 1), or is not-obtained when the script failed."""
@@ -398,6 +412,7 @@ def collect(args, repo, runner, fetch, today):
         items += run_probes(names, site, local, profile, ctx)
     if args.mode == "audit" and not args.other and not local:
         items += run_gsc(site, keys, profile, ctx)
+        items += bing_items(keys)
         market = str(profile.get("market") or "").upper()
         items += market_items(market, ctx) if market else []
         got, wait = search_status(today, since, ctx)

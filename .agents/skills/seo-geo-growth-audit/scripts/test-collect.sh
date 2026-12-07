@@ -153,6 +153,9 @@ assert any(p.get("engineFinding") == "C-001" for p in data["pending"]) and any(p
 si = by(data, "SI-01")[0]
 assert "web search of each picked target phrase" in si["needs"], si
 print("ok    engine findings and notes wait for a helper, and SI-01's need names the lead's web search")
+bing = [i for i in data["items"] if i["source"] == "probe:bing"]
+assert sorted(i["check"] for i in bing) == ["GE-16", "OL-01"] and all("BING_WEBMASTER_API_KEY" in i["needs"] for i in bing), bing
+print("ok    with no Bing Webmaster key in .env, GE-16 and OL-01 are not-obtained, needing the key or the exports")
 
 crawl_exit[0] = 3
 second, data = run()
