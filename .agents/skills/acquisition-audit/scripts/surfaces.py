@@ -10,6 +10,7 @@ Output: one line per item, `[STATUS] ID - detail`, then `SUMMARY PASS=n WARN=n S
 Exit 0 when the script ran, 2 on a usage error.
 """
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -38,9 +39,13 @@ PROFILE_HOSTS = {
 }
 APPLE_HOSTS = ("apps.apple.com", "itunes.apple.com")
 PLAY_HOST = "play.google.com"
+# Schema.org's Organization subtypes whose names do not end in "Organization" (schema.org/Organization,
+# "More specific Types"), plus the LocalBusiness subtypes sites use most. A product or app node
+# (SoftwareApplication, WebSite) is never the organization.
 ORG_TYPES = {
-    "Corporation", "LocalBusiness", "NGO", "OnlineBusiness", "OnlineStore", "Store", "Airline",
-    "Restaurant", "ProfessionalService", "SoftwareApplication",
+    "Airline", "Consortium", "Corporation", "FundingScheme", "LibrarySystem", "LocalBusiness", "NGO",
+    "OnlineBusiness", "OnlineStore", "PerformingGroup", "PoliticalParty", "Project", "ResearchProject",
+    "FundingAgency", "SportsTeam", "WorkersUnion", "Store", "Restaurant", "ProfessionalService",
 }
 FEED_TYPES = ("application/rss+xml", "application/atom+xml")
 WORKING_RULE = " (working rule)"
@@ -170,7 +175,9 @@ def play_has_utm_source(query):
 
 
 def org_nodes(value):
-    """Yield Organization-like nodes anywhere in a parsed JSON-LD value."""
+    """Yield Organization nodes anywhere in a parsed JSON-LD value: top level, in @graph, or nested
+    under another node (a WebSite's publisher). A yielded node's own properties are not searched, so a
+    parentOrganization or a member's employer is not taken for the site's organization."""
     if isinstance(value, list):
         for item in value:
             yield from org_nodes(item)
@@ -179,18 +186,24 @@ def org_nodes(value):
         kinds = [kinds] if isinstance(kinds, str) else [k for k in kinds if isinstance(k, str)]
         if any(k.endswith("Organization") or k in ORG_TYPES for k in kinds):
             yield value
-        yield from org_nodes(value.get("@graph", []))
+            return
+        for child in value.values():
+            yield from org_nodes(child)
 
 
 def same_as_urls(pages):
-    urls, found = [], False
+    """(whether any Organization node was found, its sameAs URLs once each in first-seen order).
+
+    A site repeats its Organization block on every page, so one URL is kept once by its norm()."""
+    urls, seen, found = [], set(), False
     for page in pages:
         for value in page.jsonld:
             for node in org_nodes(value):
                 found = True
                 raw = node.get("sameAs", [])
                 for item in [raw] if isinstance(raw, str) else raw:
-                    if isinstance(item, str) and item.strip():
+                    if isinstance(item, str) and item.strip() and norm(item) not in seen:
+                        seen.add(norm(item))
                         urls.append(item.strip())
     return found, urls
 
@@ -255,7 +268,7 @@ def get_page(url, pair, fetch, report):
         report.read(current)
         try:
             status, headers, body = fetch(current)
-        except (OSError, ValueError) as err:
+        except (OSError, ValueError, http.client.HTTPException) as err:
             report.line("SKIP", "FETCH", "%s: request failed (%s)" % (current, err))
             return None
         if status in REDIRECT_STATUSES and headers.get("location"):
@@ -287,7 +300,7 @@ def get_manifest(url, pair, fetch, report):
         report.read(current)
         try:
             status, headers, body = fetch(current)
-        except (OSError, ValueError) as err:
+        except (OSError, ValueError, http.client.HTTPException) as err:
             report.line("SKIP", "XL-04", "manifest %s: request failed (%s)" % (current, err))
             return None
         if status in REDIRECT_STATUSES and headers.get("location"):
