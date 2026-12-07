@@ -39,6 +39,8 @@ Every finding and every pass carries an evidence entry with a url or a file and 
 
 When the run folder does not hold what a check needs, do not guess and do not leave the check out: return it under notObtained with what you read in "tried" (each entry a command or file in a code span with its result) and one "needs" (operator: …, money: …, vantage: … or restart: …). When a check cannot apply to this site, return it under notApplicable with the evidence that shows why; when the profile rules it out, return it under ruledOut with the profile line.
 
+`coverage.json`'s `pending` list holds the engine and quick-audit items that need judgement rather than an outside resource. Settle every pending item whose check is in your area as a finding, a pass, notApplicable or ruledOut; none is left pending in your return.
+
 Return exactly one JSON block and nothing else:
 
 {

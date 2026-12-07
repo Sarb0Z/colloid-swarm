@@ -13,7 +13,7 @@ The profile lives in the product repository at `docs/discoverability-profile.md`
 
 ## Template
 
-```markdown
+````markdown
 # Discoverability profile — <site>
 Drafted <date> from <the files and people read>. Status: draft | approved by <owner> on <date>.
 
@@ -61,11 +61,24 @@ What the run can read, by what, and what is missing. A missing connection is a n
 | Product analytics | | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_HOST`, or an export |
 | CRM or lead store | | read by the owner, or a test lead |
 | Server or CDN logs | | an export |
+
+## Run settings
+The one block `collect.py` reads. Every key is optional; a ruling here is the same ruling as in the table above.
+```json site-audit
+{
+  "banned": ["guaranteed approval"],
+  "verify": ["24/7"],
+  "brand": "<the name the site uses for itself>",
+  "trailingSlash": "always | never",
+  "rulings": { "GE-01": "no llms.txt (plans/aeo-plan.md:3)" },
+  "searchConsoleProperty": "sc-domain:claims-org.example"
+}
 ```
+````
 
 ## How the run uses it
 
-- `collect.py` writes the run's `settings.json` from the profile (the banned and verify lists and the check overrides). A helper returns each check a ruling settles under `ruledOut`, with the profile line as the ruling, so the coverage counts it as ruled out and not as missing.
+- `collect.py` reads the "Run settings" block. The engine reads `banned` (phrases a page must not use), `verify` (claims a person checks before they ship), `brand` and `trailingSlash` from the run's `settings.json`. A check or engine rule under `rulings` comes out ruled out in `coverage.json`, with the profile line as its ruling, and `gsc.py` reads `searchConsoleProperty`. A helper returns each check a ruling settles under `ruledOut`, with the profile line as the ruling, so the coverage counts it as ruled out and not as missing.
 - The helpers read the profile before the run folder. A helper that finds a page the profile keeps out of search in the index returns a finding; one that finds a page the profile wants found blocked returns a finding with the profile line as evidence.
 - A pass that a project rule contradicts goes back to the lead for a re-check (SKILL.md, "Merge").
 - The report's "Target phrases" table starts from the profile's table.
