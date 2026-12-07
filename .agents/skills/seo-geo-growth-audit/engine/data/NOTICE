@@ -1,0 +1,7 @@
+SEO Supervisor
+Copyright (c) 2026 Zaman Khan. MIT License (see LICENSE).
+
+The structured data checker's vocabulary (skills/seo-supervisor/scripts/data/schema-vocab.json) is derived
+from the Schema.org vocabulary, version 30.1 (https://schema.org), reduced to type, parent, domain and range
+names. Schema.org is licensed under the Creative Commons Attribution-ShareAlike 3.0 licence
+(CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/). schema-vocab.json is shared under the same licence.
