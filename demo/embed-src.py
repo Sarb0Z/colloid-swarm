@@ -62,6 +62,7 @@ MANIFEST = {
     "style-inject":      ".agents/hooks/policy/style-inject.sh",
     "session-end":       ".agents/hooks/policy/session-end.sh",
     "proxy-file-guard":  ".agents/hooks/policy/proxy-file-guard.sh",
+    "audit-keys-guard":  ".agents/hooks/policy/audit-keys-guard.sh",
     "untrusted-content": ".agents/hooks/policy/untrusted-content.sh",
     # skills (SKILL.md only)
     "workflow-answer":                    ".agents/skills/workflow-answer/SKILL.md",

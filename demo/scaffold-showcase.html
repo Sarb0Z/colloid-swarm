@@ -285,13 +285,13 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-six enforcement hooks, thirty-seven skills, and an evidence trail —
+      A hostile-review workflow, thirty-seven enforcement hooks, thirty-seven skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, Codex and Kimi, and read as instructions on OpenCode and GitHub Copilot.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">16 gates · 10 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">36 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 10 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">37 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Six deliberate designs.</span><span class="m-n">6 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">37 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
@@ -369,7 +369,7 @@
           <div class="kicker">The whole contract</div>
           <h3>AGENTS.md</h3>
           <p>The full operating contract; each panel above quotes it word for word, shortened. <code>CLAUDE.md</code> symlinks to it, so one file governs every engine. What only some sessions need is not here: it loads on demand, below.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 156 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 157 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
 
 - **Production bar.** Every change kept in a repository ships to production. It carries no placeholder types, mock fallbacks, suppression comments, MVP shortcuts, or temporary hacks, and meets that bar on the first pass.
 - **Disposable work.** Work that is neither kept nor shipped (a probe, a one-off analysis) is disposable.
@@ -441,10 +441,11 @@ These hold on every host, whether or not a skill is loaded.
 - **Tests.** Never special-case a test, weaken an assertion or edit what a test runs against to make it pass: a test that looks wrong is a reason to stop and say so.
 - **Evidence for a fix.** Tie every fix to observed evidence (a reproduced defect, or system, user, log, or test output). A theory read from the code suffices to act on; a hunch does not, so instrument. A fix that fails falsifies its theory: after two, stop changing code, ask whether you are duct-taping custom fixes where a native way exists (the Stuck lens in `.agents/lenses.md`), instrument, and gather the missing evidence.
 - **Regressions.** When something that worked stops working, the most recent change is the first hypothesis: find it before offering a workaround, after any critical containment. A defect that returns every release is a missing invariant: encode it (Gates over prose).
-- **Verification.** Run the relevant checks and, when safe, the real workflow in its real environment; simulate destructive or scarce operations and state what remains unverified. A failure is diagnosed and fixed; a fix that forces a redesign returns to the plan.
+- **Verification.** Run the relevant checks and, when safe, the real workflow in its real environment; simulate destructive or scarce operations and report what remains unverified in the `not obtained:` form. A failure is diagnosed and fixed; a fix that forces a redesign returns to the plan.
+- **Missing evidence.** When a check, lookup or measurement needs a tool, data source or vantage point the session lacks, obtain it before reporting it unchecked, cheapest way first: a tool in the session or on the machine, a public page through the browser, a short script, a package (the project&#x27;s manager, npx, uvx, Homebrew, global npm). An MCP server enabled with `python3 .agents/mcp.py enable` loads only after a restart, so its item stays not obtained, needing a restart, and the enable stays out of the task&#x27;s commits unless the operator keeps it. What only the operator holds (a login, a key, a payment, an outward write, private data sent to an outside service, a vantage point the machine lacks) the lead asks for once, starting the independent work in the background first, as Asking says; a cell returns such items to the lead. Each item still missing is reported as ``not obtained: &lt;what&gt; — tried `&lt;command or tool&gt;` — needs &lt;thing&gt;``; when every way left would take hours, name the cheapest with its cost instead of running it.
 - **Orchestration.** When orchestration becomes stateful, replace shell fragments with one cohesive controller.
 - **Hours.** If a step is expected to take hours, assume you are probably doing the wrong thing: before starting it, look for the path that makes it short (a narrower check, a cheaper proof, steps run side by side instead of one after another) and still meets Verification and Done, and when none exists, say why in the plan or report. A step still running after an hour gets the same question before any more waiting. The hour is a trigger for you, not an estimate: estimates for the operator stay in tokens.
-- **Done** means the user-facing surface completes the job; a backend path the product cannot reach is not done. In user-visible work the evidence includes the real path, in the agent&#x27;s environment or an approved test boundary, through browser, API, database, and each integration the workflow uses; mocks and intercepted responses supplement it and never replace it, except a simulated destructive or scarce operation, which the report names as unverified.
+- **Done** means the user-facing surface completes the job; a backend path the product cannot reach is not done. In user-visible work the evidence includes the real path, in the agent&#x27;s environment or an approved test boundary, through browser, API, database, and each integration the workflow uses; mocks and intercepted responses supplement it and never replace it, except a simulated destructive or scarce operation, which the report names in the `not obtained:` form, needing approval for the real run.
 - **QA.** `qa-verifier` is briefed with the ask, the acceptance and the run&#x27;s test suite, never the diff; the lead&#x27;s question names how to run the product and the system and environment whose log QA reads; a generic QA cell&#x27;s first prompt line carries the word `QA`. Failures are fixed and the failed scenario rerun. It closes the browsers and stops the processes it started before reporting.
 - **Hostile review.** `.agents/playbooks/hostile-review.md` is the reviewer contract, the disposition rules, and the stop condition. Read it and send its reviewer contract verbatim instead of paraphrasing it, since `.agents/eval/review-harness` grades against it.
 
@@ -517,7 +518,7 @@ These hold on every host, whether or not a skill is loaded.
 - **Answer first.** Lead with the answer.
 - **Insight.** After a change that made a non-obvious choice, add one `★ Insight` block of two or three specific facts (the trade-off, the repository constraint, the code that applies it) and none after routine work.
 - **Contributions.** At a genuine decision in business logic, error behaviour, an algorithm, data shape, user experience, or architecture, offer the user a 5–10 line contribution with the recommended default, and finish that default when they decline or do not answer.
-- **Closing lines.** End a final message to the operator with one or two lines on what you skipped or did not check and any risk, before any `needs_confirmation:` line, or none when nothing was skipped and no risk stands; a report whose form a contract or brief fixes closes by that form.
+- **Closing lines.** End a final message to the operator with one or two lines on what you skipped and any risk, each unchecked item in the `not obtained:` form, before any `needs_confirmation:` line, or none when nothing was skipped and no risk stands; a report whose form a contract or brief fixes closes by that form.
 - **Density.** Preserve decisions, evidence, risks, failures, and next actions; cut repetition and padding. Cite requested research. Report counts only from a command. Estimate in tokens (context and output budget, such as &quot;~30k tokens&quot; or &quot;a few hundred lines&quot;), never in wall-clock time.
 - **Names.** Name things in the user&#x27;s words, the code&#x27;s identifiers, the business domain, or plain language, omitting terms coined while reasoning; a question that asks the user to decide reads cold, saying what each option concretely changes.
 - **Length.** Expand only for security warnings, destructive confirmations, multi-step sequences, or competing readings of the request.
@@ -6621,6 +6622,37 @@ fi
 exec python3 &quot;$decide&quot; &quot;$repo&quot;
 </code></pre></details>
             </article>
+            <article class="hook" data-t="gate">
+              <div class="top"><span class="id">audit-keys-guard</span><span class="badge gate">gate</span></div>
+              <p class="what">Keeps a site audit's service keys out of the session. A Read, Grep, or shell command that names <code>seo-audit/.env</code>, by any spelling of its path, or that searches the <code>seo-audit/</code> folder in a way that prints it, is denied; the audit's <code>collect.py</code> reads the file and hands the keys only to the processes it starts, and the run's <code>coverage.txt</code> says which keys are set. A nudge, not a sandbox.</p>
+              <div class="io"><b>in</b> {tool_name, file_path, path, command, output_mode} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/hooks/policy/audit-keys-guard.sh</div><pre><code>#!/usr/bin/env bash
+# Engine-agnostic policy: a session never reads an audit&#x27;s keys file,
+# `seo-audit/.env`, into its transcript. The audit&#x27;s collect.py reads the file
+# and passes the keys only to the processes it starts.
+#
+# Input  (stdin JSON): {&quot;tool_name&quot;, &quot;file_path&quot;, &quot;path&quot;, &quot;command&quot;, &quot;output_mode&quot;}
+# Output: exit 2 + stderr reason on block; exit 0 otherwise.
+#
+# The decision and what it misses are in ../lib/audit-keys-guard.py. The cheap
+# path: a call whose inputs never mention the folder exits here, before Python.
+
+set -euo pipefail
+
+repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
+decide=&quot;$repo/.agents/hooks/lib/audit-keys-guard.py&quot;
+
+payload=&quot;$(cat)&quot;
+[[ &quot;$payload&quot; == *seo-audit* ]] || exit 0
+
+if [[ ! -f &quot;$decide&quot; ]]; then
+  echo &quot;audit-keys-guard: $decide is missing; the guard cannot run.&quot; &gt;&amp;2
+  exit 0
+fi
+
+printf &#x27;%s&#x27; &quot;$payload&quot; | python3 &quot;$decide&quot; &quot;$repo&quot;
+</code></pre></details>
+            </article>
           </div>
         </div>
         <div class="event">
@@ -7897,19 +7929,20 @@ esac
               <div class="top"><span class="id">stop-investigate</span><span class="badge gate">gate</span></div>
               <p class="what">Blocks the hand-back when the last message hedges ("I can't"), declares work out of scope, or disclaims ownership of code it touched.</p>
               <div class="io"><b>in</b> {transcript} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 124 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: block end-of-turn when the last assistant
-# message hedges, declares the task out of scope, or disclaims ownership
-# of code it touched.
+# message hedges, declares the task out of scope, reports something unchecked
+# without naming what was tried, or disclaims ownership of code it touched.
 #
-# Input  (stdin JSON): {&quot;last_assistant_message&quot;: &quot;...&quot;, &quot;transcript_path&quot;: &quot;...&quot;, &quot;stop_hook_active&quot;: bool}
+# Input  (stdin JSON): {&quot;last_assistant_message&quot;: &quot;...&quot;, &quot;transcript_path&quot;: &quot;...&quot;, &quot;stop_hook_active&quot;: bool, &quot;cell&quot;: bool}
 # Output: exit 2 + stderr reason on a match; exit 0 otherwise.
 #
-# Two pattern classes share one hook because their reasons must not interleave
+# Three pattern classes share one hook because their reasons must not interleave
 # on stderr. They are otherwise distinct: hedging is about capability
-# (&quot;I can&#x27;t&quot;), disclaiming is about ownership (&quot;not mine&quot;). Hedges are checked
-# first — a give-up is the harder failure — so a turn doing both shows only
-# the hedge reason.
+# (&quot;I can&#x27;t&quot;), an unchecked report is about evidence (&quot;not verified&quot;),
+# disclaiming is about ownership (&quot;not mine&quot;). Hedges are checked first — a
+# give-up is the harder failure — so a turn doing two shows only the first
+# reason. A cell&#x27;s SubagentStop runs the unchecked class alone.
 #
 # They read different text. A hedge is a way of ending, so it is judged on the
 # last message alone: a mid-turn question the model then answered itself is
@@ -7927,17 +7960,21 @@ repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &a
 lib=&quot;$repo/.agents/hooks/lib&quot;
 cfg_path=&quot;$repo/.agents/config.json&quot;
 toggles=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$cfg_path&quot; \
-  hooks.stop_investigate.enabled=true hooks.stop_investigate.ratchet_check=true)&quot;
+  hooks.stop_investigate.enabled=true hooks.stop_investigate.ratchet_check=true \
+  hooks.stop_investigate.unchecked_check=true)&quot;
 enabled=&quot;$(printf &#x27;%s\n&#x27; &quot;$toggles&quot; | sed -n &#x27;1p&#x27;)&quot;
 ratchet=&quot;$(printf &#x27;%s\n&#x27; &quot;$toggles&quot; | sed -n &#x27;2p&#x27;)&quot;
+unchecked=&quot;$(printf &#x27;%s\n&#x27; &quot;$toggles&quot; | sed -n &#x27;3p&#x27;)&quot;
 [[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
 
-# One interpreter for all three fields. The message goes last because it is the
-# one field that may span lines.
-parsed=&quot;$(python3 &quot;$lib/payload.py&quot; stop_hook_active=false transcript_path last_assistant_message)&quot;
+# One interpreter for every field. The message goes last because it is the one
+# field that may span lines. `cell` is set when the payload is a spawned cell&#x27;s
+# SubagentStop, whose transcript the normalizer has already swapped in.
+parsed=&quot;$(python3 &quot;$lib/payload.py&quot; stop_hook_active=false cell=false transcript_path last_assistant_message)&quot;
 stop_active=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;1p&#x27;)&quot;
-transcript=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;2p&#x27;)&quot;
-last_msg=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | tail -n +3)&quot;
+cell=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;2p&#x27;)&quot;
+transcript=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;3p&#x27;)&quot;
+last_msg=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | tail -n +4)&quot;
 
 [[ &quot;$stop_active&quot; == &quot;yes&quot; ]] &amp;&amp; exit 0
 if [[ -z &quot;$last_msg&quot; &amp;&amp; -n &quot;$transcript&quot; &amp;&amp; -f &quot;$transcript&quot; ]]; then
@@ -7945,6 +7982,35 @@ if [[ -z &quot;$last_msg&quot; &amp;&amp; -n &quot;$transcript&quot; &amp;&amp; 
 fi
 
 [[ -z &quot;$last_msg&quot; ]] &amp;&amp; exit 0
+
+# The unchecked class: a report that calls something not checked, unverified or
+# unknown without naming what was tried. The root contract&#x27;s Missing evidence
+# rule asks for the item to be obtained first and, when it cannot be, reported as
+# ``not obtained: &lt;what&gt; — tried `&lt;command&gt;` — needs &lt;thing&gt;``. It is the only
+# class a cell&#x27;s report is held to: the hedge and ratchet classes judge the
+# lead&#x27;s own ending.
+unchecked_gate() {
+  [[ &quot;$unchecked&quot; == &quot;no&quot; ]] &amp;&amp; return 0
+  local lines
+  lines=&quot;$(printf &#x27;%s&#x27; &quot;$last_msg&quot; | python3 &quot;$lib/unchecked_lines.py&quot;)&quot;
+  [[ -z &quot;$lines&quot; ]] &amp;&amp; return 0
+  cat &gt;&amp;2 &lt;&lt;&#x27;EOF&#x27;
+Your last message reports something as unchecked without saying what was tried.
+Obtain it the cheapest way that works first: a tool in the session or on the
+machine, a public page in the browser, a short script, a package. Report what is
+still missing as
+  not obtained: &lt;what&gt; — tried `&lt;command or tool&gt;` — needs &lt;thing&gt;
+where &lt;thing&gt; is what only the operator holds (a login, a key, a payment, an
+approval), money, a vantage point this machine lacks, or a restart. The lines:
+EOF
+  printf &#x27;%s\n&#x27; &quot;$lines&quot; | sed &#x27;s/^/  /&#x27; &gt;&amp;2
+  exit 2
+}
+
+if [[ &quot;$cell&quot; == &quot;yes&quot; ]]; then
+  unchecked_gate
+  exit 0
+fi
 
 # Two hedge classes, because only one of them can be legitimate. Giving up on
 # capability, scope, or ownership never is. Asking the user a question is
@@ -8000,6 +8066,8 @@ EOF
   fi
   exit 2
 fi
+
+unchecked_gate
 
 [[ &quot;$ratchet&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
 
@@ -11082,8 +11150,8 @@ entry, a stealth browser on Claude only (`python3 .agents/mcp.py enable
 scrapling`, then restart; once, `uvx --python 3.12 --exclude-newer
 2026-11-09T00:00:00Z --from &#x27;scrapling[ai]==0.5.1&#x27; scrapling install`). Read the
 page with its `browser_fetch_once` and `solve_cloudflare: true`, one page at a
-time and never crawling: at most 25 pages of one walled site for one task, with
-that count in the report, and past 25 a list of the pages left unread,
+time: at most 200 pages of one site for one task across all its agents, with
+that count in the report, and past 200 a list of the pages left unread,
 expecting 15-190 s a page; a multi-step flow uses `browser_open` ...
 `close_session`. The `researcher` persona has neither browser, so this route is
 for the lead and generic cells.
@@ -11985,7 +12053,7 @@ bash scripts/quick-audit.sh --no-repo &lt;base-url&gt;   # live site only, no re
 bash scripts/compare-audits.sh &lt;last-run.txt&gt; &lt;this-run.txt&gt;   # what worsened, improved, or stopped being verified
 ```
 
-Save the output beside the report as `&lt;date&gt;-quick-audit.txt`: it is the baseline the next audit compares against, and the report&#x27;s &quot;Since the last audit&quot; section comes from `compare-audits.sh`.
+Save the output beside the report as `&lt;date&gt;-quick-audit.txt`: it is the baseline the next audit compares against, and the report&#x27;s &quot;Since the last audit&quot; section comes from `compare-audits.sh`. The run folder, its four coverage states and the helpers&#x27; return format are in [references/evidence.md](references/evidence.md).
 
 `--sample N` fetches up to N sitemap pages — 3 per URL family before any family gets a fourth, without following redirects; with no usable sitemap, the homepage&#x27;s internal links instead — and checks each one&#x27;s status, indexability, title, description, canonical, hreflang, language, H1, security headers, JSON-LD, inline scripts, and head resources, plus the homepage&#x27;s favicon (default 40; `0` turns it off). `--max-links N` probes that many of their internal links (default 60). With the defaults the sample adds at most 174 requests (10 index children, 39 pages, 2 per probed link when HEAD is refused, 2 app-association files, 3 favicon files) to the live checks&#x27; at most 217 (2 per sitemap-index child, capped by `--max-children`), plus the redirect hops the live checks follow. At most 4 requests run at once, each bounded by `--timeout`.
 
@@ -15861,7 +15929,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when this list and CI run different checks or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 114 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 115 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -15923,6 +15991,7 @@ python3 .agents/lint-contract.py
 .agents/test-stop-investigate.sh
 .agents/test-provenance-gate.sh
 .agents/test-proxy-file-guard.sh
+.agents/test-audit-keys-guard.sh
 .agents/test-worktree-provision.sh
 .agents/test-product-folder.sh
 .agents/test-statusline.sh
@@ -18529,7 +18598,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 188 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 194 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -18711,6 +18780,12 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — the workflow guard (`hooks/policy/workflow-guard.sh`, deciding in `hooks/lib/workflow_guard.py`) is registered for Claude Code only. It reads Claude Code&#x27;s transcript rows: `Workflow:` lines, `Skill` and `Read` calls and their results, `compact_boundary`. Codex, agy and Kimi write other transcripts, and opencode has plugins, not hooks. On those hosts the root&#x27;s load rule and its Critical stops are the floor, so a session there can write a file or push with no workflow skill loaded. Acceptable: Claude Code carries most sessions, and each port first needs that host&#x27;s transcript shape and a pre-write hook that can deny confirmed (spec `2026-12-06-contract-restructure`, §3.10).
 - **Trigger** — a Codex, agy or Kimi session that wrote or pushed without loading its workflow&#x27;s skill, seen in a transcript or a review; or one of those hosts becoming a daily driver.
 - **Rework** — per host, a reader for its transcript rows beside `apply()` in `workflow_guard.py`, a registration in its hook file (`.agents/codex/hooks.json`, agy&#x27;s plugin hooks, `.kimi/config.toml.example`), and firing tests from transcript fixtures of that host; about 150 lines and a test file each.
+
+### vendored-site-engine-size
+
+- **Condition** — The vendored site engine (`seo-geo-growth-audit/engine/`, about 27,000 lines with its import closure) carries 33 files over 300 lines (`crawl/catalog.mjs` 1,904, `seo-crawl.mjs` 997, `crawl/page.mjs` 996, among others), and reading robots.txt, sitemaps and `sameAs` now exists three times: in the engine, in `quick-audit.sh` and in `acquisition-audit/scripts/surfaces.py`. Acceptable: the engine is tested upstream code taken whole (decision `vendored-site-engine`), and splitting it would cost the fork its test parity on the first day.
+- **Trigger** — A fix needed in two of the three readers, or an audit reporting the same robots.txt or sitemap fact two ways.
+- **Rework** — Route `quick-audit.sh`&#x27;s live-site robots, sitemap and per-page checks through the run&#x27;s `seo-crawl.json`, keeping its repository checks, and read `sameAs` in `surfaces.py` from the crawl as well; about 300 lines removed and both test suites rerun.
 
 ### workflow-guard-shell-writes
 
@@ -19650,7 +19725,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 162 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 166 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;genome_stamping&quot;: true,
     &quot;default_register&quot;: &quot;panspermia&quot;,
@@ -19777,7 +19852,8 @@ if __name__ == &quot;__main__&quot;:
     },
     &quot;stop_investigate&quot;: {
       &quot;enabled&quot;: true,
-      &quot;ratchet_check&quot;: true
+      &quot;ratchet_check&quot;: true,
+      &quot;unchecked_check&quot;: true
     },
     &quot;provenance_gate&quot;: {
       &quot;enabled&quot;: true
@@ -19808,6 +19884,9 @@ if __name__ == &quot;__main__&quot;:
       &quot;enabled&quot;: true
     },
     &quot;proxy_file_guard&quot;: {
+      &quot;enabled&quot;: true
+    },
+    &quot;audit_keys_guard&quot;: {
       &quot;enabled&quot;: true
     }
   }
