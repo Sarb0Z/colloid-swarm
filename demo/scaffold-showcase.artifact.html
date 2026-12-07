@@ -11038,18 +11038,14 @@ description: &quot;Merge workflow: triage, test-merge, and review of a pull requ
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>search-and-cite</h3><p>Draw the line between an inline lookup and a delegated researcher cell — and carry sources through to the answer.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 164 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
 name: search-and-cite
 description: Use when a turn rests on an external fact — a library API, a version, a &quot;current best practice&quot;, anything the agent would otherwise assert from memory. Draws the line between a quick inline lookup and delegating a researcher cell, and carries sources through to the answer. Everyday citation hygiene, not a full research report.
 ---
 
 # Search and cite
 
-This skill ends two failures: an external fact asserted from memory, unsearched
-and uncited, and its quieter twin — one search, one dead page, and the claim made
-anyway. Two moves end both: a **cheap inline lookup** for a single known fact,
-or a **delegated researcher cell** for anything load-bearing; either way the
-claim ends tied to a URL.
+This skill prevents two failures: asserting an external fact from memory without searching, and making a claim anyway after one dead page. Use a **cheap inline lookup** for a single known fact or a **delegated researcher cell** for any critical claim; either way, tie the claim to a URL.
 
 Nothing here can force the search: a claim from memory makes no tool call, so no
 hook sees it. The scaffold makes searching cheap and disciplined and leaves an
@@ -11085,7 +11081,7 @@ Use the fast path for a **single, well-known, low-stakes fact**:
 - &quot;What&#x27;s the latest stable Postgres major?&quot;
 
 **Delegate a researcher cell** when the answer is **multi-claim, contested,
-version-sensitive, or load-bearing** (a wrong answer changes the code that
+version-sensitive, or high-impact** (a wrong answer changes the code that
 ships):
 - &quot;Is library X compatible with Y across our version range, and what&#x27;s the
   migration path?&quot;
@@ -11094,7 +11090,7 @@ ships):
 - anything touching security or data integrity, where one source is not enough.
 
 Where the line is unclear and being wrong costs something real, delegate: the
-researcher demands two independent sources per load-bearing claim and keeps its
+researcher demands two independent sources per critical claim and keeps its
 search context out of yours.
 
 ## Delegating a researcher
@@ -11137,7 +11133,7 @@ two personalities. Kimi and `agy` do not inject a start stamp, so prepend one th
 
 ### Other engines — `agy` and generic dispatch
 
-Under `agy`, dispatch `invoke_subagent(TypeName=&#x27;researcher&#x27;, Model=&#x27;flash&#x27;, Prompt=&#x27;[your research question]&#x27;)` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks load-bearing claims, and returns `CLAIMS / SOURCES / GAPS` — what it found, not what it wishes it found.
+Under `agy`, dispatch `invoke_subagent(TypeName=&#x27;researcher&#x27;, Model=&#x27;flash&#x27;, Prompt=&#x27;[your research question]&#x27;)` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
 &lt;!-- colloid-only --&gt;
 
 On Kimi and `agy`, prepend the genome stamp here too — `[genome stamp] +
@@ -11188,8 +11184,8 @@ observation of something outside the repository. Write it to
 `.agents/knowledge/research/` with its index line, per the entry contract in
 `.agents/knowledge/README.md`.
 
-**An inline lookup files nothing.** One fact earns no entry, and a store
-padded with one-line entries is a store nobody opens.
+**An inline lookup files nothing.** One fact does not warrant an entry, and a store
+padded with one-line entries goes unread.
 
 You file, never the cell: it answers one angle, and only you hold the question
 that angle was cut from, so only you can write an entry that reads as an answer
@@ -11325,7 +11321,7 @@ Use these consistently in the report:
 | 🟠 HIGH | Privilege escalation, persistent XSS, IDOR |
 | 🟡 MEDIUM | Rate limit missing on sensitive endpoint, info disclosure |
 | 🔵 LOW | Minor info leak, missing security header, UX-only issue |
-| ⚪ INFO | Best practice gap, not exploitable but worth fixing |
+| ⚪ INFO | Best practice gap, not exploitable |
 
 Rate the control that failed, not the defect class. Where these rules and the
 table&#x27;s examples disagree, the rules win:
@@ -11698,8 +11694,8 @@ consumption.
 
 ### Occupancy
 
-Holding time carries more slack than arrival rate, so cap it deliberately
-instead of inheriting it. A timeout is the limit on how long one occupant may
+Holding time carries more slack than arrival rate, so set an explicit cap
+instead of inheriting a default. A timeout is the limit on how long one occupant may
 hold a slot, which makes an unset or generous timeout a capacity decision taken
 by default. Release a reservation before slow work that does not need to hold
 it. Where one path must not starve another, give them separate pools rather
@@ -11977,7 +11973,7 @@ bash scripts/quick-audit.sh --no-repo &lt;base-url&gt;   # live site only, no re
 bash scripts/compare-audits.sh &lt;last-run.txt&gt; &lt;this-run.txt&gt;   # what worsened, improved, or stopped being verified
 ```
 
-Save the output beside the report as `&lt;date&gt;-quick-audit.txt`: it is the baseline the next audit compares against, and the report&#x27;s &quot;Since the last audit&quot; section comes from `compare-audits.sh`.
+Save the output beside the report as `&lt;date&gt;-quick-audit.txt`: it is the baseline the next audit compares against, and the report&#x27;s &quot;Since the last audit&quot; section comes from `compare-audits.sh`. The run folder, its four coverage states and the helpers&#x27; return format are in [references/evidence.md](references/evidence.md).
 
 `--sample N` fetches up to N sitemap pages — 3 per URL family before any family gets a fourth, without following redirects; with no usable sitemap, the homepage&#x27;s internal links instead — and checks each one&#x27;s status, indexability, title, description, canonical, hreflang, language, H1, security headers, JSON-LD, inline scripts, and head resources, plus the homepage&#x27;s favicon (default 40; `0` turns it off). `--max-links N` probes that many of their internal links (default 60). With the defaults the sample adds at most 174 requests (10 index children, 39 pages, 2 per probed link when HEAD is refused, 2 app-association files, 3 favicon files) to the live checks&#x27; at most 217 (2 per sitemap-index child, capped by `--max-children`), plus the redirect hops the live checks follow. At most 4 requests run at once, each bounded by `--timeout`.
 
@@ -12562,7 +12558,7 @@ reporting any UI change done, render it via **Playwright MCP** and verify:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>workloop</h3><p>Picks the shape of a delegation before anything is dispatched: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off. Where writers work at once, the controller holds lane ownership, evidence, review references, and the QA completion gate in ignored runtime state, so an interrupted run resumes instead of restarting.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 500 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 497 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
 name: workloop
 description: Designs each delegation before dispatch, choosing among one writer, a read-only fan-out, parallel slices, a contract-first split and a bake-off, and coordinates writing lanes through a portable, evidence-backed controller.
 ---
@@ -12596,7 +12592,7 @@ and you may depart from them by stating why.
    then build against it at once. A lane added with `--depends-on` cannot
    claim until that lane is reviewed, so use it only where the consumer needs
    the producer&#x27;s code, not just its contract.
-5. **Is the choice between approaches worth paying for several times?** Only
+5. **Does the choice between approaches justify paying for several attempts?** Only
    then a **bake-off**: every attempt costs its full tokens and time. Prefer
    read-only cells that return competing designs to writers that each build
    one, keep it to two or three, and decide the selection rule before
@@ -12750,9 +12746,7 @@ your prompt, naming its agent id, its session and its cause.
 - An `AGENT PARKED:` line reads `claude respawn &lt;id&gt;`; run that instead of a
   `SendMessage`.
 
-A lane&#x27;s own review stays `brief &lt;run&gt; &lt;lane&gt; --role reviewer`, which names
-the commits and the `review --tip` handoff; a review cell is for what is not a
-lane, such as a plan. A run started without `--verify` is a read-only fan-out:
+A lane&#x27;s own review stays `brief &lt;run&gt; &lt;lane&gt; --role reviewer` (commits and `review --tip` handoff); a review cell is for non-lane work such as a plan. A run started without `--verify` is a read-only fan-out:
 it is finished once every cell is back, with no QA record and no composed test,
 so `qa` and `integrate` say there is nothing for them, and `add-lane` refuses it. When a writer will follow the cells, start with
 `init … --lane` instead and add the cells beside it. A read-only cell you
@@ -12932,7 +12926,7 @@ accept the lane and file it. Reopen verdicts are counted, not submissions: a
 re-submit a peer&#x27;s commit forced, or an attention cycle, spends no round. A
 review after a lane&#x27;s fourth reopen verdict is refused unless
 `review --ruling &quot;&lt;operator&#x27;s words&gt;&quot;` is given, and the ruling is stored in the
-review ref; this is deliberately stricter than the playbook&#x27;s same-shape rule.
+review ref; this is stricter than the playbook&#x27;s same-shape rule.
 
 `release-stale` makes an interrupted claim resumable, erasing neither evidence nor
 a pending attention item. It refuses a lane whose writer&#x27;s newest notification
@@ -13060,12 +13054,11 @@ wants a current passing composed test, which `land` runs itself.
 `check --recorded` judges from what is recorded and never runs the test; the
 session end uses it.
 
-The default ceiling is eight lanes; each further lane requires `--allow-more`
-when added, so the lead accepts the coordination cost deliberately.
+The default ceiling is eight lanes; each further lane requires `--allow-more` so the lead accepts the coordination cost explicitly.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>panspermia-mutation</h3><p>For a fan-out where the obvious framing is suspect: mutate each worker&#x27;s framing, run them blind, and select the fittest. Variation and selection on top of the genome layer.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 127 lines</span></summary><div class="srcpath">.agents/skills/panspermia-mutation/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 126 lines</span></summary><div class="srcpath">.agents/skills/panspermia-mutation/SKILL.md</div><pre><code>---
 name: panspermia-mutation
 description: Use for a fan-out where the obvious framing of the problem is suspect — mutate each worker&#x27;s framing, run them blind, and select the fittest. Variation-and-selection on top of the genome layer. Not for single dispatches (no selection step) or routine fan-outs (plain dispatch suffices).
 ---
@@ -13146,9 +13139,8 @@ see.
   - **Otherwise** proceed.
 - Dispatch the **worker** with the rewritten task. Claude Code and Codex inject
   its stamp; on Kimi, prepend one `genome.sh --register none` stamp.
-  `--register none` stays load-bearing: the mutation *is* this dispatch&#x27;s
-  perturbation, and panspermia on top doubles the weirdness until the artifice
-  shows.
+  `--register none` is required: the mutation *is* this dispatch&#x27;s
+  perturbation, and panspermia on top doubles the noise.
 
 **4. Judge** (you, holding the why and the criteria):
 - **The criteria are the floor in both branches.** Cull any output that misses
@@ -13162,7 +13154,7 @@ see.
 
 **5. Select** the fittest output that clears the floor.
 
-**6. Disclose (required — not optional).** From your judging notes, tell the
+**6. Disclose (required).** From your judging notes, tell the
 operator which tasks were veiled and perturbed, the axis each worker drew, the
 per-output verdicts, and why the winner won. `.agents/.mutagen-ledger` (one
 timestamped `seed · cost · axis` row per roll) corroborates *which axes fired*,
@@ -13259,7 +13251,7 @@ description: &gt;
   Adversarial red-team method. Open-ended attack-surface analysis that complements the
   rule-based `security-audit` skill — it assumes the codebase is hostile and asks &quot;what
   would an attacker try first?&quot;. Fans out parallel reconnaissance agents on distinct
-  surfaces, has a fresh cell try to refute every candidate, hand-verifies the load-bearing
+  surfaces, has a fresh cell try to refute every candidate, hand-verifies the primary
   finding, synthesizes multi-step exploit chains,
   and supports a regression mode that hunts for bugs in the last remediation&#x27;s own fixes.
   Use when the user types &quot;pentest&quot;, &quot;/pentest&quot;, &quot;/pentest &lt;surface&gt;&quot;, &quot;red team&quot;, &quot;attack
@@ -13313,7 +13305,7 @@ Pick one from what the user typed.
    `confirmed` with a severity, `refuted` with a one-line refutation, or
    `needs_validation` with the exact blocker source alone cannot settle.
 
-   Then review the confirmed table yourself: **hand-verify the load-bearing
+   Then review the confirmed table yourself: **hand-verify the primary
    finding&#x27;s file:line evidence**, demote what is over-stated, and promote
    what is under-stated. A single verifier still misreads code, in either
    direction. This step is mandatory.
@@ -13454,7 +13446,7 @@ analysis even where its standalone rating holds.
 ## Constraints
 
 - **Only a `confirmed` finding carries severity.** The verifier&#x27;s verdict and
-  your hand-check of the load-bearing finding stand between a recon claim and
+  your hand-check of the primary finding stand between a recon claim and
   the report. False positives erode trust faster than misses, so the report
   publishes only what survived refutation; a refuted candidate is listed with
   its refutation, never dropped silently.
@@ -13482,7 +13474,7 @@ every open `needs_validation` lead to that tier by name. Then stop.
 
 Each rule answers a failure. Separate finding from verifying, because a finder
 told to be conservative reports less and a finder grading its own claims
-over-rates severity. Hand-verify the load-bearing finding, because one verifier
+over-rates severity. Hand-verify the primary finding, because one verifier
 still misreads code. Fan out one cell per surface: three focused cells beat one generalist
 spread thin. Prefer chains, because impact lives in the combination. Keep
 regression a first-class mode, because patch passes breed subtle defects the
@@ -13875,7 +13867,7 @@ runner&#x27;s config, the CI workflows, the pre-push or deploy scripts and the
 slowest test files; run the suite once and time it, unless running it is the
 problem. Fix in this order: the verdict (section 1), then isolation (2), then
 time (3), then speed (4 and 5). A fast suite whose verdict lies is worse than
-a slow honest one.
+a slow accurate one.
 
 ## 1. The verdict
 
@@ -14147,22 +14139,18 @@ Close the work with these, in this order:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>page-load-audit</h3><p>Why a page loads blank, slow, or not at all &mdash; a padlock over a white page means the HTML arrived and the app never started. Tells a hung third party from a refused one by experiment, finds the CDN that stores nothing, then applies the bundle levers in order and measures each.</p><div class="foot">Diagnosis · hands the metric to <code>perf-budget</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/skills/page-load-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 138 lines</span></summary><div class="srcpath">.agents/skills/page-load-audit/SKILL.md</div><pre><code>---
 name: page-load-audit
 description: &gt;
-  Diagnoses why a web app loads blank, slow, or not at all, then shrinks what it
-  ships. Works the path from URL to first paint in order. Triages the symptom
-  (unreachable, slow, or blank — a padlock over a white page means the HTML
-  arrived and the app never started); finds render-blocking third-party
-  dependencies and proves them with a hang-versus-refuse experiment; diagnoses a
-  CDN that caches nothing (Vary, Set-Cookie, TTL overrides, which process
-  answered); attributes the bundle and applies the levers in order (on-demand
-  libraries, route splitting with cold-entry routes eager, narrow vendor
-  chunks); sizes images to their display box; and makes monitoring announce its
-  own absence. Every lever is measured before and after; every guard ships with
-  a test proven to fail without it. Use for &quot;site won&#x27;t load&quot;, &quot;blank page&quot;,
-  &quot;white screen&quot;, &quot;some users can&#x27;t access it&quot;, &quot;slow to load&quot;, &quot;bundle too
-  big&quot;, &quot;CDN not caching&quot;, &quot;cf-cache-status BYPASS&quot;, &quot;errors aren&#x27;t reaching
+  Diagnoses why a web app loads blank, slow, or not at all, then trims what it
+  ships along the path from URL to first paint: symptom triage (unreachable,
+  slow, or blank), render-blocking third-party dependencies (hang vs refuse),
+  uncaching CDNs (Vary, Set-Cookie, TTL overrides, serving process), bundle
+  levers in order (on-demand libraries, route splitting with cold-entry routes
+  eager, narrow vendor chunks), image sizing, and audible monitoring guards.
+  Measures every lever before and after. Use for &quot;site won&#x27;t load&quot;, &quot;blank
+  page&quot;, &quot;white screen&quot;, &quot;some users can&#x27;t access it&quot;, &quot;slow to load&quot;, &quot;bundle
+  too big&quot;, &quot;CDN not caching&quot;, &quot;cf-cache-status BYPASS&quot;, &quot;errors aren&#x27;t reaching
   Sentry&quot;, or &quot;why is first load slow&quot;.
 ---
 
@@ -14313,7 +14301,7 @@ If the redacted output is not enough to diagnose the bug, say so and ask the use
 
 **This is the skill.** Everything else is mechanical. If you have a **tight** pass/fail signal for the bug (one that goes red on _this_ bug), you will find the cause; bisection, hypothesis-testing, and instrumentation all just consume it. If you don&#x27;t have one, no amount of staring at code will save you.
 
-Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give up.**
+Spend disproportionate effort here before forming any hypothesis.
 
 ### Ways to construct one, in roughly this order
 
@@ -14344,7 +14332,7 @@ A 30-second flaky loop is barely better than no loop; a 2-second deterministic o
 
 The goal is not a clean repro but a **higher reproduction rate**. Loop the trigger 100×, parallelise, add stress, narrow timing windows, inject sleeps. A 50%-flake bug is debuggable; 1% is not, so keep raising the rate until it&#x27;s debuggable.
 
-### When you genuinely cannot build a loop
+### When you cannot build a loop
 
 Stop and say so explicitly. List what you tried. Ask the user for: (a) access to whatever environment reproduces it, (b) a redacted captured artifact (HAR file, log dump, core dump, screen recording with timestamps), or (c) permission to add temporary production instrumentation. Do **not** proceed to hypothesise without a loop.
 
@@ -14371,11 +14359,11 @@ Confirm:
 
 ### Minimise
 
-Once it&#x27;s red, shrink the repro to the **smallest scenario that still goes red**. Cut inputs, callers, config, data, and steps **one at a time**, re-running the loop after each cut, and keep only what&#x27;s load-bearing for the failure.
+Once it&#x27;s red, shrink the repro to the **smallest scenario that still goes red**. Cut inputs, callers, config, data, and steps **one at a time**, re-running the loop after each cut, and keep only what is required for the failure.
 
 Why bother: a minimal repro shrinks the hypothesis space in Phase 3 (fewer moving parts left to suspect) and becomes the clean regression test in Phase 5.
 
-Done when **every remaining element is load-bearing**: removing any one of them makes the loop go green.
+Done when **every remaining element is necessary**: removing any one of them makes the loop go green.
 
 Do not proceed until you have reproduced **and** minimised.
 
@@ -14437,12 +14425,12 @@ Required before declaring done:
         <article class="card"><div class="kicker">Research</div><h3>market-researcher</h3><p>Competitor teardowns, pricing, sizing, and prior art &mdash; sweeping peer-reviewed literature, not just competitor pages. Grades every claim by source quality and flags widely-repeated numbers that have no primary source.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 282 lines</span></summary><div class="srcpath">.agents/skills/market-researcher/SKILL.md</div><pre><code>---
 name: market-researcher
-description: Market and competitor research whose output someone will build on — feature teardowns, pricing, market sizing, prior art, and whether a mechanic works in practice. Looks past the segment to whoever implements a mechanic best in any industry, and sweeps peer-reviewed literature, not only competitor pages. Mines recurring complaints for unfilled gaps, works out why each stays unfixed, and infers a competitor&#x27;s architecture from what it cannot repair. Grades every claim by source quality and marks each widely repeated number that has no primary source. Use when scoping a feature or product: what competitors ship and where they fall short, how other products solve a problem, market size and growth, what users request or churn over, how the space is priced, where the unmet gaps are, or what prior art says before an architecture decision. Trigger phrases: market research, competitor analysis, competitive landscape, market size, TAM, pricing analysis, market gap, blue ocean, is there demand for this, prior art.
+description: Market and competitor research for build decisions: feature teardowns, pricing, market sizing, prior art, and whether a mechanic works in practice. Looks across industries for best-in-class mechanics, sweeps peer-reviewed literature, mines recurring complaints to infer architectural constraints, grades every claim by source quality, and flags widely repeated numbers with no primary source. Use when scoping a feature or product: what competitors ship and where they fall short, how other products solve a problem, market size and growth, what users request or churn over, pricing, unmet gaps, or prior art before an architecture decision. Trigger phrases: market research, competitor analysis, competitive landscape, market size, TAM, pricing analysis, market gap, blue ocean, is there demand for this, prior art.
 ---
 
 # Market researcher
 
-Research whose output someone will build on. It fails not by finding nothing but by producing a fluent, complete-looking report whose numbers came from one content farm quoting another.
+Research whose output someone will build on. Its failure mode is producing a fluent, complete-looking report whose numbers came from one content farm quoting another.
 
 **Provenance is part of the claim.** An ungraded number is not a weaker finding but a different kind of object, and the report must name which kind it holds.
 
@@ -14473,11 +14461,11 @@ Research progress:
 
 **Read `.agents/knowledge/index.md` first.** Earlier sweeps are filed there, one dated line each. Open every entry whose subject overlaps this brief: it supplies a starting target list and the gaps the last pass could not close, and spares the sweep the full price of rediscovering what the store already holds.
 
-Treat a filed entry as evidence with an expiry, never as a settled fact. Prices, tiers, and thresholds move, so re-verify anything load-bearing that is more than a few months old, and file the new reading rather than editing the old one. An entry the market has moved past is itself a finding: name the drift in the write-up.
+Treat a filed entry as evidence with an expiry, never as a settled fact. Prices, tiers, and thresholds move, so re-verify any decision-critical claim more than a few months old, and file the new reading rather than editing the old one. An entry the market has moved past is itself a finding: name the drift in the write-up.
 
 ### 1. State the project&#x27;s constraints
 
-Before looking at anything, write down what binds the project: team size, the infrastructure it has and lacks, what the data model already commits to, what is gated or paid, its policy positions, and what it has deliberately chosen not to build.
+Before looking at anything, write down what binds the project: team size, the infrastructure it has and lacks, what the data model already commits to, what is gated or paid, its policy positions, and what it has explicitly chosen not to build.
 
 **Constraints are a research input, not a filter applied to the results.** They change the question — *&quot;how does this mechanic work&quot;* and *&quot;how does this mechanic work without push notifications&quot;* return different sources, and only the second is usable. They change what &quot;best&quot; means too: the best implementation for a team with a data science function is not the best one for this project. Ask who solved the problem **under constraints like the project&#x27;s**; the scrappier answer usually fits better than the market leader&#x27;s.
 
@@ -14491,7 +14479,7 @@ Then classify each, because most stated constraints are not the binding kind:
 | **Self-imposed** | A choice the project made and could unmake | Revisitable — but price the reversal |
 | **Capacity** | The team does not know how, or has no time | A scope or learning question, not an architecture one |
 
-Research settles each one&#x27;s kind. A constraint that survives a deliberate search for counterexamples is real; one that dissolves on contact was quietly costing the project options. Search for both: someone shipping this under the project&#x27;s constraint, and someone for whom the constraint has already expired.
+Research settles each one&#x27;s kind. A constraint that survives a targeted search for counterexamples is real; one that dissolves on contact was costing the project options. Search for both: someone shipping this under the project&#x27;s constraint, and someone for whom the constraint has already expired.
 
 **The symmetry that matters:** a constraint that binds the project and not a competitor explains why the competitor&#x27;s solution will not transfer; a constraint that binds the competitor and not the project is an opening (see [finding-gaps.md](finding-gaps.md)). Most of the strategy lives in that difference, so state both sides explicitly, not the project&#x27;s alone.
 
@@ -14499,7 +14487,7 @@ Research settles each one&#x27;s kind. A constraint that survives a deliberate s
 
 Two axes answer different questions; working only one is the commonest way this research goes wrong.
 
-**In-segment competitors** — what the market expects, pricing, table stakes, and where the gaps are. For *facts about the category*, one verified datapoint from a product in the exact category outweighs a pile of material from a household name in a different one. Include the **indirect** competitors: the spreadsheet, the agency, and the adjacent tool people use instead never appear on a comparison page, yet they hold the honest answer to &quot;what do they do today&quot;. Record each target&#x27;s position — leader, challenger, or niche — because position changes how its choices read: a leader&#x27;s pricing defends a base; a challenger&#x27;s buys share.
+**In-segment competitors** — what the market expects, pricing, table stakes, and where the gaps are. For *facts about the category*, one verified datapoint from a product in the exact category outweighs a pile of material from a household name in a different one. Include the **indirect** competitors: the spreadsheet, the agency, and the adjacent tool people use instead never appear on a comparison page, yet they hold the real answer to &quot;what do they do today&quot;. Record each target&#x27;s position — leader, challenger, or niche — because position changes how its choices read: a leader&#x27;s pricing defends a base; a challenger&#x27;s buys share.
 
 **Best-in-class by mechanic, any domain** — how to design the mechanic well. Competitors copy each other, so a segment converges on a local optimum. Decompose the feature to its abstract mechanic and find whoever does that best regardless of industry: reverse bidding is solved by freelance marketplaces and by freight brokers and construction tendering, and the unlike pair teaches more than either alone. See [finding-analogues.md](finding-analogues.md).
 
@@ -14531,7 +14519,7 @@ These turn &quot;competitors all have X&quot; into a decision about whether the 
 
 #### Why they stay, and why they leave
 
-The other half of tier 4. Complaints say what is broken, not what is load-bearing; both halves come from one corpus, yet most sweeps collect only the negative.
+The other half of tier 4. Complaints say what is broken, not what users rely on; both halves come from one corpus, yet most sweeps collect only the negative.
 
 - **Satisfaction drivers** — what users praise unprompted, and what they say they would not give up. This is the category&#x27;s real table stakes, rarely the same list as its marketed features, and everything on it the project must match or consciously decide to lose.
 - **Switching triggers** — what made someone move, in their own words. The strongest signal in competitive research, because it is revealed preference rather than a stated wish. Search for migration posts, &quot;moved from X to Y&quot;, and the comparison threads users write for each other.
@@ -14550,7 +14538,7 @@ Market size, growth rate, and segment breakdown ride the same tiers but are the 
 | Want | Go to | Grade reality |
 |---|---|---|
 | Market size, CAGR | The report&#x27;s own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `(secondary)` at best, and often `(unverified: no primary)` |
-| Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only honest segment numbers available |
+| Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only reliable segment numbers available |
 | Growth direction | Funding rounds, job-posting volume, new entrants | Directional evidence, never a size figure |
 
 State the **basis and the geography** of every size number. The basis is top-down from an analyst&#x27;s total or bottom-up from price × observable users; the two disagree routinely, and a report that does not say which it used cannot be verified. Geography matters because &quot;$4.2B market&quot; is a different claim for global, US, and EMEA, and the folklore chain this section exists to break routinely launders one into another. A figure with neither is unverifiable twice over. A paywalled primary is itself a finding: *&quot;figure traces to a paid report; methodology not public&quot;* is worth more than repeating the number.
@@ -14597,7 +14585,7 @@ Grade every claim inline: the habit forces a provenance check per claim instead 
 
 `(measured here)` is first-party evidence, not inference: it outranks `(our analysis)` and sits beside `(primary)` for what it observed, but holds only for the version and environment that produced it. A measurement left as `(our analysis)` reads as a guess; one left unmarked borrows a vendor&#x27;s authority it never had.
 
-The two kinds of `(unverified)` are opposite objects, and one word hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or quietly re-added.
+The two kinds of `(unverified)` are opposite objects, and one word hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or silently re-added.
 
 **Provenance is not confidence.** The researcher contract already returns `conf: high|med|low`, which tracks corroboration; this mark tracks where the claim came from. They are different axes, and both belong on the line. A number repeated by six independent secondaries with no primary behind it is high-agreement folklore — high `conf`, still `(unverified: no primary)`, and the most dangerous shape a finding takes.
 
@@ -14653,7 +14641,7 @@ Opinionated, and concrete about the structural differences between the source&#x
 
 **The further a source sits from the project&#x27;s segment, the more this section carries.** An in-segment finding mostly transfers by default; a cross-domain mechanic transfers only where the structural dimensions match, and inverts where they do not. Work through the mismatches named in [finding-analogues.md](finding-analogues.md) rather than asserting that the analogy holds.
 
-**Report back on the constraints from step 1.** For each, say what the research did to it: confirmed as hard, dissolved by a counterexample, found to expire on a known timeline, or left untested. A constraint that turned out not to bind is often the most valuable finding in the report, because it reopens options already written off — and a recommendation that quietly assumes a constraint away must say so out loud.
+**Report back on the constraints from step 1.** For each, say what the research did to it: confirmed as hard, dissolved by a counterexample, found to expire on a known timeline, or left untested. A constraint that turned out not to bind is often the most valuable finding in the report, because it reopens options already written off; any recommendation that assumes a constraint away must say so explicitly.
 
 **Correct the brief.** If the request named a source, person, or premise that does not hold up, say so plainly. Research that only confirms its own framing is worth nothing.
 
@@ -14683,7 +14671,7 @@ For Kimi, generate the required stamp before dispatch:
 
 **Mycelium** is the natural genome for a single Kimi sweep: it traces provenance three hops out and is hard to surprise. For a Kimi fan-out, `--count N` draws distinct stamps so the targets are not all read through one lens. The Claude Code and Codex lifecycle hooks perform their own sortition.
 
-`--register none` is load-bearing on both lines. `--register` defaults to `panspermia`, which tells a cell to *&quot;dream weirder&quot;* and to prefer wild conjecture over a safe answer — the exact opposite of a contract whose first rule is never to assert what it did not read in a source this run.
+`--register none` is required on both lines. `--register` defaults to `panspermia`, which tells a cell to *&quot;dream weirder&quot;* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
 &lt;!-- /colloid-only --&gt;
 
 **Delegation is an accelerant, not a dependency.** Where the engine exposes a mechanism for dispatching cells, use it; where it does not, work the targets in sequence in this session against the same contract. The method holds; only whether the sweeps run concurrently in isolated context changes.
@@ -18521,7 +18509,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 188 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 194 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -18703,6 +18691,12 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — the workflow guard (`hooks/policy/workflow-guard.sh`, deciding in `hooks/lib/workflow_guard.py`) is registered for Claude Code only. It reads Claude Code&#x27;s transcript rows: `Workflow:` lines, `Skill` and `Read` calls and their results, `compact_boundary`. Codex, agy and Kimi write other transcripts, and opencode has plugins, not hooks. On those hosts the root&#x27;s load rule and its Critical stops are the floor, so a session there can write a file or push with no workflow skill loaded. Acceptable: Claude Code carries most sessions, and each port first needs that host&#x27;s transcript shape and a pre-write hook that can deny confirmed (spec `2026-12-06-contract-restructure`, §3.10).
 - **Trigger** — a Codex, agy or Kimi session that wrote or pushed without loading its workflow&#x27;s skill, seen in a transcript or a review; or one of those hosts becoming a daily driver.
 - **Rework** — per host, a reader for its transcript rows beside `apply()` in `workflow_guard.py`, a registration in its hook file (`.agents/codex/hooks.json`, agy&#x27;s plugin hooks, `.kimi/config.toml.example`), and firing tests from transcript fixtures of that host; about 150 lines and a test file each.
+
+### vendored-site-engine-size
+
+- **Condition** — The vendored site engine (`seo-geo-growth-audit/engine/`, about 27,000 lines with its import closure) carries 33 files over 300 lines (`crawl/catalog.mjs` 1,904, `seo-crawl.mjs` 997, `crawl/page.mjs` 996, among others), and reading robots.txt, sitemaps and `sameAs` now exists three times: in the engine, in `quick-audit.sh` and in `acquisition-audit/scripts/surfaces.py`. Acceptable: the engine is tested upstream code taken whole (decision `vendored-site-engine`), and splitting it would cost the fork its test parity on the first day.
+- **Trigger** — A fix needed in two of the three readers, or an audit reporting the same robots.txt or sitemap fact two ways.
+- **Rework** — Route `quick-audit.sh`&#x27;s live-site robots, sitemap and per-page checks through the run&#x27;s `seo-crawl.json`, keeping its repository checks, and read `sameAs` in `surfaces.py` from the crawl as well; about 300 lines removed and both test suites rerun.
 
 ### workflow-guard-shell-writes
 
