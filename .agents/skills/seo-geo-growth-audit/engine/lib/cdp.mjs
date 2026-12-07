@@ -234,14 +234,19 @@ export async function launchChrome(browserPath, { headless = true, timeoutMs = 3
       });
       const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
       const mine = new Set();
+      const onSession = id => (method, fn) => {
+        const l = m => m.sessionId === id && m.method === method && fn(m.params);
+        listeners.add(l);
+        mine.add(l);
+      };
       return {
         sessionId,
         send: (method, params) => send(method, params, sessionId),
-        on: (method, fn) => {
-          const l = m => m.sessionId === sessionId && m.method === method && fn(m.params);
-          listeners.add(l);
-          mine.add(l);
-        },
+        on: onSession(sessionId),
+        // Local patch P14 (FORK.md): a target attached under this tab (Target.setAutoAttach with flatten: true, such as
+        // a cross-site iframe in its own process), by the session id Target.attachedToTarget gave it. Its listeners
+        // go with the tab's.
+        child: id => ({ sessionId: id, send: (method, params) => send(method, params, id), on: onSession(id) }),
         // Removing the context closes its tab too.
         close: () => {
           for (const l of mine) listeners.delete(l);
