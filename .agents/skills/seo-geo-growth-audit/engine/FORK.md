@@ -76,3 +76,25 @@ Each is its own commit, after the unmodified drop.
 | Test layout | `test/*.test.mjs`, `test/helpers.mjs` | Imports of `../skills/seo-supervisor/scripts/<file>` read `../<file>`, and `SCRIPTS` in `helpers.mjs` is the engine folder | The engine sits one level up from `test/` here; no test's assertions changed |
 | P1 (review finding 1) | `data/analytics-block.json`, `lib/analytics-block.mjs`, `checks/render.mjs`, `checks/chrome-load.mjs`, `checks/lighthouse.mjs`, `test/analytics-block.test.mjs` | Analytics and ads hosts, and the site's own analytics proxy paths (`/ingest/`, `/e/`, subresources only), are refused in a render or Chrome load (`addressCheck` and `guardTab`, which the one-shot render's guard proxy and the phone and desktop loads also go through) and passed to Lighthouse as `--blocked-url-patterns` | A headless render swaps its user agent to a visitor's, so without the block each audit load is counted as a visit in the site's analytics |
 | P2 (review finding 2) | `seo-crawl.mjs` | `--polite` skips the Googlebot comparison and notes that it did | `--polite` crawls a site that is not the owner's, where sending a Googlebot user agent is impersonation |
+| P12 (review finding 12) | `lib/cdp.mjs` | `CHROME_FLAGS` gains `--use-mock-keychain` and `--password-store=basic`; every launch (CDP sessions, the one-shot `--dump-dom` render, Lighthouse's Chrome) spreads `CHROME_FLAGS` | A throwaway Chrome profile must not read or prompt for the user's keychain |
+
+No patch to `update-check.mjs`: none of the entry scripts calls
+`checkForUpdate` (review finding 17), and `collect.py` sets
+`SEO_SUPERVISOR_NO_UPDATE_CHECK=1` for every engine process.
+
+## How `collect.py` runs the engine
+
+These are the review's conditions; `scripts/collect.py` holds them, not the
+engine:
+
+- The environment of every engine process drops `HTTP_PROXY`, `HTTPS_PROXY`,
+  `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`,
+  `NODE_OPTIONS`, every `SEO_GOOGLE_*_URL` and `SEO_SUPERVISOR_REGISTRY`, and
+  sets `SEO_SUPERVISOR_NO_UPDATE_CHECK=1`. With no proxy set, the render guard
+  of P1 always runs.
+- `--out` always names a file in the run folder.
+- `LIGHTHOUSE_PATH` is the absolute path of the Lighthouse found on `PATH` or
+  installed with `npm i -g lighthouse@12`, never a project's `node_modules`.
+- A site that is not the product's own is crawled only with `--polite` (at most
+  200 pages) and never with `--outside`, `--check-live` or `--outbound-links`.
+- `--psi-endpoint`, `--crux-endpoint` and `--allow-remote` are never passed.

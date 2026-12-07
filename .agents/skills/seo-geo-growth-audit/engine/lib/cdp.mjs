@@ -45,6 +45,10 @@ export const CHROME_FLAGS = [
   "--disable-features=OptimizationHints,Translate,MediaRouter,NetworkTimeServiceQuerying,AutofillServerCommunication,SafeBrowsingHashPrefixRealTimeLookups,AimEnabled,PreconnectToSearch",
   "--enable-features=SkipListAccountsWithoutGaiaCookies",
   "--host-resolver-rules=MAP update.googleapis.com ^NOTFOUND",
+  // Local patch P12 (FORK.md): the throwaway profile never touches the user's keychain or password store (macOS
+  // otherwise prompts for, and Chrome reads, the login keychain's "Chrome Safe Storage" item).
+  "--use-mock-keychain",
+  "--password-store=basic",
 ];
 // The configured proxy's flags (chromeProxyArgs), with update.googleapis.com sent direct to the rule above so it
 // doesn't leave through that proxy either. The guard's flags do the same.
