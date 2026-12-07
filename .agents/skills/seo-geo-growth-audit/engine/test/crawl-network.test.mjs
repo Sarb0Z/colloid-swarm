@@ -400,6 +400,10 @@ test("every late request to the site comes before the Googlebot and AI-crawler p
   );
   assert.ok(aiRefused);
   assert.match(r.notes.find(n => /slowed down/.test(n)) ?? "", /1 answer of 429/, r.notes.join("\n"));
+  assert.ok(
+    r.aiBotProbe?.asked?.length > 0 && r.aiBotProbe.asked.every(u => /\/(a\/|b\/)?$/.test(new URL(u).pathname)),
+    `the pages asked as AI crawlers are recorded (local patch P15): ${JSON.stringify(r.aiBotProbe)}`,
+  );
 });
 
 test("with --outside, a CHROME_PATH that points at nothing stops the crawl before it starts, with a plain message", async () => {

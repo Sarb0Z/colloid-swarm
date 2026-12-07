@@ -149,7 +149,9 @@ export async function aiBotProbe(site, { page, botSample, aiProbe: AI_PROBE, out
     notes.push(
       "--ai-bot-probe runs only with outside checks on (--outside) and the owner's own yes: it asks a few pages again as OAI-SearchBot, Claude-SearchBot and PerplexityBot, and as the ChatGPT-User and Claude-User fetchers. It didn't run.",
     );
-  else if (AI_PROBE)
+  else if (AI_PROBE) {
+    // Local patch P15 (FORK.md): the pages asked again as each crawler, so an audit can count its reads.
+    extra.aiBotProbe = { asked: botSample.slice(0, 3) };
     await Promise.all(
       botSample.slice(0, 3).map(async u => {
         const uas = Object.entries(AI_PROBE_UAS);
@@ -203,4 +205,5 @@ export async function aiBotProbe(site, { page, botSample, aiProbe: AI_PROBE, out
           (extra.aiUserRefused ??= []).push({ url: vr.finalUrl, detail: `${forUsers.join("; ")}, a visitor 200` });
       }),
     );
+  }
 }

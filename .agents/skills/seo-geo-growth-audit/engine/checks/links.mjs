@@ -662,7 +662,8 @@ export async function outboundLinks(site, OUTBOUND) {
       add("outbound-broken", outbound.get(b.url), `links to ${b.url}: ${b.reason ?? `status ${b.status}`}`);
     for (const t of r.toHome || [])
       add("outbound-to-home", outbound.get(t.url), `links to ${t.url}, which now redirects to ${t.finalUrl}`);
-    extra.outboundLinks = { checked: Math.min(outbound.size, 100), ...r };
+    // Local patch P15 (FORK.md): asked lists every address the check requested, so an audit can count its reads.
+    extra.outboundLinks = { checked: Math.min(outbound.size, 100), asked: [...outbound.keys()].slice(0, 100), ...r };
     if (r.unreachable.length)
       notes.push(
         `${r.unreachable.length} link(s) to other sites couldn't be checked (the site turned the visit away, didn't answer, or isn't a public address), e.g. ${quote(r.unreachable[0].url)}: ${r.unreachable[0].reason}. They aren't counted as broken; outboundLinks in seo-crawl.json lists them.`,
@@ -682,7 +683,7 @@ export async function outboundLinks(site, OUTBOUND) {
 // answers) aren't asked again; 20 more at most is a local limit. A 404 or 410 reads as a profile gone, a 401, 403 or
 // 429 as the site turning the check away.
 export async function sameAsProfiles(site, checked, { check = checkOutbound } = {}) {
-  const { htmlPages, add, notes, indexable, selfHosts, bareHost } = site;
+  const { htmlPages, add, notes, extra, indexable, selfHosts, bareHost } = site;
   const profiles = new Map(); // profile URL -> the first page naming it
   for (const p of htmlPages)
     if (indexable(p) && !p.clientOnly)
@@ -694,6 +695,8 @@ export async function sameAsProfiles(site, checked, { check = checkOutbound } = 
       }
   const fresh = [...profiles.keys()].filter(u => !checked.urls.has(u));
   const r = fresh.length ? await check(fresh.slice(0, 20), { limit: 20 }) : { broken: [], unreachable: [] };
+  // Local patch P15 (FORK.md): the profiles requested here, beside the outbound check's own list.
+  if (fresh.length) extra.sameAsAsked = fresh.slice(0, 20);
   const broken = [...checked.broken, ...r.broken],
     away = [...checked.unreachable, ...r.unreachable],
     blocked = [];

@@ -343,6 +343,7 @@ test("without --outbound-links no outside request is made; with it, private addr
     assert.match(off.notChecked.find(n => /Links to other sites/.test(n.area))?.reason || "", /--outbound-links/);
     assert.equal(off.outboundLinks, undefined);
     assert.deepEqual(on.outboundLinks.broken, []);
+    assert.deepEqual(on.outboundLinks.asked, [`${other.url}/guide`], "the addresses asked are recorded (local patch P15)");
     assert.deepEqual(
       on.outboundLinks.unreachable.map(u => u.url),
       [`${other.url}/guide`],
@@ -467,6 +468,7 @@ test("sameAs profiles: 404 or 410 is a dead profile; 401, 403 or 429 is a note; 
       htmlPages: [{ ...rec, finalUrl: "https://site.example/" }],
       add: (check, url, detail) => added.push([check, url, detail]),
       notes,
+      extra: {},
       indexable: () => true,
       selfHosts: new Set(["site.example"]),
       bareHost: h => h.replace(/^www\./, ""),
@@ -479,6 +481,11 @@ test("sameAs profiles: 404 or 410 is a dead profile; 401, 403 or 429 is a note; 
       ["sameas-dead", "https://site.example/", `${u("/removed")}: status 410`],
     ]);
     assert.ok(!other.hits.some(h => h.endsWith("/linked")), "a link already checked isn't asked again");
+    assert.deepEqual(
+      [...site.extra.sameAsAsked].sort(),
+      [u("/busy"), u("/fine"), u("/gone"), u("/login"), u("/private"), u("/removed")].sort(),
+      "the profiles asked are recorded for the audit's address count (local patch P15)",
+    );
     assert.match(notes.join("\n"), /3 sameAs profile\(s\)[^\n]*401, 403 or 429/);
     const [rule, severity, , why] = CATALOG["sameas-dead"];
     assert.deepEqual([rule, severity], ["SCHEMA-02", "low"]);
