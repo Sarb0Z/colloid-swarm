@@ -37,7 +37,7 @@ Does the business serve multiple locations/categories/attributes?
 | PS-07 | Cross-links between related combinations (same category other locations, same location other categories) | Read the internal-linking section of the template |
 | PS-08 | Quality gate wired ON THE PSEO ROUTE: conditional noindex until the combination meets a content threshold (real failure mode: gate implemented on another route type, PSEO pages always indexable) | Read the PSEO route's robots logic specifically |
 | PS-09 | Build-time generation (`generateStaticParams` or equivalent) for all valid combinations; ISR alone means first visitors (often crawlers) hit cold renders | Grep the PSEO route for static params |
-| PS-10 | hreflang only where regions genuinely differ (country-level pages), with `x-default` as Google recommends (not requires) for a language selector or fallback page, valid as TS-42 describes; mirrored in the PSEO sitemap | Read alternates config + sitemap route |
+| PS-10 | hreflang only where regions actually differ (country-level pages), with `x-default` as Google recommends (not requires) for a language selector or fallback page, valid as TS-42 describes; mirrored in the PSEO sitemap | Read alternates config + sitemap route |
 | PS-11 | Subdomain architecture only: DNS automation script (bulk-create records from the same dimension config) and per-subdomain robots.txt | Find the DNS script; curl a subdomain's `/robots.txt` |
 | PS-12 | PSEO sitemap exists, is quality-gated, and is reachable from the index | Curl it live |
 | PS-13 | A rollback path exists: the system can be disabled without deleting code (kill-switch), and its state (on/off) is documented | Read middleware/config for the switch |

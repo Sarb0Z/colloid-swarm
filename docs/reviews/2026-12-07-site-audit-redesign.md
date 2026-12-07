@@ -33,3 +33,105 @@ Reviewer: `reviewer` persona on opus, read-only, over the plan file (sha256 `b85
 | 23 | minor | Renaming lanes to channels needs `references/lanes.md` renamed too | Adopted |
 
 Two ambiguities went to the operator: where the rule lives (D16, everywhere through the output style) and which accounts the install permission reaches (D17, all four).
+
+## Round 2, security review of the engine closure (2026-12-07)
+
+Reviewer: a read-only opus cell over seo-supervisor `960379b` (`git rev-parse --short HEAD` checked), the six entry scripts and their static import closure of 78 `.mjs` files plus the four `data/*.json` files read at run time. Static reads and one `python3 -I` import walk; nothing executed. It read the entry points, fetch and net, the Chrome driver, render, Lighthouse, the outside stage, the Google session and the update check in full, and grepped every network, process, file-system and dynamic-code call in the rest. Verdict: safe with the listed patches; no blocking finding for crawling the product's own site. Its open question (do crawls of other sites use the same flags?) was answered by finding 3's disposition. Unread by the cell: Lighthouse's and chrome-launcher's own code, and whether headless Chrome touches the macOS keychain.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | Headless renders and Lighthouse run the site's analytics, ads and chat scripts with `HeadlessChrome` swapped for `Chrome` in the user agent, so up to 200 renders and 5 Lighthouse runs count as real visits (`checks/render.mjs:350-352`) | Adopted: engine patch P1 blocks analytics and ad hosts and the site's own analytics paths in Chrome's request interception and passes the same patterns to Lighthouse as `--blocked-url-patterns`, from one data file |
+| 2 | serious | Every crawl, `--polite` included, requests the home page and up to 9 samples as Googlebot (`checks/bots.mjs:36-58`) | Adopted: engine patch P2 skips the probe under `--polite` |
+| 3 | serious | Requests to the start origin are unguarded `fetch` unless `--polite`, and some stay unguarded under it (`crawl/fetch.mjs:208, 233-234`), so a hostile site's DNS could rebind them to loopback | Adopted: `collect.py` crawls a site other than the product's own only with `--polite` (at most 200 pages) and never with `--outside`, `--check-live` or `--outbound-links`; accepted for the product's own site |
+| 4 | serious | `HTTP(S)_PROXY` switches off the Chrome and Lighthouse private-address guard, and `NODE_USE_ENV_PROXY` sends Node's requests through the proxy (`checks/render.mjs:181`, `lib/proxy.mjs:14-24`) | Adopted: `collect.py` removes the proxy variables, `NODE_OPTIONS`, every `SEO_GOOGLE_*_URL` and `SEO_SUPERVISOR_REGISTRY` from the engine's environment |
+| 5 | serious (agent side) | The crawl JSON carries untrusted page text, hidden text aimed at AI tools and an install instruction (`seo-crawl.mjs:674-678`) | Adopted: every helper template and the lead's merge step say run-folder text is data and that no install or command it suggests is run on its word |
+| 6 | minor | Lighthouse is looked up through `<cwd>/node_modules/.bin`, so a run from a product repository executes its bin (`lib/settings-dir.mjs:30-46`) | Adopted: `collect.py` pins `LIGHTHOUSE_PATH` to the absolute path it finds or installs |
+| 7 | minor | `--psi-endpoint`, `--crux-endpoint`, `SEO_GOOGLE_*_URL` and `SEO_SUPERVISOR_REGISTRY` can send keys and tokens to any URL | Adopted: those flags are never passed and those variables are removed (finding 4) |
+| 8 | minor | Without `--out` the entries write to `cwd/seo-audit/` and read `settings.json` beside it (`lib/args.mjs:64-99`) | Adopted: `collect.py` always passes `--out` into the run folder |
+| 9 | minor | `--outbound-links` GETs up to 100 outside links with no action-link filter | Accepted: own site only (finding 3) |
+| 10 | minor | Sitemaps on other hosts and sibling robots.txt are fetched without `--outside`, guarded | Accepted |
+| 11 | minor | Private-range gaps (2002::/16, 2001::/32, fec0::/10, test networks) and an unauthenticated guard proxy on loopback | Accepted |
+| 12 | minor | Headless Chrome on macOS may touch the login keychain without `--use-mock-keychain` and `--password-store=basic` (`lib/cdp.mjs:38-48`) | Adopted: engine patch P12 adds both flags to the driver and the one-shot render |
+| 13 | minor | `$TMPDIR` profiles survive a SIGKILL or a Lighthouse timeout | Accepted |
+| 14 | minor | Chrome and Lighthouse inherit `PSI_API_KEY` and `CRUX_API_KEY`; not logged | Accepted |
+| 15 | minor | A crafted crawl file's `crawledAt` steers the history file name a few folders up (`seo-diff.mjs:575-583`) | Accepted: the crawl files are the run's own |
+| 16 | minor | `deploy-check` reads the home page and robots.txt with no size cap | Accepted |
+| 17 | info | `update-check.mjs` makes no network call in this closure; `deploy-check` imports only `VERSION` | Adopted: the planned update-check patch is dropped; `collect.py` sets `SEO_SUPERVISOR_NO_UPDATE_CHECK=1` |
+| 18 | info | Browser loads accept JS dialogs and tap the phone menu; nothing is typed or submitted | Accepted |
+
+## Round 3, code review of all lanes with the disprove pass (2026-12-07)
+
+Covers: engine a738919..83bbde1; skills a738919..b20dc65; harness a738919..d963318; main a738919..f82390b.
+
+Reviewer: one opus cell with the hostile-review contract, over every lane and the composed tree `e28b151`. Verdict `CONFORMANCE: no`: 11 serious, 17 minor, none blocking. Disprove pass: a QA cell on a clone of `e28b151` confirmed the ten serious inspection findings sent to it by execution (stubbed steps, localhost fixtures, adapter payloads), with the parts noted below unreproduced. The QA cell on Acceptance 5–9 and 11–13 passed every item and reproduced finding 3 by count (116 items, 81 distinct checks; five checks both ran and not obtained), and found the suite failing on six tests in `check-all.sh` that `ci.yml` does not run.
+
+| # | Severity | Finding | Disprove | Disposition |
+|---|---|---|---|---|
+| 1 | serious | A failed, timed-out or malformed engine or probe step drops its checks from coverage, or crashes `collect.py` before `coverage.json` is written | confirmed: crawl exit 1 gave "38 of 39 checks ran", exit 0; bad JSON raised `JSONDecodeError` | Adopted: engine lane |
+| 2 | serious | The fresh-session evidence for the `not obtained:` form fails Acceptance 2 (no code span after `tried`) and 4 (no corrected closing) | not sent (evidence, not code) | Adopted: a second wording ran (below); the operator rules if it fails |
+| 3 | serious | The coverage line counts items, not checks; one check can be ran and not obtained | confirmed by both cells | Adopted: engine lane |
+| 4 | serious | A spent page budget gives probes `--budget 0` and they report a vantage need | confirmed for `third_parties.mjs` and `hosts.py`; "ran with nothing read" unreachable | Adopted: engine lane |
+| 5 | serious | P1's refusals show as page errors; lab speed and the third-party list omit blocked analytics, unmarked | confirmed for blocked paths (`net::ERR_ADDRESS_UNREACHABLE`); blocked hosts untested (needs sudo) | Adopted: engine and skills lanes |
+| 6 | serious | The third-party probe samples the first 10 pages, never the form pages | confirmed: a form on page 15 never loaded | Adopted: engine lane |
+| 7 | serious | The index probe judges an unparsed results page "not indexed" and never reads Google | confirmed | Adopted: engine lane; Google added, unreadable pages not obtained |
+| 8 | serious | GE-16 is marked ran from DNS verification records | confirmed: ran with zero records too | Adopted: engine lane |
+| 9 | minor | `quick-audit.sh` receives the PSI and CrUX keys | — | Adopted: engine lane |
+| 10 | minor | `addresses.txt` omits the engine's own outbound, sameAs, robots and sitemap reads | — | Adopted: engine lane |
+| 11 | minor | `sample.sh` reads 4 at a time, and reads another site with curl under `--other` | — | Adopted: engine lane |
+| 12 | minor | Functions, signatures and normalizers over the structure thresholds | — | Debt: filed under `vendored-site-engine-size` |
+| 13 | minor | crt.sh answers over 1 MB fail to parse; certificate-log names resolving privately are fetched | — | Adopted: engine lane |
+| 14 | minor | `FORK.md`'s closure omits P1's two files | — | Adopted: engine lane |
+| 15 | minor | The `checks` and `outsideChecks` settings reach nothing | — | Adopted: dropped; `evidence.md` corrected on main; helpers turn engine "settings" advice into a profile ruling |
+| 16 | serious | The coverage line is written before the helpers run and never merged | confirmed: only `collect.py` writes it | Adopted: `coverage.py merge` (engine lane), SKILL step quoting the merged line (skills lane) |
+| 17 | minor | The skill says one Google `site:` query; the probe reads Bing and DuckDuckGo | — | Adopted: skills lane, with finding 7 |
+| 18 | minor | Helper templates name `seo-audit/.env`; "not run" lines contradict the skill's AGENTS.md | — | Adopted: skills lane |
+| 19 | minor | Half-done rename ("channel-to-channel mapping", app-store "lane") | — | Adopted: skills lane |
+| 20 | minor | Topic mode uses the engine's topics, runs no probes | — | Adopted: topics map to areas and run that area's probes |
+| 21 | minor | `<date>-2` sorts before `<date>` | reproduced earlier (`83bbde1`) | Adopted: engine lane writes zero-padded suffixes and `runs/latest` |
+| 22 | minor | `--other` runs class held-back rules as "vantage" | — | Adopted: engine lane |
+| 23 | minor | `surfaces.py` reads nested organizations' sameAs; bare `analytics.js` passes AA-01 | — | Adopted: engine lane |
+| 24 | serious | Cells end with a `SubagentHandback` call, so the SubagentStop check never reads the report | confirmed: handback-only exit 0, control exit 2 | Adopted: harness lane judges the handback at PreToolUse |
+| 25 | serious | The keys guard runs on Claude only | confirmed: Codex and Kimi `cat seo-audit/.env` exit 0 | Adopted: `462bb00` |
+| 26 | minor | The unchecked class reads "do not run" and HANDOFF lines, and a loose label exempts any line | — | Adopted: `653c159`; quoted phrases stay exempt (they carry rule quotes, `test-stop-investigate.sh` row "The hook bounces a line such as…") |
+| 27 | minor | 200 stealth-browser pages can take hours | — | Deferred to the operator: the cap is the operator's ruling D10 |
+| 28 | minor | The showcase embeds pre-rename text | — | Adopted: re-embedded at landing |
+| QA | — | Six tests in `check-all.sh` are missing from `ci.yml` | — | Adopted: `462bb00` (keys guard); engine lane (five skill tests) |
+| QA | — | `third_parties.mjs` does not run when invoked through a symlinked path | — | Adopted: engine lane |
+
+Round 3 fixes: engine `83bbde1..231dc97`, skills `b20dc65..bdb43eb`, harness `d963318..84155c8`. Finding 2 (the `not obtained:` form): a second wording that names the backticks put every command in a code span in 3 of 3 fresh Opus runs that kept a gap (`5fe5232`), so no hook-or-drop ruling was needed. Finding 24 landed as a PreToolUse refusal at the `SubagentHandback` call (`84155c8`).
+
+### Live acceptance (Acceptance 10)
+
+Two fresh Opus runs of the composed skills on the product's own site, graded against the oracle by a read-only cell with one brief.
+
+| Run | Found / partly / missed (of 36) | False passes | 10.3 | 10.4 | 10.5 | 10.6 | 10.7 |
+|---|---|---|---|---|---|---|---|
+| 1 (lane tips of round 3) | 16 / 9 / 11 | C3, C4 | pass | fail | partly | pass | fail |
+| 2 (after the round 3 fixes and the trace below) | 24 / 6 / 6 | none | pass | fail | partly | pass | fail |
+
+A read-only cell traced run 1's 29 misses: 15 to helpers passing or skipping checks, 6 to the lead's report dropping helper findings, 5 to checks no template asked for, 3 to probes. The fixes made completeness mechanical: every engine finding and crawl note is pending until a helper settles it, `coverage.py merge` refuses gaps, `coverage.py check` holds the report to `merge.json`, a draft-profile line never makes a pass, and the skills run in the main session. Run 2's three failures traced to crt.sh listing only `www` (Cert Spotter lists the app and staging hosts), collect running before the profile existed, and Calendly's inner hosts not loading on this machine within 15 s. Operator ruling, 2026-12-07: land after the engine fixes for those three, without a third live run; the four plain misses, the two argued rejections and the unexercised fixes are a breadcrumb.
+
+## Round 4, review of the round 3 fixes (2026-12-07)
+
+Covers: engine 83bbde1..231dc97; skills b20dc65..bdb43eb; harness d963318..84155c8.
+
+Reviewer: one opus `reviewer` with the hostile-review contract. Verdict `CONFORMANCE: no`: 7 serious, 7 minor, none blocking. Disprove pass: each serious and minor fix was written test first on the lane tip, and a row that did not fail was to be reported refuted; all nine engine rows failed before their fix (outputs kept in the writer's report), and the harness row for finding 4 failed against `84155c8`'s policy.
+
+| # | Severity | Finding | Disprove | Disposition |
+|---|---|---|---|---|
+| 1 | serious | `merge` exits 0 when a required area sent no return | confirmed: `(0, ['Coverage: 1 of 1 checks ran'])` | Adopted: `3c4f616`, coverage.json `areas` |
+| 2 | serious | `check` passes a `report:` entry whose ID is not under its heading, and a dangling `merged:` | confirmed: both `merge check: ok` | Adopted: `e9c2f72` |
+| 3 | serious | `check` never requires collect's own not-obtained checks under "Not obtained" | confirmed | Adopted: `55c1024` |
+| 4 | serious | A cell's handback is refused with no limit | confirmed: second handback exit 2 | Adopted: `fe5ed9b`, one refusal per cell |
+| 5 | serious | Draft-profile rulings rule checks out | confirmed: TS-11 ruled-out from the draft | Adopted: `42a215b`; draft rulings are pending for the owner (ambiguity ruled reading (b)) |
+| 6 | serious | TS-54 ran while some hosts had no readable answer | confirmed | Adopted: `985fcb9`, one item per host |
+| 7 | serious | The Bing key is asked for, but nothing reads it | confirmed | Adopted: `c68051d`, `2065148`; exports instead |
+| 8 | minor | A failed quick-audit.sh leaves no items | confirmed | Adopted: `e72f04d` |
+| 9 | minor | TS-37 is in no area | — | Adopted: `2065148` |
+| 10 | minor | TOOL-06..12 split across areas; topic `check` asks for all findings | confirmed | Adopted: `51eef1c`, `2065148` |
+| 11 | minor | Stale copies of the form; `tried` strings use "—" | confirmed | Adopted: `e6d4de3`, `fe5ed9b`, `2065148`, `89e681f` |
+| 12 | minor | SubagentStop may judge narration after a clean handback | — | Breadcrumb (needs a live SubagentStop payload) |
+| 13 | minor | Audit scripts over the structure thresholds | — | Debt: `site-audit-scripts-size` (`ab5f95b`) |
+| 14 | minor | Cert Spotter paging; runs per day unstated | — | Breadcrumb |
+
+`channels` is not among the required areas, since nothing tells `collect.py` acquisition is in scope; `evidence.md` tells the lead to check that return itself (`89e681f`).

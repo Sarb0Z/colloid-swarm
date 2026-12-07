@@ -89,7 +89,7 @@ Next.js image-optimisation defaults already follow this shape via
 Research from Twitter and Shopify shows the perceptual gap between 2× and
 3× on phone-sized displays is negligible, while the bandwidth cost is
 real. Serve up to 2× for content imagery; reserve 3× for critical logos
-or brand glyphs where crispness is load-bearing.
+or brand glyphs where edge crispness matters.
 
 ## 5. Formats: AVIF → WebP → JPEG/PNG
 

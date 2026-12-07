@@ -50,14 +50,14 @@ Assign a cause and find evidence for it. Grade the cause (primary, secondary or 
 | **Architectural cost** | Long-standing, acknowledged, "on the roadmap" for years | Maybe — greenfield is a real advantage here |
 | **Platform constraint** | OS, store policy, or a partner API forbids it | No. Verify rather than assume; policies change. |
 | **Wrong segment complaining** | The complainers are not who they sell to | No — unless they are exactly who *we* sell to |
-| **Genuinely hard** | No product in the category has solved it | Usually a trap. Requires strong evidence to believe otherwise. |
+| **Structurally hard** | No product in the category has solved it | Usually a trap. Requires strong evidence to believe otherwise. |
 | **Not noticed / deprioritised** | Small team, no public acknowledgement anywhere | Yes — and rarer than it looks |
 
 ## Reading architecture from what they cannot fix
 
 The complaints a team has *not* fixed are a shadow of its architecture. A competent team reading its own reviews fixes what it can reach cheaply; what survives for years crosses a boundary that is expensive to move. Those boundaries are inferable, and they pay twice — they map where the competitor is rigid, and they flag which decisions we cannot defer either.
 
-Apply this only to the **architectural cost** and **genuinely hard** rows above. Inferring a data model from what is actually a pricing decision builds the wrong thing.
+Apply this only to the **architectural cost** and **structurally hard** rows above. Inferring a data model from what is actually a pricing decision builds the wrong thing.
 
 ### The move
 
@@ -93,7 +93,7 @@ Rules for using this table:
 | Billing breaks when switching platform | Entitlement tied to store receipts, no server-side model | Requires moving the source of truth off the store |
 | Cannot export data | Denormalised or vendor-entangled storage — **or deliberate lock-in** | Check the taxonomy before assuming architecture |
 
-### Fix velocity maps the seams
+### Fix velocity maps the architectural boundaries
 
 What they ship fast versus what lingers is as informative as the complaints themselves. Fast fixes sit near the surface — copy, UI, small features. Anything that lingers crosses a boundary. Track which *categories* move quickly and which never do, and the rigid edges of their system draw themselves.
 
@@ -120,7 +120,7 @@ Report the rival explanations that survived alongside the favoured one. "Most li
 
 Check whether the complaint appears against every competitor or just one.
 
-- **Universal** → a category-level constraint. Default to *genuinely hard* or *platform constraint* until something proves otherwise. This is the trap case, and it is the one that feels most like an opportunity because the gap looks enormous.
+- **Universal** → a category-level constraint. Default to *structurally hard* or *platform constraint* until something proves otherwise. This is the trap case, and it is the one that feels most like an opportunity because the gap looks enormous.
 - **Isolated to one product** → their specific failure, and the best class of opportunity. Ask what the others do differently; the answer is usually the design you want.
 
 ## Before calling a gap open
@@ -130,7 +130,7 @@ Confirm all four:
 1. Changelog and release notes do not fix it.
 2. Public roadmap does not have it shipping imminently.
 3. The most recent reviews still raise it.
-4. No support doc quietly documents a workaround.
+4. No support doc already documents a workaround.
 
 ## Output
 

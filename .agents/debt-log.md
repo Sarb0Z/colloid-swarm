@@ -187,6 +187,12 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Trigger** — A fix needed in two of the three readers, or an audit reporting the same robots.txt or sitemap fact two ways.
 - **Rework** — Route `quick-audit.sh`'s live-site robots, sitemap and per-page checks through the run's `seo-crawl.json`, keeping its repository checks, and read `sameAs` in `surfaces.py` from the crawl as well; about 300 lines removed and both test suites rerun.
 
+### site-audit-scripts-size
+
+- **Condition** — The audit's own collection scripts in `seo-geo-growth-audit/scripts/` cross the structure thresholds: `coverage.py` (over 500 lines, about 21 public functions), `collect.py` (over 450 lines, `collect()` about 65 lines), `main` in `third_parties.mjs`, `index_status.mjs` and `hosts.py` (53–75 lines each), and signatures over four parameters (`_resolve`, `failed_step`, `engine_items`, `loadOne`); the host key that strips `www.` exists four times (`coverage.host_key`, `hosts.zone_of`, `third_parties.pairOf`, `index_status.hostsToAsk`). Acceptable: each grew through review fixes with a test row each, and the suites cover them end to end (review round 4, 2026-12-07).
+- **Trigger** — A fix needed in two copies of the host key, or the next feature in `coverage.py` or `collect.py`.
+- **Rework** — Split `coverage.py` into item states, merge and check modules; move the host key into one shared helper read by the Python and Node probes; about a day with the existing test rows rerun.
+
 ### workflow-guard-shell-writes
 
 - **Condition** — the workflow guard holds back file-editing tools and the shell commands the publish or destructive guard acts on. A local mutation through the shell (`brew install`, `launchctl load`, `git commit`, `sed -i`, a `>` redirect into a source file) is neither, so it runs with no workflow skill loaded; each of these returns no scope from `scope()` (probed 2026-12-07). Acceptable: telling a local write from a read in an arbitrary shell command needs a classifier the scaffold does not have, and the file-editing tools carry most writes.

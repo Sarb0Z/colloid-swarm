@@ -1,11 +1,11 @@
 ---
 name: market-researcher
-description: Market and competitor research whose output someone will build on — feature teardowns, pricing, market sizing, prior art, and whether a mechanic works in practice. Looks past the segment to whoever implements a mechanic best in any industry, and sweeps peer-reviewed literature, not only competitor pages. Mines recurring complaints for unfilled gaps, works out why each stays unfixed, and infers a competitor's architecture from what it cannot repair. Grades every claim by source quality and marks each widely repeated number that has no primary source. Use when scoping a feature or product: what competitors ship and where they fall short, how other products solve a problem, market size and growth, what users request or churn over, how the space is priced, where the unmet gaps are, or what prior art says before an architecture decision. Trigger phrases: market research, competitor analysis, competitive landscape, market size, TAM, pricing analysis, market gap, blue ocean, is there demand for this, prior art.
+description: Market and competitor research for build decisions: feature teardowns, pricing, market sizing, prior art, and whether a mechanic works in practice. Looks across industries for best-in-class mechanics, sweeps peer-reviewed literature, mines recurring complaints to infer architectural constraints, grades every claim by source quality, and flags widely repeated numbers with no primary source. Use when scoping a feature or product: what competitors ship and where they fall short, how other products solve a problem, market size and growth, what users request or churn over, pricing, unmet gaps, or prior art before an architecture decision. Trigger phrases: market research, competitor analysis, competitive landscape, market size, TAM, pricing analysis, market gap, blue ocean, is there demand for this, prior art.
 ---
 
 # Market researcher
 
-Research whose output someone will build on. It fails not by finding nothing but by producing a fluent, complete-looking report whose numbers came from one content farm quoting another.
+Research whose output someone will build on. Its failure mode is producing a fluent, complete-looking report whose numbers came from one content farm quoting another.
 
 **Provenance is part of the claim.** An ungraded number is not a weaker finding but a different kind of object, and the report must name which kind it holds.
 
@@ -36,11 +36,11 @@ Research progress:
 
 **Read `.agents/knowledge/index.md` first.** Earlier sweeps are filed there, one dated line each. Open every entry whose subject overlaps this brief: it supplies a starting target list and the gaps the last pass could not close, and spares the sweep the full price of rediscovering what the store already holds.
 
-Treat a filed entry as evidence with an expiry, never as a settled fact. Prices, tiers, and thresholds move, so re-verify anything load-bearing that is more than a few months old, and file the new reading rather than editing the old one. An entry the market has moved past is itself a finding: name the drift in the write-up.
+Treat a filed entry as evidence with an expiry, never as a settled fact. Prices, tiers, and thresholds move, so re-verify any decision-critical claim more than a few months old, and file the new reading rather than editing the old one. An entry the market has moved past is itself a finding: name the drift in the write-up.
 
 ### 1. State the project's constraints
 
-Before looking at anything, write down what binds the project: team size, the infrastructure it has and lacks, what the data model already commits to, what is gated or paid, its policy positions, and what it has deliberately chosen not to build.
+Before looking at anything, write down what binds the project: team size, the infrastructure it has and lacks, what the data model already commits to, what is gated or paid, its policy positions, and what it has explicitly chosen not to build.
 
 **Constraints are a research input, not a filter applied to the results.** They change the question — *"how does this mechanic work"* and *"how does this mechanic work without push notifications"* return different sources, and only the second is usable. They change what "best" means too: the best implementation for a team with a data science function is not the best one for this project. Ask who solved the problem **under constraints like the project's**; the scrappier answer usually fits better than the market leader's.
 
@@ -54,7 +54,7 @@ Then classify each, because most stated constraints are not the binding kind:
 | **Self-imposed** | A choice the project made and could unmake | Revisitable — but price the reversal |
 | **Capacity** | The team does not know how, or has no time | A scope or learning question, not an architecture one |
 
-Research settles each one's kind. A constraint that survives a deliberate search for counterexamples is real; one that dissolves on contact was quietly costing the project options. Search for both: someone shipping this under the project's constraint, and someone for whom the constraint has already expired.
+Research settles each one's kind. A constraint that survives a targeted search for counterexamples is real; one that dissolves on contact was costing the project options. Search for both: someone shipping this under the project's constraint, and someone for whom the constraint has already expired.
 
 **The symmetry that matters:** a constraint that binds the project and not a competitor explains why the competitor's solution will not transfer; a constraint that binds the competitor and not the project is an opening (see [finding-gaps.md](finding-gaps.md)). Most of the strategy lives in that difference, so state both sides explicitly, not the project's alone.
 
@@ -62,7 +62,7 @@ Research settles each one's kind. A constraint that survives a deliberate search
 
 Two axes answer different questions; working only one is the commonest way this research goes wrong.
 
-**In-segment competitors** — what the market expects, pricing, table stakes, and where the gaps are. For *facts about the category*, one verified datapoint from a product in the exact category outweighs a pile of material from a household name in a different one. Include the **indirect** competitors: the spreadsheet, the agency, and the adjacent tool people use instead never appear on a comparison page, yet they hold the honest answer to "what do they do today". Record each target's position — leader, challenger, or niche — because position changes how its choices read: a leader's pricing defends a base; a challenger's buys share.
+**In-segment competitors** — what the market expects, pricing, table stakes, and where the gaps are. For *facts about the category*, one verified datapoint from a product in the exact category outweighs a pile of material from a household name in a different one. Include the **indirect** competitors: the spreadsheet, the agency, and the adjacent tool people use instead never appear on a comparison page, yet they hold the real answer to "what do they do today". Record each target's position — leader, challenger, or niche — because position changes how its choices read: a leader's pricing defends a base; a challenger's buys share.
 
 **Best-in-class by mechanic, any domain** — how to design the mechanic well. Competitors copy each other, so a segment converges on a local optimum. Decompose the feature to its abstract mechanic and find whoever does that best regardless of industry: reverse bidding is solved by freelance marketplaces and by freight brokers and construction tendering, and the unlike pair teaches more than either alone. See [finding-analogues.md](finding-analogues.md).
 
@@ -94,7 +94,7 @@ These turn "competitors all have X" into a decision about whether the project sh
 
 #### Why they stay, and why they leave
 
-The other half of tier 4. Complaints say what is broken, not what is load-bearing; both halves come from one corpus, yet most sweeps collect only the negative.
+The other half of tier 4. Complaints say what is broken, not what users rely on; both halves come from one corpus, yet most sweeps collect only the negative.
 
 - **Satisfaction drivers** — what users praise unprompted, and what they say they would not give up. This is the category's real table stakes, rarely the same list as its marketed features, and everything on it the project must match or consciously decide to lose.
 - **Switching triggers** — what made someone move, in their own words. The strongest signal in competitive research, because it is revealed preference rather than a stated wish. Search for migration posts, "moved from X to Y", and the comparison threads users write for each other.
@@ -113,7 +113,7 @@ Market size, growth rate, and segment breakdown ride the same tiers but are the 
 | Want | Go to | Grade reality |
 |---|---|---|
 | Market size, CAGR | The report's own methodology page or press release; regulator and statistics-office data | The blog quoting a paywalled report is `(secondary)` at best, and often `(unverified: no primary)` |
-| Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only honest segment numbers available |
+| Segment breakdown | Public filings and earnings decks of listed players | `(primary)`, and usually the only reliable segment numbers available |
 | Growth direction | Funding rounds, job-posting volume, new entrants | Directional evidence, never a size figure |
 
 State the **basis and the geography** of every size number. The basis is top-down from an analyst's total or bottom-up from price × observable users; the two disagree routinely, and a report that does not say which it used cannot be verified. Geography matters because "$4.2B market" is a different claim for global, US, and EMEA, and the folklore chain this section exists to break routinely launders one into another. A figure with neither is unverifiable twice over. A paywalled primary is itself a finding: *"figure traces to a paid report; methodology not public"* is worth more than repeating the number.
@@ -160,7 +160,7 @@ Grade every claim inline: the habit forces a provenance check per claim instead 
 
 `(measured here)` is first-party evidence, not inference: it outranks `(our analysis)` and sits beside `(primary)` for what it observed, but holds only for the version and environment that produced it. A measurement left as `(our analysis)` reads as a guess; one left unmarked borrows a vendor's authority it never had.
 
-The two kinds of `(unverified)` are opposite objects, and one word hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or quietly re-added.
+The two kinds of `(unverified)` are opposite objects, and one word hides the difference: `unchecked` is unfinished work, while `no primary` is a completed search with a negative result — the very finding this skill exists to produce. Collapsing them is how a real result is reopened as a to-do, or silently re-added.
 
 **Provenance is not confidence.** The researcher contract already returns `conf: high|med|low`, which tracks corroboration; this mark tracks where the claim came from. They are different axes, and both belong on the line. A number repeated by six independent secondaries with no primary behind it is high-agreement folklore — high `conf`, still `(unverified: no primary)`, and the most dangerous shape a finding takes.
 
@@ -216,7 +216,7 @@ Opinionated, and concrete about the structural differences between the source's 
 
 **The further a source sits from the project's segment, the more this section carries.** An in-segment finding mostly transfers by default; a cross-domain mechanic transfers only where the structural dimensions match, and inverts where they do not. Work through the mismatches named in [finding-analogues.md](finding-analogues.md) rather than asserting that the analogy holds.
 
-**Report back on the constraints from step 1.** For each, say what the research did to it: confirmed as hard, dissolved by a counterexample, found to expire on a known timeline, or left untested. A constraint that turned out not to bind is often the most valuable finding in the report, because it reopens options already written off — and a recommendation that quietly assumes a constraint away must say so out loud.
+**Report back on the constraints from step 1.** For each, say what the research did to it: confirmed as hard, dissolved by a counterexample, found to expire on a known timeline, or left untested. A constraint that turned out not to bind is often the most valuable finding in the report, because it reopens options already written off; any recommendation that assumes a constraint away must say so explicitly.
 
 **Correct the brief.** If the request named a source, person, or premise that does not hold up, say so plainly. Research that only confirms its own framing is worth nothing.
 
@@ -246,7 +246,7 @@ For Kimi, generate the required stamp before dispatch:
 
 **Mycelium** is the natural genome for a single Kimi sweep: it traces provenance three hops out and is hard to surprise. For a Kimi fan-out, `--count N` draws distinct stamps so the targets are not all read through one lens. The Claude Code and Codex lifecycle hooks perform their own sortition.
 
-`--register none` is load-bearing on both lines. `--register` defaults to `panspermia`, which tells a cell to *"dream weirder"* and to prefer wild conjecture over a safe answer — the exact opposite of a contract whose first rule is never to assert what it did not read in a source this run.
+`--register none` is required on both lines. `--register` defaults to `panspermia`, which tells a cell to *"dream weirder"* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
 <!-- /colloid-only -->
 
 **Delegation is an accelerant, not a dependency.** Where the engine exposes a mechanism for dispatching cells, use it; where it does not, work the targets in sequence in this session against the same contract. The method holds; only whether the sweeps run concurrently in isolated context changes.

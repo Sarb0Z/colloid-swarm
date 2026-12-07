@@ -40,7 +40,7 @@ against a snapshot, and each stays fixed while the snapshot rots.
 
 The subtler half is denominator drift. A control that reads a slice of traffic
 was calibrated against that slice's share of the whole. The share moves without
-telling the control, which then goes quietly blind instead of failing loudly.
+telling the control, which then goes silently blind instead of failing loudly.
 
 **Detection.** For every constant that gates behaviour, ask what N was when it
 was chosen and what N is now. For every ratio, ask what fraction of the system
@@ -67,7 +67,7 @@ open alerts, queue depth, held locks, budget reservations, connection slots, a
 pool of recipients.
 
 A source with no drain grows until it hits a physical limit. A drain with no
-source empties until the feature depending on it quietly stops working. Both
+source empties until the feature depending on it silently stops working. Both
 are the same oversight: the feature is the flow one way, and the other way is
 nobody's job. The depleting case is worse, because a shrinking reservoir
 usually has no alarm — the system keeps running on an unrepresentative pool and

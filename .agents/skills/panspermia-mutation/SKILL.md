@@ -79,9 +79,8 @@ see.
   - **Otherwise** proceed.
 - Dispatch the **worker** with the rewritten task. Claude Code and Codex inject
   its stamp; on Kimi, prepend one `genome.sh --register none` stamp.
-  `--register none` stays load-bearing: the mutation *is* this dispatch's
-  perturbation, and panspermia on top doubles the weirdness until the artifice
-  shows.
+  `--register none` is required: the mutation *is* this dispatch's
+  perturbation, and panspermia on top doubles the noise.
 
 **4. Judge** (you, holding the why and the criteria):
 - **The criteria are the floor in both branches.** Cull any output that misses
@@ -95,7 +94,7 @@ see.
 
 **5. Select** the fittest output that clears the floor.
 
-**6. Disclose (required — not optional).** From your judging notes, tell the
+**6. Disclose (required).** From your judging notes, tell the
 operator which tasks were veiled and perturbed, the axis each worker drew, the
 per-output verdicts, and why the winner won. `.agents/.mutagen-ledger` (one
 timestamped `seed · cost · axis` row per roll) corroborates *which axes fired*,

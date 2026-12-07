@@ -109,7 +109,7 @@ The spec's structure, with placeholders in brackets. Keep facts synchronized wit
 | Anti-pattern | Why it is bad | Fix |
 |--------------|---------------|-----|
 | Blocking all AI bots by reflex | Drops the site from AI search answers along with training | Decide per crawler class (GE-04) |
-| Blocking GPTBot (or ClaudeBot) and assuming the site is out of that vendor's AI answers | Those are training crawlers; the search-index crawler still fetches, and a robots line is only a request to either | Block the search-index token as well, or neither, deliberately; where the block must hold, enforce it at the CDN and confirm it in the logs (GE-05) |
+| Blocking GPTBot (or ClaudeBot) and assuming the site is out of that vendor's AI answers | Those are training crawlers; the search-index crawler still fetches, and a robots line is only a request to either | Block the search-index token as well, or neither, explicitly; where the block must hold, enforce it at the CDN and confirm it in the logs (GE-05) |
 | Treating llms.txt as a Google ranking lever | Google Search ignores it | Ship it, if at all, for non-Google consumers, as a marginal item |
 | llms.txt contradicting the site's schema | Models detect conflicts and trust neither source | Single fact source feeding both (GE-09) |
 | Marketing fluff in llms.txt | Models extract facts; superlatives without numbers get dropped | Verifiable, specific claims only |

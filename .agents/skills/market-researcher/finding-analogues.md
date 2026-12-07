@@ -2,7 +2,7 @@
 
 The best implementation of a mechanic is usually not in your market. Competitors copy each other, so a segment converges on a local optimum. The global one is wherever that mechanic *is* the business.
 
-Each mechanic below carries **two deliberately dissimilar implementers**, because a single named example per mechanic reads as the answer rather than the category:
+Each mechanic below carries **two structurally dissimilar implementers**, because a single named example per mechanic reads as the answer rather than the category:
 
 | Mechanic | Consumer-software instance | Structurally unlike it |
 |---|---|---|

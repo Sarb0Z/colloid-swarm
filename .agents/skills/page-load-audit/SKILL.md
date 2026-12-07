@@ -1,19 +1,15 @@
 ---
 name: page-load-audit
 description: >
-  Diagnoses why a web app loads blank, slow, or not at all, then shrinks what it
-  ships. Works the path from URL to first paint in order. Triages the symptom
-  (unreachable, slow, or blank — a padlock over a white page means the HTML
-  arrived and the app never started); finds render-blocking third-party
-  dependencies and proves them with a hang-versus-refuse experiment; diagnoses a
-  CDN that caches nothing (Vary, Set-Cookie, TTL overrides, which process
-  answered); attributes the bundle and applies the levers in order (on-demand
-  libraries, route splitting with cold-entry routes eager, narrow vendor
-  chunks); sizes images to their display box; and makes monitoring announce its
-  own absence. Every lever is measured before and after; every guard ships with
-  a test proven to fail without it. Use for "site won't load", "blank page",
-  "white screen", "some users can't access it", "slow to load", "bundle too
-  big", "CDN not caching", "cf-cache-status BYPASS", "errors aren't reaching
+  Diagnoses why a web app loads blank, slow, or not at all, then trims what it
+  ships along the path from URL to first paint: symptom triage (unreachable,
+  slow, or blank), render-blocking third-party dependencies (hang vs refuse),
+  uncaching CDNs (Vary, Set-Cookie, TTL overrides, serving process), bundle
+  levers in order (on-demand libraries, route splitting with cold-entry routes
+  eager, narrow vendor chunks), image sizing, and audible monitoring guards.
+  Measures every lever before and after. Use for "site won't load", "blank
+  page", "white screen", "some users can't access it", "slow to load", "bundle
+  too big", "CDN not caching", "cf-cache-status BYPASS", "errors aren't reaching
   Sentry", or "why is first load slow".
 ---
 
