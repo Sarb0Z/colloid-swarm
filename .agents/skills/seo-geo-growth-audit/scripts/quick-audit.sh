@@ -432,9 +432,14 @@ else
   [ "${BASE_URL#https://}" != "$BASE_URL" ] && emit PASS TS-23 "HTTPS base" || emit FAIL TS-23 "BASE_URL is not HTTPS"
   HTTP_RED=$(probe "http://$HOST/")
   case "$HTTP_RED" in 301|308) emit PASS TS-23 "http -> https redirects ($HTTP_RED)";; 000) emit WARN TS-23 "http variant unreachable";; *) emit WARN TS-23 "http variant returned $HTTP_RED (expect 301/308)";; esac
+  # A local address (a dev server, a fixture) has no www/apex pair, and nothing off it is requested.
+  LOCAL_SITE=""; case "${HOST%%/*}" in localhost|localhost:*|127.*|'[::1]'*) LOCAL_SITE=1;; esac
   case "$HOST" in www.*) ALT="${HOST#www.}";; *) ALT="www.$HOST";; esac
-  ALT_CODE=$(probe "https://$ALT/")
-  case "$ALT_CODE" in 301|308) emit PASS TS-23 "www/apex variant redirects ($ALT_CODE)";; 200) emit FAIL TS-23 "both $HOST and $ALT serve 200 - duplicate host";; 000) emit WARN TS-23 "alt host $ALT unreachable (may be unconfigured DNS)";; *) emit WARN TS-23 "alt host $ALT returned $ALT_CODE";; esac
+  if [ -n "$LOCAL_SITE" ]; then emit SKIP TS-23 "a local address has no www/apex pair - not probed"
+  else
+    ALT_CODE=$(probe "https://$ALT/")
+    case "$ALT_CODE" in 301|308) emit PASS TS-23 "www/apex variant redirects ($ALT_CODE)";; 200) emit FAIL TS-23 "both $HOST and $ALT serve 200 - duplicate host";; 000) emit WARN TS-23 "alt host $ALT unreachable (may be unconfigured DNS)";; *) emit WARN TS-23 "alt host $ALT returned $ALT_CODE";; esac
+  fi
   # robots live (table R), crawler blocks (table G) + GE-04 AI crawler policy
   if live_robots; then
     ROBOTS=$DOC_BODY
@@ -587,11 +592,16 @@ else
       http://*|https://*) ;;
       *) OG="$BASE_URL/$OG";;
     esac
-    head_doc "$OG" -L
-    case "$DOC_CODE $(printf '%s' "$DOC_TYPE" | tr 'A-Z' 'a-z')" in
-      "200 image/"*) emit PASS TS-17 "og:image resolves ($OG -> $DOC_TYPE)";;
-      *) emit FAIL TS-17 "og:image $OG -> $DOC_CODE ${DOC_TYPE:-no content-type} - link previews get no image";;
-    esac
+    case "$OG" in "${BASE_URL%/}"/*) OG_LOCAL=1;; *) OG_LOCAL="";; esac
+    if [ -n "$LOCAL_SITE" ] && [ -z "$OG_LOCAL" ]; then
+      emit SKIP TS-17 "og:image $OG is off the local site - not fetched by a local audit; check it on the deployed site"
+    else
+      head_doc "$OG" -L
+      case "$DOC_CODE $(printf '%s' "$DOC_TYPE" | tr 'A-Z' 'a-z')" in
+        "200 image/"*) emit PASS TS-17 "og:image resolves ($OG -> $DOC_TYPE)";;
+        *) emit FAIL TS-17 "og:image $OG -> $DOC_CODE ${DOC_TYPE:-no content-type} - link previews get no image";;
+      esac
+    fi
   fi
   grep -q 'name="twitter:card"' <<<"$HP" && emit PASS TS-18 "twitter:card present" || emit WARN TS-18 "twitter:card missing"
   NLD=$(printf '%s' "$HP" | grep -o 'application/ld+json' | wc -l | tr -d ' ')

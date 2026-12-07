@@ -110,6 +110,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             routes = {"/robots.txt": ROBOTS_MODES[MODE]}
         elif MODE == "og-protocol-relative":
             routes = {"/": page(b'<meta property="og:image" content="' + hostpart + b'/og.png">'), "/og.png": PNG}
+        elif MODE == "og-offhost":
+            routes = {"/": page(b'<meta property="og:image" content="https://cdn.example.invalid/og.png">')}
         elif MODE == "og-relative":
             routes = {"/": page(b'<meta property="og:image" content="img/og.png">'), "/img/og.png": PNG}
         elif MODE == "og-entity":
@@ -235,6 +237,14 @@ has "$log" "http://127.0.0.1:$(cat "$scratch/port")/robots.txt" "the address log
 has "$log" "http://127.0.0.1:$(cat "$scratch/port")/sitemap.xml" "the address log lists the sitemap"
 lacks "$(grep -vE "^https?://(www\.)?127\.0\.0\.1:$(cat "$scratch/port")/" "$scratch/addresses.txt" || true)" "http" "the address log holds only the audited host pair's addresses"
 ok "QA_ADDRESS_LOG receives every address the audit requests"
+
+serve og-offhost
+: >"$scratch/addresses.txt"
+out="$(QA_ADDRESS_LOG="$scratch/addresses.txt" audit_live)"
+has "$out" "[SKIP] TS-17 - og:image https://cdn.example.invalid/og.png is off the local site - not fetched" "an off-host og:image of a local site"
+has "$out" "[SKIP] TS-23 - a local address has no www/apex pair" "no www pair for a local address"
+lacks "$(grep -vE "^http://127\.0\.0\.1:$(cat "$scratch/port")/" "$scratch/addresses.txt" || true)" "http" "a local audit requests only the local site"
+ok "a local audit requests nothing off the local address: no www pair, no off-host og:image"
 
 serve empty; out="$(audit_live)"
 has "$out" "[WARN] TS-01 - live /sitemap.xml lists no <loc> entries" "empty sitemap of a repository that ships none"
