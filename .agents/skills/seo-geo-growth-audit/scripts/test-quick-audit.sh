@@ -484,6 +484,14 @@ has "$out" "[WARN] AA-01 - no analytics vendor found in source" "the word segmen
 lacks "$out" "AA-07" "no instrumentation verdict without a vendor"
 ok "a CSS class named segment is not Segment's analytics"
 
+own="$scratch/own-analytics"; mkdir -p "$own"
+printf '<script src="/static/analytics.js"></script>\n' >"$own/index.html"
+has "$("$BASH" "$audit" "$own")" "[WARN] AA-01 - no analytics vendor found in source" "a site's own file named analytics.js is no vendor"
+seg="$scratch/segment-loader"; mkdir -p "$seg"
+printf '<script src="https://cdn.segment.com/analytics.js/v1/KEY/analytics.min.js"></script>\n' >"$seg/index.html"
+has "$("$BASH" "$audit" "$seg")" "[PASS] AA-01 - analytics vendor code present ($seg/index.html)" "Segment's own loader"
+ok "a bare analytics.js is no vendor; Segment's loader on cdn.segment.com is"
+
 bare="$scratch/bare-track"; mkdir -p "$bare"
 printf "import { track } from '@vercel/analytics';\nimport posthog from 'posthog-js';\nexport const signup = () => track('signup');\n" >"$bare/events.ts"
 out="$("$BASH" "$audit" "$bare")"

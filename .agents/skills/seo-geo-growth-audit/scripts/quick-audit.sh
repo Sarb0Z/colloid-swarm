@@ -374,8 +374,9 @@ else
   emit WARN PF-04 "generic check: $NOLAZY <img> line(s) without loading= (review manually)"
 fi
 # AA vendor + AA-07 instrumentation depth + PF-17 web-vitals + dormant code
-# Segment by its loader or package name only: the bare word also names CSS classes and UI controls.
-VENDOR=$(srcgrep -l "${INC[@]}" 'googletagmanager|gtag\(|dataLayer|plausible|posthog|fathom|matomo|umami|cdn\.segment\.com|@segment/analytics|analytics\.js|clarity\.ms' | head -5)
+# Segment by its loader (cdn.segment.com/analytics.js) or package name only: the bare word names CSS classes and
+# UI controls, and a bare analytics.js is as often a site's own file.
+VENDOR=$(srcgrep -l "${INC[@]}" 'googletagmanager|gtag\(|dataLayer|plausible|posthog|fathom|matomo|umami|cdn\.segment\.com/analytics\.js|@segment/analytics|clarity\.ms' | head -5)
 # A track( call bare or as a method: `track('signup')` from an analytics import as well as `posthog.track(`.
 EVENTS=$(srcgrep -n "${INC[@]}" "dataLayer\.push|gtag\('event'|(^|[^A-Za-z0-9_\$])track\(" | grep -v 'gtm.start' | wc -l | tr -d ' ')
 if [ -n "$VENDOR" ]; then
