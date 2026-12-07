@@ -295,19 +295,16 @@ const NO_SW = "delete Navigator.prototype.serviceWorker";
 const CSP_WATCH =
   'window.__seoCsp = []; document.addEventListener("securitypolicyviolation", e => { if (window.__seoCsp.length < 50) window.__seoCsp.push([e.effectiveDirective, e.blockedURI]); });';
 // siteOrigin: the audited site's origin, whose first-party analytics proxy paths are refused too (local patch P1).
+// An analytics refusal fails as BlockedByClient, which render-sample.mjs leaves out of the page's own errors.
 export async function guardTab(page, checkAddress, siteOrigin) {
   page.on("Fetch.requestPaused", ({ requestId, request, resourceType }) => {
     const u = new URL(request.url);
-    (isAnalyticsRequest(request.url, siteOrigin, resourceType)
-      ? Promise.resolve(null)
-      : /^https?:$/.test(u.protocol)
-        ? checkAddress(u.hostname)
-        : Promise.resolve(true)
-    )
+    const analytics = isAnalyticsRequest(request.url, siteOrigin, resourceType);
+    (analytics ? Promise.resolve(null) : /^https?:$/.test(u.protocol) ? checkAddress(u.hostname) : Promise.resolve(true))
       .then(ok =>
         page.send(
           ok ? "Fetch.continueRequest" : "Fetch.failRequest",
-          ok ? { requestId } : { requestId, errorReason: "AddressUnreachable" },
+          ok ? { requestId } : { requestId, errorReason: analytics ? "BlockedByClient" : "AddressUnreachable" },
         ),
       )
       .catch(() => {});
