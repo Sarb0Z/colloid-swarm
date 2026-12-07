@@ -114,6 +114,12 @@ cat >"$site/g/index.html" <<'HTML'
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Acme","publisher":{"@type":"Organization","name":"Acme","sameAs":["https://www.linkedin.com/company/acme"]}}</script>
 </head><body><footer><a href="https://www.linkedin.com/company/acme">LinkedIn</a></footer></body></html>
 HTML
+mkdir -p "$site/h"
+cat >"$site/h/index.html" <<'HTML'
+<!doctype html><html><head><title>Product</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Product","name":"Widget","brand":{"@type":"Organization","name":"BrandCo","sameAs":["https://x.com/brandco"]},"review":{"@type":"Review","author":{"@type":"Organization","name":"Reviewer","sameAs":["https://x.com/reviewer"]}}}]}</script>
+</head><body><footer><a href="https://x.com/acme">X</a></footer></body></html>
+HTML
 echo '<html><head><title>Plain</title></head><body>home</body></html>' >"$site/p/index.html"
 for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
   echo "<html><head><title>P$n</title></head><body>page $n<form><input type=\"email\"></form></body></html>" >"$site/p/$n.html"
@@ -210,6 +216,12 @@ ok "9 a SoftwareApplication node is not taken for the organization"
 run "$base/g/"
 has "[PASS] XL-06 - header/footer profiles and sameAs agree (1)"
 ok "10 an Organization nested as a WebSite's publisher is read"
+
+# 10b. A product's brand or a review's author is another organization, not the site's
+run "$base/h/"
+has "[SKIP] XL-06 - no Organization JSON-LD node found"
+grep -qE "brandco|reviewer" "$out" && { cat "$out" >&2; fail "a brand's or a reviewer's sameAs was read as the site's"; }
+ok "10b an Organization nested as a product's brand or a review's author is not the site's"
 
 # 11. A connection cut mid-body is a SKIP, not a crash
 run "$base/short/"

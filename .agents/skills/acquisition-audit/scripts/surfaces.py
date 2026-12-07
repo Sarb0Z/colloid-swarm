@@ -174,21 +174,34 @@ def play_has_utm_source(query):
     return any("utm_source" in parse_qs(value) for value in query.get("referrer", []))
 
 
+def _kinds(node):
+    kinds = node.get("@type", [])
+    return [kinds] if isinstance(kinds, str) else [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
+
+
+def _is_org(node):
+    return any(k.endswith("Organization") or k in ORG_TYPES for k in _kinds(node))
+
+
 def org_nodes(value):
-    """Yield Organization nodes anywhere in a parsed JSON-LD value: top level, in @graph, or nested
-    under another node (a WebSite's publisher). A yielded node's own properties are not searched, so a
-    parentOrganization or a member's employer is not taken for the site's organization."""
+    """Yield the site's own Organization nodes in a parsed JSON-LD value: a top-level node, a node in
+    @graph, or a WebSite's publisher. An Organization elsewhere (a product's brand, a review's author, a
+    parentOrganization) is another organization and is not read."""
     if isinstance(value, list):
         for item in value:
             yield from org_nodes(item)
-    elif isinstance(value, dict):
-        kinds = value.get("@type", [])
-        kinds = [kinds] if isinstance(kinds, str) else [k for k in kinds if isinstance(k, str)]
-        if any(k.endswith("Organization") or k in ORG_TYPES for k in kinds):
-            yield value
-            return
-        for child in value.values():
-            yield from org_nodes(child)
+        return
+    if not isinstance(value, dict):
+        return
+    if "@graph" in value:
+        yield from org_nodes(value["@graph"])
+    if _is_org(value):
+        yield value
+    elif "WebSite" in _kinds(value):
+        publisher = value.get("publisher")
+        for node in publisher if isinstance(publisher, list) else [publisher]:
+            if isinstance(node, dict) and _is_org(node):
+                yield node
 
 
 def same_as_urls(pages):
