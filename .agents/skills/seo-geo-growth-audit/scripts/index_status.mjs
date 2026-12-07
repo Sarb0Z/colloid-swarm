@@ -11,8 +11,9 @@
 // consent page) or `unreadable` (anything else), never as "not indexed" without the engine saying so. `none` from one
 // engine is evidence for that engine only. Each result page read goes to DIR/addresses.txt; each search engine is
 // another site, read at most MAX_HOSTS times here. --local (a loopback site) asks nothing: a local address is in no
-// index. Writes DIR/index-status.json with a `coverage` list (TS-54): ran when at least one engine gave a readable
-// answer, else not-obtained with each engine tried. Exit 0 when it ran, 2 on a usage error.
+// index. Writes DIR/index-status.json with a `coverage` list (TS-54), host by host: ran for the hosts some engine
+// answered readably; not-obtained, with each engine and its state, for each host no engine did; not-obtained for
+// each host past MAX_HOSTS, never asked. Exit 0 when it ran, 2 on a usage error.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -105,46 +106,62 @@ export function judge(seen) {
 
 /** The hosts to ask about, at most MAX_HOSTS: the site's host, its apex and www, then hosts.json's hosts serving a
  * login page, then the rest in hosts.json's order. */
-export function hostsToAsk(siteHost, listed) {
+export function orderedHosts(siteHost, listed) {
   const apex = siteHost.replace(/^www\./, "");
   const rows = Array.isArray(listed) ? listed.filter(h => typeof h?.host === "string") : [];
   const login = rows.filter(h => h.home?.login).map(h => h.host);
-  return [...new Set([siteHost, apex, `www.${apex}`, ...login, ...rows.map(h => h.host)])].slice(0, MAX_HOSTS);
+  return [...new Set([siteHost, apex, `www.${apex}`, ...login, ...rows.map(h => h.host)])];
 }
 
-/** TS-54's coverage from the queries: ran when any engine gave a readable answer (results or none), its evidence
- * naming each engine's states; else not-obtained with each engine's attempt. */
-export function coverageOf(queries, command, why) {
-  const byEngine = Object.keys(ENGINES).map(engine => {
-    const counts = {};
-    for (const q of queries.filter(q => q.engine === engine)) counts[q.state] = (counts[q.state] || 0) + 1;
-    const said = Object.entries(counts).map(([state, n]) => `${state} ${n}`);
-    return `${engine}: ${said.join(", ") || "not asked"}`;
-  });
-  if (queries.some(q => q.state === "results" || q.state === "none"))
-    return [
-      {
-        check: "TS-54",
-        source: "probe:index-status",
-        state: "ran",
-        evidence: `index-status.json#/queries (${byEngine.join("; ")}; "none" is evidence for that engine only)`,
-      },
-    ];
-  const tried = Object.keys(ENGINES).map(engine => {
-    const q = queries.find(q => q.engine === engine);
-    if (!q) return `\`${command}\` → ${engine}: ${why || "not asked"}`;
-    const what = q.state === "error" ? q.error : q.title ? `${q.state} (“${q.title}”)` : q.state;
-    return `\`${command}\` → ${engine} for ${q.query}: ${what}`;
-  });
-  return [
-    {
+export const hostsToAsk = (siteHost, listed) => orderedHosts(siteHost, listed).slice(0, MAX_HOSTS);
+
+const readable = q => q.state === "results" || q.state === "none";
+
+/** TS-54's coverage, host by host: one ran item for the hosts some engine answered readably (results or none), its
+ * evidence naming each engine's states for them; one not-obtained item per host asked that no engine answered
+ * readably, its tried naming each engine and its state (why: the reason an engine was never asked); one per host
+ * past MAX_HOSTS, never asked. */
+export function coverageByHost(queries, command, why, past) {
+  const hosts = [...new Set(queries.map(q => q.host))];
+  const answered = hosts.filter(h => queries.some(q => q.host === h && readable(q)));
+  const items = [];
+  if (answered.length) {
+    const byEngine = Object.keys(ENGINES).map(engine => {
+      const counts = {};
+      for (const q of queries.filter(q => q.engine === engine && answered.includes(q.host)))
+        counts[q.state] = (counts[q.state] || 0) + 1;
+      const said = Object.entries(counts).map(([state, n]) => `${state} ${n}`);
+      return `${engine}: ${said.join(", ") || "not asked"}`;
+    });
+    items.push({
+      check: "TS-54",
+      source: "probe:index-status",
+      state: "ran",
+      evidence: `index-status.json#/queries for ${answered.join(", ")} (${byEngine.join("; ")}; "none" is evidence for that engine only)`,
+    });
+  }
+  for (const host of hosts.filter(h => !answered.includes(h)))
+    items.push({
       check: "TS-54",
       source: "probe:index-status",
       state: "not-obtained",
-      tried,
-      needs: "operator: a Search Console service account (URL Inspection) for the hosts no result page answered",
-    },
-  ];
+      tried: Object.keys(ENGINES).map(engine => {
+        const q = queries.find(q => q.host === host && q.engine === engine);
+        if (!q) return `\`${command}\` → ${engine} for site:${host}: ${why || "not asked"}`;
+        const what = q.state === "error" ? q.error : q.title ? `${q.state} (“${q.title}”)` : q.state;
+        return `\`${command}\` → ${engine} for ${q.query}: ${what}`;
+      }),
+      needs: `operator: a Search Console service account (URL Inspection) to read ${host}'s index state`,
+    });
+  for (const host of past || [])
+    items.push({
+      check: "TS-54",
+      source: "probe:index-status",
+      state: "not-obtained",
+      tried: [`\`${command}\` → site:${host} not asked: past the ${MAX_HOSTS} hosts one run asks about`],
+      needs: `operator: a new task to ask the search engines about ${host}`,
+    });
+  return items;
 }
 
 async function ask(session, engine, query) {
@@ -190,7 +207,8 @@ async function main() {
   }
   const hostsFile = join(outDir, "hosts.json");
   const listed = existsSync(hostsFile) ? JSON.parse(readFileSync(hostsFile, "utf8")).hosts : null;
-  const hosts = hostsToAsk(site.hostname, listed);
+  const ordered = orderedHosts(site.hostname, listed),
+    hosts = ordered.slice(0, MAX_HOSTS);
   let browser = null,
     why = "no Chrome, Edge or Chromium found";
   try {
@@ -212,9 +230,12 @@ async function main() {
     } finally {
       await session.close();
     }
-  }
-  const coverage = coverageOf(queries, command, browser ? null : why);
-  writeFileSync(out, JSON.stringify({ site: site.href, hosts, queries, coverage }, null, 2) + "\n");
+  } else
+    for (const host of hosts)
+      for (const engine of Object.keys(ENGINES)) queries.push({ host, engine, query: `site:${host}`, state: "error", error: why });
+  const past = ordered.slice(MAX_HOSTS);
+  const coverage = coverageByHost(queries, command, null, past);
+  writeFileSync(out, JSON.stringify({ site: site.href, hosts, notAsked: past, queries, coverage }, null, 2) + "\n");
 }
 
 if (isMain(import.meta.url)) await main();

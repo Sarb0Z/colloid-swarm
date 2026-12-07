@@ -179,7 +179,7 @@ print("ok    dns_email.py reads SPF, verification, DMARC and DKIM from the answe
 PY
 node --input-type=module - "$here" <<'JS' || fail "index_status.mjs rows"
 import assert from "node:assert/strict";
-const { judge, unwrap, coverageOf, hostsToAsk } = await import(process.argv[2] + "/index_status.mjs");
+const { judge, unwrap, coverageByHost, hostsToAsk } = await import(process.argv[2] + "/index_status.mjs");
 const seen = o => ({ href: "https://www.bing.com/search?q=x", title: "", results: [], count: null, none: false, text: "", ...o });
 assert.equal(judge(seen({ results: ["https://claims-org.example/a"] })).state, "results");
 assert.equal(judge(seen({ none: true, text: "There are no results" })).state, "none");
@@ -193,10 +193,10 @@ assert.equal(unwrap("https://www.google.com/url?q=https://claims-org.example/&sa
 console.log("ok    index_status.mjs judges results, none, blocked (challenge or consent) and unreadable, and unwraps Bing's click links");
 
 const q = (engine, state, extra = {}) => ({ host: "claims-org.example", engine, query: "site:claims-org.example", state, ...extra });
-const ran = coverageOf([q("google", "blocked", { title: "Before you continue" }), q("bing", "none"), q("duckduckgo", "unreadable")], "node index_status.mjs --site https://claims-org.example/", null);
+const ran = coverageByHost([q("google", "blocked", { title: "Before you continue" }), q("bing", "none"), q("duckduckgo", "unreadable")], "node index_status.mjs --site https://claims-org.example/", null);
 assert.equal(ran[0].state, "ran");
 assert.match(ran[0].evidence, /google: blocked 1; bing: none 1; duckduckgo: unreadable 1/);
-const none = coverageOf([q("google", "blocked", { title: "Before you continue" }), q("bing", "unreadable"), q("duckduckgo", "blocked")], "node index_status.mjs --site https://claims-org.example/", null);
+const none = coverageByHost([q("google", "blocked", { title: "Before you continue" }), q("bing", "unreadable"), q("duckduckgo", "blocked")], "node index_status.mjs --site https://claims-org.example/", null);
 assert.equal(none[0].state, "not-obtained");
 assert.deepEqual(none[0].tried.map(t => t.split(" → ")[1].split(" ")[0]), ["google", "bing", "duckduckgo"]);
 console.log("ok    TS-54 ran when one engine answered readably, its evidence naming each engine's state; else not-obtained with each engine tried");
@@ -207,6 +207,20 @@ assert.deepEqual(hostsToAsk("www.claims-org.example", listed),
   ["www.claims-org.example", "claims-org.example", "app.claims-org.example", "docs.claims-org.example"]);
 assert.equal(hostsToAsk("claims-org.example", Array.from({ length: 30 }, (_, i) => ({ host: `h${i}.claims-org.example` }))).length, 10);
 console.log("ok    index_status.mjs asks about the apex and www first, then login-serving hosts, then every other host in hosts.json, ten at most");
+
+// Review item 6: one not-obtained TS-54 per host with no readable answer and per host past MAX_HOSTS.
+assert.equal(typeof coverageByHost, "function", "item 6: index_status.mjs has coverageByHost(queries, command, why, past)");
+const qh = (host, engine, state) => ({ host, engine, query: `site:${host}`, state });
+const per = coverageByHost([qh("claims-org.example", "google", "results"), qh("claims-org.example", "bing", "blocked"),
+  qh("app.claims-org.example", "google", "blocked"), qh("app.claims-org.example", "bing", "unreadable"), qh("app.claims-org.example", "duckduckgo", "blocked")],
+  "node index_status.mjs --site https://claims-org.example/", null, ["h11.claims-org.example"]);
+assert.deepEqual(per.map(i => i.state), ["ran", "not-obtained", "not-obtained"]);
+assert.match(per[0].evidence, /claims-org\.example/);
+assert.doesNotMatch(per[0].evidence, /app\.claims-org/);
+assert.deepEqual(per[1].tried.map(t => t.split(" → ")[1].split(" ")[0]), ["google", "bing", "duckduckgo"]);
+assert.match(per[1].tried.join("\n"), /app\.claims-org\.example/);
+assert.match(per[2].tried[0], /h11\.claims-org\.example/);
+console.log("ok    item 6: TS-54 ran for hosts with a readable answer, and is not-obtained per host without one or past the ten asked");
 JS
 ln -s "$here/index_status.mjs" "$scratch/index-link.mjs"
 set +e; node "$scratch/index-link.mjs" >/dev/null 2>"$scratch/link.err"; code=$?; set -e
