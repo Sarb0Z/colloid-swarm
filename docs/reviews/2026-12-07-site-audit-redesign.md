@@ -97,3 +97,41 @@ Reviewer: one opus cell with the hostile-review contract, over every lane and th
 | 28 | minor | The showcase embeds pre-rename text | — | Adopted: re-embedded at landing |
 | QA | — | Six tests in `check-all.sh` are missing from `ci.yml` | — | Adopted: `462bb00` (keys guard); engine lane (five skill tests) |
 | QA | — | `third_parties.mjs` does not run when invoked through a symlinked path | — | Adopted: engine lane |
+
+Round 3 fixes: engine `83bbde1..231dc97`, skills `b20dc65..bdb43eb`, harness `d963318..84155c8`. Finding 2 (the `not obtained:` form): a second wording that names the backticks put every command in a code span in 3 of 3 fresh Opus runs that kept a gap (`5fe5232`), so no hook-or-drop ruling was needed. Finding 24 landed as a PreToolUse refusal at the `SubagentHandback` call (`84155c8`).
+
+### Live acceptance (Acceptance 10)
+
+Two fresh Opus runs of the composed skills on the product's own site, graded against the oracle by a read-only cell with one brief.
+
+| Run | Found / partly / missed (of 36) | False passes | 10.3 | 10.4 | 10.5 | 10.6 | 10.7 |
+|---|---|---|---|---|---|---|---|
+| 1 (lane tips of round 3) | 16 / 9 / 11 | C3, C4 | pass | fail | partly | pass | fail |
+| 2 (after the round 3 fixes and the trace below) | 24 / 6 / 6 | none | pass | fail | partly | pass | fail |
+
+A read-only cell traced run 1's 29 misses: 15 to helpers passing or skipping checks, 6 to the lead's report dropping helper findings, 5 to checks no template asked for, 3 to probes. The fixes made completeness mechanical: every engine finding and crawl note is pending until a helper settles it, `coverage.py merge` refuses gaps, `coverage.py check` holds the report to `merge.json`, a draft-profile line never makes a pass, and the skills run in the main session. Run 2's three failures traced to crt.sh listing only `www` (Cert Spotter lists the app and staging hosts), collect running before the profile existed, and Calendly's inner hosts not loading on this machine within 15 s. Operator ruling, 2026-12-07: land after the engine fixes for those three, without a third live run; the four plain misses, the two argued rejections and the unexercised fixes are a breadcrumb.
+
+## Round 4, review of the round 3 fixes (2026-12-07)
+
+Covers: engine 83bbde1..231dc97; skills b20dc65..bdb43eb; harness d963318..84155c8.
+
+Reviewer: one opus `reviewer` with the hostile-review contract. Verdict `CONFORMANCE: no`: 7 serious, 7 minor, none blocking. Disprove pass: each serious and minor fix was written test first on the lane tip, and a row that did not fail was to be reported refuted; all nine engine rows failed before their fix (outputs kept in the writer's report), and the harness row for finding 4 failed against `84155c8`'s policy.
+
+| # | Severity | Finding | Disprove | Disposition |
+|---|---|---|---|---|
+| 1 | serious | `merge` exits 0 when a required area sent no return | confirmed: `(0, ['Coverage: 1 of 1 checks ran'])` | Adopted: `3c4f616`, coverage.json `areas` |
+| 2 | serious | `check` passes a `report:` entry whose ID is not under its heading, and a dangling `merged:` | confirmed: both `merge check: ok` | Adopted: `e9c2f72` |
+| 3 | serious | `check` never requires collect's own not-obtained checks under "Not obtained" | confirmed | Adopted: `55c1024` |
+| 4 | serious | A cell's handback is refused with no limit | confirmed: second handback exit 2 | Adopted: `fe5ed9b`, one refusal per cell |
+| 5 | serious | Draft-profile rulings rule checks out | confirmed: TS-11 ruled-out from the draft | Adopted: `42a215b`; draft rulings are pending for the owner (ambiguity ruled reading (b)) |
+| 6 | serious | TS-54 ran while some hosts had no readable answer | confirmed | Adopted: `985fcb9`, one item per host |
+| 7 | serious | The Bing key is asked for, but nothing reads it | confirmed | Adopted: `c68051d`, `2065148`; exports instead |
+| 8 | minor | A failed quick-audit.sh leaves no items | confirmed | Adopted: `e72f04d` |
+| 9 | minor | TS-37 is in no area | — | Adopted: `2065148` |
+| 10 | minor | TOOL-06..12 split across areas; topic `check` asks for all findings | confirmed | Adopted: `51eef1c`, `2065148` |
+| 11 | minor | Stale copies of the form; `tried` strings use "—" | confirmed | Adopted: `e6d4de3`, `fe5ed9b`, `2065148`, `89e681f` |
+| 12 | minor | SubagentStop may judge narration after a clean handback | — | Breadcrumb (needs a live SubagentStop payload) |
+| 13 | minor | Audit scripts over the structure thresholds | — | Debt: `site-audit-scripts-size` (`ab5f95b`) |
+| 14 | minor | Cert Spotter paging; runs per day unstated | — | Breadcrumb |
+
+`channels` is not among the required areas, since nothing tells `collect.py` acquisition is in scope; `evidence.md` tells the lead to check that return itself (`89e681f`).
