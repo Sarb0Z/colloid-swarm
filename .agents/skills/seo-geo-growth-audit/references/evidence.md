@@ -15,7 +15,7 @@ One audit run reads the site once, into one folder, and every later step reads t
 
 | File | Written by | Holds |
 |---|---|---|
-| `settings.json` | `collect.py` | What the engine reads: the profile's banned and verify lists, check overrides, `outsideChecks` on |
+| `settings.json` | `collect.py` | What the engine reads: the profile's banned and verify lists, brand and trailing-slash settings |
 | `seo-crawl.json` | engine `seo-crawl.mjs` | Pages, findings, passes, `notChecked`, render sample, lab speed, outbound links, AI-bot probe, robots, redirects (the engine's own schema) |
 | `seo-diff.json` | engine `seo-diff.mjs` | Changes since the previous run's crawl |
 | `quick-audit.txt` | `quick-audit.sh` | `[PASS\|WARN\|FAIL\|SKIP\|DATA] <ID> - <detail>` lines for repository checks and the live checks the engine lacks |

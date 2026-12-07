@@ -29,7 +29,7 @@ After `scripts/collect.py` has written the run folder, the lead dispatches one h
 Paste this after the area template.
 
 ```
-Tools you may use: Read, Grep and Glob; Bash for `jq` and `node -e` over the run folder and for nothing that writes or sends; web reads of primary sources (Google, Bing, W3C, IETF, a vendor's own page) for a rule you need to confirm. Do not open any file named .env or under seo-audit/.env. Do not edit, create or delete a file.
+Tools you may use: Read, Grep and Glob; Bash for `jq` and `node -e` over the run folder and for nothing that writes or sends; web reads of primary sources (Google, Bing, W3C, IETF, a vendor's own page) for a rule you need to confirm. Do not open any file named .env. Do not edit, create or delete a file.
 
 Fetch the site only to re-check a finding you are about to report or a pass a project rule contradicts: at most 10 pages, two requests at a time, GET only, and report the count in pagesFetched. A page already in the run folder is read from there.
 
@@ -40,6 +40,8 @@ Every finding and every pass carries an evidence entry with a url or a file and 
 When the run folder does not hold what a check needs, do not guess and do not leave the check out: return it under notObtained with what you read in "tried" (each entry a command or file in a code span with its result) and one "needs" (operator: …, money: …, vantage: … or restart: …). When a check cannot apply to this site, return it under notApplicable with the evidence that shows why; when the profile rules it out, return it under ruledOut with the profile line.
 
 `coverage.json`'s `pending` list holds the engine and quick-audit items that need judgement rather than an outside resource. Settle every pending item whose check is in your area as a finding, a pass, notApplicable or ruledOut; none is left pending in your return.
+
+Engine advice to set `checks.off` in settings has no such key here: return it as a proposed `rulings` line for the profile's run settings, in `ruledOut`'s "ruling" text, for the owner to approve.
 
 Return exactly one JSON block and nothing else:
 
@@ -75,7 +77,7 @@ Judge what a visitor and a crawler see after scripts run, on a phone and on a de
 
 Reference files: references/performance.md (PF-01 to PF-27); references/technical-seo.md (TS-32, TS-38, TS-39, TS-47, TS-48, TS-59, TS-60, TS-66); engine-map.md rows REND and PERF.
 Run folder: seo-crawl.json (the render sample, phone against desktop, lab speed, field speed when keyed), quick-audit.txt.
-Questions to settle: does the text a visitor sees exist in the served HTML (TS-32, TS-39); does each tab, accordion and panel hold its content before a click (TS-59); is the phone page the desktop page (TS-47); are the lab and field numbers named with their tool and date, and which is missing (PF-17 to PF-19, PF-23); do tap targets and the phone menu work (PF-26). A field or lab figure that the run folder lacks is a notObtained item, never an estimate.
+Questions to settle: does the text a visitor sees exist in the served HTML (TS-32, TS-39); does each tab, accordion and panel hold its content before a click (TS-59); is the phone page the desktop page (TS-47); are the lab and field numbers named with their tool and date, and which is missing (PF-17 to PF-19, PF-23); do tap targets and the phone menu work (PF-26). A field or lab figure that the run folder lacks is a notObtained item, never an estimate. The run blocks analytics and ad requests in every render, phone and desktop load and Lighthouse run, so lab speed leaves out analytics and ad script cost; every speed finding or pass says so.
 ```
 
 ## Area 3: metadata, headings, content, internal links and project rules
@@ -123,7 +125,7 @@ Judge whether visits and conversions are measured, whether each lead keeps its s
 
 Reference files: references/analytics-attribution.md (AA-01 to AA-32); references/leads-conversion.md (LC-01 to LC-43, LC-45, LC-46); engine-map.md rows LAUNCH-04, TRUST-03 and TOOL-06 to TOOL-12.
 Run folder: third-parties.json (hosts per sampled page), seo-crawl.json (pages, forms, outbound links), quick-audit.txt, the repository.
-Questions to settle: which outside hosts load on the pages with a form, and is each named in the privacy policy (AA-30); does a lead carry its source to the CRM (AA-18 to AA-21 read the code, AA-31 reads a test lead; the engine's LAUNCH-04 pass needs the second); is every public write endpoint protected (LC-14, LC-45); do links the brand publishes off-site carry campaign tags (AA-32). A test lead needs the operator's agreement: return it as a notObtained item with needs operator and do not submit a form yourself.
+Questions to settle: which outside hosts load on the pages with a form, and is each named in the privacy policy (AA-30); does a lead carry its source to the CRM (AA-18 to AA-21 read the code, AA-31 reads a test lead; the engine's LAUNCH-04 pass needs the second); is every public write endpoint protected (LC-14, LC-45); do links the brand publishes off-site carry campaign tags (AA-32). The probe never sees a host that Google Tag Manager loads, since analytics and ad requests are blocked; list the container's tags from the page source (the container script and its configured tags), or name the gap as a notObtained item in the `not obtained:` form. A test lead needs the operator's agreement: return it as a notObtained item with needs operator and do not submit a form yourself.
 ```
 
 ## Area 7: trust, security, email and DNS

@@ -36,8 +36,8 @@ plan names change; quote one only from the page, on the day.
 
 | Source | Answers | Connect | Without it |
 |--------|---------|---------|------------|
-| Google Search Console | Clicks, impressions, position by query, page, country, device; index status per URL; the generative AI performance report (GE-16); Core Web Vitals; links (OL-*) | UI exports (what `gsc-intent.py` reads); Search Analytics API, at most 25,000 rows a request and about 50,000 rows a day per search type, data two to three days behind; URL Inspection API, 2,000 a day per site. No MCP server from Google was found for it on `github.com/googleapis` or the Search Console API pages (2026-12-03; not an exhaustive search) | SI-* and OL-01, OL-03 are listed as not run; nothing estimates them |
-| Bing Webmaster Tools | Bing queries and pages, crawl issues, the AI Performance report (citations in Copilot and Bing answers, a sample, no clicks) | UI; API with a key or OAuth; IndexNow for pushing changed URLs (Google does not take part) | GE-16's Bing half is not run |
+| Google Search Console | Clicks, impressions, position by query, page, country, device; index status per URL; the generative AI performance report (GE-16); Core Web Vitals; links (OL-*) | UI exports (what `gsc-intent.py` reads); Search Analytics API, at most 25,000 rows a request and about 50,000 rows a day per search type, data two to three days behind; URL Inspection API, 2,000 a day per site. No MCP server from Google was found for it on `github.com/googleapis` or the Search Console API pages (2026-12-03; not an exhaustive search) | SI-* and OL-01, OL-03 are obtained from the operator's Performance and Links exports, a `GSC_SERVICE_ACCOUNT_JSON` key in `seo-audit/.env`, or the operator's login read in the browser; nothing estimates them |
+| Bing Webmaster Tools | Bing queries and pages, crawl issues, the AI Performance report (citations in Copilot and Bing answers, a sample, no clicks) | UI; API with a key or OAuth; IndexNow for pushing changed URLs (Google does not take part) | GE-16's Bing half is obtained from the operator's export of the AI Performance report, a `BING_WEBMASTER_API_KEY` in `seo-audit/.env`, or the operator's login read in the browser |
 | Chrome UX Report | Field Core Web Vitals, 28-day, by origin or URL and device | API key, free, 150 queries a minute (`performance.md`) | Search Console's Core Web Vitals report, or the site's own RUM (PF-17) |
 | PageSpeed Insights, Lighthouse | A lab run | API with a key; `npx lighthouse`; Unlighthouse or Lighthouse CI for many pages (open source) | Lab data is optional; field data decides (PF-19) |
 | Rich Results Test, validator.schema.org | Whether markup parses and which rich results it can earn | Browser only; no API found | Parse the JSON-LD locally (the sample does) and read Search Console's enhancement reports |
@@ -55,7 +55,7 @@ An item still missing after its ways is written into the run's coverage as `not-
 | Rendered page, phone and desktop screenshots, text after scripts run | The engine's render sample (`seo-crawl.mjs`, up to 200 pages); headless Chrome on the machine (`chrome --headless --dump-dom`); a Playwright browser already installed (`npx playwright` with its cached Chromium); `npx -y playwright install chromium` |
 | Lab speed (LCP, CLS, TBT, INP traces) | `lighthouse` on PATH; `npx -y lighthouse@12 <url> --output=json` (needs Chrome); the PageSpeed Insights web page in the browser; the PageSpeed Insights API with `PSI_API_KEY` in `.env` (the keyless endpoint answers 429 past a small quota) |
 | Field speed (real-user Core Web Vitals) | The PageSpeed Insights web page in the browser (shows field data when Google has it for the URL or origin); the CrUX Vis page in the browser; the CrUX API with `CRUX_API_KEY` in `.env`; the public CrUX dataset in BigQuery with the operator's Google login; the site's own RUM (PF-17). No field data for a low-traffic site is a finding of its own, not a failure to obtain |
-| Whether a host or page is in a search index | Google Search Console's URL Inspection (the operator's service account named in `.env`, or the operator's login); Bing Webmaster Tools the same way; one `site:` query for the host on a search-engine results page in the browser, read once per host and not repeated or looped (a challenge page the browser cannot pass is a not-obtained item naming the engine and the query). A search-engine API is a paid way |
+| Whether a host or page is in a search index | Google Search Console's URL Inspection (the operator's service account named in `.env`, or the operator's login); Bing Webmaster Tools the same way; the index probe (`index_status.mjs`) reads Google, then Bing, then DuckDuckGo, one `site:` query per engine per host and up to 10 hosts; each engine's answer is results, none, unreadable or blocked, and TS-54 counts as ran only when an engine gave a readable answer (a blocked or unreadable engine is a not-obtained item naming the engine and the query). A search-engine API is a paid way |
 | Search Console and Bing Webmaster data | The operator's exports (what `gsc-intent.py` reads); `GSC_SERVICE_ACCOUNT_JSON` (a path) in `.env`; `BING_WEBMASTER_API_KEY` in `.env`; the operator's login |
 | Structured data validity | `schema-check.mjs` (engine, local); validator.schema.org in the browser; the Rich Results Test in the browser (no API; paste the rendered HTML) |
 | DNS, SPF, DKIM, DMARC, MX, CAA | `dig` on the machine; `nslookup`; DNS over HTTPS with `curl 'https://dns.google/resolve?name=<name>&type=TXT'`. A DKIM selector not guessable from the sending services is the operator's to name |
@@ -100,9 +100,9 @@ Rules for using them:
   "scraping results for rank-checking purposes or other types of automated
   access to Google Search conducted without express permission". Rank data
   comes from Search Console. The one results-page read,
-  a `site:` query per host for whether it is indexed (the table above), sets
-  that policy aside under the output style's rule on public pages, and the
-  report names it in one line.
+  a `site:` query per engine per host (Google, Bing, DuckDuckGo; the index
+  row above), sets Google's policy aside for that one query per host under the
+  output style's rule on public pages, and the report names it in one line.
 - Connecting a vendor's MCP server is the owner's choice and needs their
   account: add it to the repository's MCP registry, or ask for an export.
 
