@@ -802,7 +802,13 @@ const botSample = sampleUrls(
   10,
   unlisted,
 );
-const botCompared = await compareGooglebot(site, { page, botSample });
+// Local patch P2 (FORK.md): --polite crawls a site that isn't the owner's, where sending a Googlebot user agent is
+// impersonation the audit has no standing for, so the comparison is skipped and the notes say why.
+const botCompared = args.polite ? 0 : await compareGooglebot(site, { page, botSample });
+if (args.polite)
+  notes.push(
+    "The Googlebot comparison was skipped: --polite crawls a site you don't own, so no request went out as Googlebot.",
+  );
 await aiBotProbe(site, { page, botSample, aiProbe: AI_PROBE, outside: OUTSIDE });
 // After every request this crawl makes: what the private-address guard stopped, and whether the crawler slowed down.
 if (blocked.size)
