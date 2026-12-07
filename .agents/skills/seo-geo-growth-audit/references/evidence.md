@@ -11,7 +11,7 @@ One audit run reads the site once, into one folder, and every later step reads t
 
 ## Run folder
 
-`<product repository>/seo-audit/runs/<YYYY-MM-DD>/` (a second run that day appends `-2`, `-3`). The whole `seo-audit/` folder stays out of git through `.git/info/exclude`.
+`<product repository>/seo-audit/runs/<YYYY-MM-DD>/` (a second run that day is `<YYYY-MM-DD>-02`, then `-03`; `runs/latest` is a symlink to the newest, for audit, page and topic runs alike). The crawl reads at most 800 pages (`--max`: 1,000 less a 200-page reserve for the probes). The whole `seo-audit/` folder stays out of git through `.git/info/exclude`.
 
 | File | Written by | Holds |
 |---|---|---|
@@ -69,13 +69,17 @@ A `not-obtained` item never has an empty `tried`. A way still untried that needs
 
 `merge.json` is `{"entries": [{"from": ..., "to": ...}]}`. `from` is `engine:<id>`, `helper:<area>:finding:<check>`, `helper:<area>:notObtained:<check>` or `lead:<probe>`; `to` is `report:<exact heading>`, `merged:<other from>` or `rejected:<evidence>`. `python3 -I scripts/coverage.py check <run> <report.md>` fails on an unmapped entry, a missing heading, a "What is healthy" line naming a check a helper returned as a finding, or a `vantage:` need absent from "Not obtained"; it prints `merge check: ok` when none applies.
 
+`coverage.py merge` exits 1 and lists every gap, writing nothing, when a pending item or a listed check sits in no bucket, and exits 2 on a malformed return. It reads each area's checks from that area's "Reference files:" or "Skill and files:" line in `helpers.md` (ranges expanded; only two-letter-prefix IDs count). Each merged item carries an `outcome`: `finding`, `pass`, `accepted-exception` (an owner ruling only) or `rejected`.
+
+A step that failed appears as a `not-obtained` item whose `tried` entry reads "`<command>` → exit <n>: <stderr line>". TS-52 is pending from `probe:search-status`, which reads `search-status.json`.
+
 ## Helper return format
 
-Each area helper returns one JSON block in its reply and writes nothing:
+Each area helper returns one JSON block in its reply and writes nothing; `area` is one of the nine slugs `crawl`, `render`, `content`, `schema`, `ai`, `analytics`, `trust`, `channels`, `stores` (the Areas of `helpers.md`, in order), and the lead saves the return as `helpers/<slug>.json`:
 
 ```json
 {
-  "area": "trust-security-email",
+  "area": "trust",
   "findings": [
     { "check": "TS-28", "engineRule": "TRUST-01", "severity": "Worth doing", "owner": "agent",
       "title": "The Content-Security-Policy allows inline scripts", "what": "…", "fix": "…",

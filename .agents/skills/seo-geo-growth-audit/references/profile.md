@@ -72,7 +72,8 @@ The one block `collect.py` reads. Every key is optional; a ruling here is the sa
   "trailingSlash": "always | never",
   "rulings": { "GE-01": "no llms.txt (plans/aeo-plan.md:3)" },
   "searchConsoleProperty": "sc-domain:claims-org.example",
-  "market": "US"
+  "market": "US",
+  "leadPages": ["/contact", "/quote"]
 }
 ```
 ````
@@ -80,7 +81,7 @@ The one block `collect.py` reads. Every key is optional; a ruling here is the sa
 ## How the run uses it
 
 - `collect.py` reads the "Run settings" block. The engine reads `banned` (phrases a page must not use), `verify` (claims a person checks before they ship), `brand` and `trailingSlash` from the run's `settings.json`. A check or engine rule under `rulings` comes out ruled out in `coverage.json`, with the profile line as its ruling, and `gsc.py` reads `searchConsoleProperty`. A helper returns each check a ruling settles under `ruledOut`, with the profile line as the ruling, so the coverage counts it as ruled out and not as missing.
-- Project rules are quoted verbatim from their file and line, never paraphrased. `market` is the ISO country whose searchers the site serves; `collect.py` adds a vantage item when the machine is in another country.
+- Project rules are quoted verbatim from their file and line, never paraphrased. `market` is the ISO country whose searchers the site serves; when one geo-IP read puts the machine elsewhere, `collect.py` adds a vantage item (source `probe:vantage`). `leadPages` lists the URLs or paths the third-party probe samples first.
 - The helpers read the profile before the run folder. A helper that finds a page the profile keeps out of search in the index returns a finding; one that finds a page the profile wants found blocked returns a finding with the profile line as evidence.
 - A pass that a project rule contradicts goes back to the lead for a re-check (SKILL.md, "Merge").
 - The report's "Target phrases" table starts from the profile's table.
