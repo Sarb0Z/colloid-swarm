@@ -54,10 +54,20 @@ PLAY_SHORT_TERMS = (
     "best", "#1", "top", "new", "discount", "sale", "million downloads",
     "download now", "install now", "play now", "try now",
 )
-# Pictograph blocks, symbols and dingbats, arrows and misc technical, the
-# variation selector and the zero-width joiner, as code points.
-EMOJI_RANGES = ((0x1F000, 0x1FAFF), (0x2600, 0x27BF), (0x2B00, 0x2BFF),
-                (0x2300, 0x23FF), (0xFE0F, 0xFE0F), (0x200D, 0x200D))
+# Characters shown as emoji by default: the supplementary pictograph blocks, and below them only the
+# code points Unicode marks Emoji_Presentation (emoji-data.txt, Unicode 17.0), so a text symbol such
+# as a star (U+2605) or a tick (U+2713) is not an emoji. The variation selector U+FE0F turns a text
+# symbol into its emoji form, and the zero-width joiner U+200D builds emoji sequences.
+EMOJI_RANGES = ((0x1F000, 0x1FAFF),
+                (0x231A, 0x231B), (0x23E9, 0x23EC), (0x23F0, 0x23F0), (0x23F3, 0x23F3),
+                (0x25FD, 0x25FE), (0x2614, 0x2615), (0x2648, 0x2653), (0x267F, 0x267F),
+                (0x2693, 0x2693), (0x26A1, 0x26A1), (0x26AA, 0x26AB), (0x26BD, 0x26BE),
+                (0x26C4, 0x26C5), (0x26CE, 0x26CE), (0x26D4, 0x26D4), (0x26EA, 0x26EA),
+                (0x26F2, 0x26F3), (0x26F5, 0x26F5), (0x26FA, 0x26FA), (0x26FD, 0x26FD),
+                (0x2705, 0x2705), (0x270A, 0x270B), (0x2728, 0x2728), (0x274C, 0x274C),
+                (0x274E, 0x274E), (0x2753, 0x2755), (0x2757, 0x2757), (0x2795, 0x2797),
+                (0x27B0, 0x27B0), (0x27BF, 0x27BF), (0x2B1B, 0x2B1C), (0x2B50, 0x2B50),
+                (0x2B55, 0x2B55), (0xFE0F, 0xFE0F), (0x200D, 0x200D))
 EMOJI = re.compile("[%s]" % "".join(
     "%s-%s" % (chr(low), chr(high)) for low, high in EMOJI_RANGES))
 EMOTICON = re.compile(r"(?<!\w)[:;=][-']?[)(DPp/\\](?!\w)")
