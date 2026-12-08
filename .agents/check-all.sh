@@ -21,6 +21,7 @@ python3 .agents/test-guard-publish.py
 .agents/test-session-end.sh
 # colloid-only
 .agents/iterm/server/test.sh
+.agents/iterm/server/test-remote.sh
 .agents/iterm/tests/run.sh
 # /colloid-only
 .agents/test-session-start.sh
