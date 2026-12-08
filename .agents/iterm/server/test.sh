@@ -200,7 +200,7 @@ printf 'reference\n' >"$MACSKILLS/alpha/ref/notes.md"
 
 B=$T/bundle
 mkdir -p "$B/accounts" "$B/skills" "$T/roothome" "$T/tmpd"
-cp "$HERE/setup-server.sh" "$HERE/tmux.conf" "$HERE/launchers.bash" "$HERE/settings.json" "$HERE/github-known-hosts" "$HERE/tailscale-archive-keyring.asc" \
+cp "$HERE/setup-server.sh" "$HERE/server-lib.sh" "$HERE/tmux.conf" "$HERE/launchers.bash" "$HERE/settings.json" "$HERE/github-known-hosts" "$HERE/tailscale-archive-keyring.asc" \
   "$HERE/managed-settings.json" "$HERE/policy-helper.sh" "$HERE/server-asks.json" "$HERE/claude-statusline.sh" "$HERE/CLAUDE.md" \
   "$HERE/gitconfig-projects" "$HERE/colloid-diffview.lua" "$B/"
 cp "$MACDEV/policy.json" "$B/policy.json"
