@@ -17,6 +17,8 @@ import tempfile
 here = pathlib.Path(__file__).resolve().parent
 policy = here / "hooks" / "lib" / "guard-destructive.py"
 spec = importlib.util.spec_from_file_location("guard_destructive", policy)
+if spec is None or spec.loader is None:
+    raise ImportError(f"cannot load the guard from {policy}")
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
@@ -76,6 +78,11 @@ BLOCK = [
     "nice -n 10 rm -rf /",
     "caffeinate -i rm -rf /",
     "caffeinate -t 60 rm -rf /",
+    "stdbuf -oL rm -rf ~",
+    "stdbuf -o L rm -rf ~",
+    "script -q /dev/null rm -rf ~",
+    "script -t 0 /dev/null rm -rf ~",
+    "script -qc 'rm -rf ~' /dev/null",
     "/usr/bin/env rm -rf /",
     "env -u FOO rm -rf /",
     "sudo -u root rm -rf /",
@@ -213,7 +220,146 @@ BLOCK = [
     "ssh -o RemoteCommand='rm -rf /srv/app' prod",
     "ssh -oRemoteCommand='rm -rf /srv/app' prod",
     "ssh -o 'RemoteCommand rm -rf /srv/app' prod uptime",
+    "ssh -o '\"RemoteCommand\" id' contabo-ts",
     "ssh -tp 2222 prod 'service nginx restart'",
+    # ssh: a forward or tunnel, which a shared control master keeps after the
+    # call ends, on every call, read-only or not, in every spelling.
+    "ssh -L 15432:localhost:5432 contabo-ts true",
+    "ssh -L 15432:localhost:5432 contabo-ts tail -f /var/log/syslog",
+    "ssh -R 9000:localhost:22 contabo-ts tail -f /dev/null",
+    "ssh -D 1080 contabo-ts true",
+    "ssh -NL15432:localhost:5432 contabo-ts true",
+    "ssh -W localhost:22 contabo-ts true",
+    "ssh -w 0:0 contabo-ts true",
+    'ssh -o LocalForward="15432 localhost:5432" contabo-ts true',
+    "ssh -oLocalForward=15432:localhost:5432 contabo-ts true",
+    "ssh -o ' remoteforward 9000 localhost:22' contabo-ts true",
+    "ssh -o DynamicForward=1080 contabo-ts true",
+    "ssh -o 'Tunnel yes' contabo-ts true",
+    # ssh -O: only `check`, whatever else is on the line.
+    "ssh -O forward -L 15432:localhost:5432 contabo-ts",
+    "ssh -O forward contabo-ts 'true'",
+    "ssh -O exit contabo-ts",
+    "ssh -Ocancel -G contabo-ts",
+    "ssh -V -O stop contabo-ts",
+    "ssh -O proxy contabo-ts",
+    # ssh: options that run a command on this machine.
+    'ssh -o ProxyCommand="rm -rf ~" contabo-ts true',
+    'ssh -o PermitLocalCommand=yes -o LocalCommand="git push --force origin main" contabo-ts true',
+    "ssh -o KnownHostsCommand=/tmp/x contabo-ts true",
+    # ssh -o: a keyword off the allowlist, in every spelling ssh's own parser
+    # (misc.c strdelim) reads as that keyword.
+    "ssh -o 'Proxy\"Command\" rm -rf ~' contabo-ts true",
+    "ssh -o '=ProxyCommand x' contabo-ts true",
+    "ssh -o ' =ProxyCommand x' contabo-ts true",
+    "ssh -o 'Local\"Forward\" 15432 localhost:5432' contabo-ts true",
+    "ssh -o 'Permit\"LocalCommand\" yes' -o 'Local\"Command\" rm -rf ~' contabo-ts true",
+    "ssh -o ControlMaster=yes contabo-ts true",
+    "ssh -o ControlPath=/tmp/x contabo-ts true",
+    "ssh -o SetEnv=X=1 contabo-ts true",
+    "ssh -o PKCS11Provider=/tmp/evil.so contabo-ts true",
+    "ssh -o SecurityKeyProvider=/tmp/evil.dylib contabo-ts true",
+    "ssh -o Include=/tmp/cfg contabo-ts true",
+    "ssh -o ''  contabo-ts true",
+    # ...and an allowed keyword whose value ssh would read past this guard.
+    "ssh -o 'ProxyJump=a;id' contabo-ts true",
+    "ssh -o 'User a b' contabo-ts true",
+    # ssh: a file of settings or code, a master, a chosen socket, an agent.
+    "ssh -F /tmp/cfg contabo-ts true",
+    "ssh -Fcfg contabo-ts true",
+    "ssh -I /tmp/evil.so contabo-ts true",
+    "ssh -M contabo-ts true",
+    "ssh contabo-ts -M true",
+    "ssh -S /tmp/sock contabo-ts true",
+    "ssh -A contabo-ts true",
+    # scp and sftp hand -o, -F and -J to the ssh they start; -S and -D run a
+    # local program in place of ssh or the far server.
+    'scp -o ProxyCommand="rm -rf ~" contabo-ts:/etc/hostname .',
+    'sftp -o ProxyCommand="rm -rf ~" contabo-ts',
+    "scp -o LocalForward=15432:localhost:5432 contabo-ts:/etc/hostname .",
+    "scp contabo-ts:/etc/hostname . -o ProxyCommand=x",
+    "scp -F /tmp/cfg contabo-ts:/etc/hostname .",
+    "scp -S /tmp/prog contabo-ts:/etc/hostname .",
+    "sftp -S /tmp/prog contabo-ts",
+    "scp -D /tmp/server contabo-ts:/etc/hostname .",
+    "xargs scp -S /tmp/prog contabo-ts:/etc/hostname .",
+    # rsync's remote shell is ssh words through the same checks, split as rsync
+    # splits them, or it is refused.
+    "rsync -e 'ssh -o ProxyCommand=x' contabo-ts:/etc/hostname .",
+    "rsync -e 'ssh -L 15432:localhost:5432' contabo-ts:/etc/hostname .",
+    "rsync --rsh='ssh -F /tmp/cfg' contabo-ts:/etc/hostname .",
+    "rsync contabo-ts:/etc/hostname . --rsh 'ssh -M'",
+    "rsync -avze 'ssh -o ProxyCommand=x' contabo-ts:/etc/hostname .",
+    "rsync -e \"ssh -o 'Proxy\"\"Command x'\" contabo-ts:/etc/hostname .",
+    "rsync -e 'ssh\t-o ProxyCommand=x' contabo-ts:/etc/hostname .",
+    "rsync -e /tmp/ssh contabo-ts:/etc/hostname .",
+    "rsync -e 'ssh host' contabo-ts:/etc/hostname .",
+    "export RSYNC_RSH='ssh -L 1:x:2'; rsync contabo-ts:/etc/hostname .",
+    "RSYNC_RSH='ssh -L 1:localhost:2' rsync contabo-ts:/etc/hostname .",
+    "env RSYNC_RSH='ssh -L 1:localhost:2' rsync contabo-ts:/etc/hostname .",
+    "declare -x RSYNC_RSH='ssh -L 1:localhost:2'",
+    "bash -c \"RSYNC_RSH='ssh -L 1:localhost:2' rsync contabo-ts:/etc/hostname .\"",
+    # rsync options that delete at the source, run a program in place of the far
+    # rsync (openrsync runs it here on a local copy), pass the far rsync options
+    # this guard does not read, or let the far shell expand a path; in every
+    # spelling rsync 3 and openrsync accept, including openrsync's abbreviations.
+    "rsync --remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remove-sent-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remove-sou contabo-ts:/srv/data/ ./backup/",
+    "rsync -av contabo-ts:/srv/data/ ./backup/ --remove-source-files",
+    "rsync --rsync-path='rm -rf ~; rsync' contabo-ts:/etc/hostname .",
+    "rsync --rsync-path 'rm -rf ~; rsync' contabo-ts:/etc/hostname .",
+    "rsync --rsync-path=/tmp/x.sh ./a ./b",
+    "rsync --rsync-p=/tmp/x.sh ./a ./b",
+    "rsync -M--remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync -M --remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync -avM--remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remote-option=--remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remote-option --remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --old-args 'contabo-ts:$(rm -rf ~)' ./x",
+    "sudo rsync --rsync-path=/tmp/x.sh ./a ./b",
+    "scp -O 'contabo-ts:$(rm -rf ~)' ./x",
+    "scp -rO contabo-ts:/etc/hostname .",
+    # sftp runs whatever its stdin, a batch file or -s names, so an agent fetches
+    # with scp or `ssh <host> cat` instead.
+    "sftp contabo-ts",
+    "echo '!rm -rf ~' | sftp contabo-ts",
+    "printf 'rm /etc/important\\n' | sftp contabo-ts",
+    "sftp -b /tmp/batch contabo-ts",
+    "sftp -s '/bin/rm -rf /srv' contabo-ts",
+    "sftp -D /tmp/server contabo-ts",
+    "sftp -A contabo-ts",
+    "sudo sftp contabo-ts",
+    "echo contabo-ts | xargs sftp",
+    # Forwarding flags.
+    "ssh -X contabo-ts true",
+    "ssh -Y contabo-ts true",
+    "scp -A contabo-ts:/etc/hostname .",
+    # ...and each reached through a wrapper, control keyword, or hand-off.
+    "echo contabo-ts | xargs -I{} ssh -L 1:localhost:2 {} true",
+    "echo contabo-ts | xargs -J % ssh -O exit %",
+    "echo contabo-ts | xargs bash -c 'mosh contabo-ts'",
+    "find . -maxdepth 0 -exec ssh -O exit contabo-ts \\;",
+    "find . -maxdepth 0 -exec sh -c 'ssh -O exit contabo-ts' \\;",
+    "sudo env A=1 ssh -o ProxyCommand=x contabo-ts true",
+    "if ! ssh -O check contabo-ts; then ssh -O exit contabo-ts; fi",
+    'for h in contabo-ts; do mosh "$h"; done',
+    "{ ssh -L 15432:localhost:5432 contabo-ts true; }",
+    # Nested ssh hops carrying forbidden options.
+    'ssh contabo-hop "ssh -L 15432:localhost:5432 db true"',
+    'ssh contabo-hop "ssh -O exit db"',
+    'ssh contabo-hop "ssh -o ProxyCommand=id db true"',
+    # mosh and et start a remote command this guard does not read.
+    "mosh contabo-ts -- rm -rf /home/openclawops/apps",
+    'mosh --ssh="ssh -o ProxyCommand=x" contabo-ts',
+    "mosh contabo-ts",
+    'et contabo-dev -c "rm -rf ~/apps"',
+    "et contabo-dev",
+    "env A=1 sudo mosh contabo-ts",
+    "bash -c 'et contabo-dev'",
+    "true && mosh contabo-ts | cat",
+    "echo contabo-ts | xargs mosh",
+    "find . -maxdepth 0 -exec et contabo-dev \\;",
     # A redirect attached to a word is still a redirect.
     "ssh prod 'echo hi>/etc/motd'",
     "ssh prod 'cat a>>~/.bashrc'",
@@ -377,6 +523,32 @@ ALLOW = [
     "ssh -G prod",
     "ssh -V",
     "ssh -O check prod",
+    "ssh -O check contabo-ts",
+    "if ! ssh -O check contabo-ts; then echo down; fi",
+    "ssh contabo-ts cat /etc/os-release",
+    "ssh -G contabo-ts",
+    "ssh -J contabo-hop mail cat /etc/hostname",
+    "ssh -o ProxyJump=contabo-hop mail cat /etc/hostname",
+    "ssh -o ConnectTimeout=5 contabo-ts cat /etc/os-release",
+    "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes contabo-ts true",
+    "ssh -o 'Connect\"Timeout\" 7' contabo-ts true",
+    "ssh -o '=ConnectTimeout 7' contabo-ts true",
+    "ssh -F /dev/null -G contabo-ts",
+    "ssh -S none contabo-ts true",
+    "scp contabo-ts:/etc/hostname .",
+    "scp -P 2222 -o ConnectTimeout=5 -J contabo-hop mail:/etc/hostname .",
+    "rsync -e ssh contabo-ts:/etc/hostname .",
+    "rsync -av -e 'ssh -p 2222 -o ConnectTimeout=5' contabo-ts:/etc/hostname .",
+    "rsync -av contabo-ts:/etc/hostname ./x",
+    "rsync --rsh=ssh contabo-ts:/etc/hostname .",
+    "ssh -F none -G contabo-ts",
+    # RSYNC_RSH is read only where it is assigned, not as text in an operand.
+    "rg -n 'RSYNC_RSH=' .",
+    "grep RSYNC_RSH= notes.md",
+    "echo RSYNC_RSH=",
+    "stdbuf -oL tail -n 5 /tmp/x",
+    "script -q /dev/null ls",
+    "ssh contabo-ts -t uptime",
     "ssh prod 'ss -tlnp'",
     "ssh prod 'netstat -tlnp'",
     "ssh prod 'crontab -l'",
@@ -514,6 +686,31 @@ check("the ssh denial names the clause that is not a read",
       "`service nginx restart`" in ssh_reason, ssh_reason)
 check("the ssh denial gives the deploy path and the ! prefix",
       "deploy path" in ssh_reason and "! prefix" in ssh_reason, ssh_reason)
+forward_reason = guard.verdict("ssh -L 15432:localhost:5432 contabo-ts true", PROJECT) or ""
+check("the ssh option denial names the option, the reason and the ! prefix",
+      "`-L 15432:localhost:5432`" in forward_reason and "control master" in forward_reason
+      and "! prefix" in forward_reason, forward_reason)
+# ssh reads options after the host too, so a forward there is refused as one.
+for command, clause in (("ssh contabo-ts -L 15432:localhost:5432 true", "`-L 15432:localhost:5432`"),
+                        ("ssh contabo-ts -O exit", "`-O exit`")):
+    after_host = guard.verdict(command, PROJECT) or ""
+    check(f"an option after the host is refused by name: {command!r}",
+          clause in after_host and "control master" in after_host, after_host)
+allowlist_reason = guard.verdict("ssh -o 'Proxy\"Command\" x' contabo-ts true", PROJECT) or ""
+check("the -o denial names the keyword ssh reads and the options an agent may pass",
+      "sets proxycommand" in allowlist_reason and "may pass only these ssh options: BatchMode" in allowlist_reason,
+      allowlist_reason)
+mosh_reason = guard.verdict("mosh contabo-ts", PROJECT) or ""
+check("the mosh denial names the client, the reason and the ! prefix",
+      mosh_reason.startswith("mosh ") and "does not read" in mosh_reason and "! prefix" in mosh_reason,
+      mosh_reason)
+sftp_reason = guard.verdict("sftp contabo-ts", PROJECT) or ""
+check("the sftp denial says agents fetch with scp or ssh <host> cat",
+      sftp_reason.startswith("sftp ") and "`scp`" in sftp_reason and "`ssh <host> cat" in sftp_reason,
+      sftp_reason)
+config_reason = guard.verdict("ssh -F /tmp/cfg contabo-ts true", PROJECT) or ""
+check("the -F denial names both values ssh reads as no file",
+      "`-F /dev/null`" in config_reason and "`-F none`" in config_reason, config_reason)
 check("the ssh denial asks for the entry to be proposed to the user, not added",
       "propose the entry to the user" in ssh_reason and "REMOTE_READS" not in ssh_reason, ssh_reason)
 
