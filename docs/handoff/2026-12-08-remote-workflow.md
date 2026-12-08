@@ -154,3 +154,26 @@ reproducing the lanes' suites, spec acceptance 18 through `verdict()`, and
 reword the server lane's commit subjects, land the run, then give the operator
 the two `apply` commands. No authorization is pending for that review work;
 `apply` and every server change need the operator.
+
+## Appended: QA result (2026-12-08, from the old session)
+
+The `qa-verifier` cell passed all five items; no failures:
+1. Guard worktree: `test-guard-destructive.py` and `test-guard-publish.py`
+   both `ALL PASS`.
+2. `verdict()` loaded with `python3 -I`: all 11 required refusals non-None
+   (including `ssh -O exit contabo-ts`, `mosh contabo-ts -- ls`,
+   `ssh contabo-ts -R 9000:localhost:22 true`, `xargs ssh -D 1080 …`); all 4
+   required allows None (`ssh -O check`, `ssh contabo-ts cat /etc/os-release`,
+   `ssh -G`, `ssh -J contabo-hop mail cat /etc/hostname`).
+3. Server worktree: `test-remote.sh` "remote tests passed"; `test.sh` "server
+   tests passed", exit 0, 0 FAIL lines (at `69434b3`).
+4. `setup-remote.sh --check` fed the live firewall text: "INPUT jumps to
+   ts-input before ufw's chains and ts-input accepts tailscale0 … no ufw rule
+   is added"; 2 changes (install mosh fzf; exit-node advertisement off); no
+   state-changing call.
+5. `bash -n` clean; `shellcheck -S warning` exit 1 with three SC2034 warnings
+   (`prog`, `home` read only by `server-lib.sh`). Sent back to the server lane
+   writer, with the commit-subject rewording; the lane's tip moves when it
+   resubmits.
+
+The code review (`reviewer` cell) had not reported when this was appended.
