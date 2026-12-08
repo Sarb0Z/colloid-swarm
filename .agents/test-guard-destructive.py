@@ -17,6 +17,8 @@ import tempfile
 here = pathlib.Path(__file__).resolve().parent
 policy = here / "hooks" / "lib" / "guard-destructive.py"
 spec = importlib.util.spec_from_file_location("guard_destructive", policy)
+if spec is None or spec.loader is None:
+    raise ImportError(f"cannot load the guard from {policy}")
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
@@ -213,7 +215,58 @@ BLOCK = [
     "ssh -o RemoteCommand='rm -rf /srv/app' prod",
     "ssh -oRemoteCommand='rm -rf /srv/app' prod",
     "ssh -o 'RemoteCommand rm -rf /srv/app' prod uptime",
+    "ssh -o '\"RemoteCommand\" id' contabo-ts",
     "ssh -tp 2222 prod 'service nginx restart'",
+    # ssh: a forward or tunnel, which a shared control master keeps after the
+    # call ends, on every call, read-only or not, in every spelling.
+    "ssh -L 15432:localhost:5432 contabo-ts true",
+    "ssh -L 15432:localhost:5432 contabo-ts tail -f /var/log/syslog",
+    "ssh -R 9000:localhost:22 contabo-ts tail -f /dev/null",
+    "ssh -D 1080 contabo-ts true",
+    "ssh -NL15432:localhost:5432 contabo-ts true",
+    "ssh -W localhost:22 contabo-ts true",
+    "ssh -w 0:0 contabo-ts true",
+    'ssh -o LocalForward="15432 localhost:5432" contabo-ts true',
+    "ssh -oLocalForward=15432:localhost:5432 contabo-ts true",
+    "ssh -o ' remoteforward 9000 localhost:22' contabo-ts true",
+    "ssh -o DynamicForward=1080 contabo-ts true",
+    "ssh -o 'Tunnel yes' contabo-ts true",
+    # ssh -O: only `check`, whatever else is on the line.
+    "ssh -O forward -L 15432:localhost:5432 contabo-ts",
+    "ssh -O forward contabo-ts 'true'",
+    "ssh -O exit contabo-ts",
+    "ssh -Ocancel -G contabo-ts",
+    "ssh -V -O stop contabo-ts",
+    "ssh -O proxy contabo-ts",
+    # ssh: options that run a command on this machine.
+    'ssh -o ProxyCommand="rm -rf ~" contabo-ts true',
+    'ssh -o PermitLocalCommand=yes -o LocalCommand="git push --force origin main" contabo-ts true',
+    "ssh -o KnownHostsCommand=/tmp/x contabo-ts true",
+    # ...and each reached through a wrapper, control keyword, or hand-off.
+    "echo contabo-ts | xargs -I{} ssh -L 1:localhost:2 {} true",
+    "echo contabo-ts | xargs -J % ssh -O exit %",
+    "echo contabo-ts | xargs bash -c 'mosh contabo-ts'",
+    "find . -maxdepth 0 -exec ssh -O exit contabo-ts \\;",
+    "find . -maxdepth 0 -exec sh -c 'ssh -O exit contabo-ts' \\;",
+    "sudo env A=1 ssh -o ProxyCommand=x contabo-ts true",
+    "if ! ssh -O check contabo-ts; then ssh -O exit contabo-ts; fi",
+    'for h in contabo-ts; do mosh "$h"; done',
+    "{ ssh -L 15432:localhost:5432 contabo-ts true; }",
+    # Nested ssh hops carrying forbidden options.
+    'ssh contabo-hop "ssh -L 15432:localhost:5432 db true"',
+    'ssh contabo-hop "ssh -O exit db"',
+    'ssh contabo-hop "ssh -o ProxyCommand=id db true"',
+    # mosh and et start a remote command this guard does not read.
+    "mosh contabo-ts -- rm -rf /home/openclawops/apps",
+    'mosh --ssh="ssh -o ProxyCommand=x" contabo-ts',
+    "mosh contabo-ts",
+    'et contabo-dev -c "rm -rf ~/apps"',
+    "et contabo-dev",
+    "env A=1 sudo mosh contabo-ts",
+    "bash -c 'et contabo-dev'",
+    "true && mosh contabo-ts | cat",
+    "echo contabo-ts | xargs mosh",
+    "find . -maxdepth 0 -exec et contabo-dev \\;",
     # A redirect attached to a word is still a redirect.
     "ssh prod 'echo hi>/etc/motd'",
     "ssh prod 'cat a>>~/.bashrc'",
@@ -377,6 +430,13 @@ ALLOW = [
     "ssh -G prod",
     "ssh -V",
     "ssh -O check prod",
+    "ssh -O check contabo-ts",
+    "if ! ssh -O check contabo-ts; then echo down; fi",
+    "ssh contabo-ts cat /etc/os-release",
+    "ssh -G contabo-ts",
+    "ssh -J contabo-hop mail cat /etc/hostname",
+    "ssh -o ProxyJump=contabo-hop mail cat /etc/hostname",
+    "ssh contabo-ts -t uptime",
     "ssh prod 'ss -tlnp'",
     "ssh prod 'netstat -tlnp'",
     "ssh prod 'crontab -l'",
@@ -514,6 +574,20 @@ check("the ssh denial names the clause that is not a read",
       "`service nginx restart`" in ssh_reason, ssh_reason)
 check("the ssh denial gives the deploy path and the ! prefix",
       "deploy path" in ssh_reason and "! prefix" in ssh_reason, ssh_reason)
+forward_reason = guard.verdict("ssh -L 15432:localhost:5432 contabo-ts true", PROJECT) or ""
+check("the ssh option denial names the option, the reason and the ! prefix",
+      "`-L 15432:localhost:5432`" in forward_reason and "control master" in forward_reason
+      and "! prefix" in forward_reason, forward_reason)
+# ssh reads options after the host too, so a forward there is refused as one.
+for command, clause in (("ssh contabo-ts -L 15432:localhost:5432 true", "`-L 15432:localhost:5432`"),
+                        ("ssh contabo-ts -O exit", "`-O exit`")):
+    after_host = guard.verdict(command, PROJECT) or ""
+    check(f"an option after the host is refused by name: {command!r}",
+          clause in after_host and "control master" in after_host, after_host)
+mosh_reason = guard.verdict("mosh contabo-ts", PROJECT) or ""
+check("the mosh denial names the client, the reason and the ! prefix",
+      mosh_reason.startswith("mosh ") and "does not read" in mosh_reason and "! prefix" in mosh_reason,
+      mosh_reason)
 check("the ssh denial asks for the entry to be proposed to the user, not added",
       "propose the entry to the user" in ssh_reason and "REMOTE_READS" not in ssh_reason, ssh_reason)
 

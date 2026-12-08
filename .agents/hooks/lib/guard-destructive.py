@@ -520,7 +520,17 @@ SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
 # Options under which ssh logs in to nothing: print its configuration or its
 # version, or talk to a running control master.
 SSH_NO_LOGIN = set("GVO")
-REMOTE_COMMAND = re.compile(r"\s*remotecommand\b", re.I)
+# Forwards and tunnels, as option letters and as `-o` keywords.
+SSH_FORWARD_LETTERS = set("LRDWw")
+SSH_FORWARD_OPTIONS = {"localforward", "remoteforward", "dynamicforward", "tunnel"}
+# `-o` keywords that run a program on this machine.
+SSH_LOCAL_COMMAND_OPTIONS = {"proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand"}
+# The keyword of an `-o` value: ssh strips leading space and a quote, and ends
+# the keyword at space or `=` (`-oX=v`, `-o "X v"`, `-o '"X" v'`).
+SSH_KEYWORD = re.compile(r"""[\s"']*([A-Za-z]+)""")
+# Clients that start a command on the far host before any client attaches,
+# with command lines this guard does not read.
+UNREAD_REMOTE_SHELLS = {"mosh", "et"}
 # The only device paths that discard or echo. Every other entry under /dev is
 # storage or hardware, and a redirect onto it is the worst write there is.
 DEVICE_SINKS = ("/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/fd/")
@@ -577,8 +587,8 @@ def find_reads(args, depth):
     return True
 
 
-XARGS_VALUED = {"-I", "-L", "-n", "-P", "-s", "-E", "-d", "-a", "--max-args",
-                "--max-procs", "--max-lines", "--delimiter", "--arg-file", "--eof"}
+XARGS_VALUED = {"-I", "-J", "-L", "-n", "-P", "-R", "-S", "-s", "-E", "-d", "-a",
+                "--max-args", "--max-procs", "--max-lines", "--delimiter", "--arg-file", "--eof"}
 
 
 def xargs_reads(args, depth):
@@ -900,18 +910,14 @@ def pm2_reads(args, depth):
     return verbs[:1] in (["logs"], ["list"], ["ls"])
 
 
-def ssh_options(words):
-    """(option letters, option values, index of the host, words) of an `ssh`
-    invocation past its wrappers, or None when the words are not one."""
-    words = lead(words)
-    if not words or base(words[0]) != "ssh":
-        return None
-    letters, values, index = set(), [], 1
+def ssh_flags(words, index, letters, values):
+    """Read ssh options from words[index] on into letters and values; return
+    (index of the first operand, True when `--` ended the options)."""
     while index < len(words) and words[index].startswith("-") and words[index] != "-":
         word = words[index]
         index += 1
         if word == "--":
-            break
+            return index, True
         for at, letter in enumerate(word[1:], 1):
             letters.add(letter)
             if letter in SSH_VALUED:
@@ -921,7 +927,23 @@ def ssh_options(words):
                     index += 1
                 values.append((letter, value))
                 break
-    return letters, values, index, words
+    return index, False
+
+
+def ssh_options(words):
+    """(option letters, option values, index of the host, index of the remote
+    command, words) of an `ssh` invocation past its wrappers, or None when the
+    words are not one. Like ssh, it reads options after the host too
+    (`ssh host -L 1:x:2 true`), unless a `--` ended them before the host."""
+    words = lead(words)
+    if not words or base(words[0]) != "ssh":
+        return None
+    letters, values = set(), []
+    host, terminated = ssh_flags(words, 1, letters, values)
+    far = host + 1
+    if not terminated and far < len(words):
+        far, _ = ssh_flags(words, far, letters, values)
+    return letters, values, host, far, words
 
 
 def ssh_parse(words):
@@ -931,16 +953,16 @@ def ssh_parse(words):
     parsed = ssh_options(words)
     if parsed is None:
         return None
-    letters, values, index, words = parsed
-    return letters, values, " ".join(words[index + 1:])
+    letters, values, _, far, words = parsed
+    return letters, values, " ".join(words[far:])
 
 
 def ssh_target(words):
     """The host an `ssh` invocation connects to, or None."""
     parsed = ssh_options(words)
-    if parsed is None or parsed[2] >= len(parsed[3]):
+    if parsed is None or parsed[2] >= len(parsed[4]):
         return None
-    return parsed[3][parsed[2]]
+    return parsed[4][parsed[2]]
 
 
 def ssh_remote(words):
@@ -950,17 +972,52 @@ def ssh_remote(words):
     return None if parsed is None else parsed[2]
 
 
+def ssh_keyword(value):
+    """The lowercased `-o` option keyword, stripping leading space and quotes."""
+    match = SSH_KEYWORD.match(value)
+    return match.group(1).lower() if match else ""
+
+
 def runs_unseen(letters, values, remote):
     """True when ssh runs commands this guard cannot read: a RemoteCommand
     option, or a login shell, which with no terminal executes its stdin."""
-    if any(letter == "o" and REMOTE_COMMAND.match(value) for letter, value in values):
+    if any(letter == "o" and ssh_keyword(value) == "remotecommand" for letter, value in values):
         return True
     return not remote and not letters & SSH_NO_LOGIN
 
 
+def ssh_option_offence(values):
+    """Why the options of an ssh call are refused whatever it runs, or None.
+
+    Through a shared control master (`ControlMaster auto`, `ControlPersist`) a
+    forward or tunnel is added to the master and outlives the client that asked
+    for it (OpenSSH mux.c), so it is never read-only; `-O` other than `check`
+    changes or ends that master; and the local-command options run a program on
+    this machine before or after the login.
+    """
+    for letter, value in values:
+        forward = "opens a forward or tunnel, which a shared control master keeps open after this call ends"
+        if letter in SSH_FORWARD_LETTERS:
+            return f"`-{letter} {value}` {forward}"
+        if letter == "O" and value != "check":
+            return f"`-O {value}` changes or ends the shared control master; an agent may run only `-O check`"
+        if letter == "o":
+            keyword = ssh_keyword(value)
+            if keyword in SSH_FORWARD_OPTIONS:
+                return f"`-o {value}` {forward}"
+            if keyword in SSH_LOCAL_COMMAND_OPTIONS:
+                return f"`-o {value}` runs a command on this machine that this guard does not read"
+    return None
+
+
 def ssh_reads(args, depth):
     """A hop to another host reads when what it runs there reads."""
-    letters, values, far = ssh_parse(["ssh"] + args)
+    parsed = ssh_parse(["ssh"] + args)
+    if parsed is None:
+        return False
+    letters, values, far = parsed
+    if ssh_option_offence(values) is not None:
+        return False
     return not runs_unseen(letters, values, far) and (not far or remote_offender(far, depth + 1) is None)
 
 
@@ -1028,11 +1085,61 @@ def remote_offender(text, depth=0):
     return None
 
 
+def hand_offs(words, depth=0):
+    """The command the words run past their wrappers, followed by every command
+    an `xargs`, `find -exec`, or nested shell among them hands its input to."""
+    if depth >= 4:
+        return []
+    words = lead(words)
+    while words and words[0] in CONTROL_KEYWORDS:
+        words = lead(words[1:])
+    if not words:
+        return []
+    found, name, args = [words], base(words[0]), words[1:]
+    if name in SHELLS:
+        payload = shell_body(args)
+        if payload is not None:
+            for inner in normalize(payload):
+                found += hand_offs(inner.words, depth + 1)
+    elif name == "xargs":
+        index = 0
+        while index < len(args) and args[index].startswith("-"):
+            index += 2 if args[index] in XARGS_VALUED else 1
+        found += hand_offs(args[index:], depth + 1)
+    elif name == "find":
+        for index, word in enumerate(args):
+            if word in ("-exec", "-execdir", "-ok", "-okdir"):
+                end = index + 1
+                while end < len(args) and args[end] not in (";", "+"):
+                    end += 1
+                found += hand_offs(args[index + 1:end], depth + 1)
+    return found
+
+
 def rule_ssh(command, project=""):
-    parsed = ssh_parse(command.words)
+    for words in hand_offs(command.words):
+        reason = ssh_reason(words)
+        if reason:
+            return reason
+    return None
+
+
+def ssh_reason(words):
+    name = base(words[0])
+    if name in UNREAD_REMOTE_SHELLS:
+        return (f"{name} starts a command on the far host before any client attaches, "
+                "and this guard does not read its command line, so an agent may not run "
+                f"{name} at all. Use `ssh host '<command>'` for a read; for a session, ask "
+                "the user to run it with the ! prefix.")
+    parsed = ssh_parse(words)
     if parsed is None:
         return None
     letters, values, remote = parsed
+    offence = ssh_option_offence(values)
+    if offence:
+        return (f"An agent's ssh call may not carry this option: {offence}. Drop it for "
+                "a read; for a tunnel, a control-master change or a local command, ask "
+                "the user to run it with the ! prefix.")
     if runs_unseen(letters, values, remote):
         return ("ssh with no remote command, or with a RemoteCommand option, runs commands "
                 "this guard cannot read: a tool call has no terminal, so a login shell "
@@ -1193,7 +1300,10 @@ def verdict(text, project="", rules=RULES):
 def load_config():
     """config.py, imported by path: it owns the policy.json/config.json layering."""
     here = os.path.dirname(os.path.abspath(__file__))
-    spec = importlib.util.spec_from_file_location("colloid_config", os.path.join(here, "config.py"))
+    path = os.path.join(here, "config.py")
+    spec = importlib.util.spec_from_file_location("colloid_config", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the hook config module from {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
