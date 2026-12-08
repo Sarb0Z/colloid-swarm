@@ -94,10 +94,48 @@ case $1 in
     [[ $unit == tailscaled ]] && echo "tailscaled starts with $(grep FLAGS= "$SETUP_ROOT/etc/default/tailscaled")" >>"$CALLS"; true ;;
   *) echo "systemctl stand-in: unexpected $*" >&2; exit 3 ;;
 esac'
-stub ufw 'case $1 in
-  status) echo "Status: active"; echo; echo "To Action From"; cat "$STATE/ufw-rules" 2>/dev/null ;;
-  allow) echo "ufw $*" >>"$CALLS"; printf "%-27s%-12sAnywhere\n" "$2" ALLOW >>"$STATE/ufw-rules" ;;
+stub ufw 'render() { cat "$STATE/ufw-rules" 2>/dev/null; }
+add() { # position, then the allow arguments
+  local pos=$1 spec
+  shift
+  [[ $1 == allow ]] && shift
+  if [[ $1 == in && $2 == on ]]; then
+    spec="${7}/${9} on $3"
+  else
+    spec="$*"
+  fi
+  printf "%-27s  %-10sAnywhere\n" "$spec" ALLOW >"$STATE/new-rule"
+  if [[ $pos == end ]]; then cat "$STATE/new-rule" >>"$STATE/ufw-rules"
+  else
+    { head -n $((pos - 1)) "$STATE/ufw-rules"; cat "$STATE/new-rule"; tail -n +"$pos" "$STATE/ufw-rules"; } >"$STATE/ufw-next"
+    mv "$STATE/ufw-next" "$STATE/ufw-rules"
+  fi
+}
+case $1 in
+  status)
+    echo "Status: active"; echo
+    if [[ ${2:-} == numbered ]]; then
+      echo "     To                         Action      From"
+      awk "{ printf \"[%2d] %s\n\", NR, \$0 }" "$STATE/ufw-rules" 2>/dev/null
+    else
+      echo "To                         Action      From"; render
+    fi ;;
+  insert) echo "ufw $*" >>"$CALLS"; pos=$2; shift 2; add "$pos" "$@" ;;
+  allow|allow\ *) echo "ufw $*" >>"$CALLS"; add end "$@" ;;
   *) echo "ufw stand-in: unexpected $*" >&2; exit 3 ;;
+esac'
+# iptables -S <chain> prints $STATE/chain-<chain>; a chain with no file does not exist.
+stub iptables '[[ $1 == -S && -e $STATE/chain-$2 ]] || { echo "iptables: No chain/target/match by that name." >&2; exit 1; }
+cat "$STATE/chain-$2"'
+# tailscale debug prefs prints the node's preferences; AdvertiseRoutes comes from $STATE/routes.
+stub tailscale 'case "$*" in
+  "debug prefs") [[ -e $STATE/ts-down ]] && { echo "failed to connect to local tailscaled" >&2; exit 1; }
+    [[ -e $STATE/routes ]] && routes=$(cat "$STATE/routes") || routes="[]"
+    printf "{\"WantRunning\": true, \"AdvertiseRoutes\": %s}\n" "$routes" ;;
+  "set --advertise-exit-node=false") echo "tailscale $*" >>"$CALLS"
+    jq -c "map(select(. != \"0.0.0.0/0\" and . != \"::/0\"))" "$STATE/routes" >"$STATE/routes.next"
+    mv "$STATE/routes.next" "$STATE/routes" ;;
+  *) echo "tailscale stand-in: unexpected $*" >&2; exit 3 ;;
 esac'
 # sysctl -p <file> loads the file's keys into the pretend /proc.
 stub sysctl '[[ $1 == -p ]] || { echo "sysctl stand-in: unexpected $*" >&2; exit 3; }
@@ -161,6 +199,7 @@ fresh() { # folder
   echo "### tuple ### limit tcp 22 0.0.0.0/0 any 0.0.0.0/0 in" >"$r/etc/ufw/user.rules"
   echo "### tuple ### limit tcp 22 ::/0 any ::/0 in" >"$r/etc/ufw/user6.rules"
   echo "22/tcp                     LIMIT       Anywhere" >"$STATE/ufw-rules"
+  printf '%s\n' '["0.0.0.0/0","::/0","10.9.0.0/24"]' >"$STATE/routes"
   printf '%s\n' "$BASHRC" >"$h/.bashrc"
   printf '%s\n' "$PROFILE" >"$h/.profile"
   echo '{"note": "uzair login, must stay"}' >"$h/.claude/settings.json"
@@ -845,6 +884,7 @@ esac'
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --check 2>&1); rc=$?
   eq "apply --check exits 0" 0 "$rc"
   has "apply --check runs the check on the server" "check: 54 change(s) to make; nothing was changed" "$out"
+  has "apply --check runs the remote check on the server" "check: 4 change(s) to make; nothing was changed" "$out"
   has "apply sends the Mac's version" "to at least the Mac's $MAC_VERSION" "$out"
   has "apply --check names the clone" "would: clone git@github.com:$slug.git into openclawops' ~/Projects/colloid-swarm" "$out"
   eq "apply --check changes nothing" "$before" "$(tree "$R")"
@@ -853,7 +893,7 @@ esac'
   eq "apply sends no macOS file tags, which GNU tar warns about" 0 \
     "$(LC_ALL=C grep -a -c 'LIBARCHIVE\.xattr' "$STATE/sent.tar")"
   sent=$(tar -tf "$STATE/sent.tar" | sed 's#^\./##' | LC_ALL=C sort)
-  for f in policy.json "accounts/$ACCT.json" output-style.md git-identities.json skills/alpha/SKILL.md skills/alpha/ref/notes.md \
+  for f in setup-server.sh setup-remote.sh server-lib.sh policy.json "accounts/$ACCT.json" output-style.md git-identities.json skills/alpha/SKILL.md skills/alpha/ref/notes.md \
     managed-settings.json policy-helper.sh server-asks.json claude-statusline.sh CLAUDE.md gitconfig-projects colloid-diffview.lua; do
     has "apply stages $f" "$f" "$sent"
   done
@@ -874,11 +914,18 @@ esac'
   has "apply clones as openclawops with that agent forwarded" \
     "ssh -A contabo-dev GIT_CONFIG_GLOBAL=/dev/null git clone -q git@github.com:$slug.git ~/Projects/colloid-swarm SSH_AUTH_SOCK=/agent.sock" "$calls"
   has "apply stops the agent" "ssh-agent -k" "$calls"
+  has "apply turns off the exit node advertisement" "tailscale set --advertise-exit-node=false" "$calls"
+  has "apply adds the tailnet ssh rule before the limit" "ufw insert 1 allow in on tailscale0 to any port 22 proto tcp" "$calls"
+  has "apply adds the tailnet mosh rule" "ufw allow in on tailscale0 to any port 60000:61000 proto udp" "$calls"
   : >"$CALLS"
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" 2>&1); rc=$?
   eq "a second apply exits 0" 0 "$rc"
   has "a second apply finds the clone" "colloid-swarm is already in ~/Projects/colloid-swarm" "$out"
-  lacks "and clones nothing" "ssh -A" "$(cat "$CALLS")"
+  eq "a second apply changes nothing in either server script" 2 "$(grep -cFx 'nothing to change' <<<"$out")"
+  calls=$(cat "$CALLS")
+  lacks "and clones nothing" "ssh -A" "$calls"
+  lacks "and makes no ufw calls" "ufw " "$calls"
+  lacks "and makes no tailscale set calls" "tailscale set" "$calls"
   rm "$STATE/cloned"
   touch "$STATE/github-refuses"
   err=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" 2>&1); rc=$?
