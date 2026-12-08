@@ -308,6 +308,12 @@ WRAPPERS = {
     # The Ruby gem's `-f a,b` names files; python-dotenv's `-f/--file`,
     # `-q/--quote` and `-e/--export` take a value and its command follows `run`.
     "dotenv": {"-e", "-v", "-c", "-f", "--file", "-q", "--quote", "--export"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+    # BSD `script [-t time] [-T fmt] file command…` runs the words after its
+    # file; util-linux `script -c '<command>' file` runs a shell string. The
+    # rest are util-linux options that take a value.
+    "script": {"-t", "-T", "-E", "-o", "-B", "-I", "-O", "-m", "--echo", "--output-limit",
+               "--log-io", "--log-in", "--log-out", "--log-timing", "--logging-format"},
 }
 WRAPPERS["dotenv-cli"] = WRAPPERS["dotenv"]
 # Two-word wrappers: a tool's own "run the rest in my environment" verb, with
@@ -319,7 +325,8 @@ SUBCOMMAND_WRAPPERS = {
     ("pipenv", "run"): set(),
 }
 # Options that make a wrapper look something up and run nothing.
-RUNS_NOTHING = {("command", "-v"), ("command", "-V"), ("dotenv", "-p"), ("dotenv-cli", "-p")}
+RUNS_NOTHING = {("command", "-v"), ("command", "-V"), ("dotenv", "-p"), ("dotenv-cli", "-p"),
+                ("script", "-p")}
 
 
 def lead(words, stripped=None):
@@ -346,8 +353,8 @@ def lead(words, stripped=None):
             break
         start = index
         while index < len(words) and words[index].startswith("-") and words[index] != "-":
-            # `env -S '<words>'` splits its value into the command it runs.
-            split = env_split(words, index) if name == "env" else None
+            # `env -S '<words>'` and `script -c '<command>'` run their value.
+            split = SPLITTERS[name](words, index) if name in SPLITTERS else None
             if split is not None:
                 if stripped is not None:
                     stripped.append((name, words[start:index]))
@@ -355,16 +362,24 @@ def lead(words, stripped=None):
             if (name, words[index]) in RUNS_NOTHING:
                 return []
             index += 2 if words[index] in valued else 1
-        if name == "timeout":
-            index += 1
-        # python-dotenv runs its command after `run [--override|--no-override]`.
-        if name == "dotenv" and words[index:index + 1] == ["run"]:
-            index += 1
-            while index < len(words) and words[index] in ("--override", "--no-override"):
-                index += 1
+        index = past_operands(name, words, index)
         if stripped is not None:
             stripped.append((name, words[start:index]))
     return words[index:]
+
+
+def past_operands(name, words, index):
+    """The index of the command a wrapper runs, past the words it reads between
+    its options and that command."""
+    # `timeout` takes its duration and BSD `script` its file before the command.
+    if name in ("timeout", "script"):
+        return index + 1
+    # python-dotenv runs its command after `run [--override|--no-override]`.
+    if name == "dotenv" and words[index:index + 1] == ["run"]:
+        index += 1
+        while index < len(words) and words[index] in ("--override", "--no-override"):
+            index += 1
+    return index
 
 
 def env_split(words, index):
@@ -383,6 +398,29 @@ def env_split(words, index):
         return shlex.split(value) + rest
     except ValueError:
         return [value] + rest
+
+
+def script_split(words, index):
+    """`sh -c '<command>'` for util-linux `script -c`/`--command` at words[index],
+    or None when the word is another option; the shell string is read as one."""
+    word = words[index]
+    if word.startswith("--command="):
+        return ["sh", "-c", word.split("=", 1)[1]]
+    if word == "--command":
+        word = "-c"
+    # A short cluster (`-qc '<command>'`) reads letters up to the first one
+    # that takes a value; `c` takes the rest of the word or the next word.
+    letters = word[1:] if word[:1] == "-" and word[1:2] != "-" else ""
+    for at, letter in enumerate(letters):
+        if letter == "c":
+            value = letters[at + 1:] or (words[index + 1] if index + 1 < len(words) else "")
+            return ["sh", "-c", value]
+        if letter in "tTEoBIOm":
+            return None
+    return None
+
+
+SPLITTERS = {"env": env_split, "script": script_split}
 
 
 def parts(args):
@@ -520,14 +558,57 @@ SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
 # Options under which ssh logs in to nothing: print its configuration or its
 # version, or talk to a running control master.
 SSH_NO_LOGIN = set("GVO")
-# Forwards and tunnels, as option letters and as `-o` keywords.
+# Forwards and tunnels given as option letters that take a value.
 SSH_FORWARD_LETTERS = set("LRDWw")
-SSH_FORWARD_OPTIONS = {"localforward", "remoteforward", "dynamicforward", "tunnel"}
-# `-o` keywords that run a program on this machine.
-SSH_LOCAL_COMMAND_OPTIONS = {"proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand"}
-# The keyword of an `-o` value: ssh strips leading space and a quote, and ends
-# the keyword at space or `=` (`-oX=v`, `-o "X v"`, `-o '"X" v'`).
-SSH_KEYWORD = re.compile(r"""[\s"']*([A-Za-z]+)""")
+# ssh flags an agent may not pass, each with why.
+SSH_REFUSED_FLAGS = {
+    "M": "starts a control master, which only the operator's terminal tabs start",
+    "A": "forwards this machine's ssh agent, and with it every loaded key, to the far host",
+    "X": "forwards this machine's X11 display to the far host",
+    "Y": "forwards this machine's X11 display to the far host, trusted",
+}
+# The `-o` keywords an agent may pass. ssh reads more than a hundred, several of
+# which run a program, open a forward, start or join a control master, or load a
+# file of settings or code, so a keyword off this list is refused, not modelled.
+SSH_ALLOWED = (
+    "BatchMode",              # fail instead of prompting: a tool call has no terminal
+    "ConnectTimeout",         # bound a connect that hangs
+    "ConnectionAttempts",     # retry the same connect
+    "ServerAliveInterval",    # notice a dead link
+    "ServerAliveCountMax",    # notice a dead link
+    "StrictHostKeyChecking",  # the host key policy; names no file
+    "LogLevel",               # how much ssh prints to stderr
+    "Port",                   # as -p
+    "User",                   # as -l
+    "IdentitiesOnly",         # offer only the named keys
+    "IdentityFile",           # as -i: a key ssh reads as data, never runs
+    "ProxyJump",              # as -J: hop through a named host, value checked below
+    "Compression",            # as -C
+    "HostKeyAlias",           # which known_hosts entry to match
+)
+SSH_ALLOWED_OPTIONS = {keyword.lower() for keyword in SSH_ALLOWED}
+# The only `-F` values allowed: each makes ssh read no configuration file.
+SSH_NO_CONFIG = {"/dev/null", "none"}
+# The characters an allowed option value or `-J` host may hold: names, numbers,
+# paths and `user@host:port` lists. Anything else, a quote or a space included,
+# is a value this guard does not read the way ssh would.
+SSH_PLAIN_VALUE = re.compile(r"[A-Za-z0-9._@:,/~%+\[\]-]+")
+# misc.c strdelim: the characters that end a word of an ssh config line.
+SSH_SPACE = " \t\r\n"
+SSH_DELIMITER = re.compile(r'[ \t\r\n"=]')
+# Option letters of scp and sftp that take a value, and the letters refused on
+# either; the `-o`, `-F` and `-J` values they hand to ssh get ssh's checks.
+COPY_CLIENT_VALUED = {"scp": set("cDFiJloPSX"), "sftp": set("BbcDFiJloPRSsX")}
+COPY_CLIENT_REFUSED = {
+    "S": "names a program run on this machine in place of ssh",
+    "D": "names an sftp server program run on this machine in place of the far one",
+    "A": "forwards this machine's ssh agent, and with it every loaded key, to the far host",
+}
+# rsync short options that take a value; `-e` is its remote shell.
+RSYNC_VALUED = set("eBfTM@")
+# The programs an rsync remote shell may name: ssh, found on PATH or where the
+# system and Homebrew install it.
+SSH_PROGRAMS = {"ssh", "/usr/bin/ssh", "/opt/homebrew/bin/ssh", "/usr/local/bin/ssh"}
 # Clients that start a command on the far host before any client attaches,
 # with command lines this guard does not read.
 UNREAD_REMOTE_SHELLS = {"mosh", "et"}
@@ -910,24 +991,43 @@ def pm2_reads(args, depth):
     return verbs[:1] in (["logs"], ["list"], ["ls"])
 
 
+def read_cluster(words, index, valued, values):
+    """Read the option cluster at words[index] (`-tp2222`, `-o X`): append the
+    (letter, value) of its valued letter to values; return (its letters, the
+    index past it and any separate value)."""
+    word, index = words[index], index + 1
+    for at, letter in enumerate(word[1:], 1):
+        if letter in valued:
+            value = word[at + 1:]
+            if not value and index < len(words):
+                value, index = words[index], index + 1
+            values.append((letter, value))
+            return set(word[1:at + 1]), index
+    return set(word[1:]), index
+
+
 def ssh_flags(words, index, letters, values):
     """Read ssh options from words[index] on into letters and values; return
     (index of the first operand, True when `--` ended the options)."""
     while index < len(words) and words[index].startswith("-") and words[index] != "-":
-        word = words[index]
-        index += 1
-        if word == "--":
-            return index, True
-        for at, letter in enumerate(word[1:], 1):
-            letters.add(letter)
-            if letter in SSH_VALUED:
-                value = word[at + 1:]
-                if not value and index < len(words):
-                    value = words[index]
-                    index += 1
-                values.append((letter, value))
-                break
+        if words[index] == "--":
+            return index + 1, True
+        found, index = read_cluster(words, index, SSH_VALUED, values)
+        letters.update(found)
     return index, False
+
+
+def client_options(args, valued):
+    """(letters, values) of every option word in args before a `--`, wherever it
+    stands: the getopt of some builds reads options after the operands too."""
+    letters, values, index = set(), [], 0
+    while index < len(args) and args[index] != "--":
+        if args[index].startswith("-") and args[index] != "-":
+            found, index = read_cluster(args, index, valued, values)
+            letters.update(found)
+        else:
+            index += 1
+    return letters, values
 
 
 def ssh_options(words):
@@ -972,41 +1072,188 @@ def ssh_remote(words):
     return None if parsed is None else parsed[2]
 
 
+def strdelim(text):
+    """(word, rest) as OpenSSH's misc.c strdelim reads one word of a config line,
+    or None for an unmatched quote. A quote is removed and groups up to the next
+    one (`Proxy"Command"` is `ProxyCommand`); otherwise the word ends at space or
+    `=`, and one `=` among the spaces after it is skipped."""
+    found = SSH_DELIMITER.search(text)
+    if found is None:
+        return text, ""
+    at = found.start()
+    if text[at] == '"':
+        text = text[:at] + text[at + 1:]
+        close = text.find('"', at)
+        if close < 0:
+            return None
+        return text[:close], text[close + 1:].lstrip(SSH_SPACE)
+    rest = text[at + 1:].lstrip(SSH_SPACE)
+    if text[at] != "=" and rest.startswith("="):
+        rest = rest[1:].lstrip(SSH_SPACE)
+    return text[:at], rest
+
+
 def ssh_keyword(value):
-    """The lowercased `-o` option keyword, stripping leading space and quotes."""
-    match = SSH_KEYWORD.match(value)
-    return match.group(1).lower() if match else ""
+    """(lowercased keyword, rest) of an `-o` value as readconf.c
+    process_config_line reads it, or None when ssh would read no keyword. An
+    empty first word (leading space or one `=`) gives way to the second."""
+    first = strdelim(value.rstrip(SSH_SPACE + "\f"))
+    if first is not None and first[0] == "":
+        first = strdelim(first[1])
+    if first is None or not first[0]:
+        return None
+    return first[0].lower(), first[1]
 
 
-def runs_unseen(letters, values, remote):
-    """True when ssh runs commands this guard cannot read: a RemoteCommand
-    option, or a login shell, which with no terminal executes its stdin."""
-    if any(letter == "o" and ssh_keyword(value) == "remotecommand" for letter, value in values):
-        return True
+def runs_unseen(letters, remote):
+    """True when ssh runs commands this guard cannot read: a login shell, which
+    with no terminal executes its stdin."""
     return not remote and not letters & SSH_NO_LOGIN
 
 
-def ssh_option_offence(values):
-    """Why the options of an ssh call are refused whatever it runs, or None.
+def ssh_o_offence(value):
+    """Why an `-o` value is refused, or None: its keyword must be on the
+    allowlist and its value plain."""
+    parsed = ssh_keyword(value)
+    if parsed is None or not (parsed[0].isascii() and parsed[0].isalnum()):
+        return f"`-o {value}` has a keyword this guard cannot parse"
+    keyword, rest = parsed
+    if keyword not in SSH_ALLOWED_OPTIONS:
+        return (f"`-o {value}` sets {keyword}, and an agent may pass only these ssh options: "
+                + ", ".join(SSH_ALLOWED))
+    if not SSH_PLAIN_VALUE.fullmatch(rest):
+        return f"`-o {value}` gives {keyword} a value this guard does not read"
+    return None
+
+
+def handed_offence(letter, value):
+    """Why an `-o`, `-F` or `-J` value is refused, or None. scp and sftp hand
+    these three to the ssh they start, so they get the same checks there."""
+    if letter == "F" and value not in SSH_NO_CONFIG:
+        return f"`-F {value}` loads an ssh configuration file this guard has not read; only `-F /dev/null` is allowed"
+    if letter == "J" and not SSH_PLAIN_VALUE.fullmatch(value):
+        return f"`-J {value}` names a jump host this guard does not read"
+    if letter == "o":
+        return ssh_o_offence(value)
+    return None
+
+
+def ssh_value_offence(letter, value):
+    """Why one valued ssh option is refused, or None.
 
     Through a shared control master (`ControlMaster auto`, `ControlPersist`) a
     forward or tunnel is added to the master and outlives the client that asked
     for it (OpenSSH mux.c), so it is never read-only; `-O` other than `check`
-    changes or ends that master; and the local-command options run a program on
-    this machine before or after the login.
+    changes or ends that master, and `-S` picks which master to start or join.
     """
+    if letter in SSH_FORWARD_LETTERS:
+        return (f"`-{letter} {value}` opens a forward or tunnel, which a shared control "
+                "master keeps open after this call ends")
+    if letter == "O" and value != "check":
+        return f"`-O {value}` changes or ends the shared control master; an agent may run only `-O check`"
+    if letter == "S" and value != "none":
+        return f"`-S {value}` names a control socket, starting or joining a master the operator did not start"
+    if letter == "I":
+        return f"`-I {value}` loads a PKCS#11 library into ssh, code this guard does not read"
+    return handed_offence(letter, value)
+
+
+def ssh_offence(letters, values):
+    """Why the options of an ssh call are refused whatever it runs, or None."""
+    refused = sorted(letters & SSH_REFUSED_FLAGS.keys())
+    if refused:
+        return f"`-{refused[0]}` {SSH_REFUSED_FLAGS[refused[0]]}"
     for letter, value in values:
-        forward = "opens a forward or tunnel, which a shared control master keeps open after this call ends"
-        if letter in SSH_FORWARD_LETTERS:
-            return f"`-{letter} {value}` {forward}"
-        if letter == "O" and value != "check":
-            return f"`-O {value}` changes or ends the shared control master; an agent may run only `-O check`"
-        if letter == "o":
-            keyword = ssh_keyword(value)
-            if keyword in SSH_FORWARD_OPTIONS:
-                return f"`-o {value}` {forward}"
-            if keyword in SSH_LOCAL_COMMAND_OPTIONS:
-                return f"`-o {value}` runs a command on this machine that this guard does not read"
+        reason = ssh_value_offence(letter, value)
+        if reason is not None:
+            return reason
+    return None
+
+
+def copy_client_offence(name, args):
+    """Why an scp or sftp call's options are refused, or None."""
+    letters, values = client_options(args, COPY_CLIENT_VALUED[name])
+    refused = sorted(letters & COPY_CLIENT_REFUSED.keys())
+    if refused:
+        return f"`-{refused[0]}` {COPY_CLIENT_REFUSED[refused[0]]}"
+    for letter, value in values:
+        reason = handed_offence(letter, value)
+        if reason is not None:
+            return reason
+    return None
+
+
+def rsync_split(value):
+    """The words rsync splits a remote-shell value into (main.c do_cmd), or None
+    when this guard cannot be sure of them. Spaces separate words; a single or
+    double quote groups up to its match, and a doubled quote inside is literal;
+    a backslash is literal. Tabs and newlines split in openrsync and not in
+    rsync, and an unmatched quote runs to the end, so both give None."""
+    if any(char in value for char in "\t\n\r"):
+        return None
+    words, current, quote, index = [], None, "", 0
+    while index < len(value):
+        char, index = value[index], index + 1
+        if char == " " and not quote:
+            if current is not None:
+                words.append(current)
+            current = None
+            continue
+        current = current or ""
+        if char in "'\"" and not quote:
+            quote = char
+        elif char == quote and value[index:index + 1] != quote:
+            quote = ""
+        else:
+            index += 1 if char == quote else 0
+            current += char
+    if quote:
+        return None
+    return words + ([current] if current is not None else [])
+
+
+def rsh_offence(value):
+    """Why a remote shell rsync would start is refused, or None: it must be ssh
+    with options only, and those must pass ssh's checks."""
+    words = rsync_split(value)
+    if not words or words[0] not in SSH_PROGRAMS:
+        return f"`-e {value}` is not an ssh command this guard can read; rsync runs it as the remote shell"
+    letters, values = set(), []
+    end, _ = ssh_flags(words, 1, letters, values)
+    if end < len(words):
+        return f"`-e {value}` hands ssh a host or command ahead of the one rsync adds"
+    return ssh_offence(letters, values)
+
+
+def rsync_shells(args):
+    """Every remote-shell value an rsync call gives with `-e`, `--rsh` or `--rsh=`,
+    wherever it stands before a `--`."""
+    found, index = [], 0
+    while index < len(args) and args[index] != "--":
+        word = args[index]
+        if word == "--rsh":
+            found.append(args[index + 1] if index + 1 < len(args) else "")
+            index += 2
+        elif word.startswith("--rsh="):
+            found.append(word.split("=", 1)[1])
+            index += 1
+        elif word.startswith("-") and not word.startswith("--") and word != "-":
+            values = []
+            _, index = read_cluster(args, index, RSYNC_VALUED, values)
+            found += [value for letter, value in values if letter == "e"]
+        else:
+            index += 1
+    return found
+
+
+def client_offence(name, args):
+    """Why the options of an scp, sftp or rsync call are refused, or None."""
+    if name != "rsync":
+        return copy_client_offence(name, args)
+    for value in rsync_shells(args):
+        reason = rsh_offence(value)
+        if reason is not None:
+            return reason
     return None
 
 
@@ -1016,9 +1263,9 @@ def ssh_reads(args, depth):
     if parsed is None:
         return False
     letters, values, far = parsed
-    if ssh_option_offence(values) is not None:
+    if ssh_offence(letters, values) is not None:
         return False
-    return not runs_unseen(letters, values, far) and (not far or remote_offender(far, depth + 1) is None)
+    return not runs_unseen(letters, far) and (not far or remote_offender(far, depth + 1) is None)
 
 
 # The remote tools that only read, each with the test that keeps a given call
@@ -1117,11 +1364,24 @@ def hand_offs(words, depth=0):
 
 
 def rule_ssh(command, project=""):
+    # RSYNC_RSH is rsync's `-e` as a variable, whether set for one command or
+    # exported for the rest of the line.
+    for word in command.words:
+        if word.startswith("RSYNC_RSH="):
+            offence = rsh_offence(word.split("=", 1)[1])
+            if offence is not None:
+                return option_denial("rsync", offence)
     for words in hand_offs(command.words):
         reason = ssh_reason(words)
         if reason:
             return reason
     return None
+
+
+def option_denial(name, offence):
+    return (f"An agent's {name} call may not carry this option: {offence}. Drop it for "
+            "a read; for a tunnel, a control-master change or a local command, ask "
+            "the user to run it with the ! prefix.")
 
 
 def ssh_reason(words):
@@ -1131,17 +1391,18 @@ def ssh_reason(words):
                 "and this guard does not read its command line, so an agent may not run "
                 f"{name} at all. Use `ssh host '<command>'` for a read; for a session, ask "
                 "the user to run it with the ! prefix.")
+    if name in ("scp", "sftp", "rsync"):
+        offence = client_offence(name, words[1:])
+        return None if offence is None else option_denial(name, offence)
     parsed = ssh_parse(words)
     if parsed is None:
         return None
     letters, values, remote = parsed
-    offence = ssh_option_offence(values)
+    offence = ssh_offence(letters, values)
     if offence:
-        return (f"An agent's ssh call may not carry this option: {offence}. Drop it for "
-                "a read; for a tunnel, a control-master change or a local command, ask "
-                "the user to run it with the ! prefix.")
-    if runs_unseen(letters, values, remote):
-        return ("ssh with no remote command, or with a RemoteCommand option, runs commands "
+        return option_denial("ssh", offence)
+    if runs_unseen(letters, remote):
+        return ("ssh with no remote command runs commands "
                 "this guard cannot read: a tool call has no terminal, so a login shell "
                 "executes whatever reaches its stdin. Run one read-only command per call "
                 "as `ssh host '<command>'`; for a login or a tunnel, ask the user to run "
