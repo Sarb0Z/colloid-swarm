@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Run setup-server.sh on contabo-hop as root, from the Mac (TERMINAL-SPEC.md Unit 5).
-# It sends this folder, the Mac's public key and the Mac's Claude Code version over
-# one ssh connection, runs the script in a scratch folder there, and removes it;
+# Run setup-server.sh, then setup-remote.sh, on contabo-hop as root, from the Mac
+# (TERMINAL-SPEC.md Unit 5). It sends this folder, the Mac's public key and the
+# Mac's Claude Code version over one ssh connection, runs the scripts in a
+# scratch folder there, and removes it; setup-remote.sh runs only when
+# setup-server.sh succeeded;
 # then, logged in as openclawops (contabo-dev), it clones colloid-swarm if absent.
 #
 # Besides this folder it stages what only the Mac has (never committed): the device
@@ -37,7 +39,7 @@ version=$(command claude --version | awk '{ print $1 }')
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cp "$here/setup-server.sh" "$here/tmux.conf" "$here/launchers.bash" "$here/settings.json" "$here/github-known-hosts" "$here/tailscale-archive-keyring.asc" "$stage/"
+cp "$here/setup-server.sh" "$here/setup-remote.sh" "$here/server-lib.sh" "$here/tmux.conf" "$here/launchers.bash" "$here/settings.json" "$here/github-known-hosts" "$here/tailscale-archive-keyring.asc" "$stage/"
 cp "$key" "$stage/mac.pub"
 printf '%s\n' "$version" >"$stage/claude-version"
 cp "$here/managed-settings.json" "$here/policy-helper.sh" "$here/server-asks.json" "$here/claude-statusline.sh" \
@@ -87,7 +89,7 @@ done
 # GNU tar on the server warns on each macOS file tag (com.apple.provenance) it
 # finds; --no-xattrs keeps the tags out, and the other two the AppleDouble copies.
 COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -cf - -C "$stage" . |
-  ssh contabo-hop 'd=$(mktemp -d) && tar -xf - -C "$d" && bash "$d/setup-server.sh" '"$mode"' "$d/mac.pub"; s=$?; rm -rf "$d"; exit $s'
+  ssh contabo-hop 'd=$(mktemp -d) && tar -xf - -C "$d" && { bash "$d/setup-server.sh" '"$mode"' "$d/mac.pub" && bash "$d/setup-remote.sh" '"$mode"'; }; s=$?; rm -rf "$d"; exit $s'
 
 # colloid-swarm in openclawops' ~/Projects, cloned over ssh with the Mac's key,
 # which a throwaway agent forwards for this one login; nothing stays on the server.

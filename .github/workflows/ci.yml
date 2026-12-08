@@ -364,6 +364,9 @@ jobs:
       - name: contabo-hop setup
         run: .agents/iterm/server/test.sh
 
+      - name: contabo-hop remote transport setup
+        run: .agents/iterm/server/test-remote.sh
+
       - name: Working tree is clean
         run: .agents/check-clean-tree.sh
 
