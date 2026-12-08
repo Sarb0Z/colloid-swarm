@@ -553,6 +553,7 @@ def rule_cell_stash(command, project=""):
             "work the run removes is saved on its wip ref, refs/workloop/<run>/<lane>/wip.")
 
 
+# debt: ssh-guard-honest-scope — environment variables ssh and rsync read (SSH_ASKPASS, RSYNC_CONNECT_PROG, GIT_SSH_COMMAND) and ssh flag letters are not modelled; ssh's own config limits agent shells (runbook unit 1 step 1b).
 # ssh option letters that take a value, attached (`-p2222`) or as the next word.
 SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
 # Options under which ssh logs in to nothing: print its configuration or its
@@ -596,22 +597,42 @@ SSH_PLAIN_VALUE = re.compile(r"[A-Za-z0-9._@:,/~%+\[\]-]+")
 # misc.c strdelim: the characters that end a word of an ssh config line.
 SSH_SPACE = " \t\r\n"
 SSH_DELIMITER = re.compile(r'[ \t\r\n"=]')
-# Option letters of scp and sftp that take a value, and the letters refused on
-# either; the `-o`, `-F` and `-J` values they hand to ssh get ssh's checks.
-COPY_CLIENT_VALUED = {"scp": set("cDFiJloPSX"), "sftp": set("BbcDFiJloPRSsX")}
-COPY_CLIENT_REFUSED = {
+# Option letters of scp that take a value, and the letters refused; the `-o`,
+# `-F` and `-J` values it hands to ssh get ssh's checks.
+SCP_VALUED = set("cDFiJloPSX")
+SCP_REFUSED = {
     "S": "names a program run on this machine in place of ssh",
     "D": "names an sftp server program run on this machine in place of the far one",
     "A": "forwards this machine's ssh agent, and with it every loaded key, to the far host",
+    "O": "uses the legacy scp protocol, under which the far host's shell expands the "
+         "remote path, so a `$(…)` or `;` in it runs there",
 }
 # rsync short options that take a value; `-e` is its remote shell.
 RSYNC_VALUED = set("eBfTM@")
+# rsync long options that take a value, given after `=` or as the next word.
+RSYNC_LONG_VALUED = {"--rsh", "--rsync-path", "--remote-option"}
+REMOTE_OPTION = "hands the far rsync an option this guard does not read"
+# rsync options an agent may not pass, each with why.
+RSYNC_REFUSED = {
+    "--remove-source-files": "deletes each source file once it is copied, on the far host for a pull",
+    "--remove-sent-files": "deletes each source file once it is copied, on the far host for a pull",
+    "--rsync-path": "names a program run in place of the far rsync, and openrsync runs it on "
+                    "this machine for a local copy",
+    "--remote-option": REMOTE_OPTION,
+    "-M": REMOTE_OPTION,
+    "--old-args": "lets the far host's shell expand the remote path, so a `$(…)` in it runs there",
+}
+# openrsync (macOS /usr/bin/rsync) reads a long option from any prefix that
+# names it alone (`--remove-sou`, `--rsync-p=`); rsync 3 reads only full names.
+RSYNC_ABBREVIABLE = ("--remove-source-files", "--rsync-path")
 # The programs an rsync remote shell may name: ssh, found on PATH or where the
 # system and Homebrew install it.
 SSH_PROGRAMS = {"ssh", "/usr/bin/ssh", "/opt/homebrew/bin/ssh", "/usr/local/bin/ssh"}
 # Clients that start a command on the far host before any client attaches,
 # with command lines this guard does not read.
 UNREAD_REMOTE_SHELLS = {"mosh", "et"}
+# Commands that set an exported variable from their operands.
+EXPORTERS = {"export", "declare", "typeset"}
 # The only device paths that discard or echo. Every other entry under /dev is
 # storage or hardware, and a redirect onto it is the worst write there is.
 DEVICE_SINKS = ("/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/fd/")
@@ -1130,7 +1151,7 @@ def handed_offence(letter, value):
     """Why an `-o`, `-F` or `-J` value is refused, or None. scp and sftp hand
     these three to the ssh they start, so they get the same checks there."""
     if letter == "F" and value not in SSH_NO_CONFIG:
-        return f"`-F {value}` loads an ssh configuration file this guard has not read; only `-F /dev/null` is allowed"
+        return f"`-F {value}` loads an ssh configuration file this guard has not read; only `-F /dev/null` and `-F none` are allowed"
     if letter == "J" and not SSH_PLAIN_VALUE.fullmatch(value):
         return f"`-J {value}` names a jump host this guard does not read"
     if letter == "o":
@@ -1170,12 +1191,12 @@ def ssh_offence(letters, values):
     return None
 
 
-def copy_client_offence(name, args):
-    """Why an scp or sftp call's options are refused, or None."""
-    letters, values = client_options(args, COPY_CLIENT_VALUED[name])
-    refused = sorted(letters & COPY_CLIENT_REFUSED.keys())
+def scp_offence(args):
+    """Why an scp call's options are refused, or None."""
+    letters, values = client_options(args, SCP_VALUED)
+    refused = sorted(letters & SCP_REFUSED.keys())
     if refused:
-        return f"`-{refused[0]}` {COPY_CLIENT_REFUSED[refused[0]]}"
+        return f"`-{refused[0]}` {SCP_REFUSED[refused[0]]}"
     for letter, value in values:
         reason = handed_offence(letter, value)
         if reason is not None:
@@ -1225,33 +1246,45 @@ def rsh_offence(value):
     return ssh_offence(letters, values)
 
 
-def rsync_shells(args):
-    """Every remote-shell value an rsync call gives with `-e`, `--rsh` or `--rsh=`,
-    wherever it stands before a `--`."""
+def rsync_long(name):
+    """The long option rsync or openrsync reads `name` (`--x`, no `=`) as."""
+    for full in RSYNC_ABBREVIABLE:
+        if len(name) > 2 and full.startswith(name):
+            return full
+    return name
+
+
+def rsync_options(args):
+    """(option, value) for each option of an rsync call before a `--`, wherever
+    it stands: a long option under the name rsync reads it as, with the value
+    after its `=` or in the next word; a short letter as `-x`."""
     found, index = [], 0
     while index < len(args) and args[index] != "--":
-        word = args[index]
-        if word == "--rsh":
-            found.append(args[index + 1] if index + 1 < len(args) else "")
-            index += 2
-        elif word.startswith("--rsh="):
-            found.append(word.split("=", 1)[1])
-            index += 1
-        elif word.startswith("-") and not word.startswith("--") and word != "-":
+        word, index = args[index], index + 1
+        if word.startswith("--"):
+            name, equals, value = word.partition("=")
+            name = rsync_long(name)
+            if not equals and name in RSYNC_LONG_VALUED and index < len(args):
+                value, index = args[index], index + 1
+            found.append((name, value))
+        elif word.startswith("-") and word != "-":
             values = []
-            _, index = read_cluster(args, index, RSYNC_VALUED, values)
-            found += [value for letter, value in values if letter == "e"]
-        else:
-            index += 1
+            letters, index = read_cluster(args, index - 1, RSYNC_VALUED, values)
+            found += [("-" + letter, "") for letter in sorted(letters - RSYNC_VALUED)]
+            found += [("-" + letter, value) for letter, value in values]
     return found
 
 
-def client_offence(name, args):
-    """Why the options of an scp, sftp or rsync call are refused, or None."""
-    if name != "rsync":
-        return copy_client_offence(name, args)
-    for value in rsync_shells(args):
-        reason = rsh_offence(value)
+def rsync_offence(args):
+    """Why an rsync call's options are refused, or None: a refused option, or a
+    remote shell (`-e`, `--rsh`) that fails ssh's checks."""
+    for option, value in rsync_options(args):
+        if option in ("-e", "--rsh"):
+            reason = rsh_offence(value)
+        elif option in RSYNC_REFUSED:
+            reason = f"`{option}` {RSYNC_REFUSED[option]}"
+        else:
+            reason = None
         if reason is not None:
             return reason
     return None
@@ -1332,14 +1365,15 @@ def remote_offender(text, depth=0):
     return None
 
 
-def hand_offs(words, depth=0):
+def hand_offs(words, stripped, depth=0):
     """The command the words run past their wrappers, followed by every command
-    an `xargs`, `find -exec`, or nested shell among them hands its input to."""
+    an `xargs`, `find -exec`, or nested shell among them hands its input to.
+    `stripped` receives the prefixes `lead` removes on the way."""
     if depth >= 4:
         return []
-    words = lead(words)
+    words = lead(words, stripped)
     while words and words[0] in CONTROL_KEYWORDS:
-        words = lead(words[1:])
+        words = lead(words[1:], stripped)
     if not words:
         return []
     found, name, args = [words], base(words[0]), words[1:]
@@ -1347,31 +1381,41 @@ def hand_offs(words, depth=0):
         payload = shell_body(args)
         if payload is not None:
             for inner in normalize(payload):
-                found += hand_offs(inner.words, depth + 1)
+                found += hand_offs(inner.words, stripped, depth + 1)
     elif name == "xargs":
         index = 0
         while index < len(args) and args[index].startswith("-"):
             index += 2 if args[index] in XARGS_VALUED else 1
-        found += hand_offs(args[index:], depth + 1)
+        found += hand_offs(args[index:], stripped, depth + 1)
     elif name == "find":
         for index, word in enumerate(args):
             if word in ("-exec", "-execdir", "-ok", "-okdir"):
                 end = index + 1
                 while end < len(args) and args[end] not in (";", "+"):
                     end += 1
-                found += hand_offs(args[index + 1:end], depth + 1)
+                found += hand_offs(args[index + 1:end], stripped, depth + 1)
     return found
 
 
+def rsync_rsh_values(commands, stripped):
+    """Every value the command line assigns to RSYNC_RSH, rsync's `-e` as a
+    variable: in an environment prefix (`env` included), or as an operand of
+    `export`, `declare` or `typeset`. A mention elsewhere is text."""
+    assigned = [word for kind, word in stripped if kind == "="]
+    for words in commands:
+        if base(words[0]) in EXPORTERS:
+            assigned += words[1:]
+    return [word.split("=", 1)[1] for word in assigned if word.startswith("RSYNC_RSH=")]
+
+
 def rule_ssh(command, project=""):
-    # RSYNC_RSH is rsync's `-e` as a variable, whether set for one command or
-    # exported for the rest of the line.
-    for word in command.words:
-        if word.startswith("RSYNC_RSH="):
-            offence = rsh_offence(word.split("=", 1)[1])
-            if offence is not None:
-                return option_denial("rsync", offence)
-    for words in hand_offs(command.words):
+    stripped = []
+    commands = hand_offs(command.words, stripped)
+    for value in rsync_rsh_values(commands, stripped):
+        offence = rsh_offence(value)
+        if offence is not None:
+            return option_denial("rsync", offence)
+    for words in commands:
         reason = ssh_reason(words)
         if reason:
             return reason
@@ -1391,8 +1435,13 @@ def ssh_reason(words):
                 "and this guard does not read its command line, so an agent may not run "
                 f"{name} at all. Use `ssh host '<command>'` for a read; for a session, ask "
                 "the user to run it with the ! prefix.")
-    if name in ("scp", "sftp", "rsync"):
-        offence = client_offence(name, words[1:])
+    if name == "sftp":
+        return ("sftp runs whatever its stdin, a batch file (`-b`) or `-s` names, and "
+                "this guard does not read them, so an agent may not run sftp at all. "
+                "An agent fetches a file with `scp` or `ssh <host> cat <path>`; for a "
+                "session, ask the user to run it with the ! prefix.")
+    if name in ("scp", "rsync"):
+        offence = scp_offence(words[1:]) if name == "scp" else rsync_offence(words[1:])
         return None if offence is None else option_denial(name, offence)
     parsed = ssh_parse(words)
     if parsed is None:

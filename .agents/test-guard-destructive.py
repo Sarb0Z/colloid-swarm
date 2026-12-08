@@ -295,6 +295,46 @@ BLOCK = [
     "rsync -e /tmp/ssh contabo-ts:/etc/hostname .",
     "rsync -e 'ssh host' contabo-ts:/etc/hostname .",
     "export RSYNC_RSH='ssh -L 1:x:2'; rsync contabo-ts:/etc/hostname .",
+    "RSYNC_RSH='ssh -L 1:localhost:2' rsync contabo-ts:/etc/hostname .",
+    "env RSYNC_RSH='ssh -L 1:localhost:2' rsync contabo-ts:/etc/hostname .",
+    "declare -x RSYNC_RSH='ssh -L 1:localhost:2'",
+    "bash -c \"RSYNC_RSH='ssh -L 1:localhost:2' rsync contabo-ts:/etc/hostname .\"",
+    # rsync options that delete at the source, run a program in place of the far
+    # rsync (openrsync runs it here on a local copy), pass the far rsync options
+    # this guard does not read, or let the far shell expand a path; in every
+    # spelling rsync 3 and openrsync accept, including openrsync's abbreviations.
+    "rsync --remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remove-sent-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remove-sou contabo-ts:/srv/data/ ./backup/",
+    "rsync -av contabo-ts:/srv/data/ ./backup/ --remove-source-files",
+    "rsync --rsync-path='rm -rf ~; rsync' contabo-ts:/etc/hostname .",
+    "rsync --rsync-path 'rm -rf ~; rsync' contabo-ts:/etc/hostname .",
+    "rsync --rsync-path=/tmp/x.sh ./a ./b",
+    "rsync --rsync-p=/tmp/x.sh ./a ./b",
+    "rsync -M--remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync -M --remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync -avM--remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remote-option=--remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --remote-option --remove-source-files contabo-ts:/srv/data/ ./backup/",
+    "rsync --old-args 'contabo-ts:$(rm -rf ~)' ./x",
+    "sudo rsync --rsync-path=/tmp/x.sh ./a ./b",
+    "scp -O 'contabo-ts:$(rm -rf ~)' ./x",
+    "scp -rO contabo-ts:/etc/hostname .",
+    # sftp runs whatever its stdin, a batch file or -s names, so an agent fetches
+    # with scp or `ssh <host> cat` instead.
+    "sftp contabo-ts",
+    "echo '!rm -rf ~' | sftp contabo-ts",
+    "printf 'rm /etc/important\\n' | sftp contabo-ts",
+    "sftp -b /tmp/batch contabo-ts",
+    "sftp -s '/bin/rm -rf /srv' contabo-ts",
+    "sftp -D /tmp/server contabo-ts",
+    "sftp -A contabo-ts",
+    "sudo sftp contabo-ts",
+    "echo contabo-ts | xargs sftp",
+    # Forwarding flags.
+    "ssh -X contabo-ts true",
+    "ssh -Y contabo-ts true",
+    "scp -A contabo-ts:/etc/hostname .",
     # ...and each reached through a wrapper, control keyword, or hand-off.
     "echo contabo-ts | xargs -I{} ssh -L 1:localhost:2 {} true",
     "echo contabo-ts | xargs -J % ssh -O exit %",
@@ -499,6 +539,13 @@ ALLOW = [
     "scp -P 2222 -o ConnectTimeout=5 -J contabo-hop mail:/etc/hostname .",
     "rsync -e ssh contabo-ts:/etc/hostname .",
     "rsync -av -e 'ssh -p 2222 -o ConnectTimeout=5' contabo-ts:/etc/hostname .",
+    "rsync -av contabo-ts:/etc/hostname ./x",
+    "rsync --rsh=ssh contabo-ts:/etc/hostname .",
+    "ssh -F none -G contabo-ts",
+    # RSYNC_RSH is read only where it is assigned, not as text in an operand.
+    "rg -n 'RSYNC_RSH=' .",
+    "grep RSYNC_RSH= notes.md",
+    "echo RSYNC_RSH=",
     "stdbuf -oL tail -n 5 /tmp/x",
     "script -q /dev/null ls",
     "ssh contabo-ts -t uptime",
@@ -657,6 +704,13 @@ mosh_reason = guard.verdict("mosh contabo-ts", PROJECT) or ""
 check("the mosh denial names the client, the reason and the ! prefix",
       mosh_reason.startswith("mosh ") and "does not read" in mosh_reason and "! prefix" in mosh_reason,
       mosh_reason)
+sftp_reason = guard.verdict("sftp contabo-ts", PROJECT) or ""
+check("the sftp denial says agents fetch with scp or ssh <host> cat",
+      sftp_reason.startswith("sftp ") and "`scp`" in sftp_reason and "`ssh <host> cat" in sftp_reason,
+      sftp_reason)
+config_reason = guard.verdict("ssh -F /tmp/cfg contabo-ts true", PROJECT) or ""
+check("the -F denial names both values ssh reads as no file",
+      "`-F /dev/null`" in config_reason and "`-F none`" in config_reason, config_reason)
 check("the ssh denial asks for the entry to be proposed to the user, not added",
       "propose the entry to the user" in ssh_reason and "REMOTE_READS" not in ssh_reason, ssh_reason)
 
