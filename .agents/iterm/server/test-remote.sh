@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Tests for .agents/iterm/server/setup-remote.sh over a pretend server folder
-# (SETUP_ROOT), with apt-get, dpkg-query, ufw, iptables, tailscale and systemctl
-# replaced by stand-ins that log each state-changing call. No network, no root.
+# (SETUP_ROOT), with apt-get, dpkg-query, ufw, iptables, tailscale, systemctl,
+# runuser, chown, curl, sha256sum, Ubuntu's tmux and /proc replaced by
+# stand-ins that log each state-changing call. No network, no root.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+REAL_SHA256SUM=$(command -v sha256sum)
 fails=0
 ok() { printf 'ok   %s\n' "$1"; }
 bad() {
@@ -21,13 +23,24 @@ tree() { (cd "$1" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + |
 # --- stand-ins ----------------------------------------------------------------
 # $CALLS logs what changes state; $ALLCALLS keeps every run's log.
 export STATE=$T/state CALLS=$T/calls ALLCALLS=$T/allcalls
-mkdir -p "$T/bin"
+mkdir -p "$T/bin" "$T/tmpd"
 : >"$ALLCALLS"
 stub() { # name body
   printf '#!/usr/bin/env bash\n%s\n' "$2" >"$T/bin/$1"
   chmod +x "$T/bin/$1"
 }
-stub id '[[ $1 == -u ]] && echo 0'
+# id -u is root's 0; id -u openclawops is 1000.
+stub id '[[ $1 == -u ]] && { [[ -n ${2:-} ]] && echo 1000 || echo 0; }'
+stub runuser 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"'
+stub chown 'echo "chown $*" >>"$CALLS"'
+# curl -fsSL --retry 3 -o <file> <url> copies the fixture named by the url's last part.
+stub curl 'echo "curl ${*: -1}" >>"$CALLS"; cp "$STATE/fixtures/$(basename "${*: -1}")" "${*: -2:1}"'
+# A file whose real sha256 has a line in $STATE/hash-map reads as the pinned
+# value on that line, so a fixture stands for the real download; any other file
+# keeps its real sha256.
+stub sha256sum 'real=$("'"$REAL_SHA256SUM"'" "$1" | cut -d" " -f1)
+pinned=$(awk -v r="$real" "\$1 == r { print \$2 }" "$STATE/hash-map" 2>/dev/null)
+echo "${pinned:-$real}  $1"'
 stub dpkg-query '[[ -e $STATE/installed-${*: -1} ]] && { printf "ii "; exit 0; }; exit 1'
 stub apt-get 'packages=(); for a in "${@:2}"; do [[ $a == -* ]] || packages+=("$a"); done
 case $1 in
@@ -110,7 +123,7 @@ fresh() {
 }
 run() {
   local out rc
-  out=$(cd / && SETUP_ROOT=$R bash "$HERE/setup-remote.sh" "$@" 2>&1)
+  out=$(cd / && SETUP_ROOT=$R TMPDIR=$T/tmpd bash "$HERE/setup-remote.sh" "$@" 2>&1)
   rc=$?
   cat "$CALLS" >>"$ALLCALLS"
   printf '%s\n' "$out"
@@ -131,6 +144,8 @@ has "check names the exit node change" "would: turn off this node's Tailscale ex
 has "check explains why no ufw rule is added" "tailnet traffic already passes; no ufw rule is added" "$out"
 lacks "check adds no ufw rule" "ufw allow" "$out"
 has "check counts the changes" "check: 2 change(s) to make; nothing was changed" "$out"
+has "without --cutover a missing tmux 3.8 is only a note" "note: tmux 3.8 is not installed as /usr/local/bin/tmux" "$out"
+lacks "and no tmux server is listed or stopped" "tmux 3.4 server on" "$out"
 
 # --- ts-input absent: both rules, the 22 rule before the limit --------------------
 fresh
@@ -239,6 +254,170 @@ rc=$?
 eq "ufw_allow_in refuses an empty interface" 1 "$rc"
 has "and says why" "no interface" "$out"
 eq "and calls no ufw" "" "$(cat "$CALLS")"
+
+# --- the tmux cutover --------------------------------------------------------------
+# Fixtures for the two downloads: a build holding a stand-in tmux, and a source
+# tarball holding the man page. hash-map makes them read as the pinned values.
+PIN_BUILD=147849ff18b62a8aa3d5d8f75dd07c3f9fdfad529f932236afdec838fc1d15e1
+PIN_BINARY=76b53fb73d5228ea2f27093f697e49c7047f193eae73c1f8777cf1a16e83cc4b
+PIN_SOURCE=e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e
+FX=$T/fixtures
+mkdir -p "$FX/build" "$FX/other" "$FX/source/tmux-3.8"
+# The build's tmux answers -V, and display-message for a server it runs (server-<socket>).
+printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == -V ]] && { echo "tmux 3.8"; exit 0; }' \
+  '[[ ${3:-} == display-message ]] && { cat "$STATE/server-$(basename "$2")"; exit; }' 'exit 0' >"$FX/build/tmux"
+printf '#!/usr/bin/env bash\necho "a binary that is not the pinned one"\n' >"$FX/other/tmux"
+chmod 755 "$FX/build/tmux" "$FX/other/tmux"
+printf '.TH TMUX 1\n' >"$FX/source/tmux-3.8/tmux.1"
+tar -czf "$FX/build.tar.gz" -C "$FX/build" tmux
+tar -czf "$FX/other.tar.gz" -C "$FX/other" tmux
+tar -czf "$FX/source.tar.gz" -C "$FX/source" tmux-3.8
+real() { "$REAL_SHA256SUM" "$1" | cut -d' ' -f1; }
+# Ubuntu's tmux talks to a server through $STATE: server-<socket> holds its pid.
+# kill-server ends the server's /proc entry unless $STATE/survive exists. Like
+# the real 3.4 client, it cannot talk to the tmux 3.8 server on socket "new".
+OLD_TMUX='#!/usr/bin/env bash
+sock=$2 name=$(basename "$2")
+case $3 in
+  display-message) [[ $name != new ]] || { echo "server version is too old for client" >&2; exit 1; }
+    [[ -e $STATE/server-$name && -d $SETUP_ROOT/proc/$(cat "$STATE/server-$name") ]] ||
+      { echo "no server running on $sock" >&2; exit 1; }
+    cat "$STATE/server-$name" ;;
+  list-sessions) cat "$STATE/sessions-$name" ;;
+  list-panes) cat "$STATE/panes-$name" ;;
+  kill-server) echo "kill-server ${sock#"$SETUP_ROOT"}" >>"$CALLS"
+    [[ -e $STATE/survive ]] || rm -rf "$SETUP_ROOT/proc/$(cat "$STATE/server-$name")" ;;
+  *) echo "tmux stand-in: unexpected $*" >&2; exit 3 ;;
+esac'
+# proc <pid> <ppid> <comm> <exe> <cwd> [VAR=value...]: one process in the pretend /proc.
+proc() {
+  local d=$R/proc/$1
+  mkdir -p "$d"
+  printf 'Name:\t%s\nPPid:\t%s\n' "$3" "$2" >"$d/status"
+  printf '%s\n' "$3" >"$d/comm"
+  ln -s "$4" "$d/exe"
+  ln -s "$5" "$d/cwd"
+  printf '%s\0' "${@:6}" >"$d/environ"
+}
+# contabo on 2026-12-09, plus what the cutover must tell apart: Ubuntu's tmux
+# serving session main on the default socket, with a work Claude (session file
+# present) and a guest Claude (none) in its panes; a tmux 3.8 server on another
+# socket; a socket whose server is gone.
+cutover_server() {
+  fresh
+  mkdir -p "$STATE/fixtures" "$R/usr/bin" "$R/tmp/tmux-1000" "$R/home/openclawops/.claude-work/sessions"
+  cp "$FX/build.tar.gz" "$STATE/fixtures/tmux-3.8-linux-x86_64.tar.gz"
+  cp "$FX/source.tar.gz" "$STATE/fixtures/tmux-3.8.tar.gz"
+  printf '%s %s\n' "$(real "$FX/build.tar.gz")" "$PIN_BUILD" "$(real "$FX/build/tmux")" "$PIN_BINARY" \
+    "$(real "$FX/source.tar.gz")" "$PIN_SOURCE" >"$STATE/hash-map"
+  printf '%s\n' "$OLD_TMUX" >"$R/usr/bin/tmux"
+  chmod +x "$R/usr/bin/tmux"
+  python3 -c 'import socket, sys; [socket.socket(socket.AF_UNIX).bind(p) for p in sys.argv[1:]]' \
+    "$R/tmp/tmux-1000/default" "$R/tmp/tmux-1000/new" "$R/tmp/tmux-1000/gone"
+  echo 889360 >"$STATE/server-default"
+  printf '%s\n' main "my notes" >"$STATE/sessions-default"
+  # As tmux prints -F '#{pane_pid} #{session_name}'.
+  printf '900 main\n901 my notes\n' >"$STATE/panes-default"
+  echo 7000 >"$STATE/server-new"
+  proc 889360 1 "tmux: server" /usr/bin/tmux /home/openclawops
+  proc 7000 1 "tmux: server" /usr/local/bin/tmux /home/openclawops
+  proc 900 889360 bash /usr/bin/bash /home/openclawops
+  proc 901 889360 bash /usr/bin/bash /home/openclawops
+  proc 910 900 2.1.325 /home/openclawops/.local/share/claude/versions/2.1.325 /home/openclawops/Projects/Acme/app \
+    CLAUDE_PROFILE=work CLAUDE_CONFIG_DIR=/home/openclawops/.claude-work
+  proc 911 901 claude /home/openclawops/.local/bin/claude "/home/openclawops/Projects/my notes" \
+    CLAUDE_CONFIG_DIR=/home/openclawops/.claude-guest
+  proc 912 910 bash /usr/bin/bash /home/openclawops/Projects/Acme/app
+  echo '{"pid": 910, "sessionId": "5f0c1d2e-aaaa-bbbb-cccc-0123456789ab"}' >"$R/home/openclawops/.claude-work/sessions/910.json"
+  : >"$CALLS"
+}
+WORK_RESUME='session main, Claude pid 910: cd /home/openclawops/Projects/Acme/app && claudew --resume 5f0c1d2e-aaaa-bbbb-cccc-0123456789ab'
+GUEST_RESUME='session my notes, Claude pid 911: cd /home/openclawops/Projects/my\ notes && claudeg --resume'
+
+cutover_server
+before=$(tree "$R")
+out=$(run --check --cutover); rc=$?
+eq "check --cutover exits 0" 0 "$rc"
+has "check --cutover names the tmux 3.4 server and its sessions" "tmux 3.4 server on /tmp/tmux-1000/default (pid 889360), sessions: main, my notes"$'\n' "$out"
+has "and the work Claude with its session ID" "$WORK_RESUME" "$out"
+has "and the guest Claude, which has no session file, with a bare --resume" "$GUEST_RESUME"$'\n' "$out"
+has "check --cutover names the stop" "would: stop the tmux 3.4 server on /tmp/tmux-1000/default (pid 889360)" "$out"
+has "check --cutover names the install" "would: install tmux 3.8 (tmux/tmux-builds v3.8, sha256 76b53fb73d52) as /usr/local/bin/tmux" "$out"
+has "check --cutover names the man page" "would: install tmux 3.8's man page" "$out"
+has "check --cutover counts three changes" "check: 3 change(s) to make; nothing was changed" "$out"
+lacks "check --cutover leaves the transport alone" "mosh" "$out"
+eq "check --cutover downloads nothing and stops nothing" "" "$(cat "$CALLS")"
+eq "check --cutover leaves the server unchanged" "$before" "$(tree "$R")"
+out=$(run --cutover --check); rc=$?
+has "the flags work in either order" "check: 3 change(s) to make" "$out"
+
+# A download that is not the pinned one stops the cutover before any server stops.
+cutover_server
+cp "$FX/other.tar.gz" "$STATE/fixtures/tmux-3.8-linux-x86_64.tar.gz"
+out=$(run --cutover); rc=$?
+eq "a build archive with another sha256 fails the cutover" 1 "$rc"
+has "and says so" "the tmux 3.8 build's sha256 is $(real "$FX/other.tar.gz"), not the pinned $PIN_BUILD" "$out"
+lacks "and stops no server" "kill-server" "$(cat "$CALLS")"
+[[ ! -e $R/usr/local/bin/tmux ]] && ok "and installs nothing" || bad "a mismatched archive installed tmux"
+cutover_server
+cp "$FX/other.tar.gz" "$STATE/fixtures/tmux-3.8-linux-x86_64.tar.gz"
+printf '%s %s\n' "$(real "$FX/other.tar.gz")" "$PIN_BUILD" >>"$STATE/hash-map"
+out=$(run --cutover); rc=$?
+eq "a pinned archive holding another binary fails the cutover" 1 "$rc"
+has "and says so" "the extracted tmux binary's sha256 is $(real "$FX/other/tmux"), not the pinned $PIN_BINARY" "$out"
+lacks "and stops no server" "kill-server" "$(cat "$CALLS")"
+[[ ! -e $R/usr/local/bin/tmux ]] && ok "and installs nothing" || bad "a mismatched binary was installed"
+eq "and leaves no scratch folder" "" "$(find "$T/tmpd" -mindepth 1)"
+
+# A live server whose program cannot be read (root without ptrace access, as in
+# a container) stops the cutover instead of being left off the list.
+cutover_server
+rm "$R/proc/889360/exe"
+out=$(run --check --cutover); rc=$?
+eq "an unreadable server program fails the check" 1 "$rc"
+has "and names it" "cannot read /proc/889360/exe, the program of the tmux server on /tmp/tmux-1000/default; nothing was changed" "$out"
+out=$(run --cutover); rc=$?
+eq "and fails the cutover" 1 "$rc"
+eq "before any download or stop" "" "$(cat "$CALLS")"
+
+# A server that outlives kill-server stops the cutover before the install.
+cutover_server
+touch "$STATE/survive"
+out=$(run --cutover); rc=$?
+eq "a server still running after kill-server fails the cutover" 1 "$rc"
+has "and says so" "the tmux 3.4 server on /tmp/tmux-1000/default (pid 889360) still runs 10 s after kill-server; tmux 3.8 is not installed" "$out"
+[[ ! -e $R/usr/local/bin/tmux ]] && ok "and installs nothing" || bad "tmux installed while a 3.4 server ran"
+
+# The cutover.
+cutover_server
+out=$(run --cutover); rc=$?
+eq "the cutover exits 0" 0 "$rc"
+calls=$(cat "$CALLS")
+eq "it downloads both, stops only Ubuntu's tmux server, then installs as root" \
+  "curl https://github.com/tmux/tmux-builds/releases/download/v3.8/tmux-3.8-linux-x86_64.tar.gz|curl https://github.com/tmux/tmux/releases/download/3.8/tmux-3.8.tar.gz|kill-server /tmp/tmux-1000/default|chown root:root $R/usr/local|chown root:root $R/usr/local/bin|chown root:root $R/usr/local/bin/tmux|chown root:root $R/usr/local/share|chown root:root $R/usr/local/share/man|chown root:root $R/usr/local/share/man/man1|chown root:root $R/usr/local/share/man/man1/tmux.1" \
+  "$(paste -sd'|' - <<<"$calls")"
+cmp -s "$FX/build/tmux" "$R/usr/local/bin/tmux" && ok "the pinned binary is installed" || bad "the installed tmux differs"
+eq "with mode 755" "-rwxr-xr-x" "$(ls -l "$R/usr/local/bin/tmux" | cut -c1-10)"
+cmp -s "$FX/source/tmux-3.8/tmux.1" "$R/usr/local/share/man/man1/tmux.1" && ok "the man page is installed" || bad "the man page differs"
+[[ -d $R/proc/7000 ]] && ok "the tmux 3.8 server still runs" || bad "the tmux 3.8 server was stopped"
+has "the resume list is printed again after the install" \
+  "The Claude sessions the cutover ended, and the commands that resume them:"$'\n'"tmux 3.4 server on /tmp/tmux-1000/default" "$out"
+eq "the resume list comes twice" 2 "$(grep -cF -- "$WORK_RESUME" <<<"$out")"
+eq "the cutover leaves no scratch folder" "" "$(find "$T/tmpd" -mindepth 1)"
+
+# A rerun with the pinned binary in place and no tmux 3.4 server changes nothing.
+after=$(tree "$R")
+: >"$CALLS"
+out=$(run --cutover); rc=$?
+eq "a second cutover exits 0" 0 "$rc"
+has "and says there is nothing to change" "nothing to change" "$out"
+has "and finds no tmux 3.4 server" "no tmux server of openclawops runs /usr/bin/tmux" "$out"
+has "and names the tmux 3.8 server it keeps, asked through the new client" \
+  "keep:  the tmux server on /tmp/tmux-1000/new (pid 7000) runs /usr/local/bin/tmux; it stays running" "$out"
+eq "and downloads and stops nothing" "" "$(cat "$CALLS")"
+eq "and leaves the server unchanged" "$after" "$(tree "$R")"
+out=$(run --check)
+lacks "once tmux 3.8 is installed a plain run notes nothing about it" "tmux 3.8 is not installed" "$out"
 
 ((fails == 0)) && echo "remote tests passed" || {
   echo "$fails failed" >&2
