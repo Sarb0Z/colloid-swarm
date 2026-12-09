@@ -5,8 +5,8 @@ Plan row and `workflow-spec`'s spec row ask for a `Lenses:` block from them) and
 invokes the Stuck lens after two failed fixes; the reviewer contract invokes
 Review lenses. Apply every lens the artifact can exhibit and record each one
 that changed the plan, fix, or findings alongside what changed. Weigh
-scope-expanding answers against the Gall's Law and YAGNI rule that closes the root's Plan lenses,
-and bring rewrites beyond the ask to the operator.
+scope-expanding answers against the Gall's Law and YAGNI rule that closes the
+root's Plan lenses, and bring rewrites beyond the ask to the operator.
 
 ## Plan
 
@@ -52,8 +52,8 @@ Fires in the hostile reviewer's sweep for plans and diffs.
   actions (refund and reuse, cancel and resubscribe, retry, transfer) that
   drain pricing, credits, quotas, or state invariants.
 - **Is there a native way of doing this that would be cleaner?** Catches custom
-  machinery that a conventional tool already does: a script, daemon, sync loop,
-  parser or improvised step built by hand where a maintained tool, platform
-  feature or documented procedure does the job, or a conventional tool turned
-  down on a drawback that does not apply here. Ask it before hardening the
-  custom piece.
+  machinery that a conventional tool already does: a mechanism from the root's
+  Normal first list, or an improvised step, built by hand where a maintained
+  tool, platform feature or documented procedure does the job, or a
+  conventional tool turned down on a drawback that does not apply here. Ask it
+  before hardening the custom piece.
