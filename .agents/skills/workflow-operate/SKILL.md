@@ -15,7 +15,7 @@ description: "Operate workflow: infrastructure, credentials, CI, servers, machin
 |---|---|---|
 | Back up first | Yes | Yes |
 | Production stays read-only until approved | Yes | Yes |
-| A runbook for every step the operator runs | Yes | Yes |
+| A runbook for every step the operator runs, with a `Build vs. adopt:` table or its `none` line by the root's Normal first rule | Yes | Yes |
 | The operator reviews the runbook | — | Yes |
 | The change lands in the repository by `.agents/playbooks/infrastructure.md` | Yes | Yes |
 

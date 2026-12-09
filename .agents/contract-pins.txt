@@ -36,3 +36,6 @@ AGENTS.md	Find every implicit state machine.
 AGENTS.md	Concession drift: you will get money pumped. If a step is expected to take hours, assume you are probably doing the wrong thing.
 AGENTS.md	look for the path that makes it short
 AGENTS.md	A step still running after an hour gets the same question before any more waiting.
+AGENTS.md	Do normal things unless they don't work
+AGENTS.md	a plan with none writes `Build vs. adopt: none — <why>`.
+.agents/skills/workflow-answer/SKILL.md	open its README, Makefile and scripts for a documented procedure and run that procedure's steps in order
