@@ -96,6 +96,6 @@ eq "a 60 s connection is not over 60 s: backoff continues" "2 4 8 " "$delays"
 
 [[ -x $IT/connect/dev-server ]] && ok "dev-server is executable" || bad "dev-server is not executable"
 cmd=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["Profiles"][0]["Command"])' "$IT/connect/dev-server.json")
-eq "the profile's command is the installed script" "/Users/alice/.local/bin/dev-server" "$cmd"
+eq "the profile's command restores the server tab through rem" "/Users/alice/.local/bin/rem --restore" "$cmd"
 
 ((fails == 0)) && echo "dev-server tests passed" || { echo "$fails dev-server tests failed" >&2; exit 1; }
