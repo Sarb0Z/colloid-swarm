@@ -380,6 +380,10 @@ event PreToolUse
 eq "same state: the state file is not rewritten" "$inode_before" "$(ls -i "$STATE/$FP.state")"
 eq "recompute prints nothing without waiting" "" "$(tool --recompute)"
 printf 'state=working\nclaude_pid=999999\n' >"$STATE/$FP.state"
+printf 'state=working\nclaude_pid=\n' >"$STATE/$FP.state"
+event PreToolUse
+eq "same state with no claude_pid recorded: nothing is walked or rewritten" "state=working claude_pid=" "$(tr '\n' ' ' <"$STATE/$FP.state" | sed 's/ $//')"
+printf 'state=working\nclaude_pid=999999\n' >"$STATE/$FP.state"
 event PreToolUse
 eq "same state with a dead claude_pid: the walk runs and the pid is rewritten" "$FPID" "$(sed -n 's/^claude_pid=//p' "$STATE/$FP.state")"
 event Notification permission_prompt
@@ -492,6 +496,15 @@ mkdir "$STATE/.lock"
 echo 999999 >"$STATE/.lock/pid"
 eq "stale lock: recompute still runs" "" "$(tool --recompute)"
 [[ ! -d $STATE/.lock ]] && ok "stale lock: removed" || bad "stale lock: kept"
+
+# a lock whose pid now belongs to an unrelated live process (another start time) is taken over
+sleep 60 &
+reused=$!
+mkdir "$STATE/.lock"
+echo "$reused Thu Jan  1 00:00:00 2015" >"$STATE/.lock/pid"
+eq "reused pid in the lock: recompute still runs" "" "$(tool --recompute)"
+[[ ! -d $STATE/.lock ]] && ok "reused pid in the lock: taken over" || bad "reused pid in the lock: kept"
+kill "$reused" 2>/dev/null || true
 
 # The Claude version pattern is spelled in three files that cannot share a variable.
 claude_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
