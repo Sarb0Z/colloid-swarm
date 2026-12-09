@@ -318,7 +318,9 @@ for site in site zero; do
   run="$(ls -d "$repo"/seo-audit/runs/*/ | head -1)"
   check_run "$run" "${!port_var}" "fixture-$site"
   grep -qx '/seo-audit/' "$repo/.git/info/exclude" || fail "fixture-$site: seo-audit/ is not in .git/info/exclude"
-  [ "$(stat -f %Lp "$repo/seo-audit/.env" 2>/dev/null || stat -c %a "$repo/seo-audit/.env")" = 600 ] || fail "fixture-$site: .env is not 0600"
+  # GNU stat first: GNU reads `-f` as "file system status" and succeeds, so a BSD-first
+  # fallback never runs on Linux; BSD stat rejects `-c` with no output.
+  [ "$(stat -c %a "$repo/seo-audit/.env" 2>/dev/null || stat -f %Lp "$repo/seo-audit/.env")" = 600 ] || fail "fixture-$site: .env is not 0600"
   ok "collect on fixture-$site: the run folder, four coverage states, well-formed not-obtained items, the coverage line, local reads only"
 done
 
