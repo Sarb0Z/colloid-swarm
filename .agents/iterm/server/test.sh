@@ -917,6 +917,18 @@ esac'
   eq "apply sends the registry's names, emails and orgs" "2 2" \
     "$(tar -xOf "$STATE/sent.tar" ./git-identities.json | jq -r '"\(.identities | length) \([.identities[] | select(.email and .name and .github_org)] | length)"')"
   eq "apply sends the output style the repository holds" "$(cksum <"$REPO_STYLE")" "$(tar -xOf "$STATE/sent.tar" ./output-style.md | cksum)"
+  # The cutover's check comes first and downloads nothing; the server has no tmux server.
+  stub curl 'echo "curl $*" >>"$CALLS"; exit 1'
+  : >"$CALLS"
+  out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --cutover --check 2>&1); rc=$?
+  eq "apply --cutover --check exits 0" 0 "$rc"
+  eq "it runs the cutover's check, then setup-server.sh's, then setup-remote.sh's" \
+    "check: 2 change(s) to make; nothing was changed|check: 54 change(s) to make; nothing was changed|check: 4 change(s) to make; nothing was changed" \
+    "$(grep '^check: ' <<<"$out" | paste -sd'|' -)"
+  has "the cutover's check names the install" "would: install tmux 3.8 (tmux/tmux-builds v3.8" "$out"
+  lacks "and downloads nothing" "curl" "$(cat "$CALLS")"
+  eq "and changes nothing" "$before" "$(tree "$R")"
+  rm "$T/bin/curl"
   : >"$CALLS"
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" 2>&1); rc=$?
   eq "apply exits 0" 0 "$rc"
