@@ -50,7 +50,7 @@ if [[ $* == *-fN* ]]; then
     sleep 0.3
     exit 255
   fi
-  sleep 0.6
+  sleep "${FAKE_OPEN_SLEEP:-0.6}"
   touch "$FAKE_DIR/master"
   exit 0
 fi
@@ -142,12 +142,12 @@ touch -t 202001010000 "$REM_STATE/master-contabo.lock"
 "$REM" alpha >/dev/null 2>&1
 eq "a lock folder older than 30 s with no pid is stale: the master opens" 1 "$(grep -c '^master' "$FAKE_DIR/ssh.log")"
 
-# A dead holder's pid: a process that has exited.
+# A lock's id file is "<pid> <start time>". A dead holder: a process that has exited.
 true & dead=$!
 wait "$dead"
 fresh
 mkdir -p "$REM_STATE/master-contabo.lock"
-echo "$dead" >"$REM_STATE/master-contabo.lock/pid"
+echo "$dead Thu Jan  1 00:00:00 2015" >"$REM_STATE/master-contabo.lock/id"
 touch -t 202001010000 "$REM_STATE/master-contabo.lock"
 for i in 1 2 3 4 5 6; do ITERM_SESSION_ID=w0t${i}p0:G$i "$REM" alpha >/dev/null 2>&1 & done
 wait
@@ -158,17 +158,40 @@ ls "$REM_STATE" | grep -q 'lock' && bad "a lock or renamed lock stayed: $(ls "$R
 sleep 30 & live=$!
 fresh
 mkdir -p "$REM_STATE/master-contabo.lock"
-echo "$live" >"$REM_STATE/master-contabo.lock/pid"
+echo "$live $(ps -o lstart= -p "$live" | sed 's/^ *//; s/ *$//')" >"$REM_STATE/master-contabo.lock/id"
 touch -t 202001010000 "$REM_STATE/master-contabo.lock"
 REM_SLEEP=true "$REM" alpha >/dev/null 2>&1; rc=$?
+eq "an old lock whose holder is alive (pid and start time match) is not broken" "1 0" "$rc $(grep -c '^master' "$FAKE_DIR/ssh.log" 2>/dev/null || echo 0)"
+
+# The same pid with another start time: the pid was reused. Broken at once, however young the lock.
+fresh
+mkdir -p "$REM_STATE/master-contabo.lock"
+echo "$live Thu Jan  1 00:00:00 2015" >"$REM_STATE/master-contabo.lock/id"
+"$REM" alpha >/dev/null 2>&1; rc=$?
 kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
-eq "an old lock whose holder is alive is not broken" "1 0" "$rc $(grep -c '^master' "$FAKE_DIR/ssh.log" 2>/dev/null || echo 0)"
+eq "a lock whose pid is another process (start time differs) is broken at once: one master" "0 1" "$rc $(grep -c '^master' "$FAKE_DIR/ssh.log")"
+
+# A holder killed while it holds the lock removes it, then exits with the signal's status.
+fresh
+FAKE_OPEN_SLEEP=2 "$REM" alpha >/dev/null 2>&1 & pid=$!
+sleep 0.5
+kill -TERM "$pid"; wait "$pid"; rc=$?
+eq "SIGTERM while holding the lock: status 143, lock removed" "143 " "$rc $(ls "$REM_STATE" | grep lock)"
 
 fresh
 touch "$FAKE_DIR/fail-once"
+began=$SECONDS
 for i in 1 2; do ITERM_SESSION_ID=w0t${i}p0:G$i REM_SLEEP=$T/nap "$REM" alpha >/dev/null 2>&1 & sleep 0.1; done
 wait
+((SECONDS - began <= 2)) && ok "...and within about a second of the holder giving up" || bad "...the waiter took $((SECONDS - began)) s"
 eq "a waiter whose holder failed opens the master itself (the holder's tab fails, the waiter's connects)" "2 1" "$(grep -c '^master' "$FAKE_DIR/ssh.log") $(grep -c '^--end' "$FAKE_DIR/mosh.log")"
+
+# A slow holder that is alive: waiters outlast the old 10 s (50 naps at 0.02 s here is
+# about 3 s of a 30 s budget, the open takes 2 s).
+fresh
+for i in 1 2 3; do FAKE_OPEN_SLEEP=2 ITERM_SESSION_ID=w0t${i}p0:G$i REM_SLEEP=$T/nap "$REM" alpha >/dev/null 2>&1 & sleep 0.1; done
+wait
+eq "waiters of a slow live holder do not fail early: one master, three tabs" "1 3" "$(grep -c '^master' "$FAKE_DIR/ssh.log") $(grep -c '^--end' "$FAKE_DIR/mosh.log")"
 
 fresh
 mkdir -p "$REM_STATE/master-contabo.lock"
@@ -228,11 +251,12 @@ has "install --check names the rem link" "would: linked: $H/.local/bin/rem -> $I
 has "install --check names the profile" "would: profile written: $profile" "$out"
 HOME=$H "$IT/install.sh" >/dev/null 2>&1; eq "install exits 0" 0 "$?"
 eq "install links rem to the connect script" "$IT/connect/rem" "$(readlink "$H/.local/bin/rem")"
-# iTerm2 splits Command like a shell (quotes, backslashes; NSStringITerm.m
-# componentsBySplittingStringWithQuotesAndBackslashEscaping), as shlex does.
+# iTerm2 splits Command (NSStringITerm.m
+# componentsBySplittingStringWithQuotesAndBackslashEscaping) shell-like for
+# spaces and quotes, as shlex does; it differs on backslashes.
 eq "the profile's command parses to rem under the real home, then --restore" "$H/.local/bin/rem|--restore" \
   "$(python3 -I -c 'import json, shlex, sys; print("|".join(shlex.split(json.load(open(sys.argv[1]))["Profiles"][0]["Command"])))' "$profile")"
-eq "the profile is valid JSON in one piece, with no staging file left beside it" "" \
+eq "no staging file is left beside the profile" "" \
   "$(ls -A "$H/Library/Application Support/iTerm2" | grep -v '^DynamicProfiles$')"
 eq "the profile keeps its GUID and the D5 and D6 keys" "3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E true true true false false 2 true" \
   "$(jq -r '.Profiles[0] | [.Guid, .["BM Growl"], .["Send Bell Alert"], .["Silence Bell"], .["Visual Bell"], .["Flashing Bell"], .["Option Key Sends"], .["Mouse Reporting"]] | join(" ")' "$profile")"
