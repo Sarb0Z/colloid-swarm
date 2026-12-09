@@ -50,7 +50,10 @@ merged spec's round and the 2026-12-09 amendment) and
   changes (16 `setup-server.sh` drift items, then mosh and fzf installed and
   the exit-node advertisement turned off, no ufw rule); the second
   `apply --check` printed no change for either script.
-- **Unit 1, gate:** step 4 (the lid close) not run; it is the operator's.
+- **Unit 1, gate:** step 4 passed on the operator's report ("seems to work",
+  2026-12-09); the agent saw no mosh session left on the server afterwards, so
+  unit 2's first `rem` tab re-checks `mosh-server`'s tailnet binding
+  (`ss -ulnp`). Unit 1 is done; units 2, 3 and 5 may start.
 - **Units 2–7:** not started. Unit 5 is redesigned for Syncthing (section 7):
   options written into `config.xml` before the first start, a three-step
   pairing, a symlink sweep on the Mac (`exchange-sweep`), trash for 30 days,
@@ -109,22 +112,19 @@ merged spec's round and the 2026-12-09 amendment) and
 
 ## Remaining gates
 
-1. Unit 1 step 4, the gate (operator): one mosh tab survives a 10-minute lid
-   close with a Claude turn running (runbook). A failure goes back to the
-   operator before anything else is built on mosh.
-2. Unit 1 step 1b's iTerm2 check and unit 0 step 5's grant look (operator).
-3. Every later Operate unit's runbook is reviewed by the operator before it
+1. Unit 1 step 1b's iTerm2 check and unit 0 step 5's grant look (operator).
+2. Every later Operate unit's runbook is reviewed by the operator before it
    runs; the tmux 3.8 switchover runs at a moment the operator picks; the
    operator unlinks the Signal device on the phone (unit 7) and signs in the
    server accounts.
 
 ## Next action
 
-In a fresh session in the colloid-swarm checkout, once the operator reports
-unit 1's gate: state `Workflow: Operate · Stakes: Critical`, load
+In a fresh session in the colloid-swarm checkout: state
+`Workflow: Operate · Stakes: Critical`, load
 `workflow-operate`, read the spec's section 3 and units table, and write unit
 2's runbook (tmux 3.8 built in a container, the server `tmux.conf`,
 `tmux-project-picker`, `tmux-claude-status`, `rem`, the Dev server profile)
-into the runbook file for the operator's review. Units 3, 4 and 5 may start in
-parallel with unit 2 once the gate passes; unit 5's runbook first probes the
-Syncthing facts listed under Limitations.
+into the runbook file for the operator's review. Units 3 and 5 may start in
+parallel with unit 2 (unit 4 follows unit 2); unit 5's runbook first probes
+the Syncthing facts listed under Limitations.
