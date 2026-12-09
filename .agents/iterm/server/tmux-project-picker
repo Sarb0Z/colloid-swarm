@@ -10,14 +10,18 @@
 #                          1 and lists the projects
 #   --label <name>         set the global tmux option @dev_host (the tab title's
 #                          host name) before attaching
-#   --tab <id>             the iTerm2 tab id: attach its recorded session when no
+#   --tab <id>             the iTerm2 tab id (letters, digits and "-" only; anything
+#                          else exits 2): attach its recorded session when no
 #                          --attach is given, and record the session it ends on
 #   --sessions             one line per session: <name> TAB <attached 0|1> TAB
 #                          <highest @claude_state among its windows>
 #   --path <query>         print the project's absolute path (same rules as
 #                          --attach; several matches exit 1 and list them)
 #   --record <tty> <name>  called by tmux's client hooks: record <name> for the
-#                          tab that attached on <tty>; nothing for an unknown tty
+#                          tab that attached on <tty>; nothing for an unknown
+#                          tty. It drops the tty's map when tmux lists that tty
+#                          under another client pid; when tmux cannot be asked it
+#                          writes nothing and keeps the map.
 #
 # A project is a folder holding .git (a directory or a file) under ~/Projects at
 # depth 1 to 3, not inside another project. Its session name is the folder name
@@ -25,8 +29,8 @@
 # <parent>_<name>.
 #
 # Tab records live in ~/.local/state/server-tabs/: <tab id> holds the session
-# name, tty.<tty> holds the tab id the picker stored when it attached on that
-# tty, picker.log holds the restore lines. Records older than 30 days are pruned
+# name, tty.<tty> holds "<tab id> <picker pid>" as the picker stored them when it
+# attached on that tty, picker.log holds the restore lines. Records older than 30 days are pruned
 # on each run.
 set -euo pipefail
 
@@ -158,12 +162,15 @@ recent_session() {
 }
 
 sessions_report() {
-  local states attached name best
+  local states line attached name best
   # tmux 3.4 turns a tab in -F output into "_", so the fields are split on ":".
-  # tmux 3.8 keeps ":" in session names, so the name comes last and keeps the rest.
+  # The name comes last and keeps every ":" after the first, so a name ending in
+  # ":" survives (read would drop it).
   states=$(tmux list-windows -a -F '#{@claude_state}:#{session_name}' 2>/dev/null) || exit 0
   tmux list-sessions -F '#{?session_attached,1,0}:#{session_name}' 2>/dev/null |
-    while IFS=: read -r attached name; do
+    while IFS= read -r line; do
+      attached=${line%%:*}
+      name=${line#*:}
       best=$(SESSION=$name awk '
         { i = index($0, ":"); st = substr($0, 1, i - 1); nm = substr($0, i + 1)
           if (nm != ENVIRON["SESSION"]) next
@@ -195,7 +202,7 @@ while (($#)); do
       shift 2
       ;;
     --tab)
-      (($# >= 2)) || usage
+      (($# >= 2)) && [[ $2 =~ ^[A-Za-z0-9-]+$ ]] || usage
       TAB_ID=$2
       shift 2
       ;;
@@ -231,12 +238,14 @@ case $MODE in
     map=$TAB_DIR/tty.${RECORD_TTY//\//_}
     if [[ -f $map ]]; then
       read -r tab pid <"$map" || true
-      current=$(tmux list-clients -F '#{client_tty} #{client_pid}' 2>/dev/null |
-        awk -v t="$RECORD_TTY" '$1 == t { print $2; exit }') || true
-      if [[ -n $tab && -n $pid && $pid == "$current" ]]; then
-        printf '%s\n' "$RECORD_SESSION" >"$TAB_DIR/$tab"
-      else
-        rm -f "$map" # the tty now belongs to another client
+      # Only an answer from tmux decides; with none the map stays untouched.
+      if clients=$(tmux list-clients -F '#{client_tty} #{client_pid}' 2>/dev/null); then
+        current=$(awk -v t="$RECORD_TTY" '$1 == t { print $2; exit }' <<<"$clients")
+        if [[ -n $tab && -n $pid && $pid == "$current" ]]; then
+          printf '%s\n' "$RECORD_SESSION" >"$TAB_DIR/$tab"
+        elif [[ -n $current ]]; then
+          rm -f "$map" # the tty now belongs to another client
+        fi
       fi
     fi
     exit 0
