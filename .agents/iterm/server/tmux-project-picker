@@ -41,7 +41,8 @@ usage() {
 # Lines "<session name> TAB <path>", sorted by name.
 list_projects() {
   [[ -d $PROJECTS_ROOT ]] || return 0
-  find "$PROJECTS_ROOT" -maxdepth 4 -name node_modules -prune -o -name .git -prune -print 2>/dev/null |
+  # An unreadable folder makes find exit 1; it is not a project, so the listing goes on.
+  { find "$PROJECTS_ROOT" -maxdepth 4 -name node_modules -prune -o -name .git -prune -print 2>/dev/null || true; } |
     sed 's|/\.git$||' |
     LC_ALL=C sort |
     awk -v root="$PROJECTS_ROOT" '
@@ -108,14 +109,16 @@ prune_records() {
   find "$TAB_DIR" -type f ! -name picker.log -mtime +30 -exec rm -f {} + 2>/dev/null || true
 }
 
-# The tab id of this picker's terminal is stored by tty so --record can find it.
+# The tab id of this picker's terminal is stored by tty, with this process id:
+# the picker execs tmux, so the tmux client keeps it. --record trusts the map only
+# while the tty's current client still has that pid.
 record_tab() {
   local session=$1 tty_name
   [[ -n $TAB_ID ]] || return 0
   mkdir -p "$TAB_DIR"
   printf '%s\n' "$session" >"$TAB_DIR/$TAB_ID"
   if [[ -z ${TMUX:-} ]] && tty_name=$(tty 2>/dev/null); then
-    printf '%s\n' "$TAB_ID" >"$TAB_DIR/tty.${tty_name//\//_}"
+    printf '%s %s\n' "$TAB_ID" "$$" >"$TAB_DIR/tty.${tty_name//\//_}"
   fi
 }
 
@@ -155,15 +158,17 @@ recent_session() {
 }
 
 sessions_report() {
-  local states
-  # tmux 3.4 turns a tab in -F output into "_", so the fields are split on ":",
-  # which tmux never leaves in a session name.
-  states=$(tmux list-windows -a -F '#{session_name}:#{@claude_state}' 2>/dev/null) || exit 0
-  tmux list-sessions -F '#{session_name}:#{?session_attached,1,0}' 2>/dev/null |
-    while IFS=: read -r name attached; do
-      best=$(awk -F: -v n="$name" '
-        $1 == n { r = ($2 == "waiting") ? 3 : ($2 == "working") ? 2 : ($2 == "idle") ? 1 : 0
-                  if (r > top) { top = r; s = $2 } }
+  local states attached name best
+  # tmux 3.4 turns a tab in -F output into "_", so the fields are split on ":".
+  # tmux 3.8 keeps ":" in session names, so the name comes last and keeps the rest.
+  states=$(tmux list-windows -a -F '#{@claude_state}:#{session_name}' 2>/dev/null) || exit 0
+  tmux list-sessions -F '#{?session_attached,1,0}:#{session_name}' 2>/dev/null |
+    while IFS=: read -r attached name; do
+      best=$(SESSION=$name awk '
+        { i = index($0, ":"); st = substr($0, 1, i - 1); nm = substr($0, i + 1)
+          if (nm != ENVIRON["SESSION"]) next
+          r = (st == "waiting") ? 3 : (st == "working") ? 2 : (st == "idle") ? 1 : 0
+          if (r > top) { top = r; s = st } }
         END { print s }' <<<"$states")
       printf '%s\t%s\t%s\n' "$name" "$attached" "$best"
     done
@@ -225,16 +230,21 @@ case $MODE in
   record)
     map=$TAB_DIR/tty.${RECORD_TTY//\//_}
     if [[ -f $map ]]; then
-      tab=$(<"$map")
-      [[ -n $tab ]] && printf '%s\n' "$RECORD_SESSION" >"$TAB_DIR/$tab"
+      read -r tab pid <"$map" || true
+      current=$(tmux list-clients -F '#{client_tty} #{client_pid}' 2>/dev/null |
+        awk -v t="$RECORD_TTY" '$1 == t { print $2; exit }') || true
+      if [[ -n $tab && -n $pid && $pid == "$current" ]]; then
+        printf '%s\n' "$RECORD_SESSION" >"$TAB_DIR/$tab"
+      else
+        rm -f "$map" # the tty now belongs to another client
+      fi
     fi
     exit 0
     ;;
 esac
 
-PROJECT_LIST=$(list_projects)
-
 if [[ $MODE == path ]]; then
+  PROJECT_LIST=$(list_projects)
   rc=0
   resolve "$QUERY" || rc=$?
   case $rc in
@@ -250,6 +260,7 @@ if [[ $MODE == path ]]; then
 fi
 
 if ((HAS_ATTACH)); then
+  PROJECT_LIST=$(list_projects)
   rc=0
   resolve "$QUERY" || rc=$?
   case $rc in
@@ -276,6 +287,7 @@ if [[ -z ${TMUX:-} ]]; then
   if [[ -n $recent ]]; then attach_session "$recent"; fi
 fi
 
+PROJECT_LIST=$(list_projects)
 if [[ -z $PROJECT_LIST ]]; then
   printf 'tmux-project-picker: no projects under %s\n' "$PROJECTS_ROOT" >&2
   exit 1

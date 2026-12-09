@@ -161,7 +161,7 @@ find_claude() {
     comm=$(ps -o comm= -p "$p" 2>/dev/null | sed 's/^ *//') || return 1
     [[ -n $comm ]] || return 1
     base=${comm##*/}
-    if [[ $base == claude || $base =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+    if [[ $base == claude || $base =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       printf '%s' "$p"
       return 0
     fi
@@ -173,7 +173,10 @@ find_claude() {
 }
 
 hook() {
-  [[ -n ${TMUX_PANE:-} ]] || return 0
+  if [[ -z ${TMUX_PANE:-} ]]; then
+    cat >/dev/null || true # a writer must not meet a closed pipe
+    return 0
+  fi
   local json event ntype new="" del=0 pane_pid claude_pid="" file tmp
   json=$(cat) || true
   if ! IFS=$'\t' read -r event ntype < <(jq -r '[.hook_event_name // "", .notification_type // ""] | @tsv' <<<"$json" 2>/dev/null); then
@@ -196,6 +199,8 @@ hook() {
   esac
 
   file=$STATE_DIR/$TMUX_PANE.state
+  # Most tool hooks repeat the state the pane already has: nothing to write or recompute.
+  if [[ -n $new && $(state_field "$file" state) == "$new" ]]; then return 0; fi
   if [[ -n $new ]]; then
     pane_pid=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_pid}' 2>/dev/null) || pane_pid=""
     claude_pid=$(find_claude "$pane_pid") || {
@@ -219,8 +224,16 @@ hook() {
 case ${1:-} in
   --recompute)
     acquire || exit 0
-    recompute_rounds
+    out=$(recompute_rounds)
     release
+    # A hook that marked the state dirty while the lock was held asks for another round.
+    n=0
+    while [[ -e $DIRTY ]] && ((n < 5)) && try_lock; do
+      out=$(recompute_rounds)
+      release
+      n=$((n + 1))
+    done
+    if [[ -n $out ]]; then printf '%s\n' "$out"; fi
     ;;
   "")
     hook || true
