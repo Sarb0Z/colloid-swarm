@@ -35,6 +35,8 @@ mkdir -p "$HOME" "$T/shim" "$T/fake"
 ) &
 WATCHDOG=$!
 cleanup() {
+  chmod -R u+rwx "$T/home/Projects/locked" 2>/dev/null || true
+  "$REAL_TMUX" -L outer kill-server 2>/dev/null || true
   pkill -P "$WATCHDOG" 2>/dev/null || true # its sleep would hold a pipe open
   kill "$WATCHDOG" 2>/dev/null || true
   "$REAL_TMUX" kill-server 2>/dev/null || true
@@ -60,11 +62,13 @@ lacks() { if [[ $3 != *"$2"* ]]; then ok "$1"; else bad "$1: unexpected [$2] in:
 tm() { "$REAL_TMUX" "$@"; }
 
 # ---------------------------------------------------------------- fixtures
-mkdir -p "$HOME/Projects"/{alpha,alphabet,my.app,"ver:1",notrepo,x/shared,y/shared,Group/deepproj/vendor/inner,tall/a/b/leaf,Beta}
+mkdir -p "$HOME/Projects"/{locked/data,alpha,alphabet,my.app,"ver:1",notrepo,x/shared,y/shared,Group/deepproj/vendor/inner,tall/a/b/leaf,Beta}
 for d in alpha alphabet my.app "ver:1" x/shared y/shared Group/deepproj Group/deepproj/vendor/inner tall/a/b/leaf; do
   mkdir -p "$HOME/Projects/$d/.git"
 done
 printf 'gitdir: /elsewhere\n' >"$HOME/Projects/Beta/.git"
+
+chmod 000 "$HOME/Projects/locked/data" # an unreadable folder is not a project
 
 cat >"$T/shim/fzf" <<'SH'
 #!/usr/bin/env bash
@@ -124,6 +128,10 @@ fzf_reset() { rm -f "$FZF_LOG" "$FZF_LOG.in"; }
 
 # ---------------------------------------------------------------- picker: matching
 P=$HOME/Projects
+rc=0
+out=$(picker --path alpha 2>&1) || rc=$?
+eq "unreadable folder: the listing goes on (rc)" 0 "$rc"
+eq "unreadable folder: the listing goes on (path)" "$P/alpha" "$out"
 eq "path: exact name" "$P/alpha" "$(picker --path alpha)"
 eq "path: one case-insensitive prefix" "$P/Beta" "$(picker --path bet)"
 eq "path: a project at depth 2" "$P/Group/deepproj" "$(picker --path DEEP)"
@@ -211,6 +219,13 @@ has "sessions: no state is empty" "$(printf 'late\t0\t')" "$sessions"
 tm set-option -w -u -t alpha:0 @claude_state
 tm set-option -w -u -t alpha:w2 @claude_state
 tm set-option -w -u -t Beta: @claude_state
+# a name with ":" and "." (tmux 3.8 keeps the colon; 3.4 changes it): the name is the last field
+tm new-session -d -s 'a:b.c'
+odd=$(tm list-sessions -F '#{session_name}' | grep '^a.b' | head -n 1)
+odd_win=$(tm list-windows -a -F '#{window_id} #{session_name}' | awk -v n="$odd" 'substr($0, index($0, " ") + 1) == n { print $1; exit }')
+tm set-option -w -t "$odd_win" @claude_state working
+has "sessions: odd name with its state" "$(printf '%s\t0\tworking' "$odd")" "$(picker --sessions)"
+tm kill-window -t "$odd_win"
 
 # ---------------------------------------------------------------- picker: --tab and --record
 TABS=$HOME/.local/state/server-tabs
@@ -222,21 +237,18 @@ tm new-window -d -t base: -n tabrun "env -u TMUX PATH='$T/shim:$PATH' '$PICKER' 
 for _ in $(seq 50); do [[ -f $T/tabrun.done ]] && break || sleep 0.1; done
 eq "tab attach: session recorded" Beta "$(cat "$TABS/TAB1" 2>/dev/null || true)"
 tty_map=$(find "$TABS" -name 'tty.*' | head -n 1)
-eq "tab attach: tty maps to the tab id" TAB1 "$(cat "$tty_map" 2>/dev/null || true)"
-pane_tty=$tty_map
-pane_tty=/dev/${pane_tty##*/tty._dev_}
-pane_tty=${pane_tty//_//}
-picker --record "$pane_tty" alpha
-eq "record: switch updates the tab's session" alpha "$(cat "$TABS/TAB1")"
-picker --record /dev/pts/999 gamma
-rc=$?
+read -r map_tab map_pid <"$tty_map"
+eq "tab attach: the map names the tab" TAB1 "$map_tab"
+[[ $map_pid =~ ^[0-9]+$ ]] && ok "tab attach: the map holds the picker's pid" || bad "tab attach: map pid [$map_pid]"
+rc=0
+picker --record /dev/pts/999 gamma || rc=$?
 eq "record: unknown tty exits 0" 0 "$rc"
 [[ ! -e $TABS/gamma && -z $(grep -rl gamma "$TABS" 2>/dev/null || true) ]] && ok "record: unknown tty writes nothing" || bad "record: unknown tty wrote a record"
 
 tlog_reset
 picker --tab TAB1
-has "tab found: attaches the recorded session" "attach-session -t =alpha" "$(tlog)"
-has "tab found: logged" "restore TAB1: found alpha" "$(cat "$TABS/picker.log")"
+has "tab found: attaches the recorded session" "attach-session -t =Beta" "$(tlog)"
+has "tab found: logged" "restore TAB1: found Beta" "$(cat "$TABS/picker.log")"
 
 printf 'vanished\n' >"$TABS/TAB2"
 tlog_reset
@@ -254,6 +266,32 @@ picker --sessions >/dev/null
 [[ ! -e $TABS/TAB-OLD ]] && ok "prune: old record removed" || bad "prune: old record kept"
 [[ -e $TABS/TAB1 ]] && ok "prune: fresh record kept" || bad "prune: fresh record removed"
 [[ -e $TABS/picker.log ]] && ok "prune: the log is kept" || bad "prune: the log was removed"
+
+# A real client on the inner server, its terminal a pane of a second scratch server:
+# the real client-attached and client-session-changed hooks call --record.
+tm set-hook -g client-attached "run-shell \"'$PICKER' --record '#{client_tty}' '#{session_name}'\""
+tm set-hook -g client-session-changed "run-shell \"'$PICKER' --record '#{client_tty}' '#{session_name}'\""
+tm -L outer -f /dev/null new-session -d -s o -x 100 -y 30 "env -u TMUX '$PICKER' --tab REAL1 --attach alpha"
+client_tty=
+for _ in $(seq 50); do
+  client_tty=$(tm list-clients -F '#{client_tty}' 2>/dev/null | head -n 1)
+  [[ -n $client_tty ]] && break || sleep 0.1
+done
+[[ -n $client_tty ]] && ok "real client: attached" || bad "real client: never attached"
+client_pid=$(tm list-clients -F '#{client_pid}' | head -n 1)
+for _ in $(seq 50); do [[ $(cat "$TABS/REAL1" 2>/dev/null || true) == alpha ]] && break || sleep 0.1; done
+eq "real client: client-attached recorded the session" alpha "$(cat "$TABS/REAL1" 2>/dev/null || true)"
+real_map=$TABS/tty.${client_tty//\//_}
+read -r _ map_pid <"$real_map"
+eq "real client: the map holds the client's pid" "$client_pid" "$map_pid"
+tm switch-client -c "$client_tty" -t =late
+for _ in $(seq 50); do [[ $(cat "$TABS/REAL1") == late ]] && break || sleep 0.1; done
+eq "real client: client-session-changed recorded the switch" late "$(cat "$TABS/REAL1")"
+printf 'REAL1 1\n' >"$real_map" # a reused tty: the map's pid is no longer the client's
+picker --record "$client_tty" Beta
+eq "record: a stale map writes nothing" late "$(cat "$TABS/REAL1")"
+[[ ! -e $real_map ]] && ok "record: a stale map is dropped" || bad "record: stale map kept"
+tm -L outer kill-server 2>/dev/null || true
 
 # ---------------------------------------------------------------- status: fake Claude panes
 STATE=$HOME/.local/state/tmux-claude-status
@@ -297,6 +335,9 @@ expect_state "PermissionRequest" waiting
 eq "recompute prints the waiting count" "1 waiting" "$(tool --recompute)"
 event PostToolUse
 expect_state "PostToolUse" working
+inode_before=$(ls -i "$STATE/$FP.state")
+event PreToolUse
+eq "same state: the state file is not rewritten" "$inode_before" "$(ls -i "$STATE/$FP.state")"
 eq "recompute prints nothing without waiting" "" "$(tool --recompute)"
 event Notification permission_prompt
 expect_state "Notification permission_prompt" waiting
@@ -332,6 +373,9 @@ rc=0
 out=$(printf '{"hook_event_name":"Stop"}' | env -u TMUX -u TMUX_PANE "$STATUS" 2>&1) || rc=$?
 eq "no TMUX_PANE: exit 0" 0 "$rc"
 eq "no TMUX_PANE: silent" "" "$out"
+rc=0
+head -c 400000 /dev/zero | tr '\0' x | env -u TMUX -u TMUX_PANE "$STATUS" || rc=$?
+eq "no TMUX_PANE: a large payload is drained (no closed pipe for the writer)" 0 "$rc"
 rc=0
 out=$(printf 'not json' | TMUX_PANE=$FP TMUX=$SOCKINFO "$STATUS" 2>&1 >/dev/null) || rc=$?
 eq "bad JSON: exit 0" 0 "$rc"
