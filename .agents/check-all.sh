@@ -22,6 +22,7 @@ python3 .agents/test-guard-publish.py
 # colloid-only
 .agents/iterm/server/test.sh
 .agents/iterm/server/test-remote.sh
+.agents/iterm/server/test-tmux-tools.sh
 .agents/iterm/tests/run.sh
 # /colloid-only
 .agents/test-session-start.sh

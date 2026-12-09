@@ -21,7 +21,8 @@
 # tmux.conf, launchers.bash, settings.json, github-known-hosts,
 # tailscale-archive-keyring.asc, claude-version, managed-settings.json,
 # policy-helper.sh, server-asks.json, claude-statusline.sh, CLAUDE.md,
-# gitconfig-projects, colloid-diffview.lua, and what `apply` stages from the
+# gitconfig-projects, colloid-diffview.lua, tmux-project-picker,
+# tmux-claude-status, and what `apply` stages from the
 # Mac: policy.json, accounts/*.json, output-style.md, git-identities.json
 # (names, emails and orgs only) and skills/.
 # SETUP_ROOT puts a folder in front of every absolute path; only the tests set it.
@@ -117,7 +118,7 @@ command -v jq >/dev/null || die "jq is needed to merge settings.json"
 [[ -x $R/usr/bin/jq && -x $R/usr/bin/getent ]] || die "/usr/bin/jq and /usr/bin/getent must exist: the policy helper runs them by path"
 for f in tmux.conf launchers.bash settings.json claude-version github-known-hosts tailscale-archive-keyring.asc \
   managed-settings.json policy-helper.sh policy.json server-asks.json claude-statusline.sh CLAUDE.md output-style.md \
-  gitconfig-projects git-identities.json colloid-diffview.lua; do
+  gitconfig-projects git-identities.json colloid-diffview.lua tmux-project-picker tmux-claude-status; do
   [[ -f $here/$f ]] || die "missing $here/$f"
 done
 # A command substitution that fails inside an argument does not stop this script,
@@ -328,6 +329,9 @@ for account in "${accounts[@]}"; do
 done
 
 put "$here/claude-statusline.sh" "$home/.local/bin/claude-statusline.sh" 755 "install the status line script in $user's ~/.local/bin"
+# The server tab's tools, which tmux.conf and the Claude Code hooks call by path.
+put "$here/tmux-project-picker" "$home/.local/bin/tmux-project-picker" 755 "install tmux-project-picker in $user's ~/.local/bin"
+put "$here/tmux-claude-status" "$home/.local/bin/tmux-claude-status" 755 "install tmux-claude-status in $user's ~/.local/bin"
 
 # The install is shared by every login of openclawops, and DISABLE_AUTOUPDATER
 # keeps it where it is, so this script brings it up to the Mac's version.

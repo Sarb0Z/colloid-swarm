@@ -241,7 +241,7 @@ B=$T/bundle
 mkdir -p "$B/accounts" "$B/skills" "$T/roothome" "$T/tmpd"
 cp "$HERE/setup-server.sh" "$HERE/server-lib.sh" "$HERE/tmux.conf" "$HERE/launchers.bash" "$HERE/settings.json" "$HERE/github-known-hosts" "$HERE/tailscale-archive-keyring.asc" \
   "$HERE/managed-settings.json" "$HERE/policy-helper.sh" "$HERE/server-asks.json" "$HERE/claude-statusline.sh" "$HERE/CLAUDE.md" \
-  "$HERE/gitconfig-projects" "$HERE/colloid-diffview.lua" "$B/"
+  "$HERE/gitconfig-projects" "$HERE/colloid-diffview.lua" "$HERE/tmux-project-picker" "$HERE/tmux-claude-status" "$B/"
 cp "$MACDEV/policy.json" "$B/policy.json"
 cp "$MACDEV/accounts/$ACCT.json" "$B/accounts/"
 cp "$HERE/../../claude/output-style.md" "$B/output-style.md"
@@ -280,10 +280,11 @@ for line in "add the Mac's key" "add ppa:jgmath2000/et" "install et" "set teleme
   "add GitHub's published host key" "make openclawops's ~/Projects" \
   "install Tailscale's apt signing key" "list Tailscale's apt repository" "apt-get update, to fetch Tailscale's package list" \
   "install tailscale" "set FLAGS=\"--no-logs-no-support\"" "enable and start the tailscaled service" \
-  "write /etc/sysctl.d/99-tailscale.conf" "ufw allow 41641/udp"; do
+  "write /etc/sysctl.d/99-tailscale.conf" "ufw allow 41641/udp" \
+  "install tmux-project-picker in openclawops's ~/.local/bin" "install tmux-claude-status in openclawops's ~/.local/bin"; do
   has "check lists: $line" "would: $line" "$out"
 done
-has "check counts every change" "check: 54 change(s) to make; nothing was changed" "$out"
+has "check counts every change" "check: 56 change(s) to make; nothing was changed" "$out"
 eq "check leaves the server unchanged" "$before" "$(tree "$R")"
 eq "check calls nothing that changes state" "" "$(cat "$CALLS")"
 eq "check leaves no tmux socket or scratch folder" "" "$(find "$T/tmpd" -mindepth 1)"
@@ -421,6 +422,10 @@ for a in work personal family guest; do
 done
 cmp -s "$HERE/claude-statusline.sh" "$H/.local/bin/claude-statusline.sh" && ok "status line script installed" || bad "status line script differs"
 eq "status line script mode" "-rwxr-xr-x" "$(mode "$H/.local/bin/claude-statusline.sh")"
+for tool in tmux-project-picker tmux-claude-status; do
+  cmp -s "$HERE/$tool" "$H/.local/bin/$tool" && ok "$tool installed as shipped" || bad "$tool differs"
+  eq "$tool mode" "-rwxr-xr-x" "$(mode "$H/.local/bin/$tool")"
+done
 eq "the status line labels the account from CLAUDE_PROFILE" GUEST \
   "$(echo '{"workspace":{"current_dir":"/"}}' | CLAUDE_PROFILE=guest bash "$H/.local/bin/claude-statusline.sh" | sed 's/\x1b\[[0-9;]*m//g' | head -n 1 | awk '{ print $2 }')"
 eq "the status line reads the account from the transcript folder otherwise" FAMILY \
@@ -894,7 +899,7 @@ esac'
   before=$(tree "$R")
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --check 2>&1); rc=$?
   eq "apply --check exits 0" 0 "$rc"
-  has "apply --check runs the check on the server" "check: 54 change(s) to make; nothing was changed" "$out"
+  has "apply --check runs the check on the server" "check: 56 change(s) to make; nothing was changed" "$out"
   has "apply --check runs the remote check on the server" "check: 4 change(s) to make; nothing was changed" "$out"
   has "apply sends the Mac's version" "to at least the Mac's $MAC_VERSION" "$out"
   has "apply --check names the clone" "would: clone git@github.com:$slug.git into openclawops' ~/Projects/colloid-swarm" "$out"
@@ -905,7 +910,8 @@ esac'
     "$(LC_ALL=C grep -a -c 'LIBARCHIVE\.xattr' "$STATE/sent.tar")"
   sent=$(tar -tf "$STATE/sent.tar" | sed 's#^\./##' | LC_ALL=C sort)
   for f in setup-server.sh setup-remote.sh server-lib.sh policy.json "accounts/$ACCT.json" output-style.md git-identities.json skills/alpha/SKILL.md skills/alpha/ref/notes.md \
-    managed-settings.json policy-helper.sh server-asks.json claude-statusline.sh CLAUDE.md gitconfig-projects colloid-diffview.lua; do
+    managed-settings.json policy-helper.sh server-asks.json claude-statusline.sh CLAUDE.md gitconfig-projects colloid-diffview.lua \
+    tmux-project-picker tmux-claude-status; do
     has "apply stages $f" "$f" "$sent"
   done
   lacks "apply sends no skill over 5 MB" "skills/big" "$sent"
@@ -923,7 +929,7 @@ esac'
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --cutover --check 2>&1); rc=$?
   eq "apply --cutover --check exits 0" 0 "$rc"
   eq "it runs the cutover's check, then setup-server.sh's, then setup-remote.sh's" \
-    "check: 2 change(s) to make; nothing was changed|check: 54 change(s) to make; nothing was changed|check: 4 change(s) to make; nothing was changed" \
+    "check: 2 change(s) to make; nothing was changed|check: 56 change(s) to make; nothing was changed|check: 4 change(s) to make; nothing was changed" \
     "$(grep '^check: ' <<<"$out" | paste -sd'|' -)"
   has "the cutover's check names the install" "would: install tmux 3.8 (tmux/tmux-builds v3.8" "$out"
   lacks "and downloads nothing" "curl" "$(cat "$CALLS")"

@@ -361,9 +361,10 @@ jobs:
 
       # Ubuntu's tmux 3.4, as on contabo-hop before the cutover: test.sh loads
       # tmux.conf into it, which proves the version guard around the options
-      # tmux 3.4 lacks, and the tmux tools' test runs a real server on it.
-      - name: Install tmux
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux
+      # tmux 3.4 lacks, and the tmux tools' test runs a real server on it. The
+      # tools' hook mode reads its input with jq.
+      - name: Install tmux and jq
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux jq
 
       # Every other server command is a stand-in.
       - name: contabo-hop setup
@@ -371,6 +372,9 @@ jobs:
 
       - name: contabo-hop remote transport setup
         run: .agents/iterm/server/test-remote.sh
+
+      - name: Server tab tools
+        run: .agents/iterm/server/test-tmux-tools.sh
 
       - name: Working tree is clean
         run: .agents/check-clean-tree.sh

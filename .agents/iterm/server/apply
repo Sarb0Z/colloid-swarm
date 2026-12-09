@@ -53,7 +53,7 @@ cp "$here/setup-server.sh" "$here/setup-remote.sh" "$here/server-lib.sh" "$here/
 cp "$key" "$stage/mac.pub"
 printf '%s\n' "$version" >"$stage/claude-version"
 cp "$here/managed-settings.json" "$here/policy-helper.sh" "$here/server-asks.json" "$here/claude-statusline.sh" \
-  "$here/CLAUDE.md" "$here/gitconfig-projects" "$here/colloid-diffview.lua" "$stage/"
+  "$here/CLAUDE.md" "$here/gitconfig-projects" "$here/colloid-diffview.lua" "$here/tmux-project-picker" "$here/tmux-claude-status" "$stage/"
 
 # What only the Mac has, copied at apply time and never committed: the device
 # policy and its per-account payloads (named by email), the colloid output style,
