@@ -1,0 +1,282 @@
+#!/usr/bin/env bash
+# tmux-project-picker: attach or create the tmux session of a project under
+# ~/Projects. Runs on the server, installed to ~/.local/bin.
+#
+#   (no argument)          outside tmux: attach the most recent session, or pick
+#                          a project with fzf when no session exists; inside
+#                          tmux (the prefix f popup): pick with fzf and switch
+#   --attach <query>       exact name wins; one case-insensitive prefix match
+#                          attaches; several open fzf with the query; none exits
+#                          1 and lists the projects
+#   --label <name>         set the global tmux option @dev_host (the tab title's
+#                          host name) before attaching
+#   --tab <id>             the iTerm2 tab id: attach its recorded session when no
+#                          --attach is given, and record the session it ends on
+#   --sessions             one line per session: <name> TAB <attached 0|1> TAB
+#                          <highest @claude_state among its windows>
+#   --path <query>         print the project's absolute path (same rules as
+#                          --attach; several matches exit 1 and list them)
+#   --record <tty> <name>  called by tmux's client hooks: record <name> for the
+#                          tab that attached on <tty>; nothing for an unknown tty
+#
+# A project is a folder holding .git (a directory or a file) under ~/Projects at
+# depth 1 to 3, not inside another project. Its session name is the folder name
+# with "." and ":" changed to "_"; two projects with one name both take
+# <parent>_<name>.
+#
+# Tab records live in ~/.local/state/server-tabs/: <tab id> holds the session
+# name, tty.<tty> holds the tab id the picker stored when it attached on that
+# tty, picker.log holds the restore lines. Records older than 30 days are pruned
+# on each run.
+set -euo pipefail
+
+PROJECTS_ROOT=$HOME/Projects
+TAB_DIR=$HOME/.local/state/server-tabs
+
+usage() {
+  printf 'usage: tmux-project-picker [--attach <query>] [--label <name>] [--tab <id>] | --sessions | --path <query> | --record <tty> <session>\n' >&2
+  exit 2
+}
+
+# Lines "<session name> TAB <path>", sorted by name.
+list_projects() {
+  [[ -d $PROJECTS_ROOT ]] || return 0
+  find "$PROJECTS_ROOT" -maxdepth 4 -name node_modules -prune -o -name .git -prune -print 2>/dev/null |
+    sed 's|/\.git$||' |
+    LC_ALL=C sort |
+    awk -v root="$PROJECTS_ROOT" '
+      function clean(s) { gsub(/[.:]/, "_", s); return s }
+      function base(p) { sub(/.*\//, "", p); return p }
+      function parent(p) { sub(/\/[^\/]*$/, "", p); return base(p) }
+      { all[$0] = 1; order[++n] = $0 }
+      END {
+        for (i = 1; i <= n; i++) {
+          p = order[i]; q = p; nested = 0
+          while (sub(/\/[^\/]*$/, "", q) && length(q) > length(root)) {
+            if (q in all) { nested = 1; break }
+          }
+          if (nested || p == root) continue
+          kept[++k] = p; count[clean(base(p))]++
+        }
+        for (i = 1; i <= k; i++) {
+          p = kept[i]; name = clean(base(p))
+          if (count[name] > 1) name = clean(parent(p)) "_" name
+          printf "%s\t%s\n", name, p
+        }
+      }' |
+    LC_ALL=C sort -t "$(printf '\t')" -k1,1
+}
+
+# resolve <query>: sets MATCH_NAME and MATCH_PATH, or returns 1 (none) / 2 (several,
+# listed in MATCH_LIST).
+resolve() {
+  local query=$1 exact prefix
+  exact=$(awk -F'\t' -v q="$query" '$1 == q { print; exit }' <<<"$PROJECT_LIST")
+  if [[ -n $exact ]]; then
+    MATCH_NAME=${exact%%$'\t'*}
+    MATCH_PATH=${exact#*$'\t'}
+    return 0
+  fi
+  prefix=$(awk -F'\t' -v q="$query" 'BEGIN { q = tolower(q) } index(tolower($1), q) == 1' <<<"$PROJECT_LIST")
+  if [[ -z $prefix ]]; then return 1; fi
+  if [[ $(wc -l <<<"$prefix") -eq 1 ]]; then
+    MATCH_NAME=${prefix%%$'\t'*}
+    MATCH_PATH=${prefix#*$'\t'}
+    return 0
+  fi
+  MATCH_LIST=$prefix
+  return 2
+}
+
+# pick <query> <lines>: fzf over "<name> TAB <path>" lines; sets MATCH_NAME/PATH.
+pick() {
+  local query=$1 lines=$2 chosen
+  chosen=$(printf '%s\n' "$lines" | fzf --query "$query" --delimiter "$(printf '\t')" --with-nth 1) || exit 1
+  [[ -n $chosen ]] || exit 1
+  MATCH_NAME=${chosen%%$'\t'*}
+  MATCH_PATH=$(awk -F'\t' -v n="$MATCH_NAME" '$1 == n { print $2; exit }' <<<"$lines")
+}
+
+no_match() {
+  printf 'tmux-project-picker: no project matches "%s". Projects:\n' "$1" >&2
+  if [[ -n $PROJECT_LIST ]]; then cut -f1 <<<"$PROJECT_LIST" >&2; fi
+  exit 1
+}
+
+prune_records() {
+  [[ -d $TAB_DIR ]] || return 0
+  find "$TAB_DIR" -type f ! -name picker.log -mtime +30 -exec rm -f {} + 2>/dev/null || true
+}
+
+# The tab id of this picker's terminal is stored by tty so --record can find it.
+record_tab() {
+  local session=$1 tty_name
+  [[ -n $TAB_ID ]] || return 0
+  mkdir -p "$TAB_DIR"
+  printf '%s\n' "$session" >"$TAB_DIR/$TAB_ID"
+  if [[ -z ${TMUX:-} ]] && tty_name=$(tty 2>/dev/null); then
+    printf '%s\n' "$TAB_ID" >"$TAB_DIR/tty.${tty_name//\//_}"
+  fi
+}
+
+tab_log() {
+  mkdir -p "$TAB_DIR"
+  printf 'restore %s: %s\n' "$TAB_ID" "$1" >>"$TAB_DIR/picker.log"
+}
+
+attach_project() {
+  local name=$1 path=$2
+  record_tab "$name"
+  if [[ -n ${TMUX:-} ]]; then
+    if [[ -n $LABEL ]]; then tmux set-option -g @dev_host "$LABEL"; fi
+    tmux has-session -t "=$name" 2>/dev/null || tmux new-session -d -s "$name" -c "$path"
+    exec tmux switch-client -t "=$name"
+  fi
+  if [[ -n $LABEL ]]; then
+    tmux set-option -g @dev_host "$LABEL" 2>/dev/null || true
+    exec tmux new-session -A -s "$name" -c "$path" ';' set-option -g @dev_host "$LABEL"
+  fi
+  exec tmux new-session -A -s "$name" -c "$path"
+}
+
+attach_session() {
+  local name=$1
+  record_tab "$name"
+  if [[ -n $LABEL ]]; then tmux set-option -g @dev_host "$LABEL" 2>/dev/null || true; fi
+  exec tmux attach-session -t "=$name"
+}
+
+# Most recent session name, empty when no server or no session.
+recent_session() {
+  local line
+  line=$(tmux list-sessions -F '#{?session_last_attached,#{session_last_attached},#{session_created}} #{session_name}' 2>/dev/null |
+    sort -rn | head -n 1) || true
+  printf '%s' "${line#* }"
+}
+
+sessions_report() {
+  local states
+  states=$(tmux list-windows -a -F "#{session_name}$(printf '\t')#{@claude_state}" 2>/dev/null) || exit 0
+  tmux list-sessions -F "#{session_name}$(printf '\t')#{?session_attached,1,0}" 2>/dev/null |
+    while IFS=$'\t' read -r name attached; do
+      best=$(awk -F'\t' -v n="$name" '
+        $1 == n { r = ($2 == "waiting") ? 3 : ($2 == "working") ? 2 : ($2 == "idle") ? 1 : 0
+                  if (r > top) { top = r; s = $2 } }
+        END { print s }' <<<"$states")
+      printf '%s\t%s\t%s\n' "$name" "$attached" "$best"
+    done
+}
+
+MODE=attach
+QUERY=
+HAS_ATTACH=0
+LABEL=
+TAB_ID=
+RECORD_TTY=
+RECORD_SESSION=
+while (($#)); do
+  case $1 in
+    --attach)
+      (($# >= 2)) || usage
+      QUERY=$2
+      HAS_ATTACH=1
+      shift 2
+      ;;
+    --label)
+      (($# >= 2)) || usage
+      LABEL=$2
+      shift 2
+      ;;
+    --tab)
+      (($# >= 2)) || usage
+      TAB_ID=$2
+      shift 2
+      ;;
+    --sessions)
+      MODE=sessions
+      shift
+      ;;
+    --path)
+      (($# >= 2)) || usage
+      MODE=path
+      QUERY=$2
+      shift 2
+      ;;
+    --record)
+      (($# >= 3)) || usage
+      MODE=record
+      RECORD_TTY=$2
+      RECORD_SESSION=$3
+      shift 3
+      ;;
+    *) usage ;;
+  esac
+done
+
+prune_records
+
+case $MODE in
+  sessions)
+    sessions_report
+    exit 0
+    ;;
+  record)
+    map=$TAB_DIR/tty.${RECORD_TTY//\//_}
+    if [[ -f $map ]]; then
+      tab=$(<"$map")
+      [[ -n $tab ]] && printf '%s\n' "$RECORD_SESSION" >"$TAB_DIR/$tab"
+    fi
+    exit 0
+    ;;
+esac
+
+PROJECT_LIST=$(list_projects)
+
+if [[ $MODE == path ]]; then
+  rc=0
+  resolve "$QUERY" || rc=$?
+  case $rc in
+    0) printf '%s\n' "$MATCH_PATH" ;;
+    1) no_match "$QUERY" ;;
+    *)
+      printf 'tmux-project-picker: "%s" matches several projects:\n' "$QUERY" >&2
+      cut -f1 <<<"$MATCH_LIST" >&2
+      exit 1
+      ;;
+  esac
+  exit 0
+fi
+
+if ((HAS_ATTACH)); then
+  rc=0
+  resolve "$QUERY" || rc=$?
+  case $rc in
+    0) ;;
+    1) no_match "$QUERY" ;;
+    *) pick "$QUERY" "$MATCH_LIST" ;;
+  esac
+  attach_project "$MATCH_NAME" "$MATCH_PATH"
+fi
+
+# No --attach: restore the tab's recorded session, else the most recent one,
+# else pick a project. Inside tmux the popup always picks.
+if [[ -z ${TMUX:-} ]]; then
+  if [[ -n $TAB_ID ]]; then
+    recorded=
+    [[ -f $TAB_DIR/$TAB_ID ]] && recorded=$(<"$TAB_DIR/$TAB_ID")
+    if [[ -n $recorded ]] && tmux has-session -t "=$recorded" 2>/dev/null; then
+      tab_log "found $recorded"
+      attach_session "$recorded"
+    fi
+    tab_log "not found"
+  fi
+  recent=$(recent_session)
+  if [[ -n $recent ]]; then attach_session "$recent"; fi
+fi
+
+if [[ -z $PROJECT_LIST ]]; then
+  printf 'tmux-project-picker: no projects under %s\n' "$PROJECTS_ROOT" >&2
+  exit 1
+fi
+pick "" "$PROJECT_LIST"
+attach_project "$MATCH_NAME" "$MATCH_PATH"
