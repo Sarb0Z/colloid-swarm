@@ -16,6 +16,20 @@ _Avoid_: scratch, artifacts
 The folder an agent session was started or resumed from. It can differ from the folder the session is working in.
 _Avoid_: project root, project directory
 
+## Choosing a mechanism
+
+**Conventional tool**:
+What practitioners reach for first to meet a given goal: a platform feature, a maintained package or program, or the framework's documented procedure. Which tool is conventional depends on the goal: a one-off copy calls for a command, and a folder kept in step between machines calls for a sync program.
+_Avoid_: standard solution, best practice, off-the-shelf
+
+**Hint**:
+A way of doing something that the user names offhand or with a hedge ("maybe rsync", "on a cron or something", a question), separate from the goal it serves. It is weighed against the conventional tools for that goal before anything is built on it.
+_Avoid_: suggestion, instruction
+
+**Ruling**:
+The user's answer to a decision put to them with its options and trade-offs. It stands until the user changes it.
+_Avoid_: decision (an entry in the decisions record), approval (consent to one outward action)
+
 ## Delegation
 
 **Cell**:
