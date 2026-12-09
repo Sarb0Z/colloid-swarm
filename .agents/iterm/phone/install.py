@@ -6,8 +6,7 @@
 
 `install` puts in place, and leaves alone what already is:
 
-  1. A link `~/.local/bin/<name>` to each iTerm2 pane command of `../bin` and
-     each hook adapter of `hooks/`.
+  1. A link `~/.local/bin/<name>` to each hook adapter of `hooks/`.
   2. The hook's entry in the user settings of each Claude account that exists
      here (`~/.claude`, `~/.claude-personal`, `~/.claude-family`,
      `~/.claude-guest`): one `PermissionRequest` entry, for every tool except
@@ -30,7 +29,7 @@
 `uninstall` removes exactly the hook links, the settings entries and the two
 agents, in that order, so no session calls the hook while its agents go. Each
 step runs whatever became of the ones before, and every failure is reported at
-the end, with exit 1. It keeps the pane commands, the state folder and
+the end, with exit 1. It keeps the state folder and
 signal-cli's own data, which hold the event log and the account keys (and the
 saved proxy setting): the spec's Undo section says how to remove them.
 
@@ -166,13 +165,6 @@ class Run:
 
 def adapters(here: Path) -> list:
     return sorted((here / "hooks").glob("phone-*.sh"))
-
-
-def pane_commands(here: Path) -> list:
-    """The iTerm2 pane commands of `.agents/iterm/bin` and the Dev server tab's `connect/dev-server`,
-    which an install links beside the hooks and an uninstall leaves."""
-    return sorted([*(path for path in (here.parent / "bin").iterdir() if path.is_file()),
-                   here.parent / "connect" / "dev-server"])
 
 
 def links(run: Run, home: Path, sources: list, remove: bool) -> None:
@@ -547,7 +539,7 @@ def main(argv, environ) -> int:
             python = shutil.which("python3")
             if not python:
                 raise Refusal("python3 is not on PATH")
-            links(run, home, [*pane_commands(here), *adapters(here)], remove=False)
+            links(run, home, adapters(here), remove=False)
             settings(run, home, remove=False)
             state_folder(run, state)
             proxy = proxy_setting(run, state, args.tls_proxy)

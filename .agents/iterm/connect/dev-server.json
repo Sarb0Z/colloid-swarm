@@ -1,1 +1,1 @@
-{"Profiles":[{"Name":"Dev server","Guid":"3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E","Dynamic Profile Parent Name":"Main","Shortcut":"S","Custom Command":"Yes","Command":"/Users/alice/.local/bin/dev-server"}]}
+{"Profiles":[{"Name":"Dev server","Guid":"3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E","Dynamic Profile Parent Name":"Main","Shortcut":"S","Custom Command":"Yes","Command":"/Users/alice/.local/bin/rem --restore","BM Growl":true,"Send Bell Alert":true,"Silence Bell":true,"Visual Bell":false,"Flashing Bell":false,"Option Key Sends":2,"Mouse Reporting":true}]}

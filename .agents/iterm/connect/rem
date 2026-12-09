@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Open a server tab: mosh over the tailnet into a project's tmux session, run by
+# tmux-project-picker on the server. The Dev server profile's command is
+# `rem --restore`.
+#
+#   rem [--host NAME] [PROJECT]   Attach PROJECT's session (created when missing);
+#                                 with no PROJECT, the picker chooses.
+#   rem --restore                 The profile's command. It reconnects this tab
+#                                 (the GUID in $ITERM_SESSION_ID) to the host it
+#                                 used last, else the first registry entry, and
+#                                 asks the picker to attach the session it
+#                                 recorded for the tab. Each restore adds a line
+#                                 to <state>/rem.log.
+#   rem [--host NAME] --list      Print the server's sessions: name, attached
+#                                 (0|1) and Claude state, tab separated.
+#   rem [--host NAME] --code PROJECT
+#                                 Open the project's folder in VS Code Remote-SSH.
+#
+# The hosts are in ~/.config/dev-hosts.json, an array of {"name","ssh","home"};
+# the first entry is the default. Every connection first needs Tailscale
+# running, and the host's shared ssh master (the alias's ControlMaster): the
+# first tab to find it down opens it under a lock folder, and the others wait
+# up to 10 s for it, so six tabs restored at once log in once.
+#
+# Environment, for tests: REM_HOSTS (the registry file), REM_TAILSCALE (the
+# Tailscale binary), REM_SSH, REM_MOSH, REM_CODE (the commands), REM_STATE (the
+# state folder, default ~/.local/state/server-tabs), REM_SLEEP (the sleep command).
+set -uo pipefail
+
+registry=${REM_HOSTS:-$HOME/.config/dev-hosts.json}
+tailscale=${REM_TAILSCALE:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}
+ssh_cmd=${REM_SSH:-ssh}
+mosh_cmd=${REM_MOSH:-mosh}
+code_cmd=${REM_CODE:-code}
+state=${REM_STATE:-$HOME/.local/state/server-tabs}
+nap=${REM_SLEEP:-sleep}
+lock_stale=30
+master_wait_tenths=100
+
+usage() {
+  echo "usage: rem [--host NAME] [PROJECT] | rem --restore | rem [--host NAME] --list | rem [--host NAME] --code PROJECT" >&2
+  exit 2
+}
+
+# A failure in a tab that opened for `rem --restore` would close the tab with
+# its message; hold it for a key when a person is there to read it.
+fail() { # status, message
+  echo "rem: $2" >&2
+  if [[ -t 0 && -t 2 ]]; then
+    printf 'Press any key to close.' >&2
+    read -rsn1 || true
+  fi
+  exit "$1"
+}
+
+host="" project="" action=connect restore="" code_project=""
+while (($#)); do
+  case $1 in
+    --host)
+      [[ $# -ge 2 ]] || usage
+      host=$2
+      shift
+      ;;
+    --restore) restore=1 ;;
+    --list) action=list ;;
+    --code)
+      [[ $# -ge 2 ]] || usage
+      action=code code_project=$2
+      shift
+      ;;
+    -*) usage ;;
+    *)
+      [[ -z $project ]] || usage
+      project=$1
+      ;;
+  esac
+  shift
+done
+[[ -z $restore || ( -z $host && -z $project && $action == connect ) ]] || usage
+[[ $action == connect || -z $project ]] || usage
+
+command -v jq >/dev/null || fail 1 "jq is not installed"
+[[ -r $registry ]] || fail 2 "no host registry at $registry"
+names=$(jq -r '.[].name' "$registry" 2>/dev/null) || fail 2 "$registry is not a JSON array of {name, ssh, home}"
+[[ -n $names ]] || fail 2 "$registry lists no host"
+
+host_field() { # name field
+  jq -r --arg n "$1" --arg f "$2" 'first(.[] | select(.name == $n))[$f] // empty' "$registry"
+}
+default_host=$(head -n 1 <<<"$names")
+
+guid=""
+[[ ${ITERM_SESSION_ID:-} == *:* ]] && guid=${ITERM_SESSION_ID#*:}
+
+mkdir -p "$state" || fail 1 "cannot make $state"
+# Records of tabs not seen for 30 days.
+find "$state" -maxdepth 1 -name 'tab-*' -type f -mtime +30 -delete 2>/dev/null
+
+if [[ -n $restore ]]; then
+  recorded=""
+  [[ -n $guid && -f $state/tab-$guid ]] && recorded=$(<"$state/tab-$guid")
+  if [[ -n $recorded ]] && grep -qxF -- "$recorded" <<<"$names"; then
+    host=$recorded
+    [[ -z $guid ]] || echo "restore $guid: host $host" >>"$state/rem.log"
+  else
+    host=$default_host
+    [[ -z $guid ]] || echo "restore $guid: no record, host $host" >>"$state/rem.log"
+  fi
+elif [[ -z $host ]]; then
+  host=$default_host
+elif ! grep -qxF -- "$host" <<<"$names"; then
+  echo "rem: unknown host '$host'; the registry has: $(tr '\n' ' ' <<<"$names")" >&2
+  exit 2
+fi
+
+target=$(host_field "$host" ssh)
+home=$(host_field "$host" home)
+[[ -n $target && -n $home ]] || fail 2 "host '$host' in $registry needs ssh and home"
+
+running=$("$tailscale" status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null)
+[[ $running == Running ]] || fail 1 "Tailscale is not running (state: ${running:-unknown}); start it, then try again"
+
+lock_age() {
+  local modified
+  modified=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1
+  echo $(($(date +%s) - modified))
+}
+
+# The first tab to find the master down opens it; the others wait for it.
+ensure_master() {
+  "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
+  local lock=$state/master-$host.lock age tenths
+  if [[ -d $lock ]] && age=$(lock_age "$lock") && ((age > lock_stale)); then
+    rmdir "$lock" 2>/dev/null
+  fi
+  if mkdir "$lock" 2>/dev/null; then
+    local rc=0
+    # Another tab may have finished between the check and the lock.
+    "$ssh_cmd" -O check "$target" >/dev/null 2>&1 || "$ssh_cmd" -fN "$target" || rc=$?
+    rmdir "$lock" 2>/dev/null
+    return "$rc"
+  fi
+  for ((tenths = 0; tenths < master_wait_tenths; tenths += 2)); do
+    "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
+    "$nap" 0.2
+  done
+  return 1
+}
+ensure_master || fail 1 "no ssh connection to $target (opening the master failed or took over 10 s)"
+
+picker=$home/.local/bin/tmux-project-picker
+remote() { # words...: one ssh call; every word reaches the remote shell as one word
+  "$ssh_cmd" "$target" -- "$(printf '%q ' "$@")"
+}
+
+case $action in
+  list)
+    remote "$picker" --sessions
+    exit
+    ;;
+  code)
+    path=$(remote "$picker" --path "$code_project") || exit 1
+    [[ -n $path ]] || fail 1 "no path for project '$code_project' on $host"
+    exec "$code_cmd" --folder-uri "vscode-remote://ssh-remote+$target$path"
+    ;;
+esac
+
+# mosh quotes each word after `--` for the remote shell itself (its
+# shell_quote), so a project with spaces or quotes reaches the picker whole.
+words=("$picker" --label "$host")
+if [[ -n $guid ]]; then
+  words+=(--tab "$guid")
+  echo "$host" >"$state/tab-$guid"
+fi
+[[ -z $project ]] || words+=(--attach "$project")
+MOSH_TITLE_NOPREFIX=1 exec "$mosh_cmd" --experimental-remote-ip=remote --bind-server=ssh \
+  --server='MOSH_SERVER_NETWORK_TMOUT=259200 mosh-server' "$target" -- "${words[@]}"

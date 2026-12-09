@@ -98,7 +98,7 @@ has "check: names the settings file and its accounts" "would: the phone link's h
 has "check: names the state folder" "would: state folder made: $H/.local/state/phone-link" "$out"
 has "check: names both agents" "would: started: com.colloid.phone-link-signal" "$out"
 has "check: names both agents (phone-link)" "would: started: com.colloid.phone-link" "$out"
-eq "check: every line is a would or a pane link's" "" "$(grep -v -e '^would: ' <<<"$out")"
+eq "check: every line is a would" "" "$(grep -v -e '^would: ' <<<"$out")"
 
 # --- install -----------------------------------------------------------------
 out=$(HOME=$H "$IT/install.sh" --zone Europe/Lisbon 2>&1); rc=$?
@@ -294,7 +294,7 @@ refused() { # name, expected text, home, then the command
   eq "$name: nothing changed" "$before" "$(tree "$home"; cat "$home"/.claude*/settings.json 2>/dev/null)"
   eq "$name: no agent was started or stopped" "" "$(changing_calls)"
 }
-# No pane command is linked yet, so a run that links them before it refuses shows in the tree.
+# No link or profile is made yet, so a run that makes them before it refuses shows in the tree.
 fresh() { rm -rf "$T/r" "$FAKE_LAUNCHCTL_STATE"; new_home "$T/r"; mkdir -p "$T/r/.local/bin"; }
 
 fresh
@@ -331,6 +331,7 @@ eq "failed start: exits 1" 1 "$rc"
 cmp -s "$T/r-original.json" "$T/r/.claude/settings.json" && ok "failed start: settings.json is as it was" || bad "failed start: settings.json keeps a change: $(diff "$T/r-original.json" "$T/r/.claude/settings.json" | head -5)"
 [[ ! -e $T/r/.claude/settings.json.pre-phone-link ]] && ok "failed start: no backup is left" || bad "failed start: the backup is left"
 eq "failed start: no link is left in ~/.local/bin" "" "$(ls "$T/r/.local/bin")"
+[[ ! -e "$T/r/Library/Application Support/iTerm2" ]] && ok "failed start: no profile is written" || bad "failed start: a profile was written"
 has "failed start: names the failure" "launchctl bootstrap gui/$(id -u) $T/r/Library/LaunchAgents/com.colloid.phone-link.plist failed" "$out"
 has "failed start: says what was taken back" "taken back: the phone link's hook added to $T/r/.claude/settings.json" "$out"
 has "failed start: names what is left" "left in place: started: com.colloid.phone-link-signal" "$out"
