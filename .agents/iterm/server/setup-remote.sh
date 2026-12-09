@@ -8,18 +8,12 @@
 # installed. No service is started, stopped or restarted, and no port is opened
 # to any network but the tailnet's interface.
 #
-# --cutover does only the tmux cutover, at a moment the operator picks:
-#   1. list each tmux server of openclawops that runs Ubuntu's /usr/bin/tmux, its
-#      sessions, and each Claude process in its panes with the command that
-#      resumes it;
-#   2. download the tmux project's static 3.8 build and the 3.8 source (for the
-#      man page), and check the pinned sha256 of both and of the binary;
-#   3. smoke-test the new binary on a scratch socket;
-#   4. stop each server of step 1 with kill-server, as openclawops; one still
-#      running 10 s later stops the script before the install;
-#   5. install /usr/local/bin/tmux and its man page, then print step 1's list again.
-# A server running /usr/local/bin/tmux is never stopped. Downloads happen only
-# when the install is needed.
+# --cutover does only the tmux cutover, at a moment the operator picks: list
+# each tmux server process of openclawops running Ubuntu's /usr/bin/tmux, with
+# its sessions and the command that resumes each Claude process in its panes;
+# download and check the pinned tmux 3.8 build; stop those servers; install
+# /usr/local/bin/tmux and its man page; print the list again. A server running
+# any other tmux is never stopped. Downloads happen only when the install is due.
 #
 # Each step reads the current state and changes only what differs, so a second
 # run changes nothing. Before its first change, a file is copied once into
@@ -27,7 +21,7 @@
 # run would make, downloads nothing and changes nothing.
 #
 # Usage: setup-remote.sh [--check] [--cutover]
-# Beside it: server-lib.sh.
+# Beside it: server-lib.sh and tmux.conf.
 # SETUP_ROOT puts a folder in front of every absolute path; only the tests set it.
 set -euo pipefail
 
@@ -163,125 +157,171 @@ is_claude() {
   [[ $comm == claude || $comm =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
 
-tmux_cutover() {
-  local uid status sock pid exe sessions panes session pane_pid p found queue more list='' old_socks=() old_pids=() i need_install=0
+# server_socket <pid>: the socket a tmux server listens on, from its command line
+# (-S <path> or -L <name>) and TMUX_TMPDIR, as tmux itself picks it.
+server_socket() {
+  local args dir name=default sock=''
+  mapfile -d '' -t args <"$R/proc/$1/cmdline"
+  dir=$(tr '\0' '\n' <"$R/proc/$1/environ" | sed -n 's/^TMUX_TMPDIR=//p' | head -n 1)
+  set -- "${args[@]:1}"
+  while (($#)) && [[ $1 == -* ]]; do
+    case $1 in
+      -S | -L | -c | -f | -T) [[ $1 == -S ]] && sock=${2:-}; [[ $1 == -L ]] && name=${2:-}; shift ;;
+      -S*) sock=${1#-S} ;;
+      -L*) name=${1#-L} ;;
+    esac
+    shift
+  done
+  echo "$R${sock:-${dir:-/tmp}/tmux-$uid/$name}"
+}
+
+# find_old_servers: old_servers maps the pid of each tmux server process of
+# openclawops that runs Ubuntu's /usr/bin/tmux to its socket; the others are named
+# and kept. A live server whose program cannot be read stops the run, since it
+# can be neither listed nor left out safely.
+find_old_servers() {
+  local d pid exe
+  old_servers=()
+  for d in "$R"/proc/[0-9]*; do
+    pid=${d##*/}
+    [[ $(cat "$d/comm" 2>/dev/null) == "tmux: server" ]] || continue
+    [[ $(awk '$1 == "Uid:" { print $2 }' "$d/status" 2>/dev/null) == "$uid" ]] || continue
+    if ! exe=$(readlink "$d/exe"); then
+      [[ -d $d ]] || continue
+      die "cannot read /proc/$pid/exe, the program of $user's tmux server pid $pid; nothing was changed"
+    fi
+    if [[ $exe == "$old_tmux" || $exe == "$old_tmux (deleted)" ]]; then
+      old_servers[$pid]=$(server_socket "$pid")
+    else
+      echo "keep:  $user's tmux server pid $pid runs $exe; it stays running"
+    fi
+  done
+}
+
+# list_old_servers: each old server's sessions and the Claude processes in its
+# panes, walked through every descendant of each pane's process.
+list_old_servers() {
+  local status p pid sock sessions panes pane_pid session found queue more
   local -A kids=()
-  uid=$(id -u "$user")
-  # The parent of every process, to walk each pane's descendants. A process may
-  # end while it is read; it then has no descendants to find.
   for status in "$R"/proc/[0-9]*/status; do
-    [[ -f $status ]] || continue
     p=$(awk '$1 == "PPid:" { print $2 }' "$status" 2>/dev/null) || continue
     [[ -n $p ]] && kids[$p]+=" $(basename "$(dirname "$status")")"
   done
-
-  # 1. Every server on a socket in openclawops' tmux folder. Ubuntu's client
-  # cannot talk to a tmux 3.8 server, which the installed 3.8 client then asks.
-  # A socket whose server is gone answers neither, or names a process that has
-  # since ended, and is skipped. A live server whose program cannot be read
-  # stops the run, since it can be neither listed nor left out safely.
-  for sock in "$R/tmp/tmux-$uid"/*; do
-    [[ -S $sock ]] || continue
-    if ! pid=$(as_user "$R$old_tmux" -S "$sock" display-message -p '#{pid}' 2>/dev/null); then
-      [[ -x $new_tmux ]] || continue
-      pid=$(as_user "$new_tmux" -S "$sock" display-message -p '#{pid}' 2>/dev/null) || continue
-    fi
-    if ! exe=$(readlink "$R/proc/$pid/exe"); then
-      [[ -d $R/proc/$pid ]] || continue
-      die "cannot read /proc/$pid/exe, the program of the tmux server on ${sock#"$R"}; nothing was changed"
-    fi
-    if [[ $exe != "$old_tmux" && $exe != "$old_tmux (deleted)" ]]; then
-      echo "keep:  the tmux server on ${sock#"$R"} (pid $pid) runs $exe; it stays running"
-      continue
-    fi
+  resume_list=''
+  for pid in $(printf '%s\n' "${!old_servers[@]}" | sort -n); do
+    sock=${old_servers[$pid]}
     sessions=$(as_user "$R$old_tmux" -S "$sock" list-sessions -F '#{session_name}') ||
       die "cannot list the sessions of the tmux server on ${sock#"$R"} (pid $pid)"
     # The pid comes first, space-separated: tmux 3.4 prints a tab in -F output
     # as "_", and a session name may hold spaces.
     panes=$(as_user "$R$old_tmux" -S "$sock" list-panes -a -F '#{pane_pid} #{session_name}') ||
       die "cannot list the panes of the tmux server on ${sock#"$R"} (pid $pid)"
-    old_socks+=("$sock")
-    old_pids+=("$pid")
-    list+="tmux 3.4 server on ${sock#"$R"} (pid $pid), sessions: ${sessions//$'\n'/, }"$'\n'
+    resume_list+="tmux 3.4 server on ${sock#"$R"} (pid $pid), sessions: ${sessions//$'\n'/, }"$'\n'
     found=0
     while read -r pane_pid session; do
-      [[ -n $pane_pid ]] || continue
-      queue=("$pane_pid")
+      queue=(${pane_pid:+"$pane_pid"})
       while ((${#queue[@]})); do
-        p=${queue[0]}
-        queue=("${queue[@]:1}")
+        p=${queue[0]} queue=("${queue[@]:1}")
         if [[ -d $R/proc/$p ]] && is_claude "$p"; then
-          list+=$(resume_line "$p" "$session")$'\n'
-          found=1
+          resume_list+=$(resume_line "$p" "$session")$'\n' found=1
         fi
         read -ra more <<<"${kids[$p]:-}"
         queue+=("${more[@]}")
       done
     done <<<"$panes"
-    ((found)) || list+="  no Claude process in its panes"$'\n'
+    ((found)) || resume_list+="  no Claude process in its panes"$'\n'
   done
-  if ((${#old_socks[@]} == 0)); then
-    list="no tmux server of $user runs $old_tmux"$'\n'
-  fi
-  printf '%s' "$list"
+  ((${#old_servers[@]})) || resume_list="no tmux server of $user runs $old_tmux"$'\n'
+  printf '%s' "$resume_list"
+}
 
-  # 2 and 3. The build and the man page, checked before any server stops.
-  if ! tmux_binary_pinned || [[ ! -f $new_man ]]; then
-    need_install=1
+# fetch_pinned <file> <url> <sha256>: a download that must match its pin.
+fetch_pinned() {
+  echo "fetch: $2"
+  curl -fsSL --retry 3 -o "$1" "$2" || die "cannot download $2; nothing was changed"
+  [[ $(sha256 "$1") == "$3" ]] || die "$2 has sha256 $(sha256 "$1"), not the pinned $3; nothing was changed"
+}
+
+# fetch_build: the pinned build and man page in $work, checked before any server
+# stops. A client attached through a pseudo-terminal with the shipped tmux.conf,
+# as a server tab's is, proves the build reads this host's terminfo and the
+# config; the plugins are not on this scratch HOME, and their two run-shell lines
+# fail as setup-server.sh allows.
+fetch_build() {
+  local attach
+  # Global, as the EXIT trap reads it after this function returns.
+  work=$(mktemp -d "${TMPDIR:-/tmp}/remote-tmux.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  fetch_pinned "$work/build.tar.gz" "$tmux_url" "$tmux_archive_sha"
+  fetch_pinned "$work/source.tar.gz" "$source_url" "$source_sha"
+  tar --no-same-owner -xzf "$work/build.tar.gz" -C "$work" tmux
+  tar --no-same-owner -xzf "$work/source.tar.gz" -C "$work" "$man_member"
+  [[ $(sha256 "$work/tmux") == "$tmux_binary_sha" ]] ||
+    die "the extracted tmux binary's sha256 is $(sha256 "$work/tmux"), not the pinned $tmux_binary_sha; nothing was changed"
+  [[ $("$work/tmux" -V) == "tmux 3.8" ]] || die "the new binary reports $("$work/tmux" -V), not tmux 3.8; nothing was changed"
+  if ! attach=$(cd "$work" && HOME=$work TERM=xterm-256color script -qec \
+    "$(printf '%q ' "$work/tmux" -S "$work/smoke" -f "$here/tmux.conf" new-session exit)" /dev/null </dev/null 2>&1) ||
+    [[ $attach == *"missing or unsuitable terminal"* ]]; then
+    die "tmux 3.8 cannot attach a client with tmux.conf on this host: $attach; nothing was changed"
   fi
-  if ((need_install)) && ((!check)); then
-    # Global, as the EXIT trap reads it after this function returns.
-    work=$(mktemp -d "${TMPDIR:-/tmp}/remote-tmux.XXXXXX")
-    trap 'rm -rf "$work"' EXIT
-    echo "fetch: $tmux_url"
-    curl -fsSL --retry 3 -o "$work/build.tar.gz" "$tmux_url" || die "cannot download $tmux_url; nothing was changed"
-    echo "fetch: $source_url"
-    curl -fsSL --retry 3 -o "$work/source.tar.gz" "$source_url" || die "cannot download $source_url; nothing was changed"
-    [[ $(sha256 "$work/build.tar.gz") == "$tmux_archive_sha" ]] ||
-      die "the tmux 3.8 build's sha256 is $(sha256 "$work/build.tar.gz"), not the pinned $tmux_archive_sha; nothing was changed"
-    [[ $(sha256 "$work/source.tar.gz") == "$source_sha" ]] ||
-      die "the tmux 3.8 source's sha256 is $(sha256 "$work/source.tar.gz"), not the pinned $source_sha; nothing was changed"
-    tar --no-same-owner -xzf "$work/build.tar.gz" -C "$work" tmux
-    tar --no-same-owner -xzf "$work/source.tar.gz" -C "$work" "$man_member"
-    [[ $(sha256 "$work/tmux") == "$tmux_binary_sha" ]] ||
-      die "the extracted tmux binary's sha256 is $(sha256 "$work/tmux"), not the pinned $tmux_binary_sha; nothing was changed"
-    # The static build reads this host's terminfo; a server it cannot start here
-    # stops the cutover before any running server is touched.
-    [[ $("$work/tmux" -V) == "tmux 3.8" ]] || die "the new binary reports $("$work/tmux" -V), not tmux 3.8; nothing was changed"
-    "$work/tmux" -S "$work/smoke" -f /dev/null new-session -d -s smoke ||
-      die "the new tmux cannot start a server on a scratch socket; nothing was changed"
+  if "$work/tmux" -S "$work/smoke" has-session 2>/dev/null; then
     "$work/tmux" -S "$work/smoke" kill-server
-    echo "ok:    tmux 3.8 matches its pinned sha256 values and starts a server"
   fi
+  echo "ok:    tmux 3.8 matches its pinned sha256 values and attaches a client with tmux.conf"
+}
 
-  # 4. Stop each 3.4 server; one still running after 10 s stops the install.
-  for i in "${!old_socks[@]}"; do
-    sock=${old_socks[$i]}
-    pid=${old_pids[$i]}
-    if change "stop the tmux 3.4 server on ${sock#"$R"} (pid $pid): its sessions and the Claude processes listed above end"; then
-      as_user "$R$old_tmux" -S "$sock" kill-server || echo "kill-server on ${sock#"$R"} exited $?" >&2
-      for _ in {1..20}; do
-        [[ -d $R/proc/$pid ]] || break
-        sleep 0.5
-      done
-      [[ ! -d $R/proc/$pid ]] ||
-        die "the tmux 3.4 server on ${sock#"$R"} (pid $pid) still runs 10 s after kill-server; tmux 3.8 is not installed"
-    fi
+# stop_old_servers: kill-server on each, as openclawops; a server still running
+# 10 s later stops the run before the install.
+stop_old_servers() {
+  local pid sock
+  for pid in $(printf '%s\n' "${!old_servers[@]}" | sort -n); do
+    sock=${old_servers[$pid]}
+    change "stop the tmux 3.4 server on ${sock#"$R"} (pid $pid): its sessions and the Claude processes listed above end" || continue
+    as_user "$R$old_tmux" -S "$sock" kill-server || echo "kill-server on ${sock#"$R"} exited $?" >&2
+    for _ in {1..20}; do
+      [[ -d $R/proc/$pid ]] || break
+      sleep 0.5
+    done
+    [[ ! -d $R/proc/$pid ]] ||
+      die "the tmux 3.4 server on ${sock#"$R"} (pid $pid) still runs 10 s after kill-server; tmux 3.8 is not installed"
   done
+}
 
-  # 5. The install, root's, read by every login through /usr/local/bin first.
-  if ((need_install)); then
-    if ((check)); then
-      tmux_binary_pinned || change "install tmux 3.8 (tmux/tmux-builds v3.8, sha256 ${tmux_binary_sha:0:12}) as /usr/local/bin/tmux" || true
-      [[ -f $new_man ]] || change "install tmux 3.8's man page as /usr/local/share/man/man1/tmux.1" || true
-    else
-      put "$work/tmux" "$new_tmux" 755 "install tmux 3.8 (tmux/tmux-builds v3.8, sha256 ${tmux_binary_sha:0:12}) as /usr/local/bin/tmux" root:root
-      put "$work/$man_member" "$new_man" 644 "install tmux 3.8's man page as /usr/local/share/man/man1/tmux.1" root:root
-    fi
+# install_build: root's /usr/local/bin/tmux, first on every login's PATH, and the
+# man page; then no /usr/bin/tmux server may be left, one started meanwhile too.
+install_build() {
+  local what="install tmux 3.8 (tmux/tmux-builds v3.8, sha256 ${tmux_binary_sha:0:12}) as /usr/local/bin/tmux"
+  local man="install tmux 3.8's man page as /usr/local/share/man/man1/tmux.1" pid
+  if ((check)); then
+    tmux_binary_pinned || change "$what" || true
+    [[ -f $new_man ]] || change "$man" || true
+    return 0
   fi
-  if ((${#old_socks[@]})) && ((!check)); then
+  if [[ -n ${work:-} ]]; then
+    put "$work/tmux" "$new_tmux" 755 "$what" root:root
+    put "$work/$man_member" "$new_man" 644 "$man" root:root
+  fi
+  find_old_servers >/dev/null
+  for pid in "${!old_servers[@]}"; do
+    problem "the tmux 3.4 server pid $pid on ${old_servers[$pid]#"$R"} still runs; stop it with /usr/bin/tmux -S ${old_servers[$pid]#"$R"} kill-server"
+  done
+}
+
+tmux_cutover() {
+  declare -gA old_servers=()
+  uid=$(id -u "$user")
+  [[ -f $here/tmux.conf ]] || die "missing $here/tmux.conf, which the new tmux is checked against"
+  find_old_servers
+  list_old_servers
+  local stopping=${#old_servers[@]}
+  if ((!check)) && { ! tmux_binary_pinned || [[ ! -f $new_man ]]; }; then
+    fetch_build
+  fi
+  stop_old_servers
+  install_build
+  if ((stopping && !check)); then
     echo "The Claude sessions the cutover ended, and the commands that resume them:"
-    printf '%s' "$list"
+    printf '%s' "$resume_list"
   fi
 }
 
