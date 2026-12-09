@@ -75,4 +75,26 @@ Verdict: `CONFORMANCE: no` — 0 blocking, 2 serious, 11 minor findings, 1 ambig
 
 Ambiguity: whether "before landing" means before the commit on the main tree. Settled by the lead as (a): the behavioural runs come first, from draft fixtures, so no live session in this checkout reads an untested contract; edits and commits follow the passing wording.
 
+## Code review
+
+Covers: a62a123..9c7ed7e (commits 751a2f4, 8e722f6, 331e90e, b72d193; the lens fix 9c7ed7e folds findings 9 and 11). Reviewer: fresh `reviewer` cell on `opus`, reading the four commits whole and their consumers. Disprove pass and reruns: the QA cell in contained fresh Opus sessions on a fixture archived from 9c7ed7e.
+
+Verdict: `CONFORMANCE: no` — 0 blocking, 2 serious, 9 minor findings, 1 ambiguity, `HANDOFF: qa-verifier`.
+
+| # | Severity / class | Location | Finding summary | Disprove pass or rerun | Disposition |
+|---|---|---|---|---|---|
+| 1 | serious / test | `AGENTS.md:70`, `:99` | The hedged-hint, firm-ruling and plain-instruction runs used earlier wordings of the two root bullets; the landed pair ran only in the Answer and generated-client scenarios | confirmed by fixture hashes; rerun on 9c7ed7e: hedged hint passed in Build 2 of 2, Spec 1 of 1 and Operate 1 of 1, firm ruling built with the table citing the ruling 1 of 1, plain instruction built with launchd named as the better scheduler 1 of 1 | Adopted: the landed text now has its own runs |
+| 2 | serious / contract | `workflow-answer/SKILL.md:16`, output style | The procedure-first wording may add reads and a "none found" line to every plain lookup | partly confirmed: on "Which Python version does this project require?" the Answer-step session answered from `pyproject.toml`, ran no `make`, and added "This was a direct lookup, so there was no procedure to run"; the output-style session added no such line | Adopted in part: ", or says none was found" dropped from the Answer step. Retested before landing: the revenue question still ran the README procedure with exact totals, 1 of 1, and the plain lookup answered correctly with no procedure run, after reading the README and Makefile and adding one sentence ("The procedure in `README.md` only covers revenue questions, so I didn't run it for this"). That sentence is accepted as the step's cost; the decision entry reopens on lookup cost. Scoping the step to computed answers declined, since no lookup ran a procedure |
+| 3 | minor / claim | `b72d193` message, records | "3 of 3" style-only hint runs: two ran an earlier first sentence; plan Edits 7 and 8 and the decision entry stale | not sent | Adopted: corrected in 9c7ed7e's message, the knowledge note, the plan and the decision entry |
+| 4 | minor / claim | `8e722f6` message, knowledge row | The lens runs had the root rule loaded; one draft run matched the control's pattern | not sent | Adopted: the knowledge row restated; the lens stands on the operator's ruling |
+| 5 | minor / test | Acceptance 11 | The condition still named Syncthing or Unison after the one-way fixture | not sent | Adopted: amended to "a conventional tool when one fits better" |
+| 6 | minor / state | `implement-and-test/SKILL.md:18` | No effect against its control, and no keep ruling recorded | not sent | Escalated to the operator: keep or drop |
+| 7 | minor / test | Acceptance 1–4 | No structural output supplied; "30 pins" stale | the lead ran them on b72d193: `lint-contract.py` 23,067/24,000 and 31 pins hold, `lint-skills.sh` 37 skills clean, the five copy tests pass, `demo/check-inventory.py` matches, `.agents/suite.sh` all checks passed (663 s) | Adopted: acceptance 1 says 31; the suite reruns on the tree to be pushed |
+| 8 | minor / scale | Codex 32 KiB read | Three skills' `AGENTS.md` now cross Codex's root-down limit | not sent | Deferred: breadcrumb |
+| 9 | minor / structure | `lenses.md` | The lens used its own shorter mechanism list | not sent | Adopted in 9c7ed7e |
+| 10 | minor / contract | `AGENTS.md:70`, Operate row | An Operate session that runs its own script writes no runbook, so owes no table | not sent | Deferred: breadcrumb |
+| 11 | minor / wording | `lenses.md:8` | Line over 80 columns | not sent | Adopted in 9c7ed7e |
+
+Ambiguity: whether "computing an answer" covers plain lookups. The plain-lookup runs ran no procedure under either reading, so the step stays unscoped.
+
 
