@@ -43,6 +43,13 @@ cleanup() {
   kill "$WATCHDOG" 2>/dev/null || true
   "$REAL_TMUX" kill-server 2>/dev/null || true
   pkill -f "$T/fake" 2>/dev/null || true
+  # A hook job a killed server started can still be writing into $HOME for a
+  # moment; under load rm then fails with "Directory not empty". Retry for up
+  # to 2 s; the last attempt still fails the run if the folders stay.
+  for _ in {1..20}; do
+    rm -rf "$T" "$TT" 2>/dev/null && return 0
+    sleep 0.1
+  done
   rm -rf "$T" "$TT"
 }
 trap cleanup EXIT
