@@ -846,7 +846,7 @@ if [[ ! -e $T/bin/tmux ]]; then
   [[ $rc -eq 1 && $err == *"rejects tmux.conf"*"no-such-option"* ]] && ok "refuses a tmux.conf its tmux rejects" || bad "tmux reject (rc=$rc): $err"
   cp "$HERE/tmux.conf" "$B/tmux.conf"
 fi
-# tmux 3.4 (Ubuntu 24.04, and CI) lacks extended-keys-format; the real load of
+# tmux 3.4 (Ubuntu 24.04, and CI's server job) lacks extended-keys-format; the real load of
 # tmux.conf above proves the guard on whichever tmux runs this test.
 eq "tmux.conf sets extended-keys-format only inside the tmux 3.5 version guard" "1 0" \
   "$(awk '/^[[:space:]]*#/ { next }

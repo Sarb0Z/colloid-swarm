@@ -359,12 +359,31 @@ jobs:
       - name: iTerm2 panes
         run: .agents/iterm/tests/run.sh
 
-      # Ubuntu's tmux 3.4, as on contabo-hop before the cutover: test.sh loads
-      # tmux.conf into it, which proves the version guard around the options
-      # tmux 3.4 lacks, and the tmux tools' test runs a real server on it. The
-      # tools' hook mode reads its input with jq.
+      - name: Working tree is clean
+        run: .agents/check-clean-tree.sh
+
+  # contabo-hop's suites run on Ubuntu 24.04, its release, whose apt tmux is the
+  # 3.4 the server runs before the cutover (ubuntu-latest carries a newer one):
+  # test.sh loads tmux.conf into it, which proves the version guard around the
+  # options tmux 3.4 lacks, and the tmux tools' test runs a real server on it.
+  contabo:
+    name: contabo-hop suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check environment
+        run: .agents/check-env.sh github
+
+      # The tools' hook mode reads its input with jq.
       - name: Install tmux and jq
         run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux jq
+
+      - name: tmux is Ubuntu 24.04's 3.4
+        run: test "$(tmux -V)" = "tmux 3.4" || { echo "expected tmux 3.4, got $(tmux -V)" >&2; exit 1; }
 
       # Every other server command is a stand-in.
       - name: contabo-hop setup
