@@ -18,9 +18,14 @@
 #
 # The hosts are in ~/.config/dev-hosts.json, an array of {"name","ssh","home"};
 # the first entry is the default. Every connection first needs Tailscale
-# running, and the host's shared ssh master (the alias's ControlMaster): the
-# first tab to find it down opens it under a lock folder, and the others wait
-# up to 10 s for it, so six tabs restored at once log in once.
+# running (`rem --restore` waits up to 30 s for it, since iTerm2 restores tabs
+# while Tailscale is still starting after a login), and the host's shared ssh
+# master (the alias's ControlMaster): the first tab to find it down opens it
+# under a lock folder holding its pid and start time, and the others wait for
+# it, up to 30 s while the holder lives, so six tabs restored at once log in
+# once. A lock whose holder is gone (no such pid, or a pid now running another
+# process) is renamed away and retaken at once; a lock with no holder recorded
+# is stale after 30 s. A waiter retakes the lock as soon as it is gone.
 #
 # Environment, for tests: REM_HOSTS (the registry file), REM_TAILSCALE (the
 # Tailscale binary), REM_SSH, REM_MOSH, REM_CODE (the commands), REM_STATE (the
@@ -35,7 +40,12 @@ code_cmd=${REM_CODE:-code}
 state=${REM_STATE:-$HOME/.local/state/server-tabs}
 nap=${REM_SLEEP:-sleep}
 lock_stale=30
-master_wait_tenths=100
+# ssh's ConnectTimeout bounds the connection and key exchange, not
+# authentication, so an open can outlast it. 20 s bounds an unreachable host's
+# open; a waiter waits that plus 10 s for a live holder.
+connect_timeout=20
+master_wait_tenths=$(((connect_timeout + 10) * 10))
+tailscale_wait=30
 
 usage() {
   echo "usage: rem [--host NAME] [PROJECT] | rem --restore | rem [--host NAME] --list | rem [--host NAME] --code PROJECT" >&2
@@ -117,7 +127,15 @@ target=$(host_field "$host" ssh)
 home=$(host_field "$host" home)
 [[ -n $target && -n $home ]] || fail 2 "host '$host' in $registry needs ssh and home"
 
-running=$("$tailscale" status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null)
+backend_state() { "$tailscale" status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null; }
+running=$(backend_state)
+if [[ -n $restore ]]; then
+  for ((polls = 0; polls < tailscale_wait; polls++)); do
+    [[ $running == Running ]] && break
+    "$nap" 1
+    running=$(backend_state)
+  done
+fi
 [[ $running == Running ]] || fail 1 "Tailscale is not running (state: ${running:-unknown}); start it, then try again"
 
 lock_age() {
@@ -126,27 +144,72 @@ lock_age() {
   echo $(($(date +%s) - modified))
 }
 
-# The first tab to find the master down opens it; the others wait for it.
+# A holder is alive when a process with its pid exists and started when the
+# lock says: a reused pid runs another process, which started at another time.
+process_start() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'; }
+holder_alive() { # lock
+  local pid start
+  read -r pid start <"$1/id" 2>/dev/null || return 1
+  [[ -n $pid && -n $start ]] && [[ $(process_start "$pid") == "$start" ]]
+}
+
+# A lock is stale when its holder is gone, at any age; one with no holder
+# recorded (its taker has not written it yet, or died first) after lock_stale.
+lock_is_stale() { # lock
+  local age
+  [[ -d $1 ]] || return 1
+  if [[ -s $1/id ]]; then
+    ! holder_alive "$1"
+  else
+    age=$(lock_age "$1") && ((age > lock_stale))
+  fi
+}
+
+# Break a stale lock by renaming it to a name of our own, then deleting it.
+# Breakers take turns under a second folder and re-check inside it, so one
+# cannot rename the fresh lock another breaker's tab just made.
+break_stale_lock() { # lock
+  local lock=$1 gate=$1.break age
+  lock_is_stale "$lock" || return 0
+  # A gate left by a killed breaker ages out too.
+  if [[ -d $gate ]] && age=$(lock_age "$gate") && ((age > lock_stale)); then
+    rmdir "$gate" 2>/dev/null
+  fi
+  mkdir "$gate" 2>/dev/null || return 0
+  if lock_is_stale "$lock" && mv "$lock" "$lock.stale.$$" 2>/dev/null; then
+    rm -rf "$lock.stale.$$"
+  fi
+  rmdir "$gate"
+}
+
+# The first tab to find the master down opens it; the others wait for it, and
+# take the lock as soon as it is gone without a master.
 ensure_master() {
   "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
-  local lock=$state/master-$host.lock age tenths
-  if [[ -d $lock ]] && age=$(lock_age "$lock") && ((age > lock_stale)); then
-    rmdir "$lock" 2>/dev/null
-  fi
-  if mkdir "$lock" 2>/dev/null; then
-    local rc=0
-    # Another tab may have finished between the check and the lock.
-    "$ssh_cmd" -O check "$target" >/dev/null 2>&1 || "$ssh_cmd" -fN "$target" || rc=$?
-    rmdir "$lock" 2>/dev/null
-    return "$rc"
-  fi
-  for ((tenths = 0; tenths < master_wait_tenths; tenths += 2)); do
+  local lock=$state/master-$host.lock waited=0 rc
+  while :; do
+    break_stale_lock "$lock"
+    if mkdir "$lock" 2>/dev/null; then
+      rc=0
+      held_lock=$lock
+      trap 'rm -rf "$held_lock"; exit 129' HUP
+      trap 'rm -rf "$held_lock"; exit 130' INT
+      trap 'rm -rf "$held_lock"; exit 143' TERM
+      echo "$$ $(process_start $$)" >"$lock/id"
+      # Another tab may have finished between the check and the lock.
+      "$ssh_cmd" -O check "$target" >/dev/null 2>&1 \
+        || "$ssh_cmd" -o ConnectTimeout="$connect_timeout" -fN "$target" || rc=$?
+      rm -rf "$lock"
+      trap - HUP INT TERM
+      return "$rc"
+    fi
+    ((waited < master_wait_tenths)) || return 1
     "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
     "$nap" 0.2
+    waited=$((waited + 2))
   done
-  return 1
 }
-ensure_master || fail 1 "no ssh connection to $target (opening the master failed or took over 10 s)"
+ensure_master || fail 1 "no ssh connection to $target (opening the master failed or took over 30 s)"
 
 picker=$home/.local/bin/tmux-project-picker
 remote() { # words...: one ssh call; every word reaches the remote shell as one word

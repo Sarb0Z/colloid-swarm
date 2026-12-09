@@ -3,7 +3,9 @@
 # isolated socket (TMUX_TMPDIR in a scratch folder; the user's own tmux server is
 # never touched). fzf is a stand-in that logs its arguments and input; the
 # picker's attach and switch-client calls go through a tmux shim that logs them
-# and runs the attach detached, because the tests have no terminal to attach.
+# and runs the attach detached, because the tests have no terminal to attach;
+# one row (real client) attaches a real client, whose terminal is a pane of a
+# second scratch server.
 # The Claude process is a copy of bash named "claude" that runs each hook the
 # way Claude Code does (sh -c <command>, JSON on stdin), so the tools'
 # process-tree walk is the real one. No test seam exists in the tools.
@@ -226,6 +228,13 @@ odd_win=$(tm list-windows -a -F '#{window_id} #{session_name}' | awk -v n="$odd"
 tm set-option -w -t "$odd_win" @claude_state working
 has "sessions: odd name with its state" "$(printf '%s\t0\tworking' "$odd")" "$(picker --sessions)"
 tm kill-window -t "$odd_win"
+# a name ending in ":" (kept by tmux 3.8, changed by 3.4) keeps its last character
+tm new-session -d -s 'foo:'
+colon=$(tm list-sessions -F '#{session_name}' | grep '^foo' | head -n 1)
+colon_win=$(tm list-windows -a -F '#{window_id} #{session_name}' | awk -v n="$colon" 'substr($0, index($0, " ") + 1) == n { print $1; exit }')
+tm set-option -w -t "$colon_win" @claude_state idle
+has "sessions: a name ending in a colon round-trips" "$(printf '%s\t0\tidle' "$colon")" "$(picker --sessions)"
+tm kill-session -t "$colon"
 
 # ---------------------------------------------------------------- picker: --tab and --record
 TABS=$HOME/.local/state/server-tabs
@@ -240,6 +249,12 @@ tty_map=$(find "$TABS" -name 'tty.*' | head -n 1)
 read -r map_tab map_pid <"$tty_map"
 eq "tab attach: the map names the tab" TAB1 "$map_tab"
 [[ $map_pid =~ ^[0-9]+$ ]] && ok "tab attach: the map holds the picker's pid" || bad "tab attach: map pid [$map_pid]"
+for badtab in 'a/../b' 'x y' ''; do
+  rc=0
+  out=$(picker --tab "$badtab" 2>&1) || rc=$?
+  eq "tab id [$badtab]: only letters, digits and - are accepted" "2 1" "$rc $([[ $out == usage:* ]] && echo 1 || echo 0)"
+done
+[[ $(picker --tab "A1-b" --path alpha) == "$P/alpha" ]] && ok "tab id: letters, digits and - pass" || bad "tab id: a valid id was refused"
 rc=0
 picker --record /dev/pts/999 gamma || rc=$?
 eq "record: unknown tty exits 0" 0 "$rc"
@@ -267,9 +282,21 @@ picker --sessions >/dev/null
 [[ -e $TABS/TAB1 ]] && ok "prune: fresh record kept" || bad "prune: fresh record removed"
 [[ -e $TABS/picker.log ]] && ok "prune: the log is kept" || bad "prune: the log was removed"
 
+# --record with no reachable tmux server leaves the map alone and writes nothing.
+printf 'TABX 4242\n' >"$TABS/tty._dev_pts_77"
+printf 'kept\n' >"$TABS/TABX"
+rc=0
+env -u TMUX TMUX_TMPDIR=$T/no-server "$PICKER" --record /dev/pts/77 gamma || rc=$?
+eq "record: no reachable server exits 0" 0 "$rc"
+[[ -f $TABS/tty._dev_pts_77 ]] && ok "record: no reachable server keeps the map" || bad "record: the map was dropped"
+eq "record: no reachable server writes nothing" kept "$(cat "$TABS/TABX")"
+rm -f "$TABS/tty._dev_pts_77" "$TABS/TABX"
+
 # A real client on the inner server, its terminal a pane of a second scratch server:
 # the real client-attached and client-session-changed hooks call --record.
-tm set-hook -g client-attached "run-shell \"'$PICKER' --record '#{client_tty}' '#{session_name}'\""
+# The attach hook waits for $T/gate, so the test can overwrite the record the
+# picker wrote before its exec: only the hook can bring it back.
+tm set-hook -g client-attached "run-shell \"while [ ! -e '$T/gate' ]; do sleep 0.05; done; '$PICKER' --record '#{client_tty}' '#{session_name}'\""
 tm set-hook -g client-session-changed "run-shell \"'$PICKER' --record '#{client_tty}' '#{session_name}'\""
 tm -L outer -f /dev/null new-session -d -s o -x 100 -y 30 "env -u TMUX '$PICKER' --tab REAL1 --attach alpha"
 client_tty=
@@ -279,8 +306,11 @@ for _ in $(seq 50); do
 done
 [[ -n $client_tty ]] && ok "real client: attached" || bad "real client: never attached"
 client_pid=$(tm list-clients -F '#{client_pid}' | head -n 1)
+eq "real client: the picker recorded the session before its exec" alpha "$(cat "$TABS/REAL1" 2>/dev/null || true)"
+printf 'sentinel\n' >"$TABS/REAL1"
+touch "$T/gate"
 for _ in $(seq 50); do [[ $(cat "$TABS/REAL1" 2>/dev/null || true) == alpha ]] && break || sleep 0.1; done
-eq "real client: client-attached recorded the session" alpha "$(cat "$TABS/REAL1" 2>/dev/null || true)"
+eq "real client: client-attached restored the record the test overwrote" alpha "$(cat "$TABS/REAL1" 2>/dev/null || true)"
 real_map=$TABS/tty.${client_tty//\//_}
 read -r _ map_pid <"$real_map"
 eq "real client: the map holds the client's pid" "$client_pid" "$map_pid"
@@ -333,12 +363,29 @@ eq "claude_pid is the Claude process" "$FPID" "$(sed -n 's/^claude_pid=//p' "$ST
 event PermissionRequest
 expect_state "PermissionRequest" waiting
 eq "recompute prints the waiting count" "1 waiting" "$(tool --recompute)"
+# A hook marking the state dirty during a round makes a second round: only the last prints.
+mkdir -p "$T/dirty"
+cat >"$T/dirty/tmux" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == list-panes && ! -e "$T/dirty.once" ]]; then : >"$T/dirty.once"; : >"$STATE/.dirty"; fi
+exec "$REAL_TMUX" "\$@"
+SH
+chmod +x "$T/dirty/tmux"
+eq "recompute: two rounds print the last round's output once" "1 waiting" "$(env TMUX="$SOCKINFO" PATH="$T/dirty:$PATH" "$STATUS" --recompute)"
+[[ -e $T/dirty.once ]] && ok "recompute: the second round really ran" || bad "recompute: no second round"
 event PostToolUse
 expect_state "PostToolUse" working
 inode_before=$(ls -i "$STATE/$FP.state")
 event PreToolUse
 eq "same state: the state file is not rewritten" "$inode_before" "$(ls -i "$STATE/$FP.state")"
 eq "recompute prints nothing without waiting" "" "$(tool --recompute)"
+printf 'state=working\nclaude_pid=999999\n' >"$STATE/$FP.state"
+printf 'state=working\nclaude_pid=\n' >"$STATE/$FP.state"
+event PreToolUse
+eq "same state with no claude_pid recorded: nothing is walked or rewritten" "state=working claude_pid=" "$(tr '\n' ' ' <"$STATE/$FP.state" | sed 's/ $//')"
+printf 'state=working\nclaude_pid=999999\n' >"$STATE/$FP.state"
+event PreToolUse
+eq "same state with a dead claude_pid: the walk runs and the pid is rewritten" "$FPID" "$(sed -n 's/^claude_pid=//p' "$STATE/$FP.state")"
 event Notification permission_prompt
 expect_state "Notification permission_prompt" waiting
 event PostToolUseFailure
@@ -373,6 +420,11 @@ rc=0
 out=$(printf '{"hook_event_name":"Stop"}' | env -u TMUX -u TMUX_PANE "$STATUS" 2>&1) || rc=$?
 eq "no TMUX_PANE: exit 0" 0 "$rc"
 eq "no TMUX_PANE: silent" "" "$out"
+# A terminal on stdin is not drained: the hook returns without waiting for input.
+rm -f "$T/tty-hook.done"
+tm new-window -d -t base: -n ttyhook "env -u TMUX -u TMUX_PANE '$STATUS'; touch '$T/tty-hook.done'"
+for _ in $(seq 30); do [[ -f $T/tty-hook.done ]] && break || sleep 0.1; done
+[[ -f $T/tty-hook.done ]] && ok "no TMUX_PANE with a terminal on stdin: returns at once" || bad "no TMUX_PANE with a terminal on stdin: waits for input"
 rc=0
 head -c 400000 /dev/zero | tr '\0' x | env -u TMUX -u TMUX_PANE "$STATUS" || rc=$?
 eq "no TMUX_PANE: a large payload is drained (no closed pipe for the writer)" 0 "$rc"
@@ -444,6 +496,21 @@ mkdir "$STATE/.lock"
 echo 999999 >"$STATE/.lock/pid"
 eq "stale lock: recompute still runs" "" "$(tool --recompute)"
 [[ ! -d $STATE/.lock ]] && ok "stale lock: removed" || bad "stale lock: kept"
+
+# a lock whose pid now belongs to an unrelated live process (another start time) is taken over
+sleep 60 &
+reused=$!
+mkdir "$STATE/.lock"
+echo "$reused Thu Jan  1 00:00:00 2015" >"$STATE/.lock/pid"
+eq "reused pid in the lock: recompute still runs" "" "$(tool --recompute)"
+[[ ! -d $STATE/.lock ]] && ok "reused pid in the lock: taken over" || bad "reused pid in the lock: kept"
+kill "$reused" 2>/dev/null || true
+
+# The Claude version pattern is spelled in three files that cannot share a variable.
+claude_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+for f in tmux.conf setup-remote.sh tmux-claude-status; do
+  grep -qF -- "$claude_pattern" "$HERE/$f" && ok "claude pattern: $f carries it" || bad "claude pattern: $f lacks $claude_pattern"
+done
 
 printf '\n%d passed, %d failed\n' "$passes" "$fails"
 ((fails == 0))

@@ -36,10 +36,22 @@ release() {
   fi
 }
 
+# A holder is "<pid> <start time>"; it is alive only when a process with that
+# pid exists and started then, so a reused pid does not keep a dead hook's lock.
+# A bare pid (no start time) is judged by kill -0 alone.
+holder_alive() { # "<pid> [<start time>]"
+  local pid=${1%% *} start="" now
+  [[ $1 == *' '* ]] && start=${1#* }
+  kill -0 "$pid" 2>/dev/null || return 1
+  [[ -z $start ]] && return 0
+  now=$(ps -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//; s/ *$//')
+  [[ $now == "$start" ]]
+}
+
 try_lock() {
   mkdir "$LOCK" 2>/dev/null || return 1
   HOLD=1
-  printf '%s\n' "$$" >"$LOCK/pid"
+  printf '%s %s\n' "$$" "$(ps -o lstart= -p "$$" 2>/dev/null | sed 's/^ *//; s/ *$//')" >"$LOCK/pid"
 }
 
 # mkdir lock (macOS has no flock) around recompute only; state files are written
@@ -52,7 +64,7 @@ acquire() {
   mkdir -p "$STATE_DIR" || return 1
   while ! try_lock; do
     holder=$(cat "$LOCK/pid" 2>/dev/null || true)
-    if [[ -n $holder && $holder == "$seen" ]] && ! kill -0 "$holder" 2>/dev/null; then
+    if [[ -n $holder && $holder == "$seen" ]] && ! holder_alive "$holder"; then
       seen_n=$((seen_n + 1))
     else
       seen=$holder
@@ -79,11 +91,13 @@ trap release EXIT
 # With the lock held: recompute until no hook asked for another round meanwhile.
 # Prints the last round's output.
 recompute_rounds() {
+  local out
   while :; do
     rm -f "$DIRTY"
-    recompute
+    out=$(recompute)
     [[ -e $DIRTY ]] || break
   done
+  if [[ -n $out ]]; then printf '%s\n' "$out"; fi
 }
 
 # A hook never waits: it marks the state dirty and recomputes if the lock is
@@ -174,10 +188,11 @@ find_claude() {
 
 hook() {
   if [[ -z ${TMUX_PANE:-} ]]; then
-    cat >/dev/null || true # a writer must not meet a closed pipe
+    # A writer must not meet a closed pipe; a terminal has no writer to wait for.
+    [[ -t 0 ]] || cat >/dev/null || true
     return 0
   fi
-  local json event ntype new="" del=0 pane_pid claude_pid="" file tmp
+  local json event ntype new="" del=0 pane_pid claude_pid="" file tmp stored
   json=$(cat) || true
   if ! IFS=$'\t' read -r event ntype < <(jq -r '[.hook_event_name // "", .notification_type // ""] | @tsv' <<<"$json" 2>/dev/null); then
     warn "unreadable hook input"
@@ -199,8 +214,14 @@ hook() {
   esac
 
   file=$STATE_DIR/$TMUX_PANE.state
-  # Most tool hooks repeat the state the pane already has: nothing to write or recompute.
-  if [[ -n $new && $(state_field "$file" state) == "$new" ]]; then return 0; fi
+  # Most tool hooks repeat the state the pane already has: nothing to write or
+  # recompute, while the Claude process that wrote it is alive (or none was
+  # found, which another walk would not change). A dead pid falls through to the
+  # walk, so a new Claude in the pane gets its own record.
+  if [[ -n $new && $(state_field "$file" state) == "$new" ]]; then
+    stored=$(state_field "$file" claude_pid)
+    if [[ -z $stored ]] || kill -0 "$stored" 2>/dev/null; then return 0; fi
+  fi
   if [[ -n $new ]]; then
     pane_pid=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_pid}' 2>/dev/null) || pane_pid=""
     claude_pid=$(find_claude "$pane_pid") || {
