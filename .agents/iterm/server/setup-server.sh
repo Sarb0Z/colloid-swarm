@@ -254,17 +254,23 @@ if [[ $current != "$block" ]]; then
 fi
 
 # A settings.json Claude Code has written to since keeps its own keys. The
-# shipped env keys are forced (they are privacy settings); every other shipped key
-# is a default, used only where the file has none, so a model picked on the server
-# stays. Within each event, the hook that carries the shipped command, or one of
-# its older spellings, is replaced in place by the shipped hook; its entry's matcher
-# and other hooks stay. The shipped entry is added when no such hook exists, so a
-# rerun adds no second copy. `outputStyle` is removed: the device policy appends
-# the colloid style, and selecting it as well puts it in the prompt twice.
+# shipped env keys are forced (they are privacy settings), and so are `tui` and
+# `preferredNotifChannel`, which server tabs need (fullscreen under tmux, and the
+# bell that tmux passes to iTerm2); every other shipped key is a default, used
+# only where the file has none, so a model picked on the server stays. Within
+# each event, the hook that carries the shipped command, or one of the iTerm2
+# hook's spellings it replaces, is replaced in place by the shipped hook; its
+# entry's matcher and other hooks stay. The shipped entry is added when no such
+# hook exists, so a rerun adds no second copy. `outputStyle` is removed: the
+# device policy appends the colloid style, and selecting it as well puts it in
+# the prompt twice.
 merge_settings='. as $cur | $ship[0] as $s
-  | ["\"$HOME/.iterm2/bin/it2\" handle-agent-hook", "~/.iterm2/bin/it2 handle-agent-hook"] as $legacy
+  | ["[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }",
+     "\"$HOME/.iterm2/bin/it2\" handle-agent-hook", "~/.iterm2/bin/it2 handle-agent-hook"] as $legacy
   | (($s | del(.env, .hooks)) * $cur) | del(.outputStyle)
   | .env = (($cur.env // {}) + $s.env)
+  | .tui = $s.tui
+  | .preferredNotifChannel = $s.preferredNotifChannel
   | .hooks = reduce ($s.hooks | keys[]) as $ev (($cur.hooks // {});
       (($s.hooks[$ev] | map(.hooks[].command)) + $legacy) as $own
       | $s.hooks[$ev] as $mine
@@ -363,8 +369,8 @@ fi
 # ── 6. Development: tools, git identity, GitHub's host key, ~/Projects ─────────
 # Clones under ~/Projects use https with the gh login the operator stores by hand
 # (`gh auth login --with-token`). The colloid-swarm clone that `apply` makes, and
-# any clone outside ~/Projects, use the Mac's key, forwarded by et while the Mac
-# is attached (the Dev server profile's --forward-ssh-agent).
+# any clone outside ~/Projects, use the Mac's key, which reaches the server only
+# through a login that forwards it, as apply's clone does; mosh forwards none.
 missing=()
 for package in "${tools[@]}"; do
   installed "$package" || missing+=("$package")
