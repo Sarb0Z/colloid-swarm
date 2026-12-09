@@ -46,7 +46,11 @@ merged spec's round and the 2026-12-09 amendment) and
   rsync's and scp's deleting and program-running options. `setup-remote.sh`
   installs mosh and fzf, turns the exit-node advertisement off, and adds no ufw
   rule on contabo, whose `ts-input` chain already accepts `tailscale0`.
-- **Unit 1, server and gate:** not run. Steps 3 and 4 are the operator's.
+- **Unit 1, server:** step 3 done 2026-12-09 by the operator. `apply` made 18
+  changes (16 `setup-server.sh` drift items, then mosh and fzf installed and
+  the exit-node advertisement turned off, no ufw rule); the second
+  `apply --check` printed no change for either script.
+- **Unit 1, gate:** step 4 (the lid close) not run; it is the operator's.
 - **Units 2–7:** not started. Unit 5 is redesigned for Syncthing (section 7):
   options written into `config.xml` before the first start, a three-step
   pairing, a symlink sweep on the Mac (`exchange-sweep`), trash for 30 days,
@@ -105,13 +109,11 @@ merged spec's round and the 2026-12-09 amendment) and
 
 ## Remaining gates
 
-1. Unit 1 step 3 (operator): `! .agents/iterm/server/apply --check`, then
-   `! .agents/iterm/server/apply`, then `--check` again showing no change.
-2. Unit 1 step 4, the gate (operator): one mosh tab survives a 10-minute lid
+1. Unit 1 step 4, the gate (operator): one mosh tab survives a 10-minute lid
    close with a Claude turn running (runbook). A failure goes back to the
    operator before anything else is built on mosh.
-3. Unit 1 step 1b's iTerm2 check and unit 0 step 5's grant look (operator).
-4. Every later Operate unit's runbook is reviewed by the operator before it
+2. Unit 1 step 1b's iTerm2 check and unit 0 step 5's grant look (operator).
+3. Every later Operate unit's runbook is reviewed by the operator before it
    runs; the tmux 3.8 switchover runs at a moment the operator picks; the
    operator unlinks the Signal device on the phone (unit 7) and signs in the
    server accounts.
