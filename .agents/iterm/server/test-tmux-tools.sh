@@ -343,8 +343,8 @@ rm -f "$STATE"/%99999.state
 # window aggregation: two panes in one window, waiting > working > idle
 start_fake 0
 A=$FP AIN=$FIN AACK=$FACK
-B=$(tm split-window -d -P -F '#{pane_id}' -t "$A" "'$T/fake/launch.sh' '$T/in.b' '$T/ack.b' '$T/pid.b'") || true
-mkfifo "$T/in.b" "$T/ack.b" 2>/dev/null || true
+mkfifo "$T/in.b" "$T/ack.b"
+B=$(tm split-window -d -P -F '#{pane_id}' -t "$A" "'$T/fake/launch.sh' '$T/in.b' '$T/ack.b' '$T/pid.b'")
 for _ in $(seq 50); do [[ -s $T/pid.b ]] && break || sleep 0.1; done
 fire "$AIN" "$AACK" '{"hook_event_name":"UserPromptSubmit"}'
 fire "$T/in.b" "$T/ack.b" '{"hook_event_name":"Stop"}'

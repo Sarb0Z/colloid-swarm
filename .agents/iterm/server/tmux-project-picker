@@ -156,10 +156,12 @@ recent_session() {
 
 sessions_report() {
   local states
-  states=$(tmux list-windows -a -F "#{session_name}$(printf '\t')#{@claude_state}" 2>/dev/null) || exit 0
-  tmux list-sessions -F "#{session_name}$(printf '\t')#{?session_attached,1,0}" 2>/dev/null |
-    while IFS=$'\t' read -r name attached; do
-      best=$(awk -F'\t' -v n="$name" '
+  # tmux 3.4 turns a tab in -F output into "_", so the fields are split on ":",
+  # which tmux never leaves in a session name.
+  states=$(tmux list-windows -a -F '#{session_name}:#{@claude_state}' 2>/dev/null) || exit 0
+  tmux list-sessions -F '#{session_name}:#{?session_attached,1,0}' 2>/dev/null |
+    while IFS=: read -r name attached; do
+      best=$(awk -F: -v n="$name" '
         $1 == n { r = ($2 == "waiting") ? 3 : ($2 == "working") ? 2 : ($2 == "idle") ? 1 : 0
                   if (r > top) { top = r; s = $2 } }
         END { print s }' <<<"$states")
