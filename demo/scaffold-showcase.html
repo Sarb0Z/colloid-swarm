@@ -2136,7 +2136,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-destructive</span><span class="badge gate">gate</span></div>
               <p class="what">The floor under destructive shell commands. Blocks broad <code>rm&nbsp;-rf</code>, force-push, <code>git&nbsp;clean&nbsp;-f</code>, <code>reset&nbsp;--hard</code>, <code>--no-verify</code>, production SSH mutations, <code>rsync</code> or <code>scp</code> to a remote, <code>terraform destroy</code>, recursive <code>aws s3 rm</code>, <code>aws s3 rb --force</code>, <code>kubectl delete</code> of a namespace or <code>--all</code>, and destructive SQL via <code>psql</code>, <code>mysql</code> or <code>mariadb</code> (DROP / TRUNCATE, WHERE-less DELETE/UPDATE). It fails open: a missing library or a payload that does not parse exits 0. It also guards <code>browser-sync.py</code>, which copies cookies out of the user&#x27;s Chrome, so only the user runs it.</p>
               <div class="io"><b>in</b> {command} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1246 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1666 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a shell command is destructive or the user&#x27;s alone to run,
 and say why.
 
@@ -2446,6 +2446,12 @@ WRAPPERS = {
     # The Ruby gem&#x27;s `-f a,b` names files; python-dotenv&#x27;s `-f/--file`,
     # `-q/--quote` and `-e/--export` take a value and its command follows `run`.
     &quot;dotenv&quot;: {&quot;-e&quot;, &quot;-v&quot;, &quot;-c&quot;, &quot;-f&quot;, &quot;--file&quot;, &quot;-q&quot;, &quot;--quote&quot;, &quot;--export&quot;},
+    &quot;stdbuf&quot;: {&quot;-i&quot;, &quot;-o&quot;, &quot;-e&quot;, &quot;--input&quot;, &quot;--output&quot;, &quot;--error&quot;},
+    # BSD `script [-t time] [-T fmt] file command…` runs the words after its
+    # file; util-linux `script -c &#x27;&lt;command&gt;&#x27; file` runs a shell string. The
+    # rest are util-linux options that take a value.
+    &quot;script&quot;: {&quot;-t&quot;, &quot;-T&quot;, &quot;-E&quot;, &quot;-o&quot;, &quot;-B&quot;, &quot;-I&quot;, &quot;-O&quot;, &quot;-m&quot;, &quot;--echo&quot;, &quot;--output-limit&quot;,
+               &quot;--log-io&quot;, &quot;--log-in&quot;, &quot;--log-out&quot;, &quot;--log-timing&quot;, &quot;--logging-format&quot;},
 }
 WRAPPERS[&quot;dotenv-cli&quot;] = WRAPPERS[&quot;dotenv&quot;]
 # Two-word wrappers: a tool&#x27;s own &quot;run the rest in my environment&quot; verb, with
@@ -2457,7 +2463,8 @@ SUBCOMMAND_WRAPPERS = {
     (&quot;pipenv&quot;, &quot;run&quot;): set(),
 }
 # Options that make a wrapper look something up and run nothing.
-RUNS_NOTHING = {(&quot;command&quot;, &quot;-v&quot;), (&quot;command&quot;, &quot;-V&quot;), (&quot;dotenv&quot;, &quot;-p&quot;), (&quot;dotenv-cli&quot;, &quot;-p&quot;)}
+RUNS_NOTHING = {(&quot;command&quot;, &quot;-v&quot;), (&quot;command&quot;, &quot;-V&quot;), (&quot;dotenv&quot;, &quot;-p&quot;), (&quot;dotenv-cli&quot;, &quot;-p&quot;),
+                (&quot;script&quot;, &quot;-p&quot;)}
 
 
 def lead(words, stripped=None):
@@ -2484,8 +2491,8 @@ def lead(words, stripped=None):
             break
         start = index
         while index &lt; len(words) and words[index].startswith(&quot;-&quot;) and words[index] != &quot;-&quot;:
-            # `env -S &#x27;&lt;words&gt;&#x27;` splits its value into the command it runs.
-            split = env_split(words, index) if name == &quot;env&quot; else None
+            # `env -S &#x27;&lt;words&gt;&#x27;` and `script -c &#x27;&lt;command&gt;&#x27;` run their value.
+            split = SPLITTERS[name](words, index) if name in SPLITTERS else None
             if split is not None:
                 if stripped is not None:
                     stripped.append((name, words[start:index]))
@@ -2493,16 +2500,24 @@ def lead(words, stripped=None):
             if (name, words[index]) in RUNS_NOTHING:
                 return []
             index += 2 if words[index] in valued else 1
-        if name == &quot;timeout&quot;:
-            index += 1
-        # python-dotenv runs its command after `run [--override|--no-override]`.
-        if name == &quot;dotenv&quot; and words[index:index + 1] == [&quot;run&quot;]:
-            index += 1
-            while index &lt; len(words) and words[index] in (&quot;--override&quot;, &quot;--no-override&quot;):
-                index += 1
+        index = past_operands(name, words, index)
         if stripped is not None:
             stripped.append((name, words[start:index]))
     return words[index:]
+
+
+def past_operands(name, words, index):
+    &quot;&quot;&quot;The index of the command a wrapper runs, past the words it reads between
+    its options and that command.&quot;&quot;&quot;
+    # `timeout` takes its duration and BSD `script` its file before the command.
+    if name in (&quot;timeout&quot;, &quot;script&quot;):
+        return index + 1
+    # python-dotenv runs its command after `run [--override|--no-override]`.
+    if name == &quot;dotenv&quot; and words[index:index + 1] == [&quot;run&quot;]:
+        index += 1
+        while index &lt; len(words) and words[index] in (&quot;--override&quot;, &quot;--no-override&quot;):
+            index += 1
+    return index
 
 
 def env_split(words, index):
@@ -2521,6 +2536,29 @@ def env_split(words, index):
         return shlex.split(value) + rest
     except ValueError:
         return [value] + rest
+
+
+def script_split(words, index):
+    &quot;&quot;&quot;`sh -c &#x27;&lt;command&gt;&#x27;` for util-linux `script -c`/`--command` at words[index],
+    or None when the word is another option; the shell string is read as one.&quot;&quot;&quot;
+    word = words[index]
+    if word.startswith(&quot;--command=&quot;):
+        return [&quot;sh&quot;, &quot;-c&quot;, word.split(&quot;=&quot;, 1)[1]]
+    if word == &quot;--command&quot;:
+        word = &quot;-c&quot;
+    # A short cluster (`-qc &#x27;&lt;command&gt;&#x27;`) reads letters up to the first one
+    # that takes a value; `c` takes the rest of the word or the next word.
+    letters = word[1:] if word[:1] == &quot;-&quot; and word[1:2] != &quot;-&quot; else &quot;&quot;
+    for at, letter in enumerate(letters):
+        if letter == &quot;c&quot;:
+            value = letters[at + 1:] or (words[index + 1] if index + 1 &lt; len(words) else &quot;&quot;)
+            return [&quot;sh&quot;, &quot;-c&quot;, value]
+        if letter in &quot;tTEoBIOm&quot;:
+            return None
+    return None
+
+
+SPLITTERS = {&quot;env&quot;: env_split, &quot;script&quot;: script_split}
 
 
 def parts(args):
@@ -2653,12 +2691,86 @@ def rule_cell_stash(command, project=&quot;&quot;):
             &quot;work the run removes is saved on its wip ref, refs/workloop/&lt;run&gt;/&lt;lane&gt;/wip.&quot;)
 
 
+# debt: ssh-guard-honest-scope — environment variables ssh and rsync read (SSH_ASKPASS, RSYNC_CONNECT_PROG, GIT_SSH_COMMAND) and ssh flag letters are not modelled; ssh&#x27;s own config limits agent shells (runbook unit 1 step 1b).
 # ssh option letters that take a value, attached (`-p2222`) or as the next word.
 SSH_VALUED = set(&quot;BbcDEeFIiJLlmOoPpQRSWw&quot;)
 # Options under which ssh logs in to nothing: print its configuration or its
 # version, or talk to a running control master.
 SSH_NO_LOGIN = set(&quot;GVO&quot;)
-REMOTE_COMMAND = re.compile(r&quot;\s*remotecommand\b&quot;, re.I)
+# Forwards and tunnels given as option letters that take a value.
+SSH_FORWARD_LETTERS = set(&quot;LRDWw&quot;)
+# ssh flags an agent may not pass, each with why.
+SSH_REFUSED_FLAGS = {
+    &quot;M&quot;: &quot;starts a control master, which only the operator&#x27;s terminal tabs start&quot;,
+    &quot;A&quot;: &quot;forwards this machine&#x27;s ssh agent, and with it every loaded key, to the far host&quot;,
+    &quot;X&quot;: &quot;forwards this machine&#x27;s X11 display to the far host&quot;,
+    &quot;Y&quot;: &quot;forwards this machine&#x27;s X11 display to the far host, trusted&quot;,
+}
+# The `-o` keywords an agent may pass. ssh reads more than a hundred, several of
+# which run a program, open a forward, start or join a control master, or load a
+# file of settings or code, so a keyword off this list is refused, not modelled.
+SSH_ALLOWED = (
+    &quot;BatchMode&quot;,              # fail instead of prompting: a tool call has no terminal
+    &quot;ConnectTimeout&quot;,         # bound a connect that hangs
+    &quot;ConnectionAttempts&quot;,     # retry the same connect
+    &quot;ServerAliveInterval&quot;,    # notice a dead link
+    &quot;ServerAliveCountMax&quot;,    # notice a dead link
+    &quot;StrictHostKeyChecking&quot;,  # the host key policy; names no file
+    &quot;LogLevel&quot;,               # how much ssh prints to stderr
+    &quot;Port&quot;,                   # as -p
+    &quot;User&quot;,                   # as -l
+    &quot;IdentitiesOnly&quot;,         # offer only the named keys
+    &quot;IdentityFile&quot;,           # as -i: a key ssh reads as data, never runs
+    &quot;ProxyJump&quot;,              # as -J: hop through a named host, value checked below
+    &quot;Compression&quot;,            # as -C
+    &quot;HostKeyAlias&quot;,           # which known_hosts entry to match
+)
+SSH_ALLOWED_OPTIONS = {keyword.lower() for keyword in SSH_ALLOWED}
+# The only `-F` values allowed: each makes ssh read no configuration file.
+SSH_NO_CONFIG = {&quot;/dev/null&quot;, &quot;none&quot;}
+# The characters an allowed option value or `-J` host may hold: names, numbers,
+# paths and `user@host:port` lists. Anything else, a quote or a space included,
+# is a value this guard does not read the way ssh would.
+SSH_PLAIN_VALUE = re.compile(r&quot;[A-Za-z0-9._@:,/~%+\[\]-]+&quot;)
+# misc.c strdelim: the characters that end a word of an ssh config line.
+SSH_SPACE = &quot; \t\r\n&quot;
+SSH_DELIMITER = re.compile(r&#x27;[ \t\r\n&quot;=]&#x27;)
+# Option letters of scp that take a value, and the letters refused; the `-o`,
+# `-F` and `-J` values it hands to ssh get ssh&#x27;s checks.
+SCP_VALUED = set(&quot;cDFiJloPSX&quot;)
+SCP_REFUSED = {
+    &quot;S&quot;: &quot;names a program run on this machine in place of ssh&quot;,
+    &quot;D&quot;: &quot;names an sftp server program run on this machine in place of the far one&quot;,
+    &quot;A&quot;: &quot;forwards this machine&#x27;s ssh agent, and with it every loaded key, to the far host&quot;,
+    &quot;O&quot;: &quot;uses the legacy scp protocol, under which the far host&#x27;s shell expands the &quot;
+         &quot;remote path, so a `$(…)` or `;` in it runs there&quot;,
+}
+# rsync short options that take a value; `-e` is its remote shell.
+RSYNC_VALUED = set(&quot;eBfTM@&quot;)
+# rsync long options that take a value, given after `=` or as the next word.
+RSYNC_LONG_VALUED = {&quot;--rsh&quot;, &quot;--rsync-path&quot;, &quot;--remote-option&quot;}
+REMOTE_OPTION = &quot;hands the far rsync an option this guard does not read&quot;
+# rsync options an agent may not pass, each with why.
+RSYNC_REFUSED = {
+    &quot;--remove-source-files&quot;: &quot;deletes each source file once it is copied, on the far host for a pull&quot;,
+    &quot;--remove-sent-files&quot;: &quot;deletes each source file once it is copied, on the far host for a pull&quot;,
+    &quot;--rsync-path&quot;: &quot;names a program run in place of the far rsync, and openrsync runs it on &quot;
+                    &quot;this machine for a local copy&quot;,
+    &quot;--remote-option&quot;: REMOTE_OPTION,
+    &quot;-M&quot;: REMOTE_OPTION,
+    &quot;--old-args&quot;: &quot;lets the far host&#x27;s shell expand the remote path, so a `$(…)` in it runs there&quot;,
+}
+# openrsync (macOS /usr/bin/rsync) reads a long option from any prefix that
+# names it alone (`--remove-sou`, `--rsync-p=`); rsync 3 reads only full names.
+RSYNC_ABBREVIABLE = (&quot;--remove-source-files&quot;, &quot;--rsync-path&quot;)
+# The programs an rsync remote shell may name: ssh, found on PATH or where the
+# system and Homebrew install it.
+SSH_PROGRAMS = {&quot;ssh&quot;, &quot;/usr/bin/ssh&quot;, &quot;/opt/homebrew/bin/ssh&quot;, &quot;/usr/local/bin/ssh&quot;}
+# Clients that start a command on the far host before any client attaches,
+# with command lines this guard does not read.
+UNREAD_REMOTE_SHELLS = {&quot;mosh&quot;, &quot;et&quot;}
+# Commands that set an exported variable from their operands.
+EXPORTERS = {&quot;export&quot;, &quot;declare&quot;, &quot;typeset&quot;}
 # The only device paths that discard or echo. Every other entry under /dev is
 # storage or hardware, and a redirect onto it is the worst write there is.
 DEVICE_SINKS = (&quot;/dev/null&quot;, &quot;/dev/zero&quot;, &quot;/dev/stdout&quot;, &quot;/dev/stderr&quot;, &quot;/dev/tty&quot;, &quot;/dev/fd/&quot;)
@@ -2715,8 +2827,8 @@ def find_reads(args, depth):
     return True
 
 
-XARGS_VALUED = {&quot;-I&quot;, &quot;-L&quot;, &quot;-n&quot;, &quot;-P&quot;, &quot;-s&quot;, &quot;-E&quot;, &quot;-d&quot;, &quot;-a&quot;, &quot;--max-args&quot;,
-                &quot;--max-procs&quot;, &quot;--max-lines&quot;, &quot;--delimiter&quot;, &quot;--arg-file&quot;, &quot;--eof&quot;}
+XARGS_VALUED = {&quot;-I&quot;, &quot;-J&quot;, &quot;-L&quot;, &quot;-n&quot;, &quot;-P&quot;, &quot;-R&quot;, &quot;-S&quot;, &quot;-s&quot;, &quot;-E&quot;, &quot;-d&quot;, &quot;-a&quot;,
+                &quot;--max-args&quot;, &quot;--max-procs&quot;, &quot;--max-lines&quot;, &quot;--delimiter&quot;, &quot;--arg-file&quot;, &quot;--eof&quot;}
 
 
 def xargs_reads(args, depth):
@@ -3038,28 +3150,59 @@ def pm2_reads(args, depth):
     return verbs[:1] in ([&quot;logs&quot;], [&quot;list&quot;], [&quot;ls&quot;])
 
 
+def read_cluster(words, index, valued, values):
+    &quot;&quot;&quot;Read the option cluster at words[index] (`-tp2222`, `-o X`): append the
+    (letter, value) of its valued letter to values; return (its letters, the
+    index past it and any separate value).&quot;&quot;&quot;
+    word, index = words[index], index + 1
+    for at, letter in enumerate(word[1:], 1):
+        if letter in valued:
+            value = word[at + 1:]
+            if not value and index &lt; len(words):
+                value, index = words[index], index + 1
+            values.append((letter, value))
+            return set(word[1:at + 1]), index
+    return set(word[1:]), index
+
+
+def ssh_flags(words, index, letters, values):
+    &quot;&quot;&quot;Read ssh options from words[index] on into letters and values; return
+    (index of the first operand, True when `--` ended the options).&quot;&quot;&quot;
+    while index &lt; len(words) and words[index].startswith(&quot;-&quot;) and words[index] != &quot;-&quot;:
+        if words[index] == &quot;--&quot;:
+            return index + 1, True
+        found, index = read_cluster(words, index, SSH_VALUED, values)
+        letters.update(found)
+    return index, False
+
+
+def client_options(args, valued):
+    &quot;&quot;&quot;(letters, values) of every option word in args before a `--`, wherever it
+    stands: the getopt of some builds reads options after the operands too.&quot;&quot;&quot;
+    letters, values, index = set(), [], 0
+    while index &lt; len(args) and args[index] != &quot;--&quot;:
+        if args[index].startswith(&quot;-&quot;) and args[index] != &quot;-&quot;:
+            found, index = read_cluster(args, index, valued, values)
+            letters.update(found)
+        else:
+            index += 1
+    return letters, values
+
+
 def ssh_options(words):
-    &quot;&quot;&quot;(option letters, option values, index of the host, words) of an `ssh`
-    invocation past its wrappers, or None when the words are not one.&quot;&quot;&quot;
+    &quot;&quot;&quot;(option letters, option values, index of the host, index of the remote
+    command, words) of an `ssh` invocation past its wrappers, or None when the
+    words are not one. Like ssh, it reads options after the host too
+    (`ssh host -L 1:x:2 true`), unless a `--` ended them before the host.&quot;&quot;&quot;
     words = lead(words)
     if not words or base(words[0]) != &quot;ssh&quot;:
         return None
-    letters, values, index = set(), [], 1
-    while index &lt; len(words) and words[index].startswith(&quot;-&quot;) and words[index] != &quot;-&quot;:
-        word = words[index]
-        index += 1
-        if word == &quot;--&quot;:
-            break
-        for at, letter in enumerate(word[1:], 1):
-            letters.add(letter)
-            if letter in SSH_VALUED:
-                value = word[at + 1:]
-                if not value and index &lt; len(words):
-                    value = words[index]
-                    index += 1
-                values.append((letter, value))
-                break
-    return letters, values, index, words
+    letters, values = set(), []
+    host, terminated = ssh_flags(words, 1, letters, values)
+    far = host + 1
+    if not terminated and far &lt; len(words):
+        far, _ = ssh_flags(words, far, letters, values)
+    return letters, values, host, far, words
 
 
 def ssh_parse(words):
@@ -3069,16 +3212,16 @@ def ssh_parse(words):
     parsed = ssh_options(words)
     if parsed is None:
         return None
-    letters, values, index, words = parsed
-    return letters, values, &quot; &quot;.join(words[index + 1:])
+    letters, values, _, far, words = parsed
+    return letters, values, &quot; &quot;.join(words[far:])
 
 
 def ssh_target(words):
     &quot;&quot;&quot;The host an `ssh` invocation connects to, or None.&quot;&quot;&quot;
     parsed = ssh_options(words)
-    if parsed is None or parsed[2] &gt;= len(parsed[3]):
+    if parsed is None or parsed[2] &gt;= len(parsed[4]):
         return None
-    return parsed[3][parsed[2]]
+    return parsed[4][parsed[2]]
 
 
 def ssh_remote(words):
@@ -3088,18 +3231,212 @@ def ssh_remote(words):
     return None if parsed is None else parsed[2]
 
 
-def runs_unseen(letters, values, remote):
-    &quot;&quot;&quot;True when ssh runs commands this guard cannot read: a RemoteCommand
-    option, or a login shell, which with no terminal executes its stdin.&quot;&quot;&quot;
-    if any(letter == &quot;o&quot; and REMOTE_COMMAND.match(value) for letter, value in values):
-        return True
+def strdelim(text):
+    &quot;&quot;&quot;(word, rest) as OpenSSH&#x27;s misc.c strdelim reads one word of a config line,
+    or None for an unmatched quote. A quote is removed and groups up to the next
+    one (`Proxy&quot;Command&quot;` is `ProxyCommand`); otherwise the word ends at space or
+    `=`, and one `=` among the spaces after it is skipped.&quot;&quot;&quot;
+    found = SSH_DELIMITER.search(text)
+    if found is None:
+        return text, &quot;&quot;
+    at = found.start()
+    if text[at] == &#x27;&quot;&#x27;:
+        text = text[:at] + text[at + 1:]
+        close = text.find(&#x27;&quot;&#x27;, at)
+        if close &lt; 0:
+            return None
+        return text[:close], text[close + 1:].lstrip(SSH_SPACE)
+    rest = text[at + 1:].lstrip(SSH_SPACE)
+    if text[at] != &quot;=&quot; and rest.startswith(&quot;=&quot;):
+        rest = rest[1:].lstrip(SSH_SPACE)
+    return text[:at], rest
+
+
+def ssh_keyword(value):
+    &quot;&quot;&quot;(lowercased keyword, rest) of an `-o` value as readconf.c
+    process_config_line reads it, or None when ssh would read no keyword. An
+    empty first word (leading space or one `=`) gives way to the second.&quot;&quot;&quot;
+    first = strdelim(value.rstrip(SSH_SPACE + &quot;\f&quot;))
+    if first is not None and first[0] == &quot;&quot;:
+        first = strdelim(first[1])
+    if first is None or not first[0]:
+        return None
+    return first[0].lower(), first[1]
+
+
+def runs_unseen(letters, remote):
+    &quot;&quot;&quot;True when ssh runs commands this guard cannot read: a login shell, which
+    with no terminal executes its stdin.&quot;&quot;&quot;
     return not remote and not letters &amp; SSH_NO_LOGIN
+
+
+def ssh_o_offence(value):
+    &quot;&quot;&quot;Why an `-o` value is refused, or None: its keyword must be on the
+    allowlist and its value plain.&quot;&quot;&quot;
+    parsed = ssh_keyword(value)
+    if parsed is None or not (parsed[0].isascii() and parsed[0].isalnum()):
+        return f&quot;`-o {value}` has a keyword this guard cannot parse&quot;
+    keyword, rest = parsed
+    if keyword not in SSH_ALLOWED_OPTIONS:
+        return (f&quot;`-o {value}` sets {keyword}, and an agent may pass only these ssh options: &quot;
+                + &quot;, &quot;.join(SSH_ALLOWED))
+    if not SSH_PLAIN_VALUE.fullmatch(rest):
+        return f&quot;`-o {value}` gives {keyword} a value this guard does not read&quot;
+    return None
+
+
+def handed_offence(letter, value):
+    &quot;&quot;&quot;Why an `-o`, `-F` or `-J` value is refused, or None. scp and sftp hand
+    these three to the ssh they start, so they get the same checks there.&quot;&quot;&quot;
+    if letter == &quot;F&quot; and value not in SSH_NO_CONFIG:
+        return f&quot;`-F {value}` loads an ssh configuration file this guard has not read; only `-F /dev/null` and `-F none` are allowed&quot;
+    if letter == &quot;J&quot; and not SSH_PLAIN_VALUE.fullmatch(value):
+        return f&quot;`-J {value}` names a jump host this guard does not read&quot;
+    if letter == &quot;o&quot;:
+        return ssh_o_offence(value)
+    return None
+
+
+def ssh_value_offence(letter, value):
+    &quot;&quot;&quot;Why one valued ssh option is refused, or None.
+
+    Through a shared control master (`ControlMaster auto`, `ControlPersist`) a
+    forward or tunnel is added to the master and outlives the client that asked
+    for it (OpenSSH mux.c), so it is never read-only; `-O` other than `check`
+    changes or ends that master, and `-S` picks which master to start or join.
+    &quot;&quot;&quot;
+    if letter in SSH_FORWARD_LETTERS:
+        return (f&quot;`-{letter} {value}` opens a forward or tunnel, which a shared control &quot;
+                &quot;master keeps open after this call ends&quot;)
+    if letter == &quot;O&quot; and value != &quot;check&quot;:
+        return f&quot;`-O {value}` changes or ends the shared control master; an agent may run only `-O check`&quot;
+    if letter == &quot;S&quot; and value != &quot;none&quot;:
+        return f&quot;`-S {value}` names a control socket, starting or joining a master the operator did not start&quot;
+    if letter == &quot;I&quot;:
+        return f&quot;`-I {value}` loads a PKCS#11 library into ssh, code this guard does not read&quot;
+    return handed_offence(letter, value)
+
+
+def ssh_offence(letters, values):
+    &quot;&quot;&quot;Why the options of an ssh call are refused whatever it runs, or None.&quot;&quot;&quot;
+    refused = sorted(letters &amp; SSH_REFUSED_FLAGS.keys())
+    if refused:
+        return f&quot;`-{refused[0]}` {SSH_REFUSED_FLAGS[refused[0]]}&quot;
+    for letter, value in values:
+        reason = ssh_value_offence(letter, value)
+        if reason is not None:
+            return reason
+    return None
+
+
+def scp_offence(args):
+    &quot;&quot;&quot;Why an scp call&#x27;s options are refused, or None.&quot;&quot;&quot;
+    letters, values = client_options(args, SCP_VALUED)
+    refused = sorted(letters &amp; SCP_REFUSED.keys())
+    if refused:
+        return f&quot;`-{refused[0]}` {SCP_REFUSED[refused[0]]}&quot;
+    for letter, value in values:
+        reason = handed_offence(letter, value)
+        if reason is not None:
+            return reason
+    return None
+
+
+def rsync_split(value):
+    &quot;&quot;&quot;The words rsync splits a remote-shell value into (main.c do_cmd), or None
+    when this guard cannot be sure of them. Spaces separate words; a single or
+    double quote groups up to its match, and a doubled quote inside is literal;
+    a backslash is literal. Tabs and newlines split in openrsync and not in
+    rsync, and an unmatched quote runs to the end, so both give None.&quot;&quot;&quot;
+    if any(char in value for char in &quot;\t\n\r&quot;):
+        return None
+    words, current, quote, index = [], None, &quot;&quot;, 0
+    while index &lt; len(value):
+        char, index = value[index], index + 1
+        if char == &quot; &quot; and not quote:
+            if current is not None:
+                words.append(current)
+            current = None
+            continue
+        current = current or &quot;&quot;
+        if char in &quot;&#x27;\&quot;&quot; and not quote:
+            quote = char
+        elif char == quote and value[index:index + 1] != quote:
+            quote = &quot;&quot;
+        else:
+            index += 1 if char == quote else 0
+            current += char
+    if quote:
+        return None
+    return words + ([current] if current is not None else [])
+
+
+def rsh_offence(value):
+    &quot;&quot;&quot;Why a remote shell rsync would start is refused, or None: it must be ssh
+    with options only, and those must pass ssh&#x27;s checks.&quot;&quot;&quot;
+    words = rsync_split(value)
+    if not words or words[0] not in SSH_PROGRAMS:
+        return f&quot;`-e {value}` is not an ssh command this guard can read; rsync runs it as the remote shell&quot;
+    letters, values = set(), []
+    end, _ = ssh_flags(words, 1, letters, values)
+    if end &lt; len(words):
+        return f&quot;`-e {value}` hands ssh a host or command ahead of the one rsync adds&quot;
+    return ssh_offence(letters, values)
+
+
+def rsync_long(name):
+    &quot;&quot;&quot;The long option rsync or openrsync reads `name` (`--x`, no `=`) as.&quot;&quot;&quot;
+    for full in RSYNC_ABBREVIABLE:
+        if len(name) &gt; 2 and full.startswith(name):
+            return full
+    return name
+
+
+def rsync_options(args):
+    &quot;&quot;&quot;(option, value) for each option of an rsync call before a `--`, wherever
+    it stands: a long option under the name rsync reads it as, with the value
+    after its `=` or in the next word; a short letter as `-x`.&quot;&quot;&quot;
+    found, index = [], 0
+    while index &lt; len(args) and args[index] != &quot;--&quot;:
+        word, index = args[index], index + 1
+        if word.startswith(&quot;--&quot;):
+            name, equals, value = word.partition(&quot;=&quot;)
+            name = rsync_long(name)
+            if not equals and name in RSYNC_LONG_VALUED and index &lt; len(args):
+                value, index = args[index], index + 1
+            found.append((name, value))
+        elif word.startswith(&quot;-&quot;) and word != &quot;-&quot;:
+            values = []
+            letters, index = read_cluster(args, index - 1, RSYNC_VALUED, values)
+            found += [(&quot;-&quot; + letter, &quot;&quot;) for letter in sorted(letters - RSYNC_VALUED)]
+            found += [(&quot;-&quot; + letter, value) for letter, value in values]
+    return found
+
+
+def rsync_offence(args):
+    &quot;&quot;&quot;Why an rsync call&#x27;s options are refused, or None: a refused option, or a
+    remote shell (`-e`, `--rsh`) that fails ssh&#x27;s checks.&quot;&quot;&quot;
+    for option, value in rsync_options(args):
+        if option in (&quot;-e&quot;, &quot;--rsh&quot;):
+            reason = rsh_offence(value)
+        elif option in RSYNC_REFUSED:
+            reason = f&quot;`{option}` {RSYNC_REFUSED[option]}&quot;
+        else:
+            reason = None
+        if reason is not None:
+            return reason
+    return None
 
 
 def ssh_reads(args, depth):
     &quot;&quot;&quot;A hop to another host reads when what it runs there reads.&quot;&quot;&quot;
-    letters, values, far = ssh_parse([&quot;ssh&quot;] + args)
-    return not runs_unseen(letters, values, far) and (not far or remote_offender(far, depth + 1) is None)
+    parsed = ssh_parse([&quot;ssh&quot;] + args)
+    if parsed is None:
+        return False
+    letters, values, far = parsed
+    if ssh_offence(letters, values) is not None:
+        return False
+    return not runs_unseen(letters, far) and (not far or remote_offender(far, depth + 1) is None)
 
 
 # The remote tools that only read, each with the test that keeps a given call
@@ -3166,13 +3503,93 @@ def remote_offender(text, depth=0):
     return None
 
 
+def hand_offs(words, stripped, depth=0):
+    &quot;&quot;&quot;The command the words run past their wrappers, followed by every command
+    an `xargs`, `find -exec`, or nested shell among them hands its input to.
+    `stripped` receives the prefixes `lead` removes on the way.&quot;&quot;&quot;
+    if depth &gt;= 4:
+        return []
+    words = lead(words, stripped)
+    while words and words[0] in CONTROL_KEYWORDS:
+        words = lead(words[1:], stripped)
+    if not words:
+        return []
+    found, name, args = [words], base(words[0]), words[1:]
+    if name in SHELLS:
+        payload = shell_body(args)
+        if payload is not None:
+            for inner in normalize(payload):
+                found += hand_offs(inner.words, stripped, depth + 1)
+    elif name == &quot;xargs&quot;:
+        index = 0
+        while index &lt; len(args) and args[index].startswith(&quot;-&quot;):
+            index += 2 if args[index] in XARGS_VALUED else 1
+        found += hand_offs(args[index:], stripped, depth + 1)
+    elif name == &quot;find&quot;:
+        for index, word in enumerate(args):
+            if word in (&quot;-exec&quot;, &quot;-execdir&quot;, &quot;-ok&quot;, &quot;-okdir&quot;):
+                end = index + 1
+                while end &lt; len(args) and args[end] not in (&quot;;&quot;, &quot;+&quot;):
+                    end += 1
+                found += hand_offs(args[index + 1:end], stripped, depth + 1)
+    return found
+
+
+def rsync_rsh_values(commands, stripped):
+    &quot;&quot;&quot;Every value the command line assigns to RSYNC_RSH, rsync&#x27;s `-e` as a
+    variable: in an environment prefix (`env` included), or as an operand of
+    `export`, `declare` or `typeset`. A mention elsewhere is text.&quot;&quot;&quot;
+    assigned = [word for kind, word in stripped if kind == &quot;=&quot;]
+    for words in commands:
+        if base(words[0]) in EXPORTERS:
+            assigned += words[1:]
+    return [word.split(&quot;=&quot;, 1)[1] for word in assigned if word.startswith(&quot;RSYNC_RSH=&quot;)]
+
+
 def rule_ssh(command, project=&quot;&quot;):
-    parsed = ssh_parse(command.words)
+    stripped = []
+    commands = hand_offs(command.words, stripped)
+    for value in rsync_rsh_values(commands, stripped):
+        offence = rsh_offence(value)
+        if offence is not None:
+            return option_denial(&quot;rsync&quot;, offence)
+    for words in commands:
+        reason = ssh_reason(words)
+        if reason:
+            return reason
+    return None
+
+
+def option_denial(name, offence):
+    return (f&quot;An agent&#x27;s {name} call may not carry this option: {offence}. Drop it for &quot;
+            &quot;a read; for a tunnel, a control-master change or a local command, ask &quot;
+            &quot;the user to run it with the ! prefix.&quot;)
+
+
+def ssh_reason(words):
+    name = base(words[0])
+    if name in UNREAD_REMOTE_SHELLS:
+        return (f&quot;{name} starts a command on the far host before any client attaches, &quot;
+                &quot;and this guard does not read its command line, so an agent may not run &quot;
+                f&quot;{name} at all. Use `ssh host &#x27;&lt;command&gt;&#x27;` for a read; for a session, ask &quot;
+                &quot;the user to run it with the ! prefix.&quot;)
+    if name == &quot;sftp&quot;:
+        return (&quot;sftp runs whatever its stdin, a batch file (`-b`) or `-s` names, and &quot;
+                &quot;this guard does not read them, so an agent may not run sftp at all. &quot;
+                &quot;An agent fetches a file with `scp` or `ssh &lt;host&gt; cat &lt;path&gt;`; for a &quot;
+                &quot;session, ask the user to run it with the ! prefix.&quot;)
+    if name in (&quot;scp&quot;, &quot;rsync&quot;):
+        offence = scp_offence(words[1:]) if name == &quot;scp&quot; else rsync_offence(words[1:])
+        return None if offence is None else option_denial(name, offence)
+    parsed = ssh_parse(words)
     if parsed is None:
         return None
     letters, values, remote = parsed
-    if runs_unseen(letters, values, remote):
-        return (&quot;ssh with no remote command, or with a RemoteCommand option, runs commands &quot;
+    offence = ssh_offence(letters, values)
+    if offence:
+        return option_denial(&quot;ssh&quot;, offence)
+    if runs_unseen(letters, remote):
+        return (&quot;ssh with no remote command runs commands &quot;
                 &quot;this guard cannot read: a tool call has no terminal, so a login shell &quot;
                 &quot;executes whatever reaches its stdin. Run one read-only command per call &quot;
                 &quot;as `ssh host &#x27;&lt;command&gt;&#x27;`; for a login or a tunnel, ask the user to run &quot;
@@ -3331,7 +3748,10 @@ def verdict(text, project=&quot;&quot;, rules=RULES):
 def load_config():
     &quot;&quot;&quot;config.py, imported by path: it owns the policy.json/config.json layering.&quot;&quot;&quot;
     here = os.path.dirname(os.path.abspath(__file__))
-    spec = importlib.util.spec_from_file_location(&quot;colloid_config&quot;, os.path.join(here, &quot;config.py&quot;))
+    path = os.path.join(here, &quot;config.py&quot;)
+    spec = importlib.util.spec_from_file_location(&quot;colloid_config&quot;, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f&quot;cannot load the hook config module from {path}&quot;)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -15967,7 +16387,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when this list and CI run different checks or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 120 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 121 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -15990,6 +16410,7 @@ python3 .agents/test-guard-publish.py
 .agents/test-session-end.sh
 # colloid-only
 .agents/iterm/server/test.sh
+.agents/iterm/server/test-remote.sh
 .agents/iterm/tests/run.sh
 # /colloid-only
 .agents/test-session-start.sh
@@ -18641,7 +19062,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 200 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 206 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -18841,6 +19262,12 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — the workflow guard holds back file-editing tools and the shell commands the publish or destructive guard acts on. A local mutation through the shell (`brew install`, `launchctl load`, `git commit`, `sed -i`, a `&gt;` redirect into a source file) is neither, so it runs with no workflow skill loaded; each of these returns no scope from `scope()` (probed 2026-12-07). Acceptable: telling a local write from a read in an arbitrary shell command needs a classifier the scaffold does not have, and the file-editing tools carry most writes.
 - **Trigger** — a session that changed the machine or committed through the shell with no workflow skill loaded, seen in a transcript or a review.
 - **Rework** — a shell-write classifier (redirects into files, in-place flags, package and service managers, `git commit` and `git merge`) built on `guard-destructive.py`&#x27;s shell split and consulted by `scope()`; about 200 lines and a fixture table.
+
+### ssh-guard-honest-scope
+
+- **Condition** — `guard-destructive.py`&#x27;s ssh rules model the forms an honest model writes (an `-o` keyword allowlist, refused file, master and forward options, sftp refused, the rsync and scp options that delete or run programs refused) and not every route: environment variables ssh and rsync read (`SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`, `RSYNC_CONNECT_PROG`, `GIT_SSH_COMMAND`, `git -c core.sshCommand`) and ssh flag letters outside its checks (`-E` appends a log to a local file, `-K`, `-P`) pass. Acceptable by the operator&#x27;s ruling of 2026-12-09 (&quot;Honest scope + ssh config&quot;) after three review rounds found a new route each time (review `2026-12-08-remote-u1`, round 3, findings 3 and 4): the module&#x27;s threat model is an honest mistake, and `~/.ssh/config`&#x27;s `Match exec` block on `CLAUDECODE=1` makes ssh itself start no master and drop forwards in agent shells (runbook `2026-12-08-remote-workflow-runbook.md`, unit 1 step 1b).
+- **Trigger** — a transcript or review showing an agent reach one of these routes in ordinary work, or a host whose ssh config lacks the `Match exec` block.
+- **Rework** — an assignment allowlist on ssh, scp and rsync calls (refuse any prefix or `export` outside `SAFE_ASSIGNMENT`), and an ssh flag-letter allowlist in place of `SSH_REFUSED_FLAGS`; about 60 lines and rows, after the shared hand-off walker (breadcrumb &quot;One shared hand-off walker for the destructive guard&quot;).
 </code></pre></details>
             </article>
         <article class="card">
