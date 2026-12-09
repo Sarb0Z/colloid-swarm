@@ -39,3 +39,4 @@ AGENTS.md	A step still running after an hour gets the same question before any m
 AGENTS.md	Do normal things unless they don't work
 AGENTS.md	a plan with none writes `Build vs. adopt: none — <why>`.
 .agents/skills/workflow-answer/SKILL.md	open its README, Makefile and scripts for a documented procedure and run that procedure's steps in order
+.agents/claude/output-style.md	Do normal things unless they don't work
