@@ -29,8 +29,18 @@
 #
 # Environment, for tests: REM_HOSTS (the registry file), REM_TAILSCALE (the
 # Tailscale binary), REM_SSH, REM_MOSH, REM_CODE (the commands), REM_STATE (the
-# state folder, default ~/.local/state/server-tabs), REM_SLEEP (the sleep command).
+# state folder, default ~/.local/state/server-tabs), REM_SLEEP (the sleep command),
+# REM_BREW_BINS (the Homebrew folders put on PATH).
 set -uo pipefail
+
+# iTerm2 runs a profile's command with launchd's PATH (/usr/bin:/bin:/usr/sbin:
+# /sbin), which lacks Homebrew, where mosh, mosh-client and code live. mosh finds
+# mosh-client through PATH as well, so the folders go on PATH, Apple silicon's
+# first.
+for dir in ${REM_BREW_BINS:-/usr/local/bin /opt/homebrew/bin}; do
+  [[ -d $dir && :$PATH: != *:"$dir":* ]] && PATH=$dir:$PATH
+done
+export PATH
 
 registry=${REM_HOSTS:-$HOME/.config/dev-hosts.json}
 tailscale=${REM_TAILSCALE:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}

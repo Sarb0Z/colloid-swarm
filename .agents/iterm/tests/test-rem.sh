@@ -127,6 +127,23 @@ ITERM_SESSION_ID=w0t2p0:GUID-AAA "$REM" alpha >/dev/null 2>&1
 has "--tab carries the GUID after the colon" "--label contabo --tab GUID-AAA --attach alpha" "$(mosh_words)"
 eq "the tab's host is recorded" "contabo" "$(cat "$REM_STATE/tab-GUID-AAA")"
 
+# --- launchd's PATH -------------------------------------------------------------
+# iTerm2 runs the profile's command with launchd's PATH, which lacks Homebrew's
+# folders, where mosh lives; mosh then finds mosh-client on the PATH it inherits.
+fresh
+mkdir -p "$T/brew"
+cat >"$T/brew/mosh" <<'STUB'
+#!/usr/bin/env bash
+echo "client=$(command -v mosh-client)" >>"$FAKE_DIR/mosh.log"
+STUB
+printf '#!/bin/sh\n' >"$T/brew/mosh-client"
+chmod +x "$T/brew/mosh" "$T/brew/mosh-client"
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin FAKE_DIR="$FAKE_DIR" REM_HOSTS="$REM_HOSTS" \
+  REM_TAILSCALE="$REM_TAILSCALE" REM_SSH="$REM_SSH" REM_STATE="$REM_STATE" \
+  REM_BREW_BINS="$T/absent $T/brew" "$REM" alpha >/dev/null 2>&1
+eq "under launchd's PATH rem finds mosh in a Homebrew folder, and mosh finds mosh-client" \
+  "client=$T/brew/mosh-client" "$(cat "$FAKE_DIR/mosh.log" 2>/dev/null)"
+
 # --- one master for six tabs ----------------------------------------------------
 fresh
 for i in 1 2 3 4 5 6; do ITERM_SESSION_ID=w0t${i}p0:G$i "$REM" alpha >/dev/null 2>&1 & done
