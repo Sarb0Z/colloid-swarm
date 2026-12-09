@@ -56,13 +56,18 @@ profile=$profile_dir/dev-server.json
 sources=("$here"/bin/* "$here/connect/dev-server" "$here/connect/rem")
 
 # The profile as installed: the repository's, with its stand-in home replaced
-# by this one. Written through python so any home stays valid JSON.
+# by this one. Written through python so any home stays valid JSON. iTerm2
+# splits Command into words itself (quotes and backslashes, as a shell does;
+# componentsInShellCommand in sources/Categories/NSStringITerm.m), so the
+# program's path is shell-quoted when the home holds a space or a quote.
 render_profile() {
   python3 -I - "$here/connect/dev-server.json" "$HOME" <<'PY'
-import json, sys
+import json, shlex, sys
 profiles = json.load(open(sys.argv[1]))
 for entry in profiles["Profiles"]:
-    entry["Command"] = entry["Command"].replace("/Users/alice", sys.argv[2])
+    program, _, arguments = entry["Command"].partition(" ")
+    command = shlex.quote(program.replace("/Users/alice", sys.argv[2]))
+    entry["Command"] = command + (" " + arguments if arguments else "")
 sys.stdout.write(json.dumps(profiles, separators=(",", ":")) + "\n")
 PY
 }
@@ -109,6 +114,11 @@ elif [[ -n $check ]]; then
   echo "would: profile written: $profile"
 else
   mkdir -p "$profile_dir"
-  printf '%s\n' "$rendered" >"$profile"
+  # iTerm2 watches DynamicProfiles: write beside it (same volume), then rename
+  # in, so it never reads a half-written profile.
+  staged=$(mktemp "$(dirname "$profile_dir")/dev-server.json.XXXXXX")
+  trap 'rm -f "$staged"' EXIT
+  printf '%s\n' "$rendered" >"$staged"
+  mv "$staged" "$profile"
   echo "profile written: $profile"
 fi

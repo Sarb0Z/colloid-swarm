@@ -18,9 +18,13 @@
 #
 # The hosts are in ~/.config/dev-hosts.json, an array of {"name","ssh","home"};
 # the first entry is the default. Every connection first needs Tailscale
-# running, and the host's shared ssh master (the alias's ControlMaster): the
-# first tab to find it down opens it under a lock folder, and the others wait
-# up to 10 s for it, so six tabs restored at once log in once.
+# running (`rem --restore` waits up to 30 s for it, since iTerm2 restores tabs
+# while Tailscale is still starting after a login), and the host's shared ssh
+# master (the alias's ControlMaster): the first tab to find it down opens it
+# under a lock folder holding its pid, and the others wait up to 10 s for it,
+# so six tabs restored at once log in once. A lock older than 30 whose holder
+# is gone is renamed away and retaken; a waiter that times out takes the lock
+# itself and opens the master.
 #
 # Environment, for tests: REM_HOSTS (the registry file), REM_TAILSCALE (the
 # Tailscale binary), REM_SSH, REM_MOSH, REM_CODE (the commands), REM_STATE (the
@@ -35,7 +39,9 @@ code_cmd=${REM_CODE:-code}
 state=${REM_STATE:-$HOME/.local/state/server-tabs}
 nap=${REM_SLEEP:-sleep}
 lock_stale=30
+connect_timeout=20 # below lock_stale, so a live holder's open ends before its lock is stale
 master_wait_tenths=100
+tailscale_wait=30
 
 usage() {
   echo "usage: rem [--host NAME] [PROJECT] | rem --restore | rem [--host NAME] --list | rem [--host NAME] --code PROJECT" >&2
@@ -117,7 +123,15 @@ target=$(host_field "$host" ssh)
 home=$(host_field "$host" home)
 [[ -n $target && -n $home ]] || fail 2 "host '$host' in $registry needs ssh and home"
 
-running=$("$tailscale" status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null)
+backend_state() { "$tailscale" status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null; }
+running=$(backend_state)
+if [[ -n $restore ]]; then
+  for ((polls = 0; polls < tailscale_wait; polls++)); do
+    [[ $running == Running ]] && break
+    "$nap" 1
+    running=$(backend_state)
+  done
+fi
 [[ $running == Running ]] || fail 1 "Tailscale is not running (state: ${running:-unknown}); start it, then try again"
 
 lock_age() {
@@ -126,25 +140,55 @@ lock_age() {
   echo $(($(date +%s) - modified))
 }
 
-# The first tab to find the master down opens it; the others wait for it.
+# A lock is stale when it is older than lock_stale and its holder is gone (no
+# pid stored, or kill -0 fails).
+lock_is_stale() { # lock
+  local age pid
+  [[ -d $1 ]] && age=$(lock_age "$1") && ((age > lock_stale)) || return 1
+  pid=$(cat "$1/pid" 2>/dev/null) || pid=""
+  [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null
+}
+
+# Break a stale lock by renaming it to a name of our own, then deleting it.
+# Breakers take turns under a second folder and re-check inside it, so one
+# cannot rename the fresh lock another breaker's tab just made.
+break_stale_lock() { # lock
+  local lock=$1 gate=$1.break age
+  lock_is_stale "$lock" || return 0
+  # A gate left by a killed breaker ages out too.
+  if [[ -d $gate ]] && age=$(lock_age "$gate") && ((age > lock_stale)); then
+    rmdir "$gate" 2>/dev/null
+  fi
+  mkdir "$gate" 2>/dev/null || return 0
+  if lock_is_stale "$lock" && mv "$lock" "$lock.stale.$$" 2>/dev/null; then
+    rm -rf "$lock.stale.$$"
+  fi
+  rmdir "$gate"
+}
+
+# The first tab to find the master down opens it; the others wait for it, and
+# one whose wait ends without a master takes the lock and opens it.
 ensure_master() {
   "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
-  local lock=$state/master-$host.lock age tenths
-  if [[ -d $lock ]] && age=$(lock_age "$lock") && ((age > lock_stale)); then
-    rmdir "$lock" 2>/dev/null
-  fi
-  if mkdir "$lock" 2>/dev/null; then
-    local rc=0
-    # Another tab may have finished between the check and the lock.
-    "$ssh_cmd" -O check "$target" >/dev/null 2>&1 || "$ssh_cmd" -fN "$target" || rc=$?
-    rmdir "$lock" 2>/dev/null
-    return "$rc"
-  fi
-  for ((tenths = 0; tenths < master_wait_tenths; tenths += 2)); do
-    "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
-    "$nap" 0.2
+  local lock=$state/master-$host.lock tenths waited=""
+  while :; do
+    break_stale_lock "$lock"
+    if mkdir "$lock" 2>/dev/null; then
+      local rc=0
+      echo $$ >"$lock/pid"
+      # Another tab may have finished between the check and the lock.
+      "$ssh_cmd" -O check "$target" >/dev/null 2>&1 \
+        || "$ssh_cmd" -o ConnectTimeout="$connect_timeout" -fN "$target" || rc=$?
+      rm -rf "$lock"
+      return "$rc"
+    fi
+    [[ -z $waited ]] || return 1
+    waited=1
+    for ((tenths = 0; tenths < master_wait_tenths; tenths += 2)); do
+      "$ssh_cmd" -O check "$target" >/dev/null 2>&1 && return 0
+      "$nap" 0.2
+    done
   done
-  return 1
 }
 ensure_master || fail 1 "no ssh connection to $target (opening the master failed or took over 10 s)"
 

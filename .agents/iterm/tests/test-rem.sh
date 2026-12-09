@@ -25,18 +25,31 @@ cat >"$T/registry.json" <<'JSON'
 JSON
 cat >"$T/tailscale" <<'STUB'
 #!/usr/bin/env bash
-printf '{"BackendState": "%s"}\n' "${FAKE_TS:-Running}"
+# FAKE_TS_AFTER=n: Starting for the first n polls, then FAKE_TS (default Running).
+state=${FAKE_TS:-Running}
+if [[ -n ${FAKE_TS_AFTER:-} ]]; then
+  n=$(($(cat "$FAKE_DIR/polls" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$FAKE_DIR/polls"
+  ((n <= FAKE_TS_AFTER)) && state=Starting
+fi
+printf '{"BackendState": "%s"}\n' "$state"
 STUB
 # ssh: `-O check` succeeds once the master file exists; `-fN` makes it after a
-# pause; any other call is a remote command, logged and answered.
+# pause (the first one fails instead when $FAKE_DIR/fail-once exists); any other
+# call is a remote command, logged and answered.
 cat >"$T/ssh" <<'STUB'
 #!/usr/bin/env bash
 if [[ $1 == -O ]]; then
   [[ -e $FAKE_DIR/master ]]
   exit
 fi
-if [[ $1 == -fN ]]; then
-  echo "master $2" >>"$FAKE_DIR/ssh.log"
+if [[ $* == *-fN* ]]; then
+  echo "master $*" >>"$FAKE_DIR/ssh.log"
+  if [[ -e $FAKE_DIR/fail-once ]]; then
+    rm "$FAKE_DIR/fail-once"
+    sleep 0.3
+    exit 255
+  fi
   sleep 0.6
   touch "$FAKE_DIR/master"
   exit 0
@@ -55,7 +68,13 @@ cat >"$T/code" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >>"$FAKE_DIR/code.log"
 STUB
-chmod +x "$T/tailscale" "$T/ssh" "$T/mosh" "$T/code"
+# A sleep that is quick and logs its argument, so a wait's length is countable.
+cat >"$T/nap" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >>"$FAKE_DIR/nap.log"
+sleep 0.02
+STUB
+chmod +x "$T/tailscale" "$T/ssh" "$T/mosh" "$T/code" "$T/nap"
 
 export FAKE_DIR=$T/fake REM_HOSTS=$T/registry.json REM_TAILSCALE=$T/tailscale REM_SSH=$T/ssh \
   REM_MOSH=$T/mosh REM_CODE=$T/code REM_STATE=$T/state
@@ -88,6 +107,17 @@ eq "Tailscale not running: exit 1" 1 "$rc"
 has "Tailscale not running: says so" "Tailscale is not running" "$out"
 eq "Tailscale not running: no ssh and no mosh" "" "$(ls "$FAKE_DIR")"
 
+fresh
+out=$(FAKE_TS_AFTER=3 REM_SLEEP=$T/nap ITERM_SESSION_ID=w0t0p0:GUID-TS "$REM" --restore 2>&1); rc=$?
+eq "--restore waits for Tailscale to be Running, then connects" "0 4 1" "$rc $(<"$FAKE_DIR/polls") $(grep -c '^--end' "$FAKE_DIR/mosh.log")"
+fresh
+out=$(FAKE_TS=Stopped REM_SLEEP=$T/nap ITERM_SESSION_ID=w0t0p0:GUID-TS "$REM" --restore 2>&1); rc=$?
+eq "--restore never Running: fails after 30 one-second steps" "1 30" "$rc $(grep -c '^1$' "$FAKE_DIR/nap.log")"
+has "--restore never Running: says so" "Tailscale is not running" "$out"
+fresh
+FAKE_TS=Stopped REM_SLEEP=$T/nap "$REM" alpha >/dev/null 2>&1
+eq "outside --restore Tailscale is not waited for" "" "$(cat "$FAKE_DIR/nap.log" 2>/dev/null)"
+
 # --- the arguments mosh gets ----------------------------------------------------
 fresh
 "$REM" "my proj's \$x" >/dev/null 2>&1
@@ -102,6 +132,7 @@ fresh
 for i in 1 2 3 4 5 6; do ITERM_SESSION_ID=w0t${i}p0:G$i "$REM" alpha >/dev/null 2>&1 & done
 wait
 eq "six concurrent starts open one master" 1 "$(grep -c '^master' "$FAKE_DIR/ssh.log")"
+has "the master open carries a ConnectTimeout" "-o ConnectTimeout=20 -fN contabo-ts" "$(grep '^master' "$FAKE_DIR/ssh.log")"
 eq "all six tabs reach mosh" 6 "$(grep -c '^--end' "$FAKE_DIR/mosh.log")"
 [[ ! -e $REM_STATE/master-contabo.lock ]] && ok "the lock folder is gone after the master" || bad "the lock folder stayed"
 
@@ -109,7 +140,35 @@ fresh
 mkdir -p "$REM_STATE/master-contabo.lock"
 touch -t 202001010000 "$REM_STATE/master-contabo.lock"
 "$REM" alpha >/dev/null 2>&1
-eq "a lock folder older than 30 s is stale: the master opens" 1 "$(grep -c '^master' "$FAKE_DIR/ssh.log")"
+eq "a lock folder older than 30 s with no pid is stale: the master opens" 1 "$(grep -c '^master' "$FAKE_DIR/ssh.log")"
+
+# A dead holder's pid: a process that has exited.
+true & dead=$!
+wait "$dead"
+fresh
+mkdir -p "$REM_STATE/master-contabo.lock"
+echo "$dead" >"$REM_STATE/master-contabo.lock/pid"
+touch -t 202001010000 "$REM_STATE/master-contabo.lock"
+for i in 1 2 3 4 5 6; do ITERM_SESSION_ID=w0t${i}p0:G$i "$REM" alpha >/dev/null 2>&1 & done
+wait
+eq "six starts with a stale lock open exactly one master" 1 "$(grep -c '^master' "$FAKE_DIR/ssh.log")"
+eq "...and all six reach mosh" 6 "$(grep -c '^--end' "$FAKE_DIR/mosh.log")"
+ls "$REM_STATE" | grep -q 'lock' && bad "a lock or renamed lock stayed: $(ls "$REM_STATE")" || ok "...and no lock or renamed lock stays"
+
+sleep 30 & live=$!
+fresh
+mkdir -p "$REM_STATE/master-contabo.lock"
+echo "$live" >"$REM_STATE/master-contabo.lock/pid"
+touch -t 202001010000 "$REM_STATE/master-contabo.lock"
+REM_SLEEP=true "$REM" alpha >/dev/null 2>&1; rc=$?
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+eq "an old lock whose holder is alive is not broken" "1 0" "$rc $(grep -c '^master' "$FAKE_DIR/ssh.log" 2>/dev/null || echo 0)"
+
+fresh
+touch "$FAKE_DIR/fail-once"
+for i in 1 2; do ITERM_SESSION_ID=w0t${i}p0:G$i REM_SLEEP=$T/nap "$REM" alpha >/dev/null 2>&1 & sleep 0.1; done
+wait
+eq "a waiter whose holder failed opens the master itself (the holder's tab fails, the waiter's connects)" "2 1" "$(grep -c '^master' "$FAKE_DIR/ssh.log") $(grep -c '^--end' "$FAKE_DIR/mosh.log")"
 
 fresh
 mkdir -p "$REM_STATE/master-contabo.lock"
@@ -126,7 +185,7 @@ ITERM_SESSION_ID=w0t0p0:GUID-R1 "$REM" --restore >/dev/null 2>&1
 has "restore uses the recorded host, passes --tab, no --attach" "second-ts -- /home/two/.local/bin/tmux-project-picker --label second --tab GUID-R1 --end" "$(mosh_words)"
 ITERM_SESSION_ID=w0t0p0:GUID-NEW "$REM" --restore >/dev/null 2>&1
 has "restore with no record uses the default host" "--label contabo --tab GUID-NEW --end" "$(mosh_words)"
-eq "restore logs found and not found" "restore GUID-R1: host second${nl}restore GUID-NEW: no record, host contabo" "$(cat "$REM_STATE/rem.log")"
+eq "restore logs the host used, with or without a record (D10)" "restore GUID-R1: host second${nl}restore GUID-NEW: no record, host contabo" "$(cat "$REM_STATE/rem.log")"
 eq "a restore records the host it used" "contabo" "$(cat "$REM_STATE/tab-GUID-NEW")"
 "$REM" --restore --host second >/dev/null 2>&1; eq "--restore with --host is a usage error" 2 "$?"
 
@@ -169,8 +228,12 @@ has "install --check names the rem link" "would: linked: $H/.local/bin/rem -> $I
 has "install --check names the profile" "would: profile written: $profile" "$out"
 HOME=$H "$IT/install.sh" >/dev/null 2>&1; eq "install exits 0" 0 "$?"
 eq "install links rem to the connect script" "$IT/connect/rem" "$(readlink "$H/.local/bin/rem")"
-eq "the profile's command is rem --restore under the real home" "$H/.local/bin/rem --restore" \
-  "$(jq -r '.Profiles[0].Command' "$profile")"
+# iTerm2 splits Command like a shell (quotes, backslashes; NSStringITerm.m
+# componentsBySplittingStringWithQuotesAndBackslashEscaping), as shlex does.
+eq "the profile's command parses to rem under the real home, then --restore" "$H/.local/bin/rem|--restore" \
+  "$(python3 -I -c 'import json, shlex, sys; print("|".join(shlex.split(json.load(open(sys.argv[1]))["Profiles"][0]["Command"])))' "$profile")"
+eq "the profile is valid JSON in one piece, with no staging file left beside it" "" \
+  "$(ls -A "$H/Library/Application Support/iTerm2" | grep -v '^DynamicProfiles$')"
 eq "the profile keeps its GUID and the D5 and D6 keys" "3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E true true true false false 2 true" \
   "$(jq -r '.Profiles[0] | [.Guid, .["BM Growl"], .["Send Bell Alert"], .["Silence Bell"], .["Visual Bell"], .["Flashing Bell"], .["Option Key Sends"], .["Mouse Reporting"]] | join(" ")' "$profile")"
 out=$(HOME=$H "$IT/install.sh" 2>&1)
