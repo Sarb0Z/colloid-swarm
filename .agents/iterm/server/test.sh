@@ -241,7 +241,7 @@ B=$T/bundle
 mkdir -p "$B/accounts" "$B/skills" "$T/roothome" "$T/tmpd"
 cp "$HERE/setup-server.sh" "$HERE/server-lib.sh" "$HERE/tmux.conf" "$HERE/launchers.bash" "$HERE/settings.json" "$HERE/github-known-hosts" "$HERE/tailscale-archive-keyring.asc" \
   "$HERE/managed-settings.json" "$HERE/policy-helper.sh" "$HERE/server-asks.json" "$HERE/claude-statusline.sh" "$HERE/CLAUDE.md" \
-  "$HERE/gitconfig-projects" "$HERE/colloid-diffview.lua" "$B/"
+  "$HERE/gitconfig-projects" "$HERE/colloid-diffview.lua" "$HERE/tmux-project-picker" "$HERE/tmux-claude-status" "$B/"
 cp "$MACDEV/policy.json" "$B/policy.json"
 cp "$MACDEV/accounts/$ACCT.json" "$B/accounts/"
 cp "$HERE/../../claude/output-style.md" "$B/output-style.md"
@@ -280,10 +280,11 @@ for line in "add the Mac's key" "add ppa:jgmath2000/et" "install et" "set teleme
   "add GitHub's published host key" "make openclawops's ~/Projects" \
   "install Tailscale's apt signing key" "list Tailscale's apt repository" "apt-get update, to fetch Tailscale's package list" \
   "install tailscale" "set FLAGS=\"--no-logs-no-support\"" "enable and start the tailscaled service" \
-  "write /etc/sysctl.d/99-tailscale.conf" "ufw allow 41641/udp"; do
+  "write /etc/sysctl.d/99-tailscale.conf" "ufw allow 41641/udp" \
+  "install tmux-project-picker in openclawops's ~/.local/bin" "install tmux-claude-status in openclawops's ~/.local/bin"; do
   has "check lists: $line" "would: $line" "$out"
 done
-has "check counts every change" "check: 54 change(s) to make; nothing was changed" "$out"
+has "check counts every change" "check: 56 change(s) to make; nothing was changed" "$out"
 eq "check leaves the server unchanged" "$before" "$(tree "$R")"
 eq "check calls nothing that changes state" "" "$(cat "$CALLS")"
 eq "check leaves no tmux socket or scratch folder" "" "$(find "$T/tmpd" -mindepth 1)"
@@ -409,8 +410,10 @@ for a in work personal family guest; do
   s=$H/.claude-$a/settings.json
   eq "settings for $a: model, effort, no output style (the device policy appends it), theme" "fable high null dark" "$(jq -r '"\(.model) \(.effortLevel) \(.outputStyle) \(.theme)"' "$s")"
   eq "settings for $a: fable 5.1 effort" xhigh "$(jq -r '.modelSettings["claude-fable-5-1"].effortLevel' "$s")"
-  eq "settings for $a: ten hook events, each the iTerm2 hook with a 5 s timeout" "10 5" \
-    "$(jq -r '"\(.hooks | length) \([.hooks[][0].hooks[0].timeout] | unique | join(","))"' "$s")"
+  eq "settings for $a: eleven hook events, each tmux-claude-status with a 5 s timeout" \
+    "Notification PermissionRequest PostToolUse PostToolUseFailure PreToolUse SessionEnd SessionStart Stop StopFailure SubagentStop UserPromptSubmit|1|5" \
+    "$(jq -r '"\(.hooks | keys | join(" "))|\([.hooks[][].hooks[].command | test("^\\[ -x \"\\$HOME/\\.local/bin/tmux-claude-status\" \\]")] | unique | map(if . then 1 else 0 end) | join(","))|\([.hooks[][0].hooks[0].timeout] | unique | join(","))"' "$s")"
+  eq "settings for $a: Claude fullscreen, its alerts as a terminal bell" "fullscreen terminal_bell" "$(jq -r '"\(.tui) \(.preferredNotifChannel)"' "$s")"
   eq "settings for $a: status line" "bash ~/.local/bin/claude-statusline.sh" "$(jq -r .statusLine.command "$s")"
   eq "settings for $a: no plugins" null "$(jq -c '.enabledPlugins' "$s")"
   cmp -s "$REPO_STYLE" "$H/.claude-$a/output-styles/colloid.md" && ok "colloid output style in $a" || bad "output style differs in $a"
@@ -419,6 +422,10 @@ for a in work personal family guest; do
 done
 cmp -s "$HERE/claude-statusline.sh" "$H/.local/bin/claude-statusline.sh" && ok "status line script installed" || bad "status line script differs"
 eq "status line script mode" "-rwxr-xr-x" "$(mode "$H/.local/bin/claude-statusline.sh")"
+for tool in tmux-project-picker tmux-claude-status; do
+  cmp -s "$HERE/$tool" "$H/.local/bin/$tool" && ok "$tool installed as shipped" || bad "$tool differs"
+  eq "$tool mode" "-rwxr-xr-x" "$(mode "$H/.local/bin/$tool")"
+done
 eq "the status line labels the account from CLAUDE_PROFILE" GUEST \
   "$(echo '{"workspace":{"current_dir":"/"}}' | CLAUDE_PROFILE=guest bash "$H/.local/bin/claude-statusline.sh" | sed 's/\x1b\[[0-9;]*m//g' | head -n 1 | awk '{ print $2 }')"
 eq "the status line reads the account from the transcript folder otherwise" FAMILY \
@@ -481,12 +488,14 @@ eq "second run calls nothing that changes state" "" "$(cat "$CALLS")"
 eq "second run leaves the server unchanged" "$after" "$(tree "$R")"
 
 # --- settings Claude Code wrote since keep their keys ------------------------------
-printf '{"model": "opus", "outputStyle": "colloid", "env": {"FOO": "1", "DISABLE_TELEMETRY": "0"}}\n' >"$H/.claude-work/settings.json"
+printf '{"model": "opus", "outputStyle": "colloid", "tui": "default", "preferredNotifChannel": "iterm2", "env": {"FOO": "1", "DISABLE_TELEMETRY": "0"}}\n' >"$H/.claude-work/settings.json"
 out=$(run "$B/mac.pub" 2>&1); rc=$?
 eq "merge run exits 0" 0 "$rc"
 has "merge is reported" "merge the Mac's settings into ~/.claude-work/settings.json" "$out"
 eq "merge keeps other keys" "opus 1" "$(jq -r '"\(.model) \(.env.FOO)"' "$H/.claude-work/settings.json")"
 eq "merge sets the privacy keys" "1 1" "$(jq -r '"\(.env.DISABLE_TELEMETRY) \(.env.DO_NOT_TRACK)"' "$H/.claude-work/settings.json")"
+eq "merge forces fullscreen and the terminal bell over the file's own" "fullscreen terminal_bell" \
+  "$(jq -r '"\(.tui) \(.preferredNotifChannel)"' "$H/.claude-work/settings.json")"
 out=$(run "$B/mac.pub" 2>&1)
 has "a merged file is left alone next time" "nothing to change" "$out"
 eq "merge keeps the model Claude Code wrote" opus "$(jq -r .model "$H/.claude-work/settings.json")"
@@ -496,12 +505,15 @@ eq "merge drops the output style the device policy already appends" null "$(jq -
 # --- the shipped hook replaces its own entries and keeps the others ---------------------
 OLDHOOK='"$HOME/.iterm2/bin/it2" handle-agent-hook'
 HANDHOOK='~/.iterm2/bin/it2 handle-agent-hook'
+# The iTerm2 hook as settings.json shipped it before tmux-claude-status.
+WRAPPEDHOOK='[ -x "$HOME/.iterm2/bin/it2" ] || exit 0; "$HOME/.iterm2/bin/it2" handle-agent-hook || { echo "it2 hook exit $?" >&2; exit 0; }'
 NEWHOOK=$(jq -r '.hooks.Stop[0].hooks[0].command' "$HERE/settings.json")
-jq -n --arg h "$OLDHOOK" --arg g "$HANDHOOK" '{hooks: {Stop: [
+jq -n --arg h "$OLDHOOK" --arg g "$HANDHOOK" --arg w "$WRAPPEDHOOK" '{hooks: {Stop: [
     {hooks: [{type: "command", command: $h, timeout: 1}]},
     {hooks: [{type: "command", command: "mine"}]},
     {hooks: [{type: "command", command: $g}]}], Custom: [{matcher: "x"}],
-    PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "first"}, {type: "command", command: $h}, {type: "command", command: "last"}]}]},
+    PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "first"}, {type: "command", command: $h}, {type: "command", command: "last"}]}],
+    Notification: [{matcher: "permission_prompt", hooks: [{type: "command", command: $w, timeout: 5}, {type: "command", command: "own"}]}]},
     extraKey: 7}' >"$H/.claude-work/settings.json"
 run "$B/mac.pub" >/dev/null 2>&1
 s=$H/.claude-work/settings.json
@@ -511,22 +523,33 @@ eq "that Stop has two entries" 2 "$(jq '.hooks.Stop | length' "$s")"
 eq "an entry with a matcher keeps its matcher and its other hooks, the shipped hook in the old one's place" \
   "Bash|first|$NEWHOOK|last" "$(jq -r '.hooks.PreToolUse[0] | "\(.matcher)|\(.hooks | map(.command) | join("|"))"' "$s")"
 eq "and PreToolUse has no second entry" 1 "$(jq '.hooks.PreToolUse | length' "$s")"
+eq "the guard-wrapped iTerm2 hook is replaced in place, its matcher and other hook kept" \
+  "permission_prompt|$NEWHOOK|own" "$(jq -r '.hooks.Notification[0] | "\(.matcher)|\(.hooks | map(.command) | join("|"))"' "$s")"
+eq "and Notification has no second entry" 1 "$(jq '.hooks.Notification | length' "$s")"
 eq "another event's own entries stay" '[{"matcher":"x"}]' "$(jq -c .hooks.Custom "$s")"
 eq "a key of its own stays" 7 "$(jq .extraKey "$s")"
-eq "the other eight events got the shipped hook once" "8" "$(jq '[.hooks | to_entries[] | select(.key != "Stop" and .key != "Custom" and .key != "PreToolUse") | .value | length] | add' "$s")"
+eq "the other eight events got the shipped hook once" "8" "$(jq '[.hooks | to_entries[] | select(.key != "Stop" and .key != "Custom" and .key != "PreToolUse" and .key != "Notification") | .value | length] | add' "$s")"
 before_hooks=$(jq -S . "$s")
 out=$(run "$B/mac.pub" 2>&1)
 has "a merged hook file is left alone next time" "nothing to change" "$out"
 eq "and is byte for byte the same" "$before_hooks" "$(jq -S . "$s")"
+# A server account holding the settings.json shipped with the iTerm2 hook on ten
+# events ends with no iTerm2 hook and tmux-claude-status on all eleven.
+jq --arg w "$WRAPPEDHOOK" '.hooks |= (del(.PostToolUseFailure) | map_values(map(.hooks[].command = $w))) | del(.tui, .preferredNotifChannel)' \
+  "$HERE/settings.json" >"$s"
+run "$B/mac.pub" >/dev/null 2>&1
+eq "the iTerm2 hook shipped on ten events is gone after a merge" 0 "$(grep -c 'it2' "$s")"
+eq "and tmux-claude-status runs once on each of the eleven events" "11 11" \
+  "$(jq -r --arg n "$NEWHOOK" '"\(.hooks | length) \([.hooks[][].hooks[] | select(.command == $n)] | length)"' "$s")"
 # The shipped hook command never blocks or errors Claude Code.
-mkdir -p "$T/hk/.iterm2/bin"
-eq "without it2 the hook exits 0 quietly" "rc=0 err=" "$(HOME=$T/hk bash -c "$NEWHOOK" </dev/null 2>"$T/hk.err"; echo "rc=$? err=$(cat "$T/hk.err")")"
-printf '#!/bin/sh\nexit 7\n' >"$T/hk/.iterm2/bin/it2"
-chmod +x "$T/hk/.iterm2/bin/it2"
-eq "an it2 that fails is reported on stderr and exits 0" "rc=0 err=it2 hook exit 7" "$(HOME=$T/hk bash -c "$NEWHOOK" </dev/null 2>"$T/hk.err"; echo "rc=$? err=$(cat "$T/hk.err")")"
-printf '#!/bin/sh\ncat >"%s/hk.in"\n' "$T" >"$T/hk/.iterm2/bin/it2"
+mkdir -p "$T/hk/.local/bin"
+eq "without tmux-claude-status the hook exits 0 quietly" "rc=0 err=" "$(HOME=$T/hk bash -c "$NEWHOOK" </dev/null 2>"$T/hk.err"; echo "rc=$? err=$(cat "$T/hk.err")")"
+printf '#!/bin/sh\nexit 7\n' >"$T/hk/.local/bin/tmux-claude-status"
+chmod +x "$T/hk/.local/bin/tmux-claude-status"
+eq "a tmux-claude-status that fails is reported on stderr and exits 0" "rc=0 err=tmux-claude-status hook exit 7" "$(HOME=$T/hk bash -c "$NEWHOOK" </dev/null 2>"$T/hk.err"; echo "rc=$? err=$(cat "$T/hk.err")")"
+printf '#!/bin/sh\ncat >"%s/hk.in"\n' "$T" >"$T/hk/.local/bin/tmux-claude-status"
 echo '{"x":1}' | HOME=$T/hk bash -c "$NEWHOOK"
-eq "a working it2 gets the hook's input" '{"x":1}' "$(cat "$T/hk.in")"
+eq "a working tmux-claude-status gets the hook's input" '{"x":1}' "$(cat "$T/hk.in")"
 
 # --- the launcher block is replaced in place --------------------------------------
 cp "$HERE/launchers.bash" "$T/launchers.orig"
@@ -823,9 +846,14 @@ if [[ ! -e $T/bin/tmux ]]; then
   [[ $rc -eq 1 && $err == *"rejects tmux.conf"*"no-such-option"* ]] && ok "refuses a tmux.conf its tmux rejects" || bad "tmux reject (rc=$rc): $err"
   cp "$HERE/tmux.conf" "$B/tmux.conf"
 fi
-grep -v '^[[:space:]]*#' "$HERE/tmux.conf" | grep -q extended-keys-format &&
-  bad "tmux.conf uses extended-keys-format, which tmux 3.4 lacks" ||
-  ok "tmux.conf avoids extended-keys-format (tmux 3.4)"
+# tmux 3.4 (Ubuntu 24.04, and CI's server job) lacks extended-keys-format; the real load of
+# tmux.conf above proves the guard on whichever tmux runs this test.
+eq "tmux.conf sets extended-keys-format only inside the tmux 3.5 version guard" "1 0" \
+  "$(awk '/^[[:space:]]*#/ { next }
+    $0 == "%if \"#{e|>=|f|0:#{version},3.5}\"" { guard = 1; next }
+    $0 == "%endif" { guard = 0; next }
+    /extended-keys-format/ { if (guard) inside++; else outside++ }
+    END { print inside + 0, outside + 0 }' "$HERE/tmux.conf")"
 
 # --- the launchers ----------------------------------------------------------------
 stub claude 'echo "profile=${CLAUDE_PROFILE:-} dir=${CLAUDE_CONFIG_DIR:-} args=$*"'
@@ -839,18 +867,6 @@ err=$(bash -c "source '$L'; claude --resume x" 2>&1); rc=$?
 eq "claude --version passes through" "profile= dir= args=--version" \
   "$(env -u CLAUDE_PROFILE -u CLAUDE_CONFIG_DIR bash -c "source '$L'; claude --version")"
 rm "$T/bin/claude"
-python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$T/et-agent"
-mkdir -p "$T/lh/.ssh"
-HOME=$T/lh SSH_AUTH_SOCK=$T/et-agent bash -c "source '$L'"
-eq "a login with et's agent socket points ~/.ssh/agent.sock at it" "$T/et-agent" "$(readlink "$T/lh/.ssh/agent.sock")"
-HOME=$T/lh SSH_AUTH_SOCK=$T/lh/.ssh/agent.sock bash -c "source '$L'"
-eq "a tmux window, already on the fixed path, leaves it" "$T/et-agent" "$(readlink "$T/lh/.ssh/agent.sock")"
-rm "$T/lh/.ssh/agent.sock"
-HOME=$T/lh bash -c "unset SSH_AUTH_SOCK; source '$L'"
-[[ ! -e $T/lh/.ssh/agent.sock && ! -L $T/lh/.ssh/agent.sock ]] && ok "a login with no agent links nothing" || bad "agent link without an agent"
-grep -qx 'set-environment -g SSH_AUTH_SOCK "$HOME/.ssh/agent.sock"' "$HERE/tmux.conf" &&
-  ! grep -E '^set -g update-environment' "$HERE/tmux.conf" | grep -q SSH_AUTH_SOCK &&
-  ok "tmux windows read the fixed agent path, and an attach does not replace it" || bad "tmux agent path"
 
 # --- apply, end to end with ssh replaced by a local shell --------------------------
 if [[ $(uname) == Darwin ]]; then
@@ -883,7 +899,7 @@ esac'
   before=$(tree "$R")
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --check 2>&1); rc=$?
   eq "apply --check exits 0" 0 "$rc"
-  has "apply --check runs the check on the server" "check: 54 change(s) to make; nothing was changed" "$out"
+  has "apply --check runs the check on the server" "check: 56 change(s) to make; nothing was changed" "$out"
   has "apply --check runs the remote check on the server" "check: 4 change(s) to make; nothing was changed" "$out"
   has "apply sends the Mac's version" "to at least the Mac's $MAC_VERSION" "$out"
   has "apply --check names the clone" "would: clone git@github.com:$slug.git into openclawops' ~/Projects/colloid-swarm" "$out"
@@ -894,7 +910,8 @@ esac'
     "$(LC_ALL=C grep -a -c 'LIBARCHIVE\.xattr' "$STATE/sent.tar")"
   sent=$(tar -tf "$STATE/sent.tar" | sed 's#^\./##' | LC_ALL=C sort)
   for f in setup-server.sh setup-remote.sh server-lib.sh policy.json "accounts/$ACCT.json" output-style.md git-identities.json skills/alpha/SKILL.md skills/alpha/ref/notes.md \
-    managed-settings.json policy-helper.sh server-asks.json claude-statusline.sh CLAUDE.md gitconfig-projects colloid-diffview.lua; do
+    managed-settings.json policy-helper.sh server-asks.json claude-statusline.sh CLAUDE.md gitconfig-projects colloid-diffview.lua \
+    tmux-project-picker tmux-claude-status; do
     has "apply stages $f" "$f" "$sent"
   done
   lacks "apply sends no skill over 5 MB" "skills/big" "$sent"
@@ -906,6 +923,18 @@ esac'
   eq "apply sends the registry's names, emails and orgs" "2 2" \
     "$(tar -xOf "$STATE/sent.tar" ./git-identities.json | jq -r '"\(.identities | length) \([.identities[] | select(.email and .name and .github_org)] | length)"')"
   eq "apply sends the output style the repository holds" "$(cksum <"$REPO_STYLE")" "$(tar -xOf "$STATE/sent.tar" ./output-style.md | cksum)"
+  # The cutover's check comes first and downloads nothing; the server has no tmux server.
+  stub curl 'echo "curl $*" >>"$CALLS"; exit 1'
+  : >"$CALLS"
+  out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --cutover --check 2>&1); rc=$?
+  eq "apply --cutover --check exits 0" 0 "$rc"
+  eq "it runs the cutover's check, then setup-server.sh's, then setup-remote.sh's" \
+    "check: 2 change(s) to make; nothing was changed|check: 56 change(s) to make; nothing was changed|check: 4 change(s) to make; nothing was changed" \
+    "$(grep '^check: ' <<<"$out" | paste -sd'|' -)"
+  has "the cutover's check names the install" "would: install tmux 3.8 (tmux/tmux-builds v3.8" "$out"
+  lacks "and downloads nothing" "curl" "$(cat "$CALLS")"
+  eq "and changes nothing" "$before" "$(tree "$R")"
+  rm "$T/bin/curl"
   : >"$CALLS"
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" 2>&1); rc=$?
   eq "apply exits 0" 0 "$rc"

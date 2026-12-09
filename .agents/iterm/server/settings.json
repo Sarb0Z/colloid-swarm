@@ -30,34 +30,37 @@
   },
   "hooks": {
     "Notification": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "PermissionRequest": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "PostToolUse": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+    ],
+    "PostToolUseFailure": [
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "PreToolUse": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "SessionEnd": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "SessionStart": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "StopFailure": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "SubagentStop": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ],
     "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "[ -x \"$HOME/.local/bin/tmux-claude-status\" ] || exit 0; \"$HOME/.local/bin/tmux-claude-status\" || { echo \"tmux-claude-status hook exit $?\" >&2; exit 0; }", "timeout": 5}]}
     ]
   },
   "idleCompaction": false,
@@ -72,10 +75,12 @@
     "claude-opus-5": {"effortLevel": "high"},
     "claude-opus-5-5": {"effortLevel": "high"}
   },
+  "preferredNotifChannel": "terminal_bell",
   "showThinkingSummaries": true,
   "statusLine": {
     "type": "command",
     "command": "bash ~/.local/bin/claude-statusline.sh"
   },
-  "theme": "dark"
+  "theme": "dark",
+  "tui": "fullscreen"
 }

@@ -2,9 +2,11 @@
 # Run setup-server.sh, then setup-remote.sh, on contabo-hop as root, from the Mac
 # (TERMINAL-SPEC.md Unit 5). It sends this folder, the Mac's public key and the
 # Mac's Claude Code version over one ssh connection, runs the scripts in a
-# scratch folder there, and removes it; setup-remote.sh runs only when
-# setup-server.sh succeeded;
-# then, logged in as openclawops (contabo-dev), it clones colloid-swarm if absent.
+# scratch folder there, and removes it; each script runs only when the one
+# before it succeeded. --cutover first runs `setup-remote.sh --cutover`, which
+# ends the tmux 3.4 servers and installs tmux 3.8 (docs/notes/2026-12-08-remote-
+# workflow-spec.md, section 3), so setup-server.sh checks tmux.conf on 3.8.
+# Then, logged in as openclawops (contabo-dev), it clones colloid-swarm if absent.
 #
 # Besides this folder it stages what only the Mac has (never committed): the device
 # policy and account payloads from /Library/Application Support/ClaudeCode, the
@@ -12,19 +14,27 @@
 # CLAUDE_DEVICE_DIR, GIT_IDENTITIES and CLAUDE_SKILLS_DIR move those sources; only
 # the tests set them.
 #
-# Usage: apply [--check]
-#   --check  print each change a run would make; change nothing
+# Usage: apply [--check] [--cutover]
+#   --check    print each change a run would make; change nothing
+#   --cutover  end the server's tmux 3.4 sessions and install tmux 3.8 first
 set -euo pipefail
 
 mode=
-case ${1:-} in
-  "") ;;
-  --check) mode=--check ;;
-  *)
-    echo "usage: apply [--check]" >&2
-    exit 2
-    ;;
-esac
+cutover=0
+for arg in "$@"; do
+  case $arg in
+    --check) mode=--check ;;
+    --cutover) cutover=1 ;;
+    *)
+      echo "usage: apply [--check] [--cutover]" >&2
+      exit 2
+      ;;
+  esac
+done
+first=
+if ((cutover)); then
+  first='bash "$d/setup-remote.sh" '"$mode"' --cutover && '
+fi
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 key=$HOME/.ssh/id_ed25519.pub
 [[ -r $key ]] || {
@@ -43,7 +53,7 @@ cp "$here/setup-server.sh" "$here/setup-remote.sh" "$here/server-lib.sh" "$here/
 cp "$key" "$stage/mac.pub"
 printf '%s\n' "$version" >"$stage/claude-version"
 cp "$here/managed-settings.json" "$here/policy-helper.sh" "$here/server-asks.json" "$here/claude-statusline.sh" \
-  "$here/CLAUDE.md" "$here/gitconfig-projects" "$here/colloid-diffview.lua" "$stage/"
+  "$here/CLAUDE.md" "$here/gitconfig-projects" "$here/colloid-diffview.lua" "$here/tmux-project-picker" "$here/tmux-claude-status" "$stage/"
 
 # What only the Mac has, copied at apply time and never committed: the device
 # policy and its per-account payloads (named by email), the colloid output style,
@@ -89,7 +99,7 @@ done
 # GNU tar on the server warns on each macOS file tag (com.apple.provenance) it
 # finds; --no-xattrs keeps the tags out, and the other two the AppleDouble copies.
 COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -cf - -C "$stage" . |
-  ssh contabo-hop 'd=$(mktemp -d) && tar -xf - -C "$d" && { bash "$d/setup-server.sh" '"$mode"' "$d/mac.pub" && bash "$d/setup-remote.sh" '"$mode"'; }; s=$?; rm -rf "$d"; exit $s'
+  ssh contabo-hop 'd=$(mktemp -d) && tar -xf - -C "$d" && { '"$first"'bash "$d/setup-server.sh" '"$mode"' "$d/mac.pub" && bash "$d/setup-remote.sh" '"$mode"'; }; s=$?; rm -rf "$d"; exit $s'
 
 # colloid-swarm in openclawops' ~/Projects, cloned over ssh with the Mac's key,
 # which a throwaway agent forwards for this one login; nothing stays on the server.

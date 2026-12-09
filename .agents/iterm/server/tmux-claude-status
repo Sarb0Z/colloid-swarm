@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# tmux-claude-status: Claude Code badges for the tmux status bar. Runs on the
+# server, installed to ~/.local/bin.
+#
+#   (no argument)  hook mode: reads Claude Code's hook JSON on stdin, records the
+#                  pane's state in ~/.local/state/tmux-claude-status/<pane>.state
+#                  and recomputes. Does nothing without $TMUX_PANE. Always exits
+#                  0 and reports failures on stderr.
+#   --recompute    delete state files of dead panes and dead Claude processes,
+#                  set the window option @claude_state (waiting > working >
+#                  idle, unset without state), print "N waiting" or nothing.
+#
+# Transitions: UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure ->
+# working; PermissionRequest and Notification permission_prompt or
+# elicitation_dialog -> waiting; Notification idle_prompt, Stop, StopFailure ->
+# idle; SessionStart, SubagentStop and other Notification types -> no change;
+# SessionEnd -> delete the pane's state.
+#
+# The Claude process is found by walking up from the hook's parent (past the sh
+# wrapper) to a process whose command is "claude" or a version number such as
+# 2.1.325, stopping at the pane's process. A pane whose Claude process is gone is
+# pruned on the next recompute.
+set -uo pipefail
+
+STATE_DIR=$HOME/.local/state/tmux-claude-status
+LOCK=$STATE_DIR/.lock
+DIRTY=$STATE_DIR/.dirty
+HOLD=0
+
+warn() { printf 'tmux-claude-status: %s\n' "$*" >&2; }
+
+release() {
+  if ((HOLD)); then
+    rm -rf "$LOCK"
+    HOLD=0
+  fi
+}
+
+try_lock() {
+  mkdir "$LOCK" 2>/dev/null || return 1
+  HOLD=1
+  printf '%s\n' "$$" >"$LOCK/pid"
+}
+
+# mkdir lock (macOS has no flock) around recompute only; state files are written
+# atomically without it. A live holder is waited on for about 4 s. A holder that
+# stays dead for 1 s of waiting (a crashed hook) is taken over by renaming its
+# lock aside: the rename is atomic, and a lock that turns out to belong to a live
+# holder is put back.
+acquire() {
+  local i=0 holder seen="" seen_n=0 stale
+  mkdir -p "$STATE_DIR" || return 1
+  while ! try_lock; do
+    holder=$(cat "$LOCK/pid" 2>/dev/null || true)
+    if [[ -n $holder && $holder == "$seen" ]] && ! kill -0 "$holder" 2>/dev/null; then
+      seen_n=$((seen_n + 1))
+    else
+      seen=$holder
+      seen_n=0
+    fi
+    if ((seen_n >= 20)) || { [[ -z $holder ]] && ((i >= 40)); }; then
+      stale=$LOCK.stale.$$
+      if mv "$LOCK" "$stale" 2>/dev/null; then
+        if [[ $(cat "$stale/pid" 2>/dev/null || true) == "$holder" ]]; then
+          rm -rf "$stale"
+        else
+          mv "$stale" "$LOCK" 2>/dev/null || rm -rf "$stale"
+        fi
+      fi
+      seen="" seen_n=0
+    fi
+    i=$((i + 1))
+    ((i < 80)) || return 1
+    sleep 0.05
+  done
+}
+trap release EXIT
+
+# With the lock held: recompute until no hook asked for another round meanwhile.
+# Prints the last round's output.
+recompute_rounds() {
+  while :; do
+    rm -f "$DIRTY"
+    recompute
+    [[ -e $DIRTY ]] || break
+  done
+}
+
+# A hook never waits: it marks the state dirty and recomputes if the lock is
+# free; a holder that is already recomputing sees the mark and runs another round.
+request_recompute() {
+  local n=0
+  : >"$DIRTY"
+  while ((n < 5)) && [[ -e $DIRTY ]] && try_lock; do
+    recompute_rounds >/dev/null
+    release
+    n=$((n + 1))
+  done
+}
+
+state_field() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
+
+# Prune, set the window options, print the waiting count. Caller holds the lock.
+recompute() {
+  local panes f id pid keep="" file_state w rest waiting=0
+  panes=$(tmux list-panes -a -F '#{pane_id} #{window_id}' 2>/dev/null) || return 0
+  shopt -s nullglob
+  for f in "$STATE_DIR"/*.state; do
+    id=${f##*/}
+    id=${id%.state}
+    if ! grep -q "^$id " <<<"$panes"; then
+      rm -f "$f"
+      continue
+    fi
+    pid=$(state_field "$f" claude_pid)
+    if [[ -n $pid ]] && ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$f"
+      continue
+    fi
+    w=$(awk -v id="$id" '$1 == id { print $2; exit }' <<<"$panes")
+    file_state=$(state_field "$f" state)
+    keep+="$w $file_state"$'\n'
+  done
+  shopt -u nullglob
+
+  # Highest state per window: "<window> <state>" lines.
+  local want
+  want=$(awk 'NF == 2 {
+      r = ($2 == "waiting") ? 3 : ($2 == "working") ? 2 : ($2 == "idle") ? 1 : 0
+      if (r > top[$1]) { top[$1] = r; s[$1] = $2 }
+      if ($2 == "waiting") n++
+    }
+    END { for (w in s) print w, s[w]; print "WAITING", n + 0 }' <<<"$keep")
+  waiting=$(awk '$1 == "WAITING" { print $2 }' <<<"$want")
+
+  local have args=() cur
+  have=$(tmux list-windows -a -F '#{window_id} #{@claude_state}' 2>/dev/null) || return 0
+  while read -r w rest; do
+    [[ -n $w ]] || continue
+    cur=$(awk -v w="$w" '$1 == w { print $2; exit }' <<<"$have")
+    if [[ $cur != "$rest" ]]; then
+      ((${#args[@]})) && args+=(';')
+      args+=(set-option -w -t "$w" @claude_state "$rest")
+    fi
+  done < <(grep -v '^WAITING ' <<<"$want")
+  while read -r w cur; do
+    [[ -n $w && -n $cur ]] || continue
+    grep -q "^$w " <<<"$want" && continue
+    ((${#args[@]})) && args+=(';')
+    args+=(set-option -w -u -t "$w" @claude_state)
+  done <<<"$have"
+  if ((${#args[@]})); then tmux "${args[@]}" 2>/dev/null || warn "could not set @claude_state"; fi
+
+  if ((waiting > 0)); then printf '%s waiting\n' "$waiting"; fi
+}
+
+# claude_pid <pane pid>: walk up from this process's parent.
+find_claude() {
+  local pane_pid=$1 p=$PPID comm base n=0
+  while [[ -n $p && $p -gt 1 ]] && ((n < 20)); do
+    comm=$(ps -o comm= -p "$p" 2>/dev/null | sed 's/^ *//') || return 1
+    [[ -n $comm ]] || return 1
+    base=${comm##*/}
+    if [[ $base == claude || $base =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+      printf '%s' "$p"
+      return 0
+    fi
+    [[ $p == "$pane_pid" ]] && return 1
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    n=$((n + 1))
+  done
+  return 1
+}
+
+hook() {
+  [[ -n ${TMUX_PANE:-} ]] || return 0
+  local json event ntype new="" del=0 pane_pid claude_pid="" file tmp
+  json=$(cat) || true
+  if ! IFS=$'\t' read -r event ntype < <(jq -r '[.hook_event_name // "", .notification_type // ""] | @tsv' <<<"$json" 2>/dev/null); then
+    warn "unreadable hook input"
+    return 0
+  fi
+  case $event in
+    UserPromptSubmit | PreToolUse | PostToolUse | PostToolUseFailure) new=working ;;
+    PermissionRequest) new=waiting ;;
+    Stop | StopFailure) new=idle ;;
+    SessionEnd) del=1 ;;
+    SessionStart | SubagentStop) ;;
+    Notification)
+      case $ntype in
+        permission_prompt | elicitation_dialog) new=waiting ;;
+        idle_prompt) new=idle ;;
+      esac
+      ;;
+    *) return 0 ;;
+  esac
+
+  file=$STATE_DIR/$TMUX_PANE.state
+  if [[ -n $new ]]; then
+    pane_pid=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_pid}' 2>/dev/null) || pane_pid=""
+    claude_pid=$(find_claude "$pane_pid") || {
+      claude_pid=""
+      warn "no Claude process above the hook; the badge clears with the pane only"
+    }
+  fi
+  mkdir -p "$STATE_DIR" || {
+    warn "cannot create $STATE_DIR"
+    return 0
+  }
+  if ((del)); then
+    rm -f "$file"
+  elif [[ -n $new ]]; then
+    tmp=$file.$$
+    printf 'state=%s\nclaude_pid=%s\n' "$new" "$claude_pid" >"$tmp" && mv "$tmp" "$file" || warn "could not write $file"
+  fi
+  request_recompute
+}
+
+case ${1:-} in
+  --recompute)
+    acquire || exit 0
+    recompute_rounds
+    release
+    ;;
+  "")
+    hook || true
+    ;;
+  *)
+    warn "usage: tmux-claude-status [--recompute]"
+    ;;
+esac
+exit 0

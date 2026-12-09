@@ -21,7 +21,8 @@
 # tmux.conf, launchers.bash, settings.json, github-known-hosts,
 # tailscale-archive-keyring.asc, claude-version, managed-settings.json,
 # policy-helper.sh, server-asks.json, claude-statusline.sh, CLAUDE.md,
-# gitconfig-projects, colloid-diffview.lua, and what `apply` stages from the
+# gitconfig-projects, colloid-diffview.lua, tmux-project-picker,
+# tmux-claude-status, and what `apply` stages from the
 # Mac: policy.json, accounts/*.json, output-style.md, git-identities.json
 # (names, emails and orgs only) and skills/.
 # SETUP_ROOT puts a folder in front of every absolute path; only the tests set it.
@@ -117,7 +118,7 @@ command -v jq >/dev/null || die "jq is needed to merge settings.json"
 [[ -x $R/usr/bin/jq && -x $R/usr/bin/getent ]] || die "/usr/bin/jq and /usr/bin/getent must exist: the policy helper runs them by path"
 for f in tmux.conf launchers.bash settings.json claude-version github-known-hosts tailscale-archive-keyring.asc \
   managed-settings.json policy-helper.sh policy.json server-asks.json claude-statusline.sh CLAUDE.md output-style.md \
-  gitconfig-projects git-identities.json colloid-diffview.lua; do
+  gitconfig-projects git-identities.json colloid-diffview.lua tmux-project-picker tmux-claude-status; do
   [[ -f $here/$f ]] || die "missing $here/$f"
 done
 # A command substitution that fails inside an argument does not stop this script,
@@ -254,17 +255,23 @@ if [[ $current != "$block" ]]; then
 fi
 
 # A settings.json Claude Code has written to since keeps its own keys. The
-# shipped env keys are forced (they are privacy settings); every other shipped key
-# is a default, used only where the file has none, so a model picked on the server
-# stays. Within each event, the hook that carries the shipped command, or one of
-# its older spellings, is replaced in place by the shipped hook; its entry's matcher
-# and other hooks stay. The shipped entry is added when no such hook exists, so a
-# rerun adds no second copy. `outputStyle` is removed: the device policy appends
-# the colloid style, and selecting it as well puts it in the prompt twice.
+# shipped env keys are forced (they are privacy settings), and so are `tui` and
+# `preferredNotifChannel`, which server tabs need (fullscreen under tmux, and the
+# bell that tmux passes to iTerm2); every other shipped key is a default, used
+# only where the file has none, so a model picked on the server stays. Within
+# each event, the hook that carries the shipped command, or one of the iTerm2
+# hook's spellings it replaces, is replaced in place by the shipped hook; its
+# entry's matcher and other hooks stay. The shipped entry is added when no such
+# hook exists, so a rerun adds no second copy. `outputStyle` is removed: the
+# device policy appends the colloid style, and selecting it as well puts it in
+# the prompt twice.
 merge_settings='. as $cur | $ship[0] as $s
-  | ["\"$HOME/.iterm2/bin/it2\" handle-agent-hook", "~/.iterm2/bin/it2 handle-agent-hook"] as $legacy
+  | ["[ -x \"$HOME/.iterm2/bin/it2\" ] || exit 0; \"$HOME/.iterm2/bin/it2\" handle-agent-hook || { echo \"it2 hook exit $?\" >&2; exit 0; }",
+     "\"$HOME/.iterm2/bin/it2\" handle-agent-hook", "~/.iterm2/bin/it2 handle-agent-hook"] as $legacy
   | (($s | del(.env, .hooks)) * $cur) | del(.outputStyle)
   | .env = (($cur.env // {}) + $s.env)
+  | .tui = $s.tui
+  | .preferredNotifChannel = $s.preferredNotifChannel
   | .hooks = reduce ($s.hooks | keys[]) as $ev (($cur.hooks // {});
       (($s.hooks[$ev] | map(.hooks[].command)) + $legacy) as $own
       | $s.hooks[$ev] as $mine
@@ -322,6 +329,9 @@ for account in "${accounts[@]}"; do
 done
 
 put "$here/claude-statusline.sh" "$home/.local/bin/claude-statusline.sh" 755 "install the status line script in $user's ~/.local/bin"
+# The server tab's tools, which tmux.conf and the Claude Code hooks call by path.
+put "$here/tmux-project-picker" "$home/.local/bin/tmux-project-picker" 755 "install tmux-project-picker in $user's ~/.local/bin"
+put "$here/tmux-claude-status" "$home/.local/bin/tmux-claude-status" 755 "install tmux-claude-status in $user's ~/.local/bin"
 
 # The install is shared by every login of openclawops, and DISABLE_AUTOUPDATER
 # keeps it where it is, so this script brings it up to the Mac's version.
@@ -363,8 +373,8 @@ fi
 # ── 6. Development: tools, git identity, GitHub's host key, ~/Projects ─────────
 # Clones under ~/Projects use https with the gh login the operator stores by hand
 # (`gh auth login --with-token`). The colloid-swarm clone that `apply` makes, and
-# any clone outside ~/Projects, use the Mac's key, forwarded by et while the Mac
-# is attached (the Dev server profile's --forward-ssh-agent).
+# any clone outside ~/Projects, use the Mac's key, which reaches the server only
+# through a login that forwards it, as apply's clone does; mosh forwards none.
 missing=()
 for package in "${tools[@]}"; do
   installed "$package" || missing+=("$package")
