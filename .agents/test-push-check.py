@@ -11,8 +11,10 @@ HOME points at an empty folder, so neither the repository under test nor the
 operator's own git configuration decides a row.
 """
 
+import json
 import os
 import pathlib
+import textwrap
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,7 @@ import time
 here = pathlib.Path(__file__).resolve().parent
 lib = here / "hooks" / "lib"
 sys.path.insert(0, str(lib))
+import protected_push  # noqa: E402
 import push_refs  # noqa: E402
 
 fails = 0
@@ -72,13 +75,20 @@ def publish(work, branch, sha, remote="origin"):
     git(work, "update-ref", f"refs/remotes/{remote}/{branch}", sha)
 
 
-def fixture(object_format="sha1"):
+SANCTIONED = {"tests": {"sanctioned": [{"tests": ["t/a.sh"], "depends_on": ["t/conftest.py"]}]}}
+
+
+def fixture(object_format="sha1", policy=None):
     """A work repository on `main` whose remote `origin` is at its first
-    commit, with `origin/HEAD` set and `main` tracking `origin/main`."""
+    commit, with `origin/HEAD` set and `main` tracking `origin/main`; `policy`
+    is the first commit's `.agents/policy.json`, when given."""
     root = pathlib.Path(tempfile.mkdtemp(dir=SCRATCH.name))
     work = root / "work"
     git(root, "init", "-q", "-b", "main", f"--object-format={object_format}", str(work))
-    base = commit(work, {"t/a.sh": "one\ntwo\n", "README": "r\n"}, "base")
+    files = {"t/a.sh": "one\ntwo\n", "README": "r\n"}
+    if policy is not None:
+        files[".agents/policy.json"] = json.dumps(policy)
+    base = commit(work, files, "base")
     git(work, "remote", "add", "origin", URL)
     publish(work, "main", base)
     git(work, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -245,6 +255,111 @@ check("a shell alias stays a generic command", push_refs.expand([], "s", [], str
 git(work, "config", "alias.status", "push")
 check("an alias that names a built-in is ignored, as git ignores it",
       push_refs.expand([], "status", [], str(work)) == ("status", []))
+
+# --- what the prompt names ------------------------------------------------------
+
+CLOSING = "Approve only if you meant these changes."
+
+
+def named(work, args=()):
+    where = push_refs.where([], str(work))
+    return protected_push.line([(where, pairs(work, args))])
+
+
+def names(items):
+    return f"This push changes sanctioned tests or what they depend on: {items}. {CLOSING}"
+
+
+work, base = fixture(policy=SANCTIONED)
+commit(work, {"t/a.sh": "one\nx\ny\nz\n"}, "edit a")
+got = named(work)
+check("an edited sanctioned test is named with its counts", got == names("t/a.sh (+3 −1)"), got)
+commit(work, {"t/a.sh": None}, "delete a")
+got = named(work)
+check("a deleted sanctioned test is named (deleted)", got == names("t/a.sh (deleted)"), got)
+
+work, base = fixture(policy=SANCTIONED)
+git(work, "checkout", "-q", "-b", "lane-x")
+commit(work, {"t/conftest.py": "fixture\n"}, "add conftest")
+got = named(work, ["origin", "lane-x"])
+check("a dependency added on a new branch is named (added)", got == names("t/conftest.py (added)"), got)
+git(work, "checkout", "-q", "main")
+commit(work, {"README": "changed\n"}, "readme")
+check("a push changing no protected path names nothing", named(work) is None, named(work))
+
+work, base = fixture(policy=SANCTIONED)
+publish(work, "main", commit(work, {"t/a.sh": "newer\n"}, "newer"))
+commit(work, {"t/a.sh": "one\ntwo\n"}, "back to the older blob")
+got = named(work)
+check("a sanctioned test reverted to an older blob is named", got is not None and "t/a.sh" in got, got)
+
+work, base = fixture(policy=SANCTIONED)
+commit(work, {".agents/policy.json": json.dumps({"tests": {"sanctioned": []}}), "t/a.sh": "one\ntwo\nthree\n"},
+       "unsanction and edit")
+got = named(work)
+check("a commit that removes the entry and edits the test names both",
+      got == names("policy.json `tests` key, t/a.sh (+1 −0)"), got)
+
+work, base = fixture(policy={"tests": {"sanctioned": []}})
+commit(work, {".agents/policy.json": json.dumps(
+    {"tests": {"sanctioned": [], "quarantine": [{"path": "t/a.sh", "expires": "2027-01-01"}]}})}, "quarantine")
+got = named(work)
+check("a quarantine entry added with no sanctioned entry names the tests key",
+      got == names("policy.json `tests` key"), got)
+
+# Twelve protected files and a tests-key change: the prefix and the line fit
+# eight lines at 68 columns, with the policy item first and the closing kept.
+many = [f"t/suite/sanctioned-feature-check-{n:02}.sh" for n in range(12)]
+work, base = fixture(policy={"tests": {"sanctioned": [{"tests": ["t/suite/*.sh"]}]}})
+commit(work, {**{path: "x\n" for path in many},
+              ".agents/policy.json": json.dumps({"tests": {"sanctioned": [{"tests": ["t/suite/*.sh"]}],
+                                                           "files": ["t/**"]}})}, "twelve")
+got = named(work) or ""
+wrapped = textwrap.wrap(f"git push publishes commits to the remote. {got}", 68)
+check("twelve files fit eight lines at 68 columns", len(wrapped) <= 8, "\n".join(wrapped))
+check("the policy item comes first and the list ends with 'and <N> more'",
+      got.startswith("This push changes sanctioned tests or what they depend on: policy.json `tests` key, ")
+      and got.endswith(f" more. {CLOSING}") and ", and " in got, got)
+
+# A push moving more changed refs than the ceiling is not computed.
+work, base = fixture(policy=SANCTIONED)
+for n in range(50):
+    git(work, "branch", f"b{n:02}", commit(work, {f"f{n:02}": "x\n"}, f"c{n}"))
+git(work, "update-ref", "-d", "refs/heads/b49")     # 49 new branches and main: 50 refs
+start = time.monotonic()
+named(work, ["--all"])
+check("fifty changed refs are computed in under 5 s", time.monotonic() - start < 5,
+      f"{time.monotonic() - start:.1f} s")
+git(work, "branch", "b50", "HEAD")
+try:
+    named(work, ["--all"])
+    check("fifty-one changed refs are uncomputable", False, "computed")
+except push_refs.Uncomputable as error:
+    check("fifty-one changed refs are uncomputable", str(error) == "the push moves more than 50 refs", error)
+
+# Where tests are sanctioned: any side the push touches.
+work, base = fixture(policy=SANCTIONED)
+commit(work, {".agents/policy.json": "{}"}, "unsanction locally")
+where = push_refs.where([], str(work))
+check("an entry only on origin/main counts", protected_push.sanctioned_anywhere(where, pairs(work, [])))
+work, base = fixture(policy={})
+git(work, "checkout", "-q", "-b", "lane-x")
+commit(work, {".agents/policy.json": json.dumps(SANCTIONED)}, "sanction on the branch")
+(work / ".agents" / "policy.json").write_text("{}")
+where = push_refs.where([], str(work))
+check("an entry only on the pushed branch counts",
+      protected_push.sanctioned_anywhere(where, pairs(work, ["origin", "lane-x"])))
+root = pathlib.Path(tempfile.mkdtemp(dir=SCRATCH.name))
+git(root, "init", "-q", "-b", "main")
+commit(root, {"README": "r\n"}, "no policy")
+git(root, "checkout", "-q", "-b", "new")
+where = push_refs.where([], str(root))
+check("no entry on any side, no upstream and no policy.json at HEAD: not sanctioned",
+      not protected_push.sanctioned_anywhere(where, []))
+(root / ".agents").mkdir()
+(root / ".agents" / "policy.json").write_text("{broken")
+check("a working policy.json that does not parse counts as sanctioned",
+      protected_push.sanctioned_anywhere(where, []))
 
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")
