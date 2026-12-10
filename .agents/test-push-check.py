@@ -145,13 +145,17 @@ check("deleting a branch the remote-tracking refs lack is uncomputable",
       uncomputable(work, ["origin", ":refs/heads/nope"]) == "the remote-tracking refs do not show this branch",
       uncomputable(work, ["origin", ":refs/heads/nope"]))
 
-# --all with one branch behind its remote-tracking ref: git rejects that one and
-# the accepted refs still count.
+# --all with one branch behind its remote-tracking ref: git rejects that one,
+# which is said, and the accepted refs still count.
 git(work, "branch", "stale", base)
 publish(work, "stale", tip)
-got = pairs(work, ["--all"])
-check("git push --all names the accepted refs and skips the rejected one",
-      sorted(got) == sorted([P("origin", "refs/heads/main", base, tip)]), got)
+try:
+    got = pairs(work, ["--all"])
+    check("git push --all with a stale branch says git would reject it", False, got)
+except push_refs.Rejected as error:
+    check("git push --all with a stale branch says git would reject it, and keeps the accepted refs",
+          str(error) == "git would reject this push against the remote-tracking refs, which may be stale"
+          and error.pairs == [P("origin", "refs/heads/main", base, tip)], (str(error), error.pairs))
 got = pairs(work, ["--mirror"])
 check("git push --mirror lists no HEAD deletion",
       not any(p.ref == "refs/heads/HEAD" or p.new == EMPTY for p in got)
@@ -196,6 +200,10 @@ for args, globals in ((["--receive-pack=x"], ()), (["--exec=x"], ()), (["--recei
     reason = uncomputable(work, args, globals)
     check(f"git {' '.join(globals)} push {' '.join(args)} is uncomputable",
           not reason.startswith("computed") and not marker.exists(), reason)
+for globals in (("--config-env=core.sshCommand=X",), ("-c", "core.sshCommand=touch x")):
+    reason = uncomputable(work, [], globals)
+    check(f"git {' '.join(globals)} push: a fixed reason that does not echo the option",
+          reason == "it carries a git option the guard does not run", reason)
 hooks = work.parent / "hooks"
 hooks.mkdir()
 (hooks / "pre-push").write_text(f"#!/bin/sh\ntouch {marker}\n")
@@ -231,15 +239,61 @@ tip = commit(work, {"t/a.sh": "edit\n"}, "edit")
 got = pairs(work, [])
 check("a sha256 repository's push is computed", got == [P("origin", "refs/heads/main", base, tip)], got)
 
-# A local-path remote is read directly.
+# A local-path remote is shadowed like a network one, so no program its own
+# configuration names runs; a local path that is no remote is not read.
 work, base = fixture()
 bare = work.parent / "bare.git"
 git(work.parent, "init", "-q", "--bare", "-b", "main", str(bare))
+other = work.parent / "other.git"
+git(work.parent, "init", "-q", "--bare", "-b", "main", str(other))
+(bare / "objects" / "info" / "alternates").write_text(str(other / "objects") + "\n")
+marker = work.parent / "alternate-refs-ran"
+git(bare, "config", "core.alternateRefsCommand", f"touch {marker}; true")
 git(work, "remote", "set-url", "origin", str(bare))
 git(work, "push", "-q", "origin", "main")
+marker.unlink(missing_ok=True)                  # the fixture's own real push ran it
 tip = commit(work, {"t/a.sh": "edit\n"}, "edit")
 got = pairs(work, [])
-check("a local-path remote is read directly", got == [P("origin", "refs/heads/main", base, tip)], got)
+check("a local-path remote is shadowed: the push is computed",
+      got == [P("origin", "refs/heads/main", base, tip)], got)
+check("the local remote's core.alternateRefsCommand does not run", not marker.exists())
+git(other, "config", "core.alternateRefsCommand", f"touch {marker}; true")
+(other / "objects" / "info" / "alternates").write_text(str(bare / "objects") + "\n")
+reason = uncomputable(work, [str(other), "main"])
+check("a local path that is no remote is uncomputable, and not read",
+      reason == "it goes to a local repository with no remote-tracking refs" and not marker.exists(), reason)
+git(work, "remote", "add", "fresh", str(other))
+reason = uncomputable(work, ["fresh", "main"])
+check("a local-path remote with no remote-tracking refs is uncomputable",
+      reason == "it goes to a local repository with no remote-tracking refs", reason)
+
+# A file:// remote is keyed by its URL as written: a new branch is compared
+# with its merge-base, not the empty tree.
+work, base = fixture()
+bare = work.parent / "bare.git"
+git(work.parent, "init", "-q", "--bare", "-b", "main", str(bare))
+git(work, "remote", "set-url", "origin", f"file://{bare}")
+git(work, "checkout", "-q", "-b", "lane-f")
+lane = commit(work, {"t/b.sh": "b\n"}, "lane")
+got = pairs(work, ["origin", "lane-f"])
+check("a file:// remote's new branch is compared with its merge-base",
+      got == [P("origin", "refs/heads/lane-f", base, lane)], got)
+
+# A template folder from the machine's git configuration is not copied into
+# the shadow, and no hook runs while it is built.
+work, base = fixture()
+commit(work, {"t/a.sh": "edit\n"}, "edit")
+template = pathlib.Path(SCRATCH.name) / "template"
+(template / "hooks").mkdir(parents=True)
+marker = pathlib.Path(SCRATCH.name) / "template-hook-ran"
+(template / "hooks" / "reference-transaction").write_text(f"#!/bin/sh\ntouch {marker}\n")
+(template / "hooks" / "reference-transaction").chmod(0o755)
+(home / ".gitconfig").write_text(f"[init]\n\ttemplateDir = {template}\n")
+try:
+    pairs(work, [])
+finally:
+    (home / ".gitconfig").unlink()
+check("a configured init.templateDir hook does not run while the shadow is built", not marker.exists())
 
 # --- aliases --------------------------------------------------------------------
 
@@ -307,6 +361,14 @@ got = named(work)
 check("a quarantine entry added with no sanctioned entry names the tests key",
       got == names("policy.json `tests` key"), got)
 
+work, base = fixture(policy=SANCTIONED)
+commit(work, {".agents/policy.json": json.dumps({"tests": {"sanctioned": "t/a.sh"}})}, "valid JSON, wrong shape")
+try:
+    check("a pushed policy.json the loader refuses is unreadable", False, named(work))
+except push_refs.Uncomputable as error:
+    check("a pushed policy.json the loader refuses is unreadable",
+          str(error) == "a pushed policy.json is unreadable", error)
+
 # Twelve protected files and a tests-key change: the prefix and the line fit
 # eight lines at 68 columns, with the policy item first and the closing kept.
 many = [f"t/suite/sanctioned-feature-check-{n:02}.sh" for n in range(12)]
@@ -365,6 +427,7 @@ check("a working policy.json that does not parse counts as sanctioned",
 
 GUARD = lib / "guard-publish.py"
 PUSH = "git push publishes commits to the remote."
+ALONE = "Run git push as its own command so its prompt can name protected test changes."
 
 
 def guard(work, command, mode="default", **extra):
@@ -437,22 +500,26 @@ check("a pattern refspec matching nothing names nothing",
       isinstance(got, str) and "sanctioned" not in got and "could not be computed" not in got, got)
 
 for command, why in (("git push --receive-pack=x", "it names its own receive-pack program"),
-                     ("git --config-env=core.sshCommand=X push", "the guard does not run git's --config-env option"),
+                     ("git --config-env=core.sshCommand=X push", "it carries a git option the guard does not run"),
                      ("git push https://example.invalid/other.git main",
                       "it goes to a URL the guard cannot read offline")):
+    # Where nothing is sanctioned, so a global other than -C is not refused.
+    loose, _ = fixture(policy={})
     start = time.monotonic()
-    got = reason_of(work, command)
+    got = reason_of(loose, command)
     check(f"{command}: the could-not-be-computed line with its fixed reason, fast",
           isinstance(got, str) and got.startswith(
               f"{PUSH} The protected state of this push could not be computed: {why}.")
           and time.monotonic() - start < 5, got)
+out = guard(work, "git --config-env=core.sshCommand=X push")
+check("where tests are sanctioned, a push carrying a git global other than -C is refused",
+      out is not None and out["permissionDecisionReason"] == ALONE, out)
 got = reason_of(work, "ssh host 'git push'")
 check("a push over ssh is asked as today, with no protected line",
       isinstance(got, str) and "sanctioned" not in got and "could not be computed" not in got, got)
 
 # A push that does not run alone, where tests are sanctioned, is refused in
 # every mode, token or not.
-ALONE = "Run git push as its own command so its prompt can name protected test changes."
 (work / "x.sh").write_text("true\n")
 (work / "deploy.sh").write_text("true\n")
 (work / "package.json").write_text(json.dumps({"scripts": {"ship": "true", "postship": "git push",
@@ -464,7 +531,8 @@ for command in ("git commit -am x && git push", "npm version patch && git push -
                 "./x.sh && git push", "git fetch && git push", "echo main | xargs git push",
                 "eval 'git push'", "npx -c 'git push'", "npm run ship", "eval 'npm publish; git push'",
                 "npx -c 'vercel deploy && git push'", "npm run release", "GIT_DIR=.git git push",
-                "env -C . git push", "./deploy.sh && git push", 'cd "$D" && git push'):
+                "env -C . git push", "./deploy.sh && git push", 'cd "$D" && git push',
+                'git log -1 "$REV" && git push', "git -c core.pager=./x.sh log -1 && git push"):
     for mode in ("default", "auto"):
         token(work, "toolu_alone", "anything")
         out = guard(work, command, mode=mode, tool_use_id="toolu_alone")
@@ -514,6 +582,34 @@ git(root, "remote", "add", "origin", URL)
 git(root, "checkout", "-q", "-b", "new")
 got = reason_of(root, "git commit -am x && git push -u origin new")
 check("no upstream and no policy.json at HEAD: asked as today", isinstance(got, str) and got.startswith(PUSH), got)
+
+# With no entry anywhere, a push destination git cannot name is not there, not
+# a failure: each of these is asked, not refused.
+for label, setup in (
+        ("remote.pushDefault names a second remote", [("config", "remote.pushDefault", "second")]),
+        ("branch.main.pushRemote names a second remote", [("config", "branch.main.pushRemote", "second")]),
+        ("push.default is nothing", [("config", "push.default", "nothing")]),
+        ("the upstream is a local branch", [("branch", "-q", "local-base", "HEAD~1"),
+                                            ("branch", "-q", "--set-upstream-to=local-base")])):
+    work, base = fixture(policy={})
+    commit(work, {"t/a.sh": "edit\n"}, "edit")
+    git(work, "remote", "add", "second", "https://example.invalid/second.git")
+    for step in setup:
+        git(work, *step)
+    got = reason_of(work, "git commit -am x && git push")
+    check(f"no entry anywhere and {label}: asked, not refused",
+          isinstance(got, str) and got.startswith(PUSH), got)
+
+# A push git would partly reject names the accepted refs and says the rest.
+work, base = fixture(policy=SANCTIONED)
+commit(work, {"t/a.sh": "one\nx\ny\nz\n"}, "edit a")
+git(work, "branch", "stale", base)
+publish(work, "stale", git(work, "rev-parse", "HEAD"))
+got = reason_of(work, "git push --all")
+check("git push --all with a stale branch names the accepted change and says git would reject the rest",
+      isinstance(got, str) and got.startswith(
+          f"{PUSH} {names('t/a.sh (+3 −1)')} The protected state of this push could not be computed: "
+          "git would reject this push against the remote-tracking refs, which may be stale."), got)
 
 # Auto mode, the dialog's token, and the session's directory.
 work, base = fixture(policy=SANCTIONED)

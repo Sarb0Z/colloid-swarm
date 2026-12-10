@@ -26,6 +26,15 @@ user never saw is not approved. The publish-approval mod adds a third way: an
 approval in its dialog, which reaches the user in every mode, leaves a token
 that turns this guard's ask or deny into allow for that one call.
 
+A push's prompt names every sanctioned test, or file one depends on, that the
+push changes (protected_push.py), and where tests are sanctioned a push
+chained to other commands or run inside another one is denied, since no
+check before the line runs can see the commits it makes. The dialog's token
+holds the reason the user read, and admits the call only when it carries
+every protected-test line this guard computes for it. A payload whose `cwd`
+came from the session rather than the call (`cwd_source: "session"`, sent by
+the mod) gets the directory those lines were computed in named after them.
+
 Scope: Bash publish/push/deploy commands; migration, seed and schema-push
 commands whose database is hosted (database-target.py resolves the target);
 and every Artifact action that reaches claude.ai — publishing a page, adding or
@@ -660,25 +669,25 @@ def review_state(here):
 
 
 PUSH_REASON = "git push publishes commits to the remote."
-# Push options whose value is a separate word unless given after `=`.
-PUSH_VALUED = {"--push-option", "--repo", "--receive-pack", "--exec"}
 # Short push options that may precede `-n` in one cluster: none takes a value.
 PUSH_SHORT = set("fuqvd46")
 
 
 def dry_run(args):
     """True when the agent's own push is a dry run: the last of `-n`,
-    `--dry-run` and `--no-dry-run` decides. A cluster's `n` counts only after
+    `--dry-run` and `--no-dry-run` decides, a long option read by any
+    unambiguous prefix as git reads it. A cluster's `n` counts only after
     letters in PUSH_SHORT, and `o` takes the rest of its word or the next word
     as its value; anything unrecognised leaves the push real."""
+    push_refs = push_modules()[0]
     state, index = False, 0
     while index < len(args) and args[index] != "--":
         word, index = args[index], index + 1
-        name, equals, _ = word.partition("=")
-        if word in ("--dry-run", "--no-dry-run"):
-            state = word == "--dry-run"
-        elif name in PUSH_VALUED:
-            index += 0 if equals else 1
+        option = push_refs.long_option(word) if word.startswith("--") else None
+        if option in ("dry-run", "no-dry-run"):
+            state = option == "dry-run"
+        elif option in push_refs.VALUED:
+            index += 0 if "=" in word else 1
         elif word.startswith("-") and not word.startswith("--"):
             for at, letter in enumerate(word[1:]):
                 if letter == "o":

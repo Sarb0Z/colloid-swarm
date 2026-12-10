@@ -299,14 +299,20 @@ with tempfile.TemporaryDirectory() as tmp:
           f"got: {out}")
 
 # The agent's own dry-run flag: the last of -n, --dry-run and --no-dry-run
-# decides, and -o takes its value, so `-o n` and `-on` push for real.
-for command, real in (("git push -n --no-dry-run", True), ("git push -o n", True), ("git push -on", True),
-                      ("git push --push-option n", True), ("git push -xn", True),
-                      ("git push --no-dry-run -n", False), ("git push -un origin x", False),
-                      ("git push --dry-run", False), ("git push -n -o ci.skip", False)):
+# decides, a long option read by any prefix git reads, and -o takes its value,
+# so `-o n` and `-on` push for real.
+for args in ("-n --no-dry-run", "-o n", "-on", "--push-option n", "-xn", "-n --no-dry",
+             "--dry-run --no-dry-r", "--push-o -n", "--push-opt -n origin main"):
+    check(f"git push {args}: a real push", guard.dry_run(args.split()) is False)
+for command in ("git push --no-dry-run -n", "git push -un origin x", "git push --dry-run",
+                "git push -n -o ci.skip", "git push --dry"):
     reason = guard.verdict("Bash", {"command": command})
-    check(f"{command}: {'a real push asks' if real else 'a dry run is quiet'}",
-          (reason is not None) == real, reason or "quiet")
+    check(f"{command}: a dry run is quiet", reason is None, reason or "quiet")
+
+# A non-built-in verb is read for an alias in its -C folder; a folder that does
+# not exist yet is dropped, as git would fail there anyway.
+reason = guard.verdict("Bash", {"command": "git -C /nonexistent-dir lfs pull"})
+check("git -C <missing folder> lfs pull gets no decision", reason is None, reason or "")
 
 # A hosted-script ask and a push on one line: the push pass still runs, and its
 # line goes in front of the hosted reason.

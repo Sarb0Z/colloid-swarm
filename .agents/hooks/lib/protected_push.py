@@ -62,18 +62,30 @@ def policy_at(git_dir, rev, cache):
     return cache[rev]
 
 
+def resolved(git_dir, rev):
+    """The commit `rev` names, or None when it names none: no upstream, no
+    push destination (`push.default=nothing`, a push remote other than the
+    upstream's), an upstream that is a local branch with no such ref."""
+    code, out, _ = push_refs.run(["--git-dir", git_dir, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}"],
+                                 git_dir)
+    return out.strip() if code == 0 and out.strip() else None
+
+
 def sanctioned_anywhere(where, pairs):
     """True when any side a push touches carries a `sanctioned` entry: the
     working tree's policy.json, HEAD, its upstream and push target, every
-    remote's HEAD, and both ends of every pair. A policy that does not parse,
-    or a git read that fails, counts as true."""
+    remote's HEAD, and both ends of every pair. Each named side is resolved to
+    a commit first, and a side that resolves to none is not there; a policy
+    that does not parse, or a failed read of a resolved commit, counts as
+    true."""
     cache = {}
     try:
         if where.top and tests_policy.load(where.top).entries():
             return True
         heads = push_refs.read(["--git-dir", where.git_dir, "for-each-ref", "--format=%(refname)",
                                 "refs/remotes/"], where.git_dir) or ""
-        revs = ["HEAD", "@{u}", "@{push}"] + [ref for ref in heads.split() if ref.endswith("/HEAD")]
+        named = ["HEAD", "@{u}", "@{push}"] + [ref for ref in heads.split() if ref.endswith("/HEAD")]
+        revs = [commit for commit in (resolved(where.git_dir, rev) for rev in named) if commit]
         revs += [end for pair in pairs for end in (pair.old, pair.new)]
         return any(policy_at(where.git_dir, rev, cache).entries() for rev in dict.fromkeys(revs))
     except (tests_policy.Unreadable, push_refs.GitError):
@@ -82,22 +94,33 @@ def sanctioned_anywhere(where, pairs):
 
 def plain(segments, shell):
     """True when every top-level segment is a git push or a read-only git verb
-    with no environment prefix and no wrapper, or a `cd` the guard followed.
+    with no environment prefix, no wrapper, no `$` or backtick and no git
+    global but `-C` and `-c alias.*` (git refuses an alias that sets
+    configuration, so one names no program), or a `cd` the guard followed.
     `segments` holds (words, directory, followed cd)."""
     for words, here, followed in segments:
         if followed:
             continue
-        if not words or shell.base(words[0]) != "git":
+        if not words or shell.base(words[0]) != "git" or any("$" in word or "`" in word for word in words):
             return False
         verb, after = shell.git_verb(words)
-        expanded = push_refs.expand(words[1:len(words) - len(after) - 1], verb, after, here)
+        globals = words[1:len(words) - len(after) - 1]
+        pairs = list(zip(globals[::2], globals[1::2]))
+        if len(globals) % 2 or not all(flag == "-C" or (flag == "-c" and value.lower().startswith("alias."))
+                                       for flag, value in pairs):
+            return False
+        expanded = push_refs.expand(globals, verb, after, here)
         if expanded is None or expanded[0] not in READ_ONLY | {"push"}:
             return False
     return True
 
 
 def policy_items(old, new):
-    """The policy.json items a pair names: its `tests` key, its `owed.suite`."""
+    """The policy.json items a pair names, once the part of policy.json a
+    change must not hide (`protected_view`) differs: its `tests` key, its
+    `owed.suite`."""
+    if old.protected_view() == new.protected_view():
+        return []
     items = []
     if json.dumps(old.tests if old.configured else None, sort_keys=True) != \
             json.dumps(new.tests if new.configured else None, sort_keys=True):
@@ -131,7 +154,10 @@ def changed_pairs(where, pairs, counted):
     changed pairs so far, across pushes; past CEILING, Uncomputable."""
     trees = push_refs.read(["--git-dir", where.git_dir, "rev-parse"]
                            + [f"{end}^{{tree}}" for pair in pairs for end in (pair.old, pair.new)],
-                           where.git_dir).split() if pairs else []
+                           where.git_dir) if pairs else ""
+    if trees is None:
+        raise push_refs.Uncomputable("the remote holds commits this repository lacks")
+    trees = trees.split()
     changed = [pair for index, pair in enumerate(pairs) if trees[2 * index] != trees[2 * index + 1]]
     counted[0] += len(changed)
     if counted[0] > CEILING:
@@ -171,7 +197,7 @@ def line(pushes):
     except push_refs.GitError:
         raise push_refs.Uncomputable("git could not read the pushed commits") from None
     except tests_policy.Unreadable:
-        raise push_refs.Uncomputable("a pushed policy.json does not parse") from None
+        raise push_refs.Uncomputable("a pushed policy.json is unreadable") from None
     if not policies and not files:
         return None
     return fit(MANY if pushing > 1 else ONE, policies, files)
@@ -209,7 +235,8 @@ def assess(pushes, segments, shell):
         try:
             computed.append((where, push_refs.pairs(push["globals"], push["args"], push["dir"])))
         except push_refs.Uncomputable as error:
-            computed.append((where, []))
+            # A partly rejected push still names the refs git accepts.
+            computed.append((where, error.pairs if isinstance(error, push_refs.Rejected) else []))
             unknown = unknown or str(error)
     alone = not any(push["nested"] for push in pushes) and plain(segments, shell)
     if not alone and any(sanctioned_anywhere(where, pairs) for where, pairs in computed):
