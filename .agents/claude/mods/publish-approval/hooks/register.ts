@@ -3,8 +3,9 @@ import type { EngineInterface, Register } from 'claude-code'
 // Where no permission prompt reaches the user (auto, bypassPermissions,
 // dontAsk), guard-publish denies a publish outright. This mod asks the user in
 // Claude Code's own question dialog, which reaches them in every mode, before
-// the call runs. "Run it" writes a token for this one call, which
-// guard-publish reads and turns its ask or deny into allow; every other hook
+// the call runs. "Run it" writes a token for this one call, holding the reason
+// the dialog showed, which guard-publish reads and turns its ask or deny into
+// allow; every other hook
 // still decides, and a deny among them wins. The mod never decides by itself
 // whether a call publishes: it asks guard-publish, by argv, the same question
 // the settings hook will.
@@ -66,11 +67,13 @@ export const register: Register = on => {
     if (repo === undefined) return next(e)
     const { tool, tool_use_id, agentId, ...tool_input } = e
     // permission_mode default: the question is whether the guard would ask a
-    // person, whatever the session's mode turns that ask into.
+    // person, whatever the session's mode turns that ask into. The session's
+    // directory may not be the call's, so cwd_source tells the guard to name
+    // the directory its protected-test line was computed in.
     const verdict = await $.process.run(['python3', `${repo}/.agents/hooks/lib/guard-publish.py`, repo], {
       stdin: JSON.stringify({
         tool_name: tool, tool_input, tool_use_id, permission_mode: 'default',
-        cwd: await $.session.cwd(), project_dir: repo,
+        cwd: await $.session.cwd(), cwd_source: 'session', project_dir: repo,
       }),
     })
     if (verdict.exitCode !== 0) {
@@ -108,7 +111,9 @@ export const register: Register = on => {
       return { deny: `The user refused this call in the ${$.plugin.name} dialog. Do not retry it or work around it; ask the user what they want instead.` }
     }
     if (answer === RUN) {
-      await $.fs.write(`${repo}/.agents/.publish-approved-${tool_use_id}`, '')
+      // The token holds the reason the user read; the guard admits the call
+      // only when its own protected-test lines for the call are in it.
+      await $.fs.write(`${repo}/.agents/.publish-approved-${tool_use_id}`, decision.reason)
       return next(e)
     }
     // Typed text under "Other" is not an approval; the guard decides alone.
