@@ -8,7 +8,7 @@ local and ignored.
 
 ## Round 1 (2026-12-10)
 
-Covers: bbcab0c..2614d7f (push)
+Covers: 8949812..2368886 (push)
 Covers: bbcab0c..d10855f (redden)
 Covers: bbcab0c..d953550 (suiterows)
 
@@ -124,3 +124,13 @@ dialog. The auto-mode dialog capture on `dac3f58` stands: the fixes leave the
 mod unchanged, and the mod runs the guard with `permission_mode: 'default'`
 whatever the session's mode, so the manual-mode dialog on `2614d7f` shows the
 reason an auto-mode one would.
+
+The push lane then rebased onto `8949812` to clear a conflict with `b56d335`
+in the two showcase pages, which it regenerated with `demo/embed-src.py`; its
+tip is `2368886`. `git range-diff bbcab0c..2614d7f 8949812..2368886` shows
+seven commits identical and `6d8aa7d`→`d3489a0` differing only in
+`demo/scaffold-showcase.html`, and the lane's hook, mod, test and rule files
+are byte-identical between `2614d7f` and `2368886`, so the push `Covers:` line
+names the rebased range. The QA cell's harness (`scratch/push-qa/qa2614.py`)
+rerun on `2368886` gives the same outcome on every row as on `2614d7f`;
+`demo/check-inventory.py` and `test-push-check.py` pass there.
