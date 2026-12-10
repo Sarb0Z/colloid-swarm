@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Make contabo-hop the development server: TERMINAL-SPEC.md Unit 5, runbook steps
-# 1-5, and the development tools beside them; and the Mac's Tailscale exit node
+# 1-5, and the development tools beside them (ripgrep, fd, neovim, and lazygit
+# as the pinned release binary in /usr/local/bin); and the Mac's Tailscale exit node
 # for the phone link (docs/notes/2026-11-17-phone-link-spec.md, Setup). It runs
 # as root on the server; `apply` on the Mac sends it this folder, the
 # Mac's public key and the Mac's Claude Code version over ssh, and runs it.
@@ -8,7 +9,8 @@
 # Each step reads the current state and changes only what differs, so a second
 # run changes nothing. Before its first change, a file is copied once into
 # /root/backups/unit5-<date>/ under its own path. --check prints each change a
-# run would make, and changes nothing.
+# run would make, and changes nothing; a download happens only in a run, and only
+# when the pinned lazygit is not installed.
 #
 # The server is live (web, Docker, GitMu):
 # - apt runs with needrestart suspended, so an install restarts no service;
@@ -394,6 +396,33 @@ if [[ $(readlink "$fd" 2>/dev/null) != /usr/bin/fdfind ]]; then
   elif change "link fd to fdfind in $user's ~/.local/bin"; then
     as_user mkdir -p "$home/.local/bin"
     as_user ln -s /usr/bin/fdfind "$fd"
+  fi
+fi
+
+# lazygit, which tmux's prefix g opens: Ubuntu's apt carries none, so the release's
+# static binary, pinned by the archive's and the binary's sha256 (the archive's
+# from the release's checksums.txt). It is installed beside tmux 3.8, first on PATH.
+lazygit_url=https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_x86_64.tar.gz
+lazygit_archive_sha=0347b058ceccd067f412e6db1a40217a4161fca53663183ffe34d0ac429a3f87
+lazygit_binary_sha=f4b6d081acecae677bb7aa9fce92cedfccc27a24ec40bc8873affe0557e3e38b
+lazygit=$R/usr/local/bin/lazygit
+if [[ ! -f $lazygit || $(sha256 "$lazygit") != "$lazygit_binary_sha" ]]; then
+  if change "install lazygit v0.67.0 (jesseduffield/lazygit, sha256 ${lazygit_binary_sha:0:12}) as /usr/local/bin/lazygit"; then
+    lazygit_work=$(mktemp -d "${TMPDIR:-/tmp}/lazygit.XXXXXX")
+    trap 'rm -rf "$lazygit_work"' EXIT
+    fetch_pinned "$lazygit_work/lazygit.tar.gz" "$lazygit_url" "$lazygit_archive_sha"
+    tar --no-same-owner -xzf "$lazygit_work/lazygit.tar.gz" -C "$lazygit_work" lazygit
+    [[ $(sha256 "$lazygit_work/lazygit") == "$lazygit_binary_sha" ]] ||
+      die "the extracted lazygit's sha256 is $(sha256 "$lazygit_work/lazygit"), not the pinned $lazygit_binary_sha; this step changed nothing"
+    keep "$lazygit"
+    make_parent "$lazygit" root:root
+    # Copied beside the target and moved over it: a running lazygit keeps its old file.
+    cp "$lazygit_work/lazygit" "$lazygit.new"
+    chmod 755 "$lazygit.new"
+    chown root:root "$lazygit.new"
+    mv -f "$lazygit.new" "$lazygit"
+    rm -rf "$lazygit_work"
+    trap - EXIT
   fi
 fi
 

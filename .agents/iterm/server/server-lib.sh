@@ -11,8 +11,16 @@
 : "${prog:?} ${R?} ${user:?} ${home:?} ${backup:?} ${check:?} ${changes:?} ${problems:?}"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
 
+# die <message>: stop the run. A run that has already started changes says so and
+# names its backup folder, as the normal end does, so the operator can find what
+# stands; the count includes the change whose step stopped.
 die() {
   printf '%s: %s\n' "$prog" "$*" >&2
+  if ((changes > 0 && !check)); then
+    printf '%s: stopped after %d change(s) started' "$prog" "$changes" >&2
+    [[ -d $backup ]] && printf '; backups: %s' "${backup#"$R"}" >&2
+    printf '\n' >&2
+  fi
   exit 1
 }
 problem() {
@@ -177,4 +185,16 @@ ufw_allow_in() {
       ufw insert "$position" "${rule[@]}"
     fi
   fi
+}
+
+# sha256 <file>: the file's SHA-256, as a bare hex string.
+sha256() { sha256sum "$1" | awk '{ print $1 }'; }
+
+# fetch_pinned <file> <url> <sha256>: a download that must match its pin. It
+# writes only <file>: a refusal leaves every earlier step's changes standing and
+# makes none of its own.
+fetch_pinned() {
+  echo "fetch: $2"
+  curl -fsSL --retry 3 -o "$1" "$2" || die "cannot download $2; this step changed nothing"
+  [[ $(sha256 "$1") == "$3" ]] || die "$2 has sha256 $(sha256 "$1"), not the pinned $3; this step changed nothing"
 }

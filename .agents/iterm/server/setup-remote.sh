@@ -64,7 +64,6 @@ old_tmux=/usr/bin/tmux
 [[ $(id -u) == 0 ]] || die "run as root: apply logs in to contabo-hop as root"
 command -v jq >/dev/null || die "jq is needed to read tailscale's preferences and Claude's session files"
 
-sha256() { sha256sum "$1" | awk '{ print $1 }'; }
 tmux_binary_pinned() { [[ -f $new_tmux ]] && [[ $(sha256 "$new_tmux") == "$tmux_binary_sha" ]]; }
 
 # ── The transport: mosh, fzf, Tailscale, firewall ────────────────────────────
@@ -253,13 +252,6 @@ list_old_servers() {
   done
   ((${#old_servers[@]})) || resume_list="no tmux server of $user runs $old_tmux"$'\n'
   printf '%s' "$resume_list"
-}
-
-# fetch_pinned <file> <url> <sha256>: a download that must match its pin.
-fetch_pinned() {
-  echo "fetch: $2"
-  curl -fsSL --retry 3 -o "$1" "$2" || die "cannot download $2; nothing was changed"
-  [[ $(sha256 "$1") == "$3" ]] || die "$2 has sha256 $(sha256 "$1"), not the pinned $3; nothing was changed"
 }
 
 # fetch_build: the pinned build and man page in $work, checked before any server

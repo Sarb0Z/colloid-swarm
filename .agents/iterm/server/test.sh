@@ -173,6 +173,30 @@ if ! command -v tmux >/dev/null; then
   stub tmux 'true'
   echo "skip loading tmux.conf into a real tmux (no tmux on PATH)"
 fi
+# lazygit's release archive and binary, as fixtures: curl copies the archive named by the
+# url, and sha256sum reads a fixture as the pin it stands for (the pins are in
+# setup-server.sh); any other file keeps its real sha256. Nothing reaches GitHub.
+REAL_SHA256SUM=$(command -v sha256sum)
+LG=$T/lazygit-fixtures
+LG_ARCHIVE_PIN=0347b058ceccd067f412e6db1a40217a4161fca53663183ffe34d0ac429a3f87
+LG_BINARY_PIN=f4b6d081acecae677bb7aa9fce92cedfccc27a24ec40bc8873affe0557e3e38b
+mkdir -p "$LG/good" "$LG/other"
+printf '#!/bin/sh\necho lazygit stand-in\n' >"$LG/good/lazygit"
+printf '#!/bin/sh\necho not the pinned lazygit\n' >"$LG/other/lazygit"
+chmod 755 "$LG/good/lazygit" "$LG/other/lazygit"
+tar -czf "$LG/good.tar.gz" -C "$LG/good" lazygit
+tar -czf "$LG/other.tar.gz" -C "$LG/other" lazygit
+lg_real() { "$REAL_SHA256SUM" "$1" | cut -d' ' -f1; }
+printf '%s %s\n' "$(lg_real "$LG/good.tar.gz")" "$LG_ARCHIVE_PIN" "$(lg_real "$LG/good/lazygit")" "$LG_BINARY_PIN" >"$LG/hash-map"
+stub sha256sum 'real=$("'"$REAL_SHA256SUM"'" "$1" | cut -d" " -f1)
+pinned=$(awk -v r="$real" "\$1 == r { print \$2 }" "'"$LG/hash-map"'")
+echo "${pinned:-$real}  $1"'
+# $LG/serve names the fixture archive curl hands out.
+lazygit_curl() {
+  echo good >"$LG/serve"
+  stub curl 'echo "curl ${*: -1}" >>"$CALLS"; cp "'"$LG"'/$(cat "'"$LG"'/serve").tar.gz" "${*: -2:1}"'
+}
+lazygit_curl
 export PATH=$T/bin:$PATH
 
 # A pretend server: what contabo-hop held on 2026-11-16, reduced to what the script reads.
@@ -278,7 +302,7 @@ for line in "add the Mac's key" "add ppa:jgmath2000/et" "install et" "set teleme
   "check out tmux-resurrect at e87d7d592cac" "check out tmux-continuum at 46e0e0023476" \
   "write the account launchers" "make ~/.claude-work" "make ~/.claude-guest" \
   "write ~/.claude-family/settings.json" "update Claude Code from 2.1.207 to at least the Mac's $MAC_VERSION" \
-  "install ripgrep fd-find neovim" "link fd to fdfind" "set openclawops's git identity to Sarb0z <93070907+Sarb0Z@users.noreply.github.com>" \
+  "install ripgrep fd-find neovim" "link fd to fdfind" "install lazygit v0.67.0 (jesseduffield/lazygit, sha256 f4b6d081acec) as /usr/local/bin/lazygit" "set openclawops's git identity to Sarb0z <93070907+Sarb0Z@users.noreply.github.com>" \
   "add GitHub's published host key" "make openclawops's ~/Projects" \
   "install Tailscale's apt signing key" "list Tailscale's apt repository" "apt-get update, to fetch Tailscale's package list" \
   "install tailscale" "set FLAGS=\"--no-logs-no-support\"" "enable and start the tailscaled service" \
@@ -286,7 +310,7 @@ for line in "add the Mac's key" "add ppa:jgmath2000/et" "install et" "set teleme
   "install tmux-project-picker in openclawops's ~/.local/bin" "install tmux-claude-status in openclawops's ~/.local/bin"; do
   has "check lists: $line" "would: $line" "$out"
 done
-has "check counts every change" "check: 56 change(s) to make; nothing was changed" "$out"
+has "check counts every change" "check: 57 change(s) to make; nothing was changed" "$out"
 eq "check leaves the server unchanged" "$before" "$(tree "$R")"
 eq "check calls nothing that changes state" "" "$(cat "$CALLS")"
 eq "check leaves no tmux socket or scratch folder" "" "$(find "$T/tmpd" -mindepth 1)"
@@ -353,6 +377,11 @@ has "run installs the tools with needrestart suspended" \
   "apt-get install -y ripgrep fd-find neovim policy-rc.d=none NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive" "$calls"
 [[ -f $bk/apt-get-install-tools.log ]] && ok "the tools' apt output is kept in the backup folder" || bad "tools apt log missing"
 eq "fd names fdfind" /usr/bin/fdfind "$(readlink "$H/.local/bin/fd")"
+eq "run installs the pinned lazygit" "$(lg_real "$LG/good/lazygit")" "$(lg_real "$R/usr/local/bin/lazygit")"
+eq "lazygit is mode 755" "-rwxr-xr-x" "$(mode "$R/usr/local/bin/lazygit")"
+has "lazygit is root's" "chown root:root $R/usr/local/bin/lazygit.new" "$calls"
+has "run fetched lazygit's pinned release" "curl https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_x86_64.tar.gz" "$calls"
+eq "lazygit leaves no scratch folder and no half-moved file" "" "$(find "$T/tmpd" -mindepth 1)$(ls "$R/usr/local/bin" | grep -vx lazygit)"
 has "git identity is set as openclawops, in its home" \
   "git config --global user.email 93070907+Sarb0Z@users.noreply.github.com HOME=$H USER=openclawops" "$calls"
 eq "git identity" "Sarb0z 93070907+Sarb0Z@users.noreply.github.com" "$(gl name) $(gl email)"
@@ -725,6 +754,7 @@ after=$(tree "$R")
 out=$(run "$B/mac.pub" 2>&1); rc=$?
 eq "a second run exits 0" 0 "$rc"
 has "a second run has nothing to change" "nothing to change" "$out"
+lacks "a second run downloads nothing" "curl" "$(cat "$CALLS")"
 eq "a second run leaves every clone and config as it was" "$after" "$(tree "$R")"
 eq "the real git can read the include" "$H/.gitconfig" "$(HOME=$H "$REAL_GIT" config --show-origin --get-all includeif.gitdir:~/Projects/.path | cut -f1 | sed 's/^file://' | head -n 1)"
 # Inside ~/Projects the credential helper and the rewrite apply; outside they do not.
@@ -842,6 +872,40 @@ fresh "$R"
 touch "$STATE/gh-login"
 out=$(run "$B/mac.pub" 2>&1)
 has "a logged-in gh is noted" "note: gh is logged in for openclawops" "$out"
+# An archive that is not the pinned one is refused, and nothing is installed.
+fresh "$R"
+echo other >"$LG/serve"
+out=$(run "$B/mac.pub" 2>&1); rc=$?
+eq "a wrong lazygit archive stops the run" 1 "$rc"
+has "and is named with the pin it missed" "lazygit_0.67.0_linux_x86_64.tar.gz has sha256 $(lg_real "$LG/other.tar.gz"), not the pinned $LG_ARCHIVE_PIN; this step changed nothing" "$out"
+eq "and installs no lazygit" "" "$(ls "$R/usr/local/bin" 2>/dev/null)"
+eq "and leaves no scratch folder" "" "$(find "$T/tmpd" -mindepth 1)"
+has "and says what the run had already started, and where its backups are" \
+  "stopped after " "$out"
+has "and names the backup folder" "backups: /root/backups/unit5-$(date +%Y%m%d)" "$out"
+# An archive that matches its pin but holds another binary is refused too.
+mkdir -p "$LG/mismatch"
+printf '#!/bin/sh\necho a binary the pin does not name\n' >"$LG/mismatch/lazygit"
+chmod 755 "$LG/mismatch/lazygit"
+tar -czf "$LG/mismatch.tar.gz" -C "$LG/mismatch" lazygit
+printf '%s %s\n' "$(lg_real "$LG/mismatch.tar.gz")" "$LG_ARCHIVE_PIN" >>"$LG/hash-map"
+fresh "$R"
+echo mismatch >"$LG/serve"
+out=$(run "$B/mac.pub" 2>&1); rc=$?
+eq "an archive whose binary is not the pinned one stops the run" 1 "$rc"
+has "and names the binary's sha256" "the extracted lazygit's sha256 is $(lg_real "$LG/mismatch/lazygit"), not the pinned $LG_BINARY_PIN" "$out"
+eq "and installs no lazygit, leaving no scratch folder" "" "$(find "$R/usr/local/bin" "$T/tmpd" -mindepth 1 2>/dev/null)"
+# A lazygit that is not the pinned one is kept in the backup folder and replaced.
+fresh "$R"
+echo good >"$LG/serve"
+mkdir -p "$R/usr/local/bin"
+printf '#!/bin/sh\necho an older lazygit\n' >"$R/usr/local/bin/lazygit"
+chmod 755 "$R/usr/local/bin/lazygit"
+old_sha=$(lg_real "$R/usr/local/bin/lazygit")
+out=$(run "$B/mac.pub" 2>&1); rc=$?
+eq "a run replaces a lazygit that differs from the pin" "0 $(lg_real "$LG/good/lazygit")" "$rc $(lg_real "$R/usr/local/bin/lazygit")"
+eq "and keeps the old one in the backup folder" "$old_sha" "$(lg_real "$R/root/backups/unit5-$(date +%Y%m%d)/usr/local/bin/lazygit")"
+fresh "$R"
 if [[ ! -e $T/bin/tmux ]]; then
   echo 'set -g no-such-option on' >>"$B/tmux.conf"
   err=$(run --check "$B/mac.pub" 2>&1); rc=$?
@@ -945,7 +1009,7 @@ esac'
   before=$(tree "$R")
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --check 2>&1); rc=$?
   eq "apply --check exits 0" 0 "$rc"
-  has "apply --check runs the check on the server" "check: 56 change(s) to make; nothing was changed" "$out"
+  has "apply --check runs the check on the server" "check: 57 change(s) to make; nothing was changed" "$out"
   has "apply --check runs the remote check on the server" "check: 5 change(s) to make; nothing was changed" "$out"
   has "apply sends the Mac's version" "to at least the Mac's $MAC_VERSION" "$out"
   has "apply --check names the clone" "would: clone git@github.com:$slug.git into openclawops' ~/Projects/colloid-swarm" "$out"
@@ -975,12 +1039,12 @@ esac'
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --cutover --check 2>&1); rc=$?
   eq "apply --cutover --check exits 0" 0 "$rc"
   eq "it runs the cutover's check, then setup-server.sh's, then setup-remote.sh's" \
-    "check: 2 change(s) to make; nothing was changed|check: 56 change(s) to make; nothing was changed|check: 5 change(s) to make; nothing was changed" \
+    "check: 2 change(s) to make; nothing was changed|check: 57 change(s) to make; nothing was changed|check: 5 change(s) to make; nothing was changed" \
     "$(grep '^check: ' <<<"$out" | paste -sd'|' -)"
   has "the cutover's check names the install" "would: install tmux 3.8 (tmux/tmux-builds v3.8" "$out"
   lacks "and downloads nothing" "curl" "$(cat "$CALLS")"
   eq "and changes nothing" "$before" "$(tree "$R")"
-  rm "$T/bin/curl"
+  lazygit_curl
   : >"$CALLS"
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" 2>&1); rc=$?
   eq "apply exits 0" 0 "$rc"
