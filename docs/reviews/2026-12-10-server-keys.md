@@ -44,3 +44,41 @@ Researcher conclusions:
 Operator rulings on the plan: Ctrl-h/j/k/l bound with pass-through, made
 knowing unit 2 had left them unbound. ⇧Enter is mapped, since the operator's
 test showed it submits.
+
+## Round 2: the code
+
+Covers:
+
+- Unit M: 826dec1..e6ee587 on main (216b54c, 57baa8f, f035adc; fixes c7afb38 and e6ee587). The other commits in that range are another session's documents.
+- Unit S: 96fa6a3..ab7e03e on lane `server-keys/server`. Reviewed at d898599; rebuilt with the fixes folded in as bb7edc2, b0494f5 and ab7e03e.
+
+Reviewer: one `reviewer` cell (`opus`), given the hostile-review contract
+verbatim, reading both units and their boundary. It ran the narrow tests in a
+scratch copy and in an `ubuntu:24.04` container (real fzf 0.44.1 and tmux 3.4),
+and checked the lazygit pins against the downloaded release.
+
+Reddening (`.agents/redden.py`):
+
+- Mac, base 826dec1: `test-rem.sh` and `run.sh` reddened. `test-shortcuts.sh` still passes, since it is an added test of an added file. Manual red runs fail 9 rows on the old sheet, fail the width rows under `LC_ALL=C`, and fail the exact-sections row with Mac sections shown on Linux.
+- Server, base 96fa6a3: `test.sh` reddened.
+
+QA: a `qa-verifier` cell on d898599 and main 57baa8f passed acceptance 1, 2, 3,
+8 (static), 9, 11 and 12, recorded with `workloop.py qa`. It was rerun on
+ab7e03e after the fixes.
+
+Disprove pass: not needed. The one serious finding was `evidence:reproduced`;
+the lead's reading of the fix diff confirmed `-w 90%`.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | `bind ?` used `display-popup -w 100`; tmux refuses a popup wider than the client, so Ctrl-a ? failed under 100 columns (reproduced, 80x24 client on 3.8). | Adopted: `-w 90%`, and a test.sh row requiring percentage widths in every popup binding, seen failing with `-w 100` (bb7edc2). |
+| 2 | minor | The debt entry said Main's map was "stable"; `main.json` was rewritten to a stub twice. | Adopted (e6ee587). |
+| 3 | minor | A run that stopped after earlier changes said "this step changed nothing" and named no backups folder (plan S2). | Adopted: `die` prints the started-change count and the backups folder, with a row (b0494f5). |
+| 4 | minor | No rows for a matching archive with the wrong binary, or for replacing a differing installed lazygit. | Adopted: both rows (b0494f5). |
+| 5 | minor | No test that every prefix sequence the Dev server profile sends is bound in the server tmux.conf. | Adopted: one test.sh row after the lanes join on main, since each side exists only in one lane. |
+| 6 | minor | The server sheet's section list was not pinned. | Adopted, reading (b) of the AMBIGUITY: "Tabs come back" stays for its server-tab row; the exact list is pinned (c7afb38). |
+| 7 | minor | TERMINAL-SPEC still said Ctrl-h/j/k/l are unbound on the server. | Adopted: personal-infra ef7e047. |
+| 8 | minor | Lane commit subjects broke `type(scope): what changed`. | Adopted: rebuilt as bb7edc2, b0494f5, ab7e03e. |
+| 9 | minor | setup-server.sh, test.sh and setup-remote.sh are over 300 lines; a third copy of the scratch-folder EXIT trap. | Deferred: breadcrumb "Three copies of the scratch-folder trap"; none nest today. |
+| 10 | minor | CI ran `test-shortcuts.sh` only on `ubuntu-latest`, not on the server's 24.04. | Adopted: a contabo-hop job step (ab7e03e). |
+| 11 | minor | `pass_keys` matches a background claude/nvim/fzf process on the pane's tty, not only the foreground one. | Accepted: upstream vim-tmux-navigator behaves the same; a backgrounded Claude in a shell pane is rare, and the key then reaches the shell (evidence: theoretical). |
