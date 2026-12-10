@@ -325,8 +325,13 @@ will keep it.
 - **Testing settings** (`tests` and `qa` in `.agents/policy.json`, tracked):
   the satellite declares its own `tests.files` (its test-file globs, such as
   `tests/**/test_*.py` or `**/*.test.ts`), `tests.exclude`, `tests.support`
-  (helpers and fixtures its tests use), `tests.run` (a command template per
-  glob, `{path}` for the file), an empty `tests.sanctioned` list, and
+  (helpers and fixtures its tests use), `tests.run` (a run entry per glob: a
+  command template, `{path}` for the file, or an object with `command` and an
+  optional `inconclusive` pattern, a Python regular expression searched in
+  each line of a failing run's output; a match makes `redden.py` print
+  `inconclusive` for a run that could not judge, in addition to its built-in
+  cases, and the first matching glob in file order wins; for example
+  `"**/*.test.js": {"command": "npx vitest run {path}", "inconclusive": "^Error: Cannot find module"}`), an empty `tests.sanctioned` list, and
   `qa.state_paths` (the fixtures, seed files and saved state a QA run could
   touch). Without `tests.files`, `.agents/redden.py` and
   `.agents/churn-report.py` refuse with "not configured" instead of reporting;
