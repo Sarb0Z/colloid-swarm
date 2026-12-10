@@ -30,6 +30,18 @@ _Avoid_: suggestion, instruction
 The user's answer to a decision put to them with its options and trade-offs. It stands until the user changes it.
 _Avoid_: decision (an entry in the decisions record), approval (consent to one outward action)
 
+**Host default**:
+The value a tool the harness runs on (Claude Code, iTerm2) uses for a setting when nothing on the machine sets it. Any release can change it without notice.
+_Avoid_: Anthropic default (iTerm2 has them too), factory setting
+
+**Weighted setting**:
+A setting whose value changes cost, safety, privacy or how sessions behave. Its ruled value is written out even when it equals the host default, so a release that changes the default does not move it. Every other setting is cosmetic: its ruling records the default as accepted.
+_Avoid_: important setting, key setting
+
+**Default drift**:
+Any gap between the rulings on host defaults and what the machine runs: a host release not yet reviewed, a host default that changed, a setting found in a place that does not own it, or a weighted value that moved.
+_Avoid_: config drift, settings drift
+
 ## Delegation
 
 **Cell**:
