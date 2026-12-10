@@ -107,3 +107,31 @@ normal run: rc 0, 52 rows, no FAIL line. A mutant that removes the folder
 before the FAIL line turns the new row red. QA noted that the new row's own
 probe folder is made under the system temporary folder rather than the
 script's `TMPDIR`; a passing run removes it.
+
+## Round 2 (2026-12-11)
+
+Covers: 7b1d670..5fe173b (tmuxtest)
+
+The first GitHub run of the integrated tree (CI run 48632007167, approved by
+the operator as plan Acceptance 7) failed one check on `ubuntu-26.04`: three
+pass-through rows of `.agents/iterm/server/test.sh`. The lead reproduced it in
+an `ubuntu:26.04` container: `sleep` there is the uutils multicall binary,
+which refuses to run under another name ("Security violation: Requested
+utility `claude` does not match executable name"), so the test's fake panes
+died with the tmux server; `tmux.conf`'s `pass_keys` line gave yes, yes, yes,
+no with bash stand-ins on tmux 3.6, procps-ng 4.0.4 and GNU grep 3.12. The
+operator ruled to fix it forward. Lane `tmuxtest` (`5fe173b`) makes the three
+stand-ins bash linked under each name and waiting in a builtin, with the rows
+and their expected values unchanged.
+
+Reviewer: one Claude `reviewer` cell on sonnet, with container runs.
+Conformance: yes. No blocking, no serious, three minor. Evidence beside it: the
+full `test.sh` passes on `ubuntu:26.04`, on `ubuntu:24.04` (tmux 3.4) and on
+macOS, the plain-shell row still reading `no`; the old fixture on 26.04 leaves
+every pass-through row empty with the server dead.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | minor | `.agents/iterm/tests/run.sh` skips `test-pane-run-server.sh` on Linux because its `claude` stand-in is a `sleep` link, so that suite is ungated now that CI runs on 26.04; the same cause appears in `docs/reviews/2026-11-28-iterm-ci-skips.md` finding 2 | Deferred: breadcrumb "`test-pane-run-server.sh` never runs on CI", with this lane's stand-in as the fix |
+| 2 | minor | `test-pane-run.sh:86` keeps the `sleep` stand-in | Accepted: `run.sh` runs it on macOS only, where `sleep` runs under another name |
+| 3 | minor | `--norc` does nothing beside `-c` | Accepted: harmless, and the commit claims nothing for it |
