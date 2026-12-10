@@ -495,6 +495,21 @@ out="$(lint "$scratch/check-all.sh" "$scratch/ci-h.yml")" && fail "an unlisted c
    && "$out" == *"FAIL: demo/deploy-thing.sh: ci-h.yml runs it as a step of its own in job other; list it in check-all.sh instead"* ]] || fail "wrong message: $out"
 ok "lint-suite fails a check step that is neither the runner nor a CI-only step"
 
+# A prefix or extra arguments must not hide a repository script from the lint.
+hidden() {  # <run: text> -> the lint's output for a workflow with that extra step in another job
+  printf 'jobs:\n  scaffold:\n    steps:\n      - run: .agents/check-env.sh github\n      - run: .agents/check-all.sh --annotations\n      - run: .agents/check-clean-tree.sh\n  other:\n    steps:\n      - run: %s\n' "$1" > "$scratch/ci-p.yml"
+  lint "$scratch/check-all.sh" "$scratch/ci-p.yml"
+}
+out="$(hidden 'bash .agents/test-b.sh')" && fail "bash before a listed check must fail"
+[[ "$out" == *"FAIL: .agents/test-b.sh: listed in check-all.sh, and ci-p.yml also runs it as a step of its own in job other"* ]] || fail "wrong message: $out"
+out="$(hidden 'bash demo/deploy-thing.sh')" && fail "bash before an unlisted script must fail"
+[[ "$out" == *"FAIL: demo/deploy-thing.sh: ci-p.yml runs it as a step of its own in job other; list it in check-all.sh instead"* ]] || fail "wrong message: $out"
+out="$(hidden 'env X=1 .agents/tool.sh')" && fail "an env prefix must fail"
+[[ "$out" == *"FAIL: .agents/tool.sh: ci-p.yml runs it as a step of its own in job other"* ]] || fail "wrong message: $out"
+out="$(hidden '.agents/tool.sh --flag value')" && fail "a script with two arguments must fail"
+[[ "$out" == *"FAIL: .agents/tool.sh: ci-p.yml runs it as a step of its own in job other"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a repository script behind bash, behind env, or with two arguments"
+
 python3 "$repo/.agents/lint-suite.py" >/dev/null || fail "the real ci.yml does not run check-all.sh through the runner"
 ok "the real ci.yml runs the real check-all.sh through the runner"
 

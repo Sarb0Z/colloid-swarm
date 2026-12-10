@@ -5,11 +5,12 @@ Usage: python3 .agents/lint-suite.py [--script PATH] [--ci PATH] [--root DIR]
 
 The suite script is the list a session runs (`suite.sh` runs it as
 `owed.suite`). CI gates a merge on the same list by running RUNNER_STEP, so
-both apply the same quarantine and the two cannot drift. A check is a command
-line naming a script under `.agents/`, `demo/` or `scripts/`, with at most one
-argument, read from the script's list and from the `run:` lines of the
-workflow's steps; the workflow is read by indentation, job by job and step by
-step. The workflow fails the lint when:
+both apply the same quarantine and the two cannot drift. A listed check is a
+command line naming a script under `.agents/`, `demo/` or `scripts/`, with at
+most one argument. The workflow is read by indentation, job by job and step by
+step, and a step runs every repository script its `run:` text names, whatever
+the prefix (`bash`, `env X=1`, `$GITHUB_WORKSPACE/`) or arguments. The
+workflow fails the lint when:
 
   - no step, or more than one, runs `.agents/check-all.sh`, or the one that
     does has a `run:` other than exactly RUNNER_STEP (an `|| true` or a pipe
@@ -21,8 +22,8 @@ step. The workflow fails the lint when:
     gives the job's later steps the environment suite.sh gives each check), or
     no ENVIRONMENT_STEP step precedes the runner;
   - in the runner's job, no CLEAN_STEP step follows the runner;
-  - any step of any job runs a check other than the runner and the CI_ONLY
-    steps, listed or not.
+  - any step of any job runs a repository script other than the runner and
+    the CI_ONLY steps, listed or not.
 
 CI_ONLY holds the steps CI runs beside the list, which the list must not carry.
 
@@ -65,7 +66,7 @@ CLEAN_STEP = ".agents/check-clean-tree.sh"
 RUNNER = ".agents/check-all.sh"
 RUNNER_STEP = ".agents/check-all.sh --annotations"
 
-CHECK = re.compile(r"^(?:python3\s+)?((?:\.agents|demo|scripts)/\S+(?:\s+(?:--)?[A-Za-z][\w-]*)?)\s*(?:$|\|)")
+CHECK = re.compile(r"^(?:python3\s+)?((?:\.agents|demo|scripts)/\S+(?:\s+[A-Za-z][\w-]*)?)\s*(?:$|\|)")
 
 
 def normalize(line):
@@ -98,9 +99,14 @@ KEY = re.compile(r"^\s*(?:- )?([A-Za-z][\w-]*):")
 MASKS = ("continue-on-error", "if")
 
 
+# A repository script anywhere in a `run:` line, whatever runs it (`bash`, `env X=1`, a
+# `$GITHUB_WORKSPACE/` prefix) and whatever follows it.
+SCRIPT = re.compile(r"(?<![\w.-])((?:\.agents|demo|scripts)/[^\s'\"|;&()<>]+)")
+
+
 @dataclass
 class Step:
-    checks: list  # the checks its `run:` names
+    scripts: list  # the repository scripts its `run:` names, in order
     run: str  # its `run:` text, a block's lines stripped and joined by newlines
     keys: set  # its own keys: `run`, `name`, `if`, ...
 
@@ -112,8 +118,8 @@ class Job:
 
 
 def read_step(lines):
-    """One step's checks, `run:` text and keys, from its lines (the first one starts with `- `)."""
-    found, run, keys, block, indent = [], [], set(), False, 0
+    """One step's scripts, `run:` text and keys, from its lines (the first one starts with `- `)."""
+    run, keys, block, indent = [], set(), False, 0
     key_indent = len(lines[0]) - len(lines[0].lstrip()) + 2
     for line in lines:
         stripped = line.strip()
@@ -123,9 +129,6 @@ def read_step(lines):
             else:
                 if stripped:
                     run.append(stripped)
-                check = normalize(stripped)
-                if check:
-                    found.append(check)
                 continue
         key = KEY.match(line)
         if key and (line is lines[0] or len(line) - len(line.lstrip()) == key_indent):
@@ -137,10 +140,8 @@ def read_step(lines):
             block, indent = True, len(match.group(1))
         else:
             run.append(match.group(2).strip())
-            check = normalize(match.group(2))
-            if check:
-                found.append(check)
-    return Step(found, "\n".join(run), keys)
+    scripts = [path for line in run if not line.startswith("#") for path in SCRIPT.findall(line)]
+    return Step(scripts, "\n".join(run), keys)
 
 
 def ci_jobs(path):
@@ -213,21 +214,20 @@ def problems(script, ci):
     listed = script_checks(script)
     jobs = ci_jobs(ci)
     name = Path(ci).name
-    listed_paths = {script_path(check) for check in listed}
+    listed_by_path = {script_path(check): check for check in listed}
     errors = []
     for entry in CI_ONLY:
-        if entry in listed_paths:
+        if entry in listed_by_path:
             errors.append(f"CI_ONLY entry {entry}: listed in {Path(script).name}, but CI runs it beside the list")
     for job, spec in jobs.items():
         for step in spec.steps:
-            for check in step.checks:
-                path = script_path(check)
-                if path in listed_paths:
-                    errors.append(f"{check}: listed in {Path(script).name}, and {name} also runs it as a step of its own in job {job}")
+            for path in step.scripts:
+                if path in listed_by_path:
+                    errors.append(f"{listed_by_path[path]}: listed in {Path(script).name}, and {name} also runs it as a step of its own in job {job}")
                 elif path != RUNNER and path not in CI_ONLY:
-                    errors.append(f"{check}: {name} runs it as a step of its own in job {job}; list it in {Path(script).name} instead")
+                    errors.append(f"{path}: {name} runs it as a step of its own in job {job}; list it in {Path(script).name} instead")
     runners = [(job, index, step) for job, spec in jobs.items() for index, step in enumerate(spec.steps)
-               for check in step.checks if script_path(check) == RUNNER]
+               for path in step.scripts if path == RUNNER]
     if not runners:
         errors.append(f"no step of {name} runs {RUNNER_STEP}")
         return errors, len(listed)
@@ -238,16 +238,16 @@ def problems(script, ci):
     if runner.run != RUNNER_STEP:
         errors.append(f"{RUNNER}: {name} must run it as {RUNNER_STEP}, alone on its run: line, not {runner.run!r}")
     steps = jobs[job].steps
-    cleans = [step for step in steps[index + 1:] if any(script_path(c) == CLEAN_STEP for c in step.checks)]
+    cleans = [step for step in steps[index + 1:] if CLEAN_STEP in step.scripts]
     for place, keys in ([(f"the runner step of job {job}", runner.keys), (f"job {job}", jobs[job].keys)]
                         + [(f"the clean-tree step of job {job}", step.keys) for step in cleans]):
         for key in MASKS:
             if key in keys:
                 errors.append(f"{place} in {name} carries {key}:, so a failing check could pass")
-    first = next(step.checks[0] for step in steps if step.checks)
-    if not any(script_path(c) == ENVIRONMENT_STEP for step in steps[:index] for c in step.checks):
+    first = next(step.scripts[0] for step in steps if step.scripts)
+    if not any(ENVIRONMENT_STEP in step.scripts for step in steps[:index]):
         errors.append(f"job {job} of {name} runs {RUNNER_STEP} with no {ENVIRONMENT_STEP} step before it")
-    elif script_path(first) != ENVIRONMENT_STEP:
+    elif first != ENVIRONMENT_STEP:
         errors.append(f"{first}: runs before {ENVIRONMENT_STEP} in job {job} of {name}, in the runner's own environment")
     if not cleans:
         errors.append(f"job {job} of {name} has no {CLEAN_STEP} step after {RUNNER_STEP}")
