@@ -70,7 +70,8 @@ for name in ("config", "tests_policy", "quarantine", "owed", "cell_markers"):
 (fx / ".agents" / "export-scaffold.py").write_text("")
 
 SCRIPTS = {
-    "test-good.sh": "echo passing\necho '::notice title=X::Y'\necho '  ::notice::indented, not a command'\necho '::notice::Z'\n",
+    # Only a line starting at column 0 is forwarded, as the plan's ^:: says.
+    "test-good.sh": "echo passing\necho '::notice title=X::Y'\necho '  ::notice::indented, not forwarded'\necho '::notice::Z'\n",
     "test-bad.sh": "echo failing\nexit 1\n",
     "test-slow.sh": "sleep 60\n",
     "test-qbad.sh": "echo flaky\nexit 1\n",
@@ -100,8 +101,12 @@ def write_policy(quarantine):
 
 
 summary = scratch / "summary.md"
+# The runner keeps a failed run's logs under TMPDIR; on CI the caller's is runner.temp, whose
+# colloid-checks.* folders the workflow uploads, so the fixture runs keep theirs in the scratch folder.
+private_tmp = scratch / "tmp"
+private_tmp.mkdir()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "COLLOID_CHECK_", "GITHUB_"))}
-ENV.update(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary), PLAYWRIGHT_BROWSERS_PATH="0",
+ENV.update(TMPDIR=str(private_tmp), GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary), PLAYWRIGHT_BROWSERS_PATH="0",
            COLLOID_CHECK_TABLE=str(scratch / "table.tsv"), COLLOID_CHECK_JOBS="4", COLLOID_CHECK_LIMIT="3")
 
 
@@ -131,6 +136,9 @@ try:
     code, out = run("--annotations")
     lines = commands(out)
     check("a run with failures still exits 1 with the flag", code == 1, out)
+    kept = [line.removeprefix("logs kept in ") for line in out.splitlines() if line.startswith("logs kept in ")]
+    check("the failed run keeps its logs in the private TMPDIR, not the caller's",
+          len(kept) == 1 and pathlib.Path(kept[0]).resolve().parent == private_tmp.resolve(), kept)
     check("each failed, timed-out and missing check prints one error, its title escaped",
           [line for line in lines if line.startswith("::error")] == [
               "::error title=.agents/fx/test-bad.sh when%3Anow%2Chere::failed",
@@ -142,7 +150,7 @@ try:
     check("an expired and an unsanctioned entry each print a warning",
           f"::warning::quarantine expired {expired}: .agents/fx/test-qold.sh gates the suite again" in lines
           and "::warning::quarantine ignored: .agents/fx/test-good.sh is not sanctioned" in lines, lines)
-    check("a check's own notices are forwarded, and only lines that start with ::",
+    check("a check's own notices are forwarded, and only lines with :: at column 0",
           [line for line in lines if line.startswith("::notice")] == ["::notice title=X::Y", "::notice::Z"], lines)
     text = summary_text()
     check("the step summary lists every failed and quarantined check and every notice",

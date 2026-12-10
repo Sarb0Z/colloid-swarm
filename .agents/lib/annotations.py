@@ -16,11 +16,15 @@ from dataclasses import dataclass
 from typing import Iterable, Literal
 
 Kind = Literal["error", "warning", "notice"]
-KINDS: tuple[Kind, ...] = ("error", "warning", "notice")
+_KINDS: tuple[Kind, ...] = ("error", "warning", "notice")
 PER_KIND = 10
-# A line a check printed that is a workflow command GitHub would have read,
-# had the check run as a step of its own.
-FORWARDED = re.compile(r"^::(notice|warning)(?: ([^:]*))?::(.*)$")
+# A `::notice` or `::warning` line a check printed, forwarded only when the `::`
+# starts at column 0. GitHub's runner trims leading whitespace before it looks
+# for `::`, so an indented line would also have been a command; the forwarding
+# keeps to column 0 so output a check quotes or indents stays in its log.
+_FORWARDED = re.compile(r"^::(notice|warning)(?: ([^:]*))?::(.*)$")
+_ESCAPED = re.compile(r"%(25|0D|0A|3A|2C)")
+_UNESCAPED = {"25": "%", "0D": "\r", "0A": "\n", "3A": ":", "2C": ","}
 
 
 @dataclass(frozen=True)
@@ -39,50 +43,46 @@ def escape_property(text: str) -> str:
     return escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
-ESCAPED = re.compile(r"%(25|0D|0A|3A|2C)")
-UNESCAPED = {"25": "%", "0D": "\r", "0A": "\n", "3A": ":", "2C": ","}
-
-
-def unescape(text: str) -> str:
+def _unescape(text: str) -> str:
     """A message or property value as its producer wrote it, before escaping."""
-    return ESCAPED.sub(lambda match: UNESCAPED[match.group(1)], text)
+    return _ESCAPED.sub(lambda match: _UNESCAPED[match.group(1)], text)
 
 
-def command(kind: Kind, message: str, title: str | None) -> str:
+def _command(kind: Kind, message: str, title: str | None) -> str:
     properties = f" title={escape_property(title)}" if title is not None else ""
     return f"::{kind}{properties}::{escape_data(message)}"
 
 
-def note(kind: Kind, subject: str, message: str, title: str | None) -> Note:
-    return Note(kind, subject, message, command(kind, message, title))
+def _note(kind: Kind, subject: str, message: str, title: str | None) -> Note:
+    return Note(kind, subject, message, _command(kind, message, title))
 
 
 def failure(check: str, outcome: str) -> Note:
     """A failed, timed-out or missing check."""
     message = "listed but missing" if outcome == "missing" else outcome
-    return note("error", check, message, check)
+    return _note("error", check, message, check)
 
 
 def quarantined(path: str, until: str) -> Note:
-    return note("warning", path, f"failed; quarantined until {until}", f"quarantined {path}")
+    return _note("warning", path, f"failed; quarantined until {until}", f"quarantined {path}")
 
 
 def quarantine_notice(text: str) -> Note:
     """A `quarantine is not applied`, `quarantine ignored` or `quarantine expired` line."""
-    return note("warning", "quarantine", text, None)
+    return _note("warning", "quarantine", text, None)
 
 
 def forwarded(check: str, lines: Iterable[str]) -> list[Note]:
-    """The notices and warnings a check printed, each printed again as it was written."""
+    """The notices and warnings a check printed at column 0, each printed again as it was written."""
     notes = []
     for line in lines:
-        match = FORWARDED.match(line.rstrip("\r\n"))
+        match = _FORWARDED.match(line.rstrip("\r\n"))
         if match:
             kind, properties, data = match.groups()
             titles = [part[len("title="):] for part in (properties or "").split(",") if part.startswith("title=")]
-            message = unescape(data)
+            message = _unescape(data)
             if titles:
-                message = f"{unescape(titles[0])}: {message}"
+                message = f"{_unescape(titles[0])}: {message}"
             notes.append(Note(kind, check, message, match.group(0)))
     return notes
 
@@ -90,18 +90,18 @@ def forwarded(check: str, lines: Iterable[str]) -> list[Note]:
 def capped(notes: list[Note]) -> list[str]:
     """The lines to print, errors then warnings then notices, at most PER_KIND of each kind."""
     printed = []
-    for kind in KINDS:
+    for kind in _KINDS:
         lines = [n.line for n in notes if n.kind == kind]
         if len(lines) > PER_KIND:
             left = len(lines) - (PER_KIND - 1)
-            lines = lines[:PER_KIND - 1] + [command(
+            lines = lines[:PER_KIND - 1] + [_command(
                 kind, f"GitHub shows {PER_KIND} annotations of a kind per step; the step summary lists every one.",
                 f"{left} more {kind}s")]
         printed += lines
     return printed
 
 
-def cell(text: str) -> str:
+def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\r", "").replace("\n", "<br>")
 
 
@@ -109,5 +109,5 @@ def summary(notes: list[Note]) -> str:
     """The step summary's markdown: every note, uncapped."""
     if not notes:
         return "### Checks\n\nNo check failed, was quarantined, or printed a notice.\n"
-    rows = [f"| {n.kind} | {cell(n.subject)} | {cell(n.message)} |" for kind in KINDS for n in notes if n.kind == kind]
+    rows = [f"| {n.kind} | {_cell(n.subject)} | {_cell(n.message)} |" for kind in _KINDS for n in notes if n.kind == kind]
     return "\n".join(["### Checks", "", "| Kind | Check | Message |", "|---|---|---|", *rows]) + "\n"
