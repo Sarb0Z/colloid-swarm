@@ -857,6 +857,50 @@ eq "tmux.conf sets extended-keys-format only inside the tmux 3.5 version guard" 
     /extended-keys-format/ { if (guard) inside++; else outside++ }
     END { print inside + 0, outside + 0 }' "$HERE/tmux.conf")"
 
+# The Ctrl-h/j/k/l pass-through test and the keys tmux.conf adds, in a real tmux: a pane
+# whose foreground process is named claude, a version number or nvim gets the key; a
+# plain shell's pane does not.
+if [[ ! -e $T/bin/tmux ]]; then
+  KT=$T/keys
+  mkdir -p "$KT/bin"
+  for name in claude 2.1.37 nvim; do ln -s "$(command -v sleep)" "$KT/bin/$name"; done
+  tk() { tmux -S "$KT/sock" "$@"; }
+  {
+    grep -m1 '^%hidden pass_keys=' "$HERE/tmux.conf"
+    echo 'set -g @pk "$pass_keys"'
+  } >"$KT/pk.conf"
+  HOME=$KT tk -f "$HERE/tmux.conf" new-session -d -s keys -x 80 -y 24 "exec $KT/bin/claude 300" 2>/dev/null
+  tk source-file "$KT/pk.conf"
+  tk new-window -t keys: "exec $KT/bin/2.1.37 300"
+  tk new-window -t keys: "exec $KT/bin/nvim 300"
+  tk new-window -t keys: "exec bash --norc"
+  sleep 1
+  probe() { # window
+    tk set -g @probe unset
+    tk if-shell -t "keys:$1" '#{E:@pk}' 'set -g @probe yes' 'set -g @probe no'
+    tk show -gv @probe
+  }
+  eq "Ctrl-h/j/k/l pass through to a pane running claude" yes "$(probe 1)"
+  eq "and to a pane running Claude Code under its version number" yes "$(probe 2)"
+  eq "and to a pane running nvim" yes "$(probe 3)"
+  eq "but not to a plain shell's pane" no "$(probe 4)"
+  keys=$(tk list-keys)
+  # list-keys pads its columns; a repeating binding prints "-r" before "-T".
+  bound() { grep -cE "^bind-key +(-r +)?-T $1 +$2 +$3" <<<"$keys"; }
+  eq "prefix g opens lazygit in a popup" 1 "$(bound prefix g 'display-popup .*lazygit')"
+  eq "prefix ? opens the shortcuts sheet in a popup" 1 "$(bound prefix '\?' 'display-popup .*shortcuts')"
+  eq "Ctrl-j is bound in the root table to the pass-through test" 1 "$(bound root C-j 'if-shell')"
+  # tmux refuses a popup wider than the client instead of clamping it, so a popup's
+  # size is a percentage, never a column count.
+  eq "every popup binding gives its width and height as percentages" "" \
+    "$(grep -E '^bind-key .*display-popup' <<<"$keys" | grep -vE -- '-w "?[0-9]+%"?( .*)? -h "?[0-9]+%|-h "?[0-9]+%"?( .*)? -w "?[0-9]+%')"
+  eq "the arrow keys select panes, none of them repeating" "4 0" \
+    "$(grep -cE '^bind-key +-T prefix +(Left|Right|Up|Down) +select-pane' <<<"$keys") $(grep -cE '^bind-key +-r +-T prefix +(Left|Right|Up|Down) ' <<<"$keys")"
+  tk kill-server 2>/dev/null
+else
+  echo "skip the pass-through and key rows (no tmux on PATH)"
+fi
+
 # --- the launchers ----------------------------------------------------------------
 stub claude 'echo "profile=${CLAUDE_PROFILE:-} dir=${CLAUDE_CONFIG_DIR:-} args=$*"'
 L=$HERE/launchers.bash
