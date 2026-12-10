@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for hooks/lib/tests_policy.py, the one reader of the `tests` and `qa`
-keys: globs, the three configuration states, protected paths, run templates,
+keys: globs, the three configuration states, protected paths, run entries,
 the policy.json change rule, and the CLI the warning hook calls."""
 
 import importlib.util
@@ -80,8 +80,16 @@ check("excluded production file", p.is_test_file("lib/test_runs.py"), False)
 check("sanctioned test protected", p.is_protected("t/test-a.sh"), True)
 check("dependency protected", p.is_protected("t/conftest.py"), True)
 check("other test not protected", p.is_protected("t/test-b.sh"), False)
-check("run template by glob", p.run_template("t/test-a.sh"), "bash {path}")
-check("no run template", p.run_template("t/a_spec.rb"), None)
+check("run entry by glob", p.run_entry("t/test-a.sh").command, "bash {path}")
+check("a string entry carries no pattern", p.run_entry("t/test-a.sh").inconclusive, None)
+check("no run entry", p.run_entry("t/a_spec.rb"), None)
+objects = tp.Policy({"tests": {"run": {
+    "**/test-db*.sh": {"command": "bash {path}", "inconclusive": "^db: unreachable"},
+    "**/*.sh": "sh {path}",
+}}})
+check("object entry wins in file order", objects.run_entry("t/test-db1.sh").command, "bash {path}")
+check("object entry pattern compiled", objects.run_entry("t/test-db1.sh").inconclusive.pattern, "^db: unreachable")
+check("string entry after an object entry", objects.run_entry("t/test-x.sh").command, "sh {path}")
 check("quarantine entries", [q["path"] for q in p.quarantine()], ["t/test-a.sh"])
 check("state paths", p.state_paths(), ["state/**", "~/saves/*.json"])
 
@@ -95,12 +103,33 @@ MALFORMED = {
     "quarantine without expiry": {"tests": {"quarantine": [{"path": "t/a.sh"}]}},
     "files a lone string": {"tests": {"files": "**/test-*.sh"}},
 }
+BASH = "bash {path}"
+for name, entry in {
+    "run pattern does not compile": {"command": BASH, "inconclusive": "("},
+    "run pattern empty": {"command": BASH, "inconclusive": ""},
+    "run pattern matches the empty string": {"command": BASH, "inconclusive": "x*"},
+    "run pattern null": {"command": BASH, "inconclusive": None},
+    "run pattern a number": {"command": BASH, "inconclusive": 3},
+    "run object without command": {"inconclusive": "x"},
+    "run command a number": {"command": 3},
+    "run command empty": {"command": ""},
+    "run command unbalanced quote": {"command": 'bash "{path}'},
+    "run object with an extra key": {"command": BASH, "codes": [2]},
+    "run entry a list": [BASH],
+    "run entry a number": 3,
+    "run string entry empty": "",
+}.items():
+    MALFORMED[name] = {"tests": {"run": {"**/*.sh": entry}}}
+MALFORMED["run not an object"] = {"tests": {"run": [BASH]}}
 for name, doc in MALFORMED.items():
     try:
         tp.Policy(doc)
         check(f"malformed: {name}", "accepted", "Unreadable")
-    except tp.Unreadable:
-        check(f"malformed: {name}", "Unreadable", "Unreadable")
+    except tp.Unreadable as error:
+        want = "tests.run" if name.startswith("run") else ""
+        check(f"malformed: {name}", ("Unreadable", want in str(error)), ("Unreadable", True))
+        if want and "not an object" not in name:
+            check(f"malformed: {name} names the glob", "**/*.sh" in str(error), True)
 check("leading ./ in a glob", tp.Policy({"tests": {"sanctioned": [{"tests": ["./t/a.sh"]}]}}).is_protected("t/a.sh"), True)
 
 empty = tp.Policy({})

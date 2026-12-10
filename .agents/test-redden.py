@@ -186,6 +186,66 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out, err = run(broken, first, tmp=scratch_root)
     check("unreadable policy exits 2", (code, out, "unreadable" in err or "not valid JSON" in err), (2, [], True))
 
+    # --- a satellite's own `inconclusive` pattern, on a fixture of its own
+    # whose globs match none of the files above. The object entry comes first
+    # in file order, so it wins for test-dbcheck*.sh; plain .sh tests fall to
+    # the string entry.
+    DB_POLICY = {
+        "tests": {
+            "files": ["**/test-*.sh", "**/test-*.py"],
+            "run": {
+                "**/test-dbcheck*.sh": {"command": "bash {path}", "inconclusive": "^db: unreachable"},
+                "**/*.sh": "bash {path}",
+                "**/*.py": {"command": "python3 {path}", "inconclusive": "unrelated text"},
+            },
+        }
+    }
+    DB_FAILS = 'echo starting\necho "db: unreachable"\nexit 1\n'
+    dbrepo = fixture(tmp, DB_POLICY)
+    db_base = commit(dbrepo, "base")
+    write(dbrepo, "lib/add.sh", SUM_FIXED)
+    write(dbrepo, "tests/test-dbcheck-a.sh", DB_FAILS)
+    write(dbrepo, "tests/test-dbcheck-b.sh", SUM_TEST.rstrip("\n") + ' || { echo "db: unreachable"; exit 1; }\n')
+    write(dbrepo, "tests/test-dbcheck-c.sh", 'echo "db: unreachable"\n')
+    write(dbrepo, "tests/test-dbcheck-d.sh", "this-command-does-not-exist-xyz\n")
+    write(dbrepo, "tests/test-dbcheck-e.sh", "sleep 20\n")
+    write(dbrepo, "tests/test-dbcheck-f.py", "import no_such_module_xyz\n")
+    write(dbrepo, "tests/test-plain-a.sh", DB_FAILS)
+    write(dbrepo, "tests/test-plain-b.sh", SUM_TEST)
+    commit(dbrepo, "tests under a pattern")
+    code, out, err = run(dbrepo, db_base, "--timeout", "3", tmp=scratch_root)
+    by_test = {line.split(":")[0].split(" ")[-1]: line for line in out}
+    check("pattern: exit code", code, 0)
+    check("pattern matches a later line of a failing first run",
+          by_test.get("tests/test-dbcheck-a.sh"), "inconclusive tests/test-dbcheck-a.sh: db: unreachable")
+    check("pattern matches after the revert, so it is not reddened",
+          by_test.get("tests/test-dbcheck-b.sh"), "inconclusive tests/test-dbcheck-b.sh: db: unreachable")
+    check("pattern text in a passing run is not inconclusive",
+          by_test.get("tests/test-dbcheck-c.sh"), "still passes tests/test-dbcheck-c.sh")
+    check("the same failure under a string entry is a plain failure",
+          by_test.get("tests/test-plain-a.sh"), "fails before revert tests/test-plain-a.sh: db: unreachable")
+    check("a string entry in the same policy still reddens", by_test.get("tests/test-plain-b.sh"),
+          "reddened tests/test-plain-b.sh")
+    check("exit 127 stays inconclusive under a pattern",
+          by_test.get("tests/test-dbcheck-d.sh", "").startswith("inconclusive tests/test-dbcheck-d.sh: "), True)
+    check("a timeout stays inconclusive under a pattern", by_test.get("tests/test-dbcheck-e.sh"),
+          "inconclusive tests/test-dbcheck-e.sh: timed out after 3s")
+    check("the Python import rule stays under an object entry",
+          by_test.get("tests/test-dbcheck-f.py", "").startswith("inconclusive tests/test-dbcheck-f.py: "), True)
+
+    # --- a malformed run entry is unreadable at load: exit 2 naming tests.run and the glob
+    for name, entry in (
+        ("a pattern that does not compile", {"command": "bash {path}", "inconclusive": "("}),
+        ("a pattern that matches the empty string", {"command": "bash {path}", "inconclusive": "x*"}),
+        ("a command that is not a string", {"command": 3}),
+    ):
+        bad = fixture(tmp, {"tests": {"files": ["**/test-*.sh"], "run": {"**/*.sh": entry}}})
+        first = commit(bad, "base")
+        write(bad, "tests/test-new.sh", "true\n")
+        commit(bad, "test")
+        code, out, err = run(bad, first, tmp=scratch_root)
+        check(f"malformed run entry exits 2 ({name})", (code, out, "tests.run['**/*.sh']" in err), (2, [], True))
+
     # --- help text names the file-granularity gap
     helped = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
     check("help names the file-granularity gap", "the unit is the file" in helped.stdout.lower(), True)

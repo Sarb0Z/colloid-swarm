@@ -108,7 +108,21 @@ def make_copy(tree, scratch):
     return copy
 
 
-def first_error_line(text, code):
+def matching_line(text, pattern):
+    """The first output line the pattern matches in, or None. The pattern is
+    searched in each line, so `^` anchors to a line's start and no match spans
+    lines."""
+    if pattern is None:
+        return None
+    return next((line.strip() for line in text.splitlines() if pattern.search(line)), None)
+
+
+def first_error_line(text, code, pattern):
+    """The line to print for a run that did not pass: the one the entry's own
+    pattern matched, else the most telling error line."""
+    own = matching_line(text, pattern)
+    if own is not None:
+        return own
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     for line in lines:
         if INCONCLUSIVE_TEXT.search(line):
@@ -151,14 +165,18 @@ def run_test(copy, template, path, timeout, env):
     return done.returncode, (done.stdout + done.stderr).decode(errors="replace")
 
 
-def inconclusive(code, text, template):
-    """A run that could not judge: a timeout, a shell that found no command, or
-    a failing Python run whose output names an import or syntax error. Error
-    text in a passing run, or from another language, proves nothing."""
+def inconclusive(code, text, entry):
+    """A run that could not judge: a timeout, a shell that found no command, a
+    failing Python run whose output names an import or syntax error, or a
+    failing run with a line the entry's own `inconclusive` pattern matches.
+    Error text in a passing run proves nothing, and error text from another
+    language counts only through the entry's pattern."""
     if code is None or code in INCONCLUSIVE_CODES:
         return True
-    is_python = any(os.path.basename(word).startswith("python") for word in shlex.split(template))
-    return is_python and code != 0 and bool(INCONCLUSIVE_TEXT.search(text))
+    if code == 0:
+        return False
+    is_python = any(os.path.basename(word).startswith("python") for word in shlex.split(entry.command))
+    return (is_python and bool(INCONCLUSIVE_TEXT.search(text))) or matching_line(text, entry.inconclusive) is not None
 
 
 def restore_base(copy, base, paths):
@@ -190,17 +208,17 @@ def check(tree, base, timeout):
         copy = make_copy(tree, scratch)
         env = test_environment(copy, os.path.join(scratch, "home"))
         for path in tests:
-            template = policy.run_template(path)
-            if template is None:
+            entry = policy.run_entry(path)
+            if entry is None:
                 results[path] = f"no run template {path}"
                 continue
-            code, text = run_test(copy, template, path, timeout, env)
-            if inconclusive(code, text, template):
-                results[path] = f"inconclusive {path}: {first_error_line(text, code)}"
+            code, text = run_test(copy, entry.command, path, timeout, env)
+            if inconclusive(code, text, entry):
+                results[path] = f"inconclusive {path}: {first_error_line(text, code, entry.inconclusive)}"
             elif code != 0:
-                results[path] = f"fails before revert {path}: {first_error_line(text, code)}"
+                results[path] = f"fails before revert {path}: {first_error_line(text, code, entry.inconclusive)}"
             else:
-                pending.append((path, template))
+                pending.append((path, entry))
 
         revert = sorted(
             p for p, s in changes.items()
@@ -215,10 +233,10 @@ def check(tree, base, timeout):
         # the second; the linked dependency folders stay.
         git(copy, "clean", "-fdxq", "-e", "node_modules", "-e", ".venv")
 
-        for path, template in pending:
-            code, text = run_test(copy, template, path, timeout, env)
-            if inconclusive(code, text, template):
-                results[path] = f"inconclusive {path}: {first_error_line(text, code)}"
+        for path, entry in pending:
+            code, text = run_test(copy, entry.command, path, timeout, env)
+            if inconclusive(code, text, entry):
+                results[path] = f"inconclusive {path}: {first_error_line(text, code, entry.inconclusive)}"
             elif code != 0:
                 results[path] = f"reddened {path}"
             elif changes[path] == "A":
