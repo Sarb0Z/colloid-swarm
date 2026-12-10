@@ -43,6 +43,7 @@ import shlex
 import sys
 import time
 from collections.abc import Collection
+from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -604,10 +605,9 @@ def unwrap(words, shell, stripped, place):
             words = words[width:]
             while words and words[0].startswith("-"):
                 if words[0] in RUNNER_CALL_FLAGS:
-                    for inner in shell.normalize(words[1] if len(words) > 1 else ""):
-                        reason = rule_bash(inner, shell, place)
-                        if reason:
-                            return [], reason
+                    reason = first_reason(shell.normalize(words[1] if len(words) > 1 else ""), shell, place)
+                    if reason:
+                        return [], reason
                     words = words[2:]
                 else:
                     env_files(words[:2], stripped)
@@ -620,6 +620,13 @@ def unwrap(words, shell, stripped, place):
             words = shell.lead(tool, stripped)
             continue
         return words, None
+
+
+def first_reason(commands, shell, place):
+    """The first command's reason, after judging every command, so a later
+    command's rule still runs: one whose rule raises fails the whole call."""
+    reasons = [rule_bash(command, shell, place) for command in commands]
+    return next((reason for reason in reasons if reason), None)
 
 
 def review_state(here):
@@ -649,11 +656,7 @@ def rule_bash(command, shell, place=None):
     # `eval '<literal>'` runs its literal as a command line; an eval of a
     # computed string is the database rule's concern for what follows it.
     if name == "eval" and rest and not any("$" in word or "`" in word for word in rest):
-        for inner in shell.normalize(" ".join(rest)):
-            reason = rule_bash(inner, shell, place)
-            if reason:
-                return reason
-        return None
+        return first_reason(shell.normalize(" ".join(rest)), shell, place)
 
     if name == "xargs":
         # `xargs` runs its command with the piped words appended, so the command
@@ -661,11 +664,8 @@ def rule_bash(command, shell, place=None):
         index = 0
         while index < len(rest) and rest[index].startswith("-"):
             index += 2 if rest[index] in shell.XARGS_VALUED else 1
-        for inner in shell.normalize(" ".join(shlex.quote(word) for word in rest[index:])):
-            reason = rule_bash(inner, shell, place)
-            if reason:
-                return reason
-        return None
+        return first_reason(shell.normalize(" ".join(shlex.quote(word) for word in rest[index:])),
+                            shell, place)
     if name == "git":
         # git accepts global options (-C, -c, --git-dir) before the verb;
         # git_verb in guard-destructive.py already knows how to skip them.
@@ -743,7 +743,8 @@ def verdict(tool_name, tool_input, outward=(), rehearsals=(), cwd=None, repo="")
         gated = GATED_NAMES | {os.path.basename(entry) for entry in outward}
         if gated.isdisjoint(re.findall(r"[A-Za-z0-9_.-]+", text)):
             return None
-        return judge(text, outward, load_shell_parser(), rehearsals, cwd or "", repo=repo or "")
+        ctx = Context(tuple(outward), load_shell_parser(), tuple(rehearsals), repo or "", 0, False, ())
+        return judge(text, ctx, cwd or "")
     if tool_name == "Artifact":
         action = tool_input.get("action")
         if action in ARTIFACT_READ_ACTIONS:
@@ -762,37 +763,47 @@ def verdict(tool_name, tool_input, outward=(), rehearsals=(), cwd=None, repo="")
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 
 
-def judge(text, outward, shell, rehearsals, here, depth=0, remote=False, repo="", earlier=()):
+class Context(NamedTuple):
+    """What judging a command line carries into the lines it runs: the
+    repository's outward scripts and rehearsals, the shell parser, the
+    repository root, the nesting depth, the remote host a line runs on (False
+    for this machine, whose package.json scripts and env files are readable)
+    and the segments that ran before it, as a package.json script inherits
+    what its caller exported."""
+    outward: tuple
+    shell: object
+    rehearsals: tuple
+    repo: str
+    depth: int
+    remote: object
+    earlier: tuple
+
+
+def judge(text, ctx, here):
     """The reason to ask for a command line run from directory `here` (empty
     when unknown), following its `cd`s, the package.json scripts it runs, and
-    the command it runs over ssh. `remote` marks a line the far host runs,
-    whose package.json scripts and env files are that host's and unreadable
-    from here. `earlier` carries the segments that ran before this line, as a
-    package.json script inherits what its caller exported."""
-    earlier, lost = list(earlier), False
+    the command it runs over ssh. Every segment is judged and the first reason
+    kept, so a later segment's rule runs even after an earlier one asked."""
+    shell, earlier, lost, first = ctx.shell, list(ctx.earlier), False, None
     commands = shell.normalize(text)
     # A `cd` inside `( … )` or a nested `sh -c` body ends with it, but the
     # segments arrive flat, so on such a line no `cd` can be followed.
     scoped = "(" in text or any(len(c.words) > 1 and os.path.basename(c.words[0]) in SHELLS
                                 and c.words[1].startswith("-") and "c" in c.words[1] for c in commands)
     for command in commands:
-        place = {"here": here, "repo": repo, "remote": remote, "earlier": earlier, "lost": lost}
-        reason = rule_bash(command, shell, place)
-        if reason:
-            return reason
+        place = {"here": here, "repo": ctx.repo, "remote": ctx.remote, "earlier": earlier, "lost": lost}
+        reasons = [rule_bash(command, shell, place)]
         words = shell.lead(command.words)
         while words and words[0] in shell.CONTROL_KEYWORDS:
             words = shell.lead(words[1:])
-        if not remote and os.path.isabs(here) and depth < 3:
-            reason = rule_script(words, outward, shell, rehearsals, here, depth, repo, earlier)
-            if reason:
-                return reason
+        if not ctx.remote and os.path.isabs(here) and ctx.depth < 3:
+            reasons.append(rule_script(words, ctx._replace(earlier=earlier), here))
         earlier.append(command.words)
         far = shell.ssh_remote(command.words)
-        if far and depth < 2:
+        if far and ctx.depth < 2:
             # The far host's working directory is its own; nothing here locates it.
             host = shell.ssh_target(command.words) or "the remote host"
-            reason = judge(far, outward, shell, rehearsals, "", depth + 1, remote=host, repo=repo)
+            reasons.append(judge(far, ctx._replace(depth=ctx.depth + 1, remote=host, earlier=()), ""))
         elif words[:1] in (["cd"], ["pushd"]) and len(words) > 1 and not scoped \
                 and not words[1].startswith("-") and not any(c in words[1] for c in "$`*?["):
             here = os.path.normpath(os.path.join(here, os.path.expanduser(words[1])))
@@ -801,11 +812,10 @@ def judge(text, outward, shell, rehearsals, here, depth=0, remote=False, repo=""
             # `cd` in a subshell go where the guard cannot follow, so no env
             # file it would read there is known.
             lost = True
-        elif outward:
-            reason = rule_outward(words, outward, shell, rehearsals, place)
-        if reason:
-            return reason
-    return None
+        elif ctx.outward:
+            reasons.append(rule_outward(words, ctx.outward, shell, ctx.rehearsals, place))
+        first = first or next((reason for reason in reasons if reason), None)
+    return first
 
 
 SCRIPT_RUN_VERBS = {"run", "run-script", "rum", "urn"}
@@ -850,28 +860,30 @@ def package_scripts(here):
         directory = parent
 
 
-def rule_script(words, outward, shell, rehearsals, here, depth, repo="", earlier=()):
+def rule_script(words, ctx, here):
     """Judge the command a package.json script runs, with the arguments typed
     after its name appended as the manager appends them, and its pre- and
     post- hooks. Whether a manager runs those depends on its version and
-    settings, which this guard cannot see, so they are read for every one."""
-    call = script_call(words, shell)
+    settings, which this guard cannot see, so they are read for every one.
+    All three are judged; the first reason is kept."""
+    call = script_call(words, ctx.shell)
     if not call:
         return None
     manager, name, args = call
     # The repository's declaration that this alias rehearses covers its body.
-    if name in rehearsals and rehearsal(args):
+    if name in ctx.rehearsals and rehearsal(args):
         return None
     root, scripts = package_scripts(here)
+    first = None
     for script in (name, f"pre{name}", f"post{name}"):
         body = scripts.get(script)
         if not isinstance(body, str):
             continue
         line = body + "".join(" " + shlex.quote(arg) for arg in args) if script == name else body
-        reason = judge(line, outward, shell, rehearsals, root, depth + 1, repo=repo, earlier=earlier)
-        if reason:
-            return f"The package.json script {script} runs `{body}`: {reason}"
-    return None
+        reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
+        if reason and not first:
+            first = f"The package.json script {script} runs `{body}`: {reason}"
+    return first
 
 
 _config = []

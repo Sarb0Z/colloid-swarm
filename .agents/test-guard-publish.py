@@ -286,6 +286,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a missing shell parser leaves a non-publish command quiet",
           result.returncode == 0 and result.stdout.strip() == "")
 
+# Every segment is judged after the first reason, so a later segment whose rule
+# raises (a package.json that does not parse) fails the whole call closed.
+with tempfile.TemporaryDirectory() as tmp:
+    (pathlib.Path(tmp) / "package.json").write_text("{not json")
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push && npm run x"},
+                             "permission_mode": "default", "cwd": tmp}))
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    check("a later segment that raises gives the could-not-evaluate ask",
+          out["permissionDecision"] == "ask"
+          and out["permissionDecisionReason"].startswith("The publish guard could not evaluate this tool call."),
+          f"got: {out}")
+
 # The publish-approval dialog's token: one fresh token for this exact call turns
 # a rule's ask into allow in any mode, once. Nothing else reads it.
 with tempfile.TemporaryDirectory() as tmp:
