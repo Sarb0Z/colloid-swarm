@@ -484,6 +484,17 @@ def main():
         for index, (name, rows, tool, expected) in enumerate(CASES):
             run_case(repo, scratch, index, name, rows, tool, expected)
 
+        # This guard only asks whether a call is outward, so a push is
+        # classified without the publish guard's push pass: no git runs.
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = str(scratch / "no-programs")
+        try:
+            kind = guard.scope({"tool_name": "Bash", "tool_input": {"command": "git push origin main"},
+                                "cwd": str(repo)}, str(repo))
+        finally:
+            os.environ["PATH"] = saved
+        check("a push is classified as publish without running git", kind == "publish", str(kind))
+
         # A row the host is still writing waits for its newline: the load in
         # it counts from the call after the row is whole.
         clear_state(repo)

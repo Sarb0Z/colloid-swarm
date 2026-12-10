@@ -492,7 +492,7 @@ def rule_rm(command, project=""):
 
 
 # Git reads these before the subcommand, and each takes a separate value.
-GIT_VALUED = {"-C", "-c", "--git-dir", "--work-tree", "--exec-path", "--namespace"}
+GIT_VALUED = {"-C", "-c", "--git-dir", "--work-tree", "--exec-path", "--namespace", "--config-env"}
 
 
 def git_verb(words):

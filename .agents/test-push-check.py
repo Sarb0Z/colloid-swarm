@@ -361,6 +361,216 @@ check("no entry on any side, no upstream and no policy.json at HEAD: not sanctio
 check("a working policy.json that does not parse counts as sanctioned",
       protected_push.sanctioned_anywhere(where, []))
 
+# --- the publish guard, as the hook runs it -------------------------------------
+
+GUARD = lib / "guard-publish.py"
+PUSH = "git push publishes commits to the remote."
+
+
+def guard(work, command, mode="default", **extra):
+    """The guard's PreToolUse output for a Bash call run from `work`, or None."""
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "permission_mode": mode,
+               "cwd": str(work), **extra}
+    result = subprocess.run([sys.executable, str(GUARD), str(work)], input=json.dumps(payload),
+                            capture_output=True, text=True, env=os.environ)
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else None
+
+
+def reason_of(work, command, **extra):
+    out = guard(work, command, **extra)
+    return out["permissionDecisionReason"] if out and out["permissionDecision"] == "ask" else out
+
+
+def token(work, call_id, text):
+    path = work / ".agents" / f".publish-approved-{call_id}"
+    path.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+    return path
+
+
+work, base = fixture(policy=SANCTIONED)
+commit(work, {"t/a.sh": "one\nx\ny\nz\n"}, "edit a")
+got = reason_of(work, "git push")
+check("the prompt starts with the push sentence and the protected line",
+      isinstance(got, str) and got.startswith(f"{PUSH} {names('t/a.sh (+3 −1)')}"), got)
+for command in ("git push -q", "git push --quiet", "git push origin -- main", "git -c alias.p=push p"):
+    got = reason_of(work, command)
+    check(f"{command}: named exactly as git push", isinstance(got, str)
+          and got.startswith(f"{PUSH} {names('t/a.sh (+3 −1)')}"), got)
+git(work, "config", "alias.p", "push")
+got = reason_of(work, "git p")
+check("a configured alias.p = push is asked and named", isinstance(got, str) and "t/a.sh (+3 −1)" in got, got)
+git(work, "config", "alias.sp", "!git push")
+check("a shell alias stays a generic command: no decision", guard(work, "git sp") is None, guard(work, "git sp"))
+for command in ("git push -n --no-dry-run", "git push -o n"):
+    got = reason_of(work, command)
+    check(f"{command}: a real push, asked and named", isinstance(got, str) and "t/a.sh" in got, got)
+check("git push --no-dry-run -n: a dry run, no decision", guard(work, "git push --no-dry-run -n") is None)
+
+lane_tree = work.parent / "lane-tree"
+git(work, "worktree", "add", "-q", "-b", "lane-x", str(lane_tree), base)
+commit(lane_tree, {"t/conftest.py": "f\n"}, "conftest on lane-x")
+for command in ("git push origin lane-x", f"git -C {lane_tree} push origin lane-x", "git push -u origin lane-x"):
+    got = reason_of(work, command)
+    check(f"{command}: names the change git reports for it",
+          isinstance(got, str) and got.startswith(f"{PUSH} {names('t/conftest.py (added)')}"), got)
+got = reason_of(work, "git push origin lane-x:main")
+check("git push origin lane-x:main names main's move to lane-x",
+      isinstance(got, str) and "t/conftest.py (added)" in got and "t/a.sh" not in got, got)
+got = reason_of(work, "git push --all")
+check("git push --all names both branches' changes in one line",
+      isinstance(got, str) and "t/a.sh (+3 −1)" in got and "t/conftest.py (added)" in got, got)
+publish(work, "lane-x", git(lane_tree, "rev-parse", "HEAD"))
+for command in ("git push origin :lane-x", "git push --delete origin lane-x"):
+    got = reason_of(work, command)
+    check(f"{command}: a deletion names what it removes",
+          isinstance(got, str) and "t/conftest.py (deleted)" in got, got)
+got = reason_of(work, "git push origin :refs/heads/nope")
+check("deleting a ref the remote-tracking refs lack says it could not be computed",
+      isinstance(got, str) and got.startswith(f"{PUSH} The protected state of this push could not be computed: "
+                                              "the remote-tracking refs do not show this branch."), got)
+got = reason_of(work, "git push origin 'refs/heads/zz*:refs/heads/zz*'")
+check("a pattern refspec matching nothing names nothing",
+      isinstance(got, str) and "sanctioned" not in got and "could not be computed" not in got, got)
+
+for command, why in (("git push --receive-pack=x", "it names its own receive-pack program"),
+                     ("git --config-env=core.sshCommand=X push", "the guard does not run git's --config-env option"),
+                     ("git push https://example.invalid/other.git main",
+                      "it goes to a URL the guard cannot read offline")):
+    start = time.monotonic()
+    got = reason_of(work, command)
+    check(f"{command}: the could-not-be-computed line with its fixed reason, fast",
+          isinstance(got, str) and got.startswith(
+              f"{PUSH} The protected state of this push could not be computed: {why}.")
+          and time.monotonic() - start < 5, got)
+got = reason_of(work, "ssh host 'git push'")
+check("a push over ssh is asked as today, with no protected line",
+      isinstance(got, str) and "sanctioned" not in got and "could not be computed" not in got, got)
+
+# A push that does not run alone, where tests are sanctioned, is refused in
+# every mode, token or not.
+ALONE = "Run git push as its own command so its prompt can name protected test changes."
+(work / "x.sh").write_text("true\n")
+(work / "deploy.sh").write_text("true\n")
+(work / "package.json").write_text(json.dumps({"scripts": {"ship": "true", "postship": "git push",
+                                                           "release": "vercel deploy",
+                                                           "postrelease": "git push"}}))
+(work / ".agents" / "policy.json").write_text(json.dumps(
+    {**SANCTIONED, "hooks": {"guard_publish": {"outward_commands": ["deploy.sh"]}}}))
+for command in ("git commit -am x && git push", "npm version patch && git push --follow-tags",
+                "./x.sh && git push", "git fetch && git push", "echo main | xargs git push",
+                "eval 'git push'", "npx -c 'git push'", "npm run ship", "eval 'npm publish; git push'",
+                "npx -c 'vercel deploy && git push'", "npm run release", "GIT_DIR=.git git push",
+                "env -C . git push", "./deploy.sh && git push", 'cd "$D" && git push'):
+    for mode in ("default", "auto"):
+        token(work, "toolu_alone", "anything")
+        out = guard(work, command, mode=mode, tool_use_id="toolu_alone")
+        check(f"{command} ({mode}, with a token): refused",
+              out is not None and out["permissionDecision"] == "deny" and out["permissionDecisionReason"] == ALONE,
+              out)
+(work / ".agents" / ".publish-approved-toolu_alone").unlink(missing_ok=True)
+(work / ".agents" / "policy.json").write_text(json.dumps(SANCTIONED))
+(work / "sub").mkdir()
+for command in ("git status && git push", "git diff && git push", "git log -1 && git push", "cd sub && git push"):
+    got = reason_of(work, command)
+    check(f"{command}: asked and named", isinstance(got, str) and "t/a.sh (+3 −1)" in got, got)
+commit(lane_tree, {"t/conftest.py": "g\n"}, "conftest edit on lane-x")
+got = reason_of(work, "git push origin main && git push origin lane-x")
+check("two pushes, each changing a different protected file: one line naming both",
+      isinstance(got, str) and got.startswith(
+          f"{PUSH} These pushes change sanctioned tests or what they depend on: t/a.sh (+3 −1), "
+          f"t/conftest.py (+1 −1). {CLOSING}"), got)
+check("git commit -am x && git push --dry-run is not refused",
+      guard(work, "git commit -am x && git push --dry-run") is None)
+
+work, base = fixture(policy=SANCTIONED)
+commit(work, {".agents/policy.json": "{}"}, "unsanction locally")
+git(work, "branch", "lane-x")
+out = guard(work, "git commit -am x && git push origin lane-x")
+check("an entry only on origin/main refuses a push that is not alone",
+      out is not None and out["permissionDecisionReason"] == ALONE, out)
+work, base = fixture(policy={})
+git(work, "checkout", "-q", "-b", "lane-x")
+commit(work, {".agents/policy.json": json.dumps(SANCTIONED)}, "sanction on the branch")
+(work / ".agents" / "policy.json").write_text("{}")
+git(work, "commit", "-q", "-am", "unsanction in the working tree")
+git(work, "branch", "-q", "--unset-upstream") if False else None
+git(work, "checkout", "-q", "main")
+out = guard(work, "git commit -am x && git push origin lane-x~1:refs/heads/lane-x")
+check("an entry only on the pushed commit refuses a push that is not alone",
+      out is not None and out["permissionDecisionReason"] == ALONE, out)
+
+work, base = fixture(policy={})
+commit(work, {"t/a.sh": "edit\n"}, "edit")
+got = reason_of(work, "git commit -am x && git push")
+check("with no entry on any side a push that is not alone is asked as today",
+      isinstance(got, str) and got.startswith(PUSH), got)
+root = pathlib.Path(tempfile.mkdtemp(dir=SCRATCH.name))
+git(root, "init", "-q", "-b", "main")
+commit(root, {"README": "r\n"}, "no policy")
+git(root, "remote", "add", "origin", URL)
+git(root, "checkout", "-q", "-b", "new")
+got = reason_of(root, "git commit -am x && git push -u origin new")
+check("no upstream and no policy.json at HEAD: asked as today", isinstance(got, str) and got.startswith(PUSH), got)
+
+# Auto mode, the dialog's token, and the session's directory.
+work, base = fixture(policy=SANCTIONED)
+commit(work, {"t/a.sh": "one\nx\ny\nz\n"}, "edit a")
+out = guard(work, "git push", mode="auto")
+check("in auto mode the deny carries the protected line and asks for it to be quoted",
+      out["permissionDecision"] == "deny" and names("t/a.sh (+3 −1)") in out["permissionDecisionReason"]
+      and out["permissionDecisionReason"].endswith(
+          "Quote the protected-test line above to the operator word for word."), out)
+shown = reason_of(work, "git push")
+token(work, "toolu_ok", shown)
+out = guard(work, "git push", mode="default", tool_use_id="toolu_ok")
+check("a token holding the reason the dialog showed admits the push",
+      out["permissionDecision"] == "allow", out)
+clean, _ = fixture(policy=SANCTIONED)
+token(work, "toolu_clean", reason_of(clean, "git push"))
+out = guard(work, "git push", mode="default", tool_use_id="toolu_clean")
+check("a token written for a clean directory does not admit a push carrying a protected change",
+      out["permissionDecision"] == "ask", out)
+token(work, "toolu_bytes", b"\xff\xfe")
+out = guard(work, "git push", mode="default", tool_use_id="toolu_bytes")
+check("an unreadable token is refused", out["permissionDecision"] == "ask", out)
+
+# Twelve protected files and a tests-key change, from the session's directory
+# and from the call's: the same protected text, inside the budget.
+work, base = fixture(policy={"tests": {"sanctioned": [{"tests": ["t/suite/*.sh"]}]}})
+commit(work, {**{path: "x\n" for path in many},
+              ".agents/policy.json": json.dumps({"tests": {"sanctioned": [{"tests": ["t/suite/*.sh"]}],
+                                                           "files": ["t/**"]}})}, "twelve")
+from_call = reason_of(work, "git push")
+from_session = reason_of(work, "git push", cwd_source="session")
+resolved = os.path.realpath(work)
+check("a session-directory run adds only `Computed in`, naming the push's directory",
+      from_session.replace(f" Computed in {resolved}.", "") == from_call
+      and f"Computed in {resolved}." in from_session, from_session)
+for label, text in (("from the call", from_call), ("from the session", from_session)):
+    protected = text[:text.index(CLOSING) + len(CLOSING)]
+    check(f"the push sentence and the protected text fit eight lines at 68 columns ({label})",
+          len(textwrap.wrap(protected, 68)) <= 8 and " more. " in protected
+          and "on: policy.json `tests` key, " in protected, protected)
+token(work, "toolu_session", from_session)
+out = guard(work, "git push", mode="auto", tool_use_id="toolu_session")
+check("the session run's reason, as a token, admits the hook's run", out["permissionDecision"] == "allow", out)
+
+# Fifty changed refs in one judgment, within 5 s; fifty-one are not computed.
+work, base = fixture(policy=SANCTIONED)
+for n in range(50):
+    git(work, "branch", f"b{n:02}", commit(work, {f"f{n:02}": "x\n"}, f"c{n}"))
+git(work, "update-ref", "-d", "refs/heads/b49")
+start = time.monotonic()
+guard(work, "git push --all")
+check("a push moving fifty changed refs is judged in under 5 s", time.monotonic() - start < 5,
+      f"{time.monotonic() - start:.1f} s")
+git(work, "branch", "b49", "HEAD")
+got = reason_of(work, "git push --all")
+check("fifty-one changed refs: the could-not-be-computed line",
+      "could not be computed: the push moves more than 50 refs." in got, got)
+
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")
 SCRATCH.cleanup()

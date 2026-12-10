@@ -106,6 +106,8 @@ BLOCK = [
     "dotenv -f .env run --override rm -rf /",
     # A line continuation is deleted by the shell, so it hides nothing.
     "git \\\n push --force origin main",
+    # `--config-env` takes the next word as its value, so the verb follows it.
+    "git --config-env core.sshCommand=SSH_CMD push --force origin main",
     "rm \\\n-rf /",
     "rm -rf \\\n /",
     "bash -lc 'rm -rf ~/x'",

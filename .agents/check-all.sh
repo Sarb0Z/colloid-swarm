@@ -17,6 +17,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 checks() {
   cat <<'LIST'
 python3 .agents/test-guard-publish.py
+python3 .agents/test-push-check.py
 .agents/test-workloop.sh
 .agents/test-session-end.sh
 # colloid-only

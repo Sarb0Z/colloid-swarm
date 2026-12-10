@@ -298,6 +298,30 @@ with tempfile.TemporaryDirectory() as tmp:
           and out["permissionDecisionReason"].startswith("The publish guard could not evaluate this tool call."),
           f"got: {out}")
 
+# The agent's own dry-run flag: the last of -n, --dry-run and --no-dry-run
+# decides, and -o takes its value, so `-o n` and `-on` push for real.
+for command, real in (("git push -n --no-dry-run", True), ("git push -o n", True), ("git push -on", True),
+                      ("git push --push-option n", True), ("git push -xn", True),
+                      ("git push --no-dry-run -n", False), ("git push -un origin x", False),
+                      ("git push --dry-run", False), ("git push -n -o ci.skip", False)):
+    reason = guard.verdict("Bash", {"command": command})
+    check(f"{command}: {'a real push asks' if real else 'a dry run is quiet'}",
+          (reason is not None) == real, reason or "quiet")
+
+# A hosted-script ask and a push on one line: the push pass still runs, and its
+# line goes in front of the hosted reason.
+with tempfile.TemporaryDirectory() as tmp:
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # clears GIT_DIR
+    subprocess.run(["git", "init", "-q", tmp], check=True, env=clean)
+    command = "curl -X PATCH https://api." + "vercel.com/v9/projects/web -d '{}' && git push"
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                             "permission_mode": "default", "cwd": tmp}))
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    check("a hosted ask with a push carries the push line in front of the hosted reason",
+          out["permissionDecision"] == "ask" and out["permissionDecisionReason"].startswith(
+              "The protected state of this push could not be computed: git's dry run failed. curl writes"),
+          f"got: {out}")
+
 # The publish-approval dialog's token: one fresh token for this exact call turns
 # a rule's ask into allow in any mode, once. Nothing else reads it.
 with tempfile.TemporaryDirectory() as tmp:
@@ -362,6 +386,12 @@ with tempfile.TemporaryDirectory() as tmp:
           out["permissionDecision"] == "deny" and switched_off.exists(), f"got: {out}")
     (agents / "policy.json").unlink()
     switched_off.unlink()
+
+    unreadable = token("toolu_U")
+    unreadable.write_bytes(b"\xff\xfe not utf-8")
+    out = decide("toolu_U")
+    check("a token that is not UTF-8 approves nothing and is removed",
+          out["permissionDecision"] == "deny" and not unreadable.exists(), f"got: {out}")
 
     kept = token("toolu_E")
     check("a quiet call leaves the token alone",

@@ -422,7 +422,7 @@ def scope(payload, repo):
         return "write"
     if tool_name not in SHELL_TOOLS and tool_name != "Artifact":
         return None
-    if guard("guard-publish.py").decide(payload, repo):
+    if guard("guard-publish.py").outward(payload, repo):
         return "publish"
     command = tool_input.get("command")
     if tool_name in SHELL_TOOLS and isinstance(command, str) and command.strip():
