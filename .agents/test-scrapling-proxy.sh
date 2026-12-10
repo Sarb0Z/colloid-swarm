@@ -15,17 +15,25 @@
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# A skip prints a notice line on GitHub, which the suite runner forwards to the
+# run page; the uvx that CI installs makes the first one a broken setup step.
+SKIPPED_NOTICE='::notice title=Scrapling proxy check skipped::The named-proxy rows did not run; the SKIP line in the log says why.'
+BROWSER_NOTICE='::notice title=Scrapling proxy browser block not exercised::No live browser row ran; the SKIP line in the log says why.'
+
 if ! command -v uvx >/dev/null 2>&1; then
   echo "SKIP scrapling proxy: uvx is not on PATH, so the pinned Scrapling environment cannot be resolved"
+  [[ "${GITHUB_ACTIONS:-}" != true ]] || echo "$SKIPPED_NOTICE"
   exit 0
 fi
 
-exec python3 - "$repo" <<'PY'
+exec python3 - "$repo" "$SKIPPED_NOTICE" "$BROWSER_NOTICE" <<'PY'
 import base64, http.server, json, os, select, shutil, signal, socket, stat, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import quote
 
 repo = Path(sys.argv[1])
+SKIPPED_NOTICE, BROWSER_NOTICE = sys.argv[2], sys.argv[3]
+ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
 sys.path.insert(0, str(repo / ".agents"))
 import mcp as registry
 
@@ -156,6 +164,8 @@ def leaks(text):
 _, servers = registry._registry(repo)
 if "scrapling" not in servers:
     print("SKIP scrapling proxy: this registry has no scrapling entry")
+    if ON_GITHUB:
+        print(SKIPPED_NOTICE)
     sys.exit(0)
 entry = registry._resolve(servers["scrapling"], "scrapling", repo)
 python = [entry["command"], *entry["args"][:-1]]
@@ -348,6 +358,8 @@ try:
     if not browser or not os.path.exists(browser):
         print(f"SKIP scrapling proxy browser block: the bundled Chromium is not installed at {browser or '(unknown)'}; "
               "run the install command in the scrapling registry entry")
+        if ON_GITHUB:
+            print(BROWSER_NOTICE)
     else:
         page = "http://stealth-fixture.test/"
         secure = "https://stealth-fixture.test/"

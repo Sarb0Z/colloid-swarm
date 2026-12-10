@@ -20,22 +20,30 @@
 #
 # Needs uvx to resolve the pinned Scrapling environment (network on first
 # run). Where uvx is absent, or the registry has no `scrapling` entry, it
-# prints a SKIP line, which CI turns into a notice.
+# prints a SKIP line, and on GitHub a notice line too.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# A skip prints a notice line on GitHub, which the suite runner forwards to the
+# run page; the uvx that CI installs makes the first one a broken setup step.
+SKIPPED_NOTICE='::notice title=Scrapling launcher check skipped::The launcher schema was not checked; the SKIP line in the log says why.'
+BROWSER_NOTICE='::notice title=Scrapling browser block not exercised::No live browser row ran; the SKIP line in the log says why.'
+
 if ! command -v uvx >/dev/null 2>&1; then
   echo "SKIP scrapling launcher: uvx is not on PATH, so the pinned Scrapling environment cannot be resolved"
+  [[ "${GITHUB_ACTIONS:-}" != true ]] || echo "$SKIPPED_NOTICE"
   exit 0
 fi
 
 # exec, so a SIGTERM sent to this test reaches the process that owns the
 # children and stops them.
-exec python3 - "$repo" <<'PY'
+exec python3 - "$repo" "$SKIPPED_NOTICE" "$BROWSER_NOTICE" <<'PY'
 import json, os, re, select, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 repo = Path(sys.argv[1])
+SKIPPED_NOTICE, BROWSER_NOTICE = sys.argv[2], sys.argv[3]
+ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
 sys.path.insert(0, str(repo / ".agents"))
 import mcp as registry
 
@@ -642,6 +650,8 @@ try:
     _, servers = registry._registry(repo)
     if "scrapling" not in servers:
         print("SKIP scrapling launcher: this registry has no scrapling entry")
+        if ON_GITHUB:
+            print(SKIPPED_NOTICE)
         sys.exit(0)
     entry = registry._resolve(servers["scrapling"], "scrapling", repo)
     check(entry["command"] == "uvx" and entry["args"] == PINNED_ARGS,
@@ -696,6 +706,8 @@ try:
     live = run_json([*python, "-c", LIVE, str(LAUNCHER)], "the live browser rows", 600)
     for skipped in live["skips"]:
         print(f"SKIP scrapling browser block: {skipped}")
+    if live["skips"] and ON_GITHUB:
+        print(BROWSER_NOTICE)
     for ok, message in live["rows"]:
         check(ok, message)
 finally:
