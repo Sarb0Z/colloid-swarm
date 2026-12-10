@@ -960,6 +960,25 @@ if [[ ! -e $T/bin/tmux ]]; then
     "$(grep -E '^bind-key .*display-popup' <<<"$keys" | grep -vE -- '-w "?[0-9]+%"?( .*)? -h "?[0-9]+%|-h "?[0-9]+%"?( .*)? -w "?[0-9]+%')"
   eq "the arrow keys select panes, none of them repeating" "4 0" \
     "$(grep -cE '^bind-key +-T prefix +(Left|Right|Up|Down) +select-pane' <<<"$keys") $(grep -cE '^bind-key +-r +-T prefix +(Left|Right|Up|Down) ' <<<"$keys")"
+  # The Mac's Dev server profile (connect/dev-server.json) turns iTerm2 keys into C-a and
+  # one key; each of those keys needs a prefix binding here, or that Mac key does nothing.
+  prefix_keys=$(awk '$1 == "bind-key" { for (i = 2; i < NF; i++) if ($i == "-T") { if ($(i + 1) == "prefix") { k = $(i + 2); sub(/^\\/, "", k); print k }; break } }' <<<"$keys")
+  unbound=""
+  while read -r rest; do
+    case $rest in
+      0x1) key=C-a ;;
+      "0x1b 0x5b 0x41") key=Up ;;
+      "0x1b 0x5b 0x42") key=Down ;;
+      "0x1b 0x5b 0x43") key=Right ;;
+      "0x1b 0x5b 0x44") key=Left ;;
+      0x??) key=$(printf "\\x${rest#0x}") ;;
+      *) key="(undecoded: $rest)" ;;
+    esac
+    grep -qxF -e "$key" <<<"$prefix_keys" || unbound+=" $key"
+  done < <(jq -r '.Profiles[0]["Keyboard Map"][] | select(.Action == 11 and (.Text | startswith("0x1 "))) | .Text | ltrimstr("0x1 ")' "$HERE/../connect/dev-server.json")
+  eq "every prefix key the Dev server profile sends has a binding here" "" "$unbound"
+  # The count keeps the row above from passing on an empty read.
+  eq "...and the profile sends eight of them" 8 "$(jq '[.Profiles[0]["Keyboard Map"][] | select(.Action == 11 and (.Text | startswith("0x1 ")))] | length' "$HERE/../connect/dev-server.json")"
   tk kill-server 2>/dev/null
 else
   echo "skip the pass-through and key rows (no tmux on PATH)"
