@@ -9,7 +9,7 @@ signal, and that an unfinished exit fails by status.
 
 ## Round 1 (2026-12-10)
 
-Covers: 7b1d670..48b07c0 (ci)
+Covers: 7b1d670..ea81a00 (ci)
 Covers: 7b1d670..949aab3 (doneflag)
 
 Reviewer: one Claude `reviewer` cell on fable reading both lanes and their
@@ -63,3 +63,24 @@ the removed `contabo` job did for the launchers' test; the proxy notice text
 (finding 12). QA's note that the lint passes an `ubuntu-latest` job is
 accepted: decision `ci-runs-the-runner` holds the release, and a lint pinning
 it would need its own change at the next move.
+
+### Fixes folded into the ci lane
+
+Tip `48b07c0` moved to `ea81a00` with five trailing commits: `a4e9179`
+(findings 7 and 8), `4ed9913` (finding 9, `check-all.sh`'s header),
+`bb51ff5` (findings 10, 13 and 14), `358ba0d` (the lead's addition: the two
+new files' declared types, clean under pyright's standard mode, no casts) and
+`ea81a00`. Every fix is minor, so the round stays open with its `ci`
+`Covers:` line advanced. The nine lint rows of `a4e9179` and the four of
+`ea81a00` each pass the lint at the tip before them and fail it after.
+
+The QA rerun at `358ba0d` passed the annotations, the leftover-folder check
+and the showcase inventory, and failed the lint item: a step running
+`bash demo/deploy-thing.sh` or `bash .agents/test-quarantine.sh` passed,
+because the check pattern saw only a bare path or `python3 <path>` (the
+residual finding 8 named). `ea81a00` reads every repository script a `run:`
+names, behind any prefix or arguments. The QA rerun of the lint item at
+`ea81a00`: 25 broken copies of `ci.yml` each fail with their cause, among them
+`bash`, `sh`, `env X=1`, a script with arguments and a second line of a block
+`run:`; the real `ci.yml` and an `env:`-only copy pass. Accepted residual: a
+script path built from a variable, and paths outside `run:`, are not read.
