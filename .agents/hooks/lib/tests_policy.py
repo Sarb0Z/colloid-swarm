@@ -25,9 +25,11 @@ CLI, for shell callers:
   tests_policy.py state-paths <tree>  one glob per line
 """
 
+import dataclasses
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -35,7 +37,8 @@ POLICY = os.path.join(".agents", "policy.json")
 
 
 class Unreadable(Exception):
-    """The tree's policy.json exists but is not a JSON object."""
+    """The tree's policy.json exists but is unreadable: not a JSON object, or a
+    key (`tests`, `qa`) with a malformed shape."""
 
 
 def glob_regex(pattern):
@@ -110,6 +113,16 @@ def string_list(value, where):
     return value
 
 
+@dataclasses.dataclass(frozen=True)
+class RunEntry:
+    """How to run the tests a glob names: a command template with `{path}`,
+    and a satellite's own pattern for output that means the run could not
+    judge (None when the entry sets none)."""
+
+    command: str
+    inconclusive: re.Pattern | None
+
+
 class Policy:
     """One tree's testing settings. A key with the wrong shape raises
     `Unreadable` here, so a malformed entry never reads as "no entries" and
@@ -125,9 +138,7 @@ class Policy:
         for key in LIST_KEYS:
             if key in self.tests:
                 string_list(self.tests[key], f"tests.{key}")
-        run = self.tests.get("run", {})
-        if not isinstance(run, dict) or not all(isinstance(t, str) for t in run.values()):
-            raise Unreadable(f"{POLICY}: tests.run must map globs to command strings")
+        self._run = self._read_run(self.tests.get("run", {}))
         self._entries = self._read_entries(self.tests.get("sanctioned", []))
         self._quarantine = self._read_quarantine(self.tests.get("quarantine", []))
         qa = doc.get("qa")
@@ -137,6 +148,42 @@ class Policy:
         self._state_paths = string_list(self.qa.get("state_paths", []), "qa.state_paths")
         owed = doc.get("owed")
         self.suite = owed.get("suite") if isinstance(owed, dict) else None
+
+    @staticmethod
+    def _read_run(raw):
+        """{glob: RunEntry} in file order. An entry is a command string or an
+        object with `command` and an optional `inconclusive` regex."""
+        if not isinstance(raw, dict):
+            raise Unreadable(f"{POLICY}: tests.run must map globs to run entries")
+        out = {}
+        for glob, value in raw.items():
+            where = f"tests.run[{glob!r}]"
+            fields = value if isinstance(value, dict) else {"command": value}
+            extra = set(fields) - {"command", "inconclusive"}
+            if extra:
+                raise Unreadable(f"{POLICY}: {where} has unknown keys {sorted(extra)}")
+            command = fields.get("command")
+            if not isinstance(command, str):
+                raise Unreadable(f"{POLICY}: {where} needs a command string")
+            try:
+                words = shlex.split(command)
+            except ValueError as error:
+                raise Unreadable(f"{POLICY}: {where} command is not a valid command line: {error}") from None
+            if not words:
+                raise Unreadable(f"{POLICY}: {where} command is empty")
+            pattern = None
+            if "inconclusive" in fields:
+                source = fields["inconclusive"]
+                if not isinstance(source, str):
+                    raise Unreadable(f"{POLICY}: {where}.inconclusive must be a regular expression string")
+                try:
+                    pattern = re.compile(source)
+                except re.error as error:
+                    raise Unreadable(f"{POLICY}: {where}.inconclusive is not a valid regular expression: {error}") from None
+                if pattern.search(""):
+                    raise Unreadable(f"{POLICY}: {where}.inconclusive matches the empty string")
+            out[glob] = RunEntry(command, pattern)
+        return out
 
     @staticmethod
     def _read_entries(raw):
@@ -192,12 +239,12 @@ class Policy:
         is protected by content, not path: see `policy_change`."""
         return self.is_sanctioned_test(rel) or self.is_dependency(rel)
 
-    def run_template(self, rel):
-        """The first `run` template whose glob matches, or None. Templates are
+    def run_entry(self, rel):
+        """The first `run` entry whose glob matches, or None. Entries are
         tried in the order the file lists them."""
-        for glob, template in self.tests.get("run", {}).items():
+        for glob, entry in self._run.items():
             if matches([glob], rel):
-                return template
+                return entry
         return None
 
     def quarantine(self):
