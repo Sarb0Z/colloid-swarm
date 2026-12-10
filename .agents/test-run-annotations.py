@@ -36,7 +36,7 @@ spec.loader.exec_module(annotations)
 failures = 0
 
 
-def check(name, ok, detail=""):
+def check(name: str, ok: bool, detail: object = "") -> None:
     global failures
     if ok:
         print(f"ok    {name}")

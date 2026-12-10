@@ -74,11 +74,12 @@ def quarantine_notice(text: str) -> Note:
 
 def forwarded(check: str, lines: Iterable[str]) -> list[Note]:
     """The notices and warnings a check printed at column 0, each printed again as it was written."""
-    notes = []
+    notes: list[Note] = []
     for line in lines:
         match = _FORWARDED.match(line.rstrip("\r\n"))
         if match:
-            kind, properties, data = match.groups()
+            properties, data = match.group(2), match.group(3)
+            kind: Kind = "notice" if match.group(1) == "notice" else "warning"
             titles = [part[len("title="):] for part in (properties or "").split(",") if part.startswith("title=")]
             message = _unescape(data)
             if titles:
@@ -89,7 +90,7 @@ def forwarded(check: str, lines: Iterable[str]) -> list[Note]:
 
 def capped(notes: list[Note]) -> list[str]:
     """The lines to print, errors then warnings then notices, at most PER_KIND of each kind."""
-    printed = []
+    printed: list[str] = []
     for kind in _KINDS:
         lines = [n.line for n in notes if n.kind == kind]
         if len(lines) > PER_KIND:
