@@ -31,12 +31,25 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
+# Every way out but `fail` and a normal end prints one FAIL line naming the
+# command it stopped at and the last row that passed, so a stop is never silent.
+# The trap string passes $? and $BASH_COMMAND before anything else can change them.
+failed=0
+last_ok="no row yet"
+on_exit() {  # <status> <command the script stopped at>
+  if (($1 != 0 && !failed)); then
+    printf 'FAIL: test-suite-runner.sh stopped at %s (exit %s) after: %s\n' "'$2'" "$1" "$last_ok" >&2
+  fi
+  rm -rf "$scratch"
+}
+trap 'on_exit $? "$BASH_COMMAND"' EXIT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 mkdir "$scratch/tmp"
 export TMPDIR="$scratch/tmp"
 tmp="$(cd "$TMPDIR" && pwd -P)"
-fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-ok() { printf 'ok    %s\n' "$*"; }
+fail() { failed=1; printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+ok() { last_ok="$*"; printf 'ok    %s\n' "$*"; }
 
 fx="$scratch/fx"
 mkdir -p "$fx/.agents/hooks/lib"
