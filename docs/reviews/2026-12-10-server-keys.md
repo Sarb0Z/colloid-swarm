@@ -50,7 +50,7 @@ test showed it submits.
 Covers:
 
 - Unit M: 826dec1..e6ee587 on main (216b54c, 57baa8f, f035adc; fixes c7afb38 and e6ee587). The other commits in that range are another session's documents.
-- Unit S: 96fa6a3..ab7e03e on lane `server-keys/server`. Reviewed at d898599; rebuilt with the fixes folded in as bb7edc2, b0494f5 and ab7e03e.
+- Unit S: f4e3086..4db5da7 on main (d28bf24, 7cd41d9, ba6a2a8, 4db5da7; merged as a4b2e49). Reviewed at d898599. The fixes were folded in on the lane (ab7e03e), which was then rebased onto f4e3086, another session's Proton-routes commit; the only conflict was `test.sh`'s change counts (server 57, remote 5). 4db5da7 adds finding 5's row.
 
 Reviewer: one `reviewer` cell (`opus`), given the hostile-review contract
 verbatim, reading both units and their boundary. It ran the narrow tests in a
