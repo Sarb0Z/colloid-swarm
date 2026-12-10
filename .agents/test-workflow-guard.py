@@ -485,15 +485,22 @@ def main():
             run_case(repo, scratch, index, name, rows, tool, expected)
 
         # This guard only asks whether a call is outward, so a push is
-        # classified without the publish guard's push pass: no git runs.
+        # classified without the publish guard's push pass or review line: a
+        # `git` first on PATH that leaves a marker must never run.
+        shims = scratch / "shims"
+        shims.mkdir()
+        marker = scratch / "git-ran"
+        (shims / "git").write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+        (shims / "git").chmod(0o755)
         saved = os.environ["PATH"]
-        os.environ["PATH"] = str(scratch / "no-programs")
+        os.environ["PATH"] = f"{shims}{os.pathsep}{saved}"
         try:
             kind = guard.scope({"tool_name": "Bash", "tool_input": {"command": "git push origin main"},
                                 "cwd": str(repo)}, str(repo))
         finally:
             os.environ["PATH"] = saved
-        check("a push is classified as publish without running git", kind == "publish", str(kind))
+        check("a push is classified as publish without running git",
+              kind == "publish" and not marker.exists(), f"{kind}, git ran: {marker.exists()}")
 
         # A row the host is still writing waits for its newline: the load in
         # it counts from the call after the row is whole.

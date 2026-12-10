@@ -368,11 +368,13 @@ PUSH = "git push publishes commits to the remote."
 
 
 def guard(work, command, mode="default", **extra):
-    """The guard's PreToolUse output for a Bash call run from `work`, or None."""
+    """The guard's PreToolUse output for a Bash call run from `work`, or None.
+    The guard process starts in `work` too, as the hook does in a session
+    there, so no row depends on the folder the test runs from."""
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "permission_mode": mode,
                "cwd": str(work), **extra}
     result = subprocess.run([sys.executable, str(GUARD), str(work)], input=json.dumps(payload),
-                            capture_output=True, text=True, env=os.environ)
+                            capture_output=True, text=True, env=os.environ, cwd=work)
     if result.returncode:
         raise RuntimeError(result.stderr)
     return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else None
@@ -495,7 +497,6 @@ git(work, "checkout", "-q", "-b", "lane-x")
 commit(work, {".agents/policy.json": json.dumps(SANCTIONED)}, "sanction on the branch")
 (work / ".agents" / "policy.json").write_text("{}")
 git(work, "commit", "-q", "-am", "unsanction in the working tree")
-git(work, "branch", "-q", "--unset-upstream") if False else None
 git(work, "checkout", "-q", "main")
 out = guard(work, "git commit -am x && git push origin lane-x~1:refs/heads/lane-x")
 check("an entry only on the pushed commit refuses a push that is not alone",
