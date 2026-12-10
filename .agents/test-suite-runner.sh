@@ -33,18 +33,22 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$(mktemp -d)"
 # Every way out but `fail` and a normal end prints one FAIL line naming the
 # command it stopped at and the last row that passed, so a stop is never silent.
+# A signal sets no trap here: the shell dies of it at once, even from inside a
+# foreground command (a trap would wait for that command, past the runner's
+# grace), and the exit trap still runs, with $? the status of the last command,
+# often 0. So `finished` says the script reached its end, and a stop with neither
+# `finished` nor `failed` set is reported whatever $? holds.
 # The trap string passes $? and $BASH_COMMAND before anything else can change them.
 failed=0
+finished=0
 last_ok="no row yet"
 on_exit() {  # <status> <command the script stopped at>
-  if (($1 != 0 && !failed)); then
-    printf 'FAIL: test-suite-runner.sh stopped at %s (exit %s) after: %s\n' "'$2'" "$1" "$last_ok" >&2
+  if ((!finished && !failed)); then
+    printf 'FAIL: test-suite-runner.sh stopped at %s (status %s, 0 when a signal ended it) after: %s\n' "'$2'" "$1" "$last_ok" >&2
   fi
   rm -rf "$scratch"
 }
 trap 'on_exit $? "$BASH_COMMAND"' EXIT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
 mkdir "$scratch/tmp"
 export TMPDIR="$scratch/tmp"
 tmp="$(cd "$TMPDIR" && pwd -P)"
@@ -1238,3 +1242,4 @@ out="$(cd "$fxr" && env -u COLLOID_CHECK_TABLE python3 .agents/run-checks.py .ag
 table="$(table_of "$out")"
 [[ "$status" == 0 && -s "$table" && "$out" == *"old tables were not pruned"* && "$out" != *"cannot write the table"* && "$out" != *Traceback* ]] || fail "a pruning failure must be its own line with the table reported and exit 0 (exit $status): $out"
 ok "a failure pruning old tables leaves the table: line, prints its own stderr line and keeps the exit status"
+finished=1
