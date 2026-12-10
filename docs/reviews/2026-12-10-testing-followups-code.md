@@ -10,7 +10,7 @@ signal, and that an unfinished exit fails by status.
 ## Round 1 (2026-12-10)
 
 Covers: 7b1d670..ea81a00 (ci)
-Covers: 7b1d670..949aab3 (doneflag)
+Covers: 7b1d670..be18ec2 (doneflag)
 
 Reviewer: one Claude `reviewer` cell on fable reading both lanes and their
 boundary, with probes under `$TMPDIR` and reads of `actions/runner`, the
@@ -84,3 +84,26 @@ names, behind any prefix or arguments. The QA rerun of the lint item at
 `bash`, `sh`, `env X=1`, a script with arguments and a second line of a block
 `run:`; the real `ci.yml` and an `env:`-only copy pass. Accepted residual: a
 script path built from a variable, and paths outside `run:`, are not read.
+
+### Fixes folded into the doneflag lane
+
+The lane's history was rewritten for finding 5 (`dae37ff` reworded to
+`2cb415f`; `949aab3` became `304524f`) and `be18ec2` adds findings 1-4: the
+unfinished path prints its FAIL line, stops the script's descendants, then
+removes the folder or names it, then exits non-zero; the comment and the FAIL
+line's status clause are corrected; and a row runs the exit-trap block, cut
+between two marker comments, under TERM with children writing into its
+folder. The writer showed that row red against three mutants (rm before the
+printf, a restored TERM trap, no descendant stop). The `doneflag` `Covers:`
+line names the rewritten range.
+
+QA rerun at `be18ec2` (recorded on the run): TERM to the script's pid at ten
+points from row 4 to row 43, each inside a nested suite or runner call: rc
+-15, one FAIL line, exit 0.10-0.39 s after the signal, no scratch folder left,
+no "Directory not empty". INT to the process group at four points: rc -2, one
+FAIL line, no folder left. TERM through `run-checks.py` four times: the runner
+stopped the check within 0.22-0.43 s and the check's log held one FAIL line. A
+normal run: rc 0, 52 rows, no FAIL line. A mutant that removes the folder
+before the FAIL line turns the new row red. QA noted that the new row's own
+probe folder is made under the system temporary folder rather than the
+script's `TMPDIR`; a passing run removes it.
