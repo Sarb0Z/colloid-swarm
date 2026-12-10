@@ -279,7 +279,8 @@ eq "the profile keeps its GUID and the D5 and D6 keys" "3AFFB0DC-D6F9-4461-B7A4-
   "$(jq -r '.Profiles[0] | [.Guid, .["BM Growl"], .["Send Bell Alert"], .["Silence Bell"], .["Visual Bell"], .["Flashing Bell"], .["Option Key Sends"], .["Mouse Reporting"]] | join(" ")' "$profile")"
 # The profile's key map. iTerm2 handles a key the profile maps before any menu
 # shortcut (iTermApplication.m), and a child profile's Keyboard Map replaces
-# Main's, so the map carries Main's entries itself. In a server tab, iTerm2's
+# Main's, so the map carries Main's entries itself (debt: dev-server-keymap-copy).
+# In a server tab, iTerm2's
 # split keys send tmux's (prefix C-a, then | - arrow z), ⌘← sends C-a twice
 # (tmux passes one C-a on: start of line), and ⇧Enter sends ⌥Enter, the new
 # line mosh can carry.
