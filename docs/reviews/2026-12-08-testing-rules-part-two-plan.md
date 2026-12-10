@@ -69,3 +69,39 @@ re-read the code behind finding 3 (`guard-publish.py:607-610`, `:652-655`,
 Ambiguities: a `!` alias (finding 11); whether a dry-run push counts for the
 push-alone rule (it does not: a dry run publishes nothing, and Acceptance 3
 has `git commit -am x && git push --dry-run` not denied).
+
+## Round 3 (2026-12-10), revision 3
+
+Reviewer: the round-2 reviewer, resumed, with the same contract; artifact
+sha256 `c17b4f43…12f6`. Conformance: no. No blocking, two serious, eight
+minor. It re-ran its round-2 reproductions with revision 3's exact
+invocation (`-q`, `--quiet`, `-uq`, a stale branch under `--all`, `--mirror`
+with `origin/HEAD`, `--`, `pushInsteadOf`, a sha256 shadow) and found all
+fifteen round-2 findings and both ambiguities closed. Condensed by the lead;
+the dispositions are the lead's. With no blocking finding, the folded fixes
+reopen no round.
+
+Recurring shape: telling "not there" from a git failure came back in every
+round (round 1 finding 7, round 2 finding 14, round 3 finding 1), each time
+at a new call site, and lines that differ between the mod's run and the
+hook's run came back twice (round 2 finding 2, round 3 finding 2). Revision 4
+answers both structurally rather than per site: one `read()` helper is the
+only place a git failure is classified, and constraint C7 states that the
+protected lines depend only on the command, the push's directory and the
+repository's state, with an Acceptance 4 row comparing the two runs.
+
+Disprove pass: not run; every finding is adopted. Finding 1's git half was
+reproduced by the reviewer (F19).
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | `sanctioned_anywhere` counted every git error as an entry, and a branch with no upstream or a commit with no `policy.json` is such an error, so `git commit && git push -u origin new` would be denied in satellites with no sanctioned test | Adopted: `read()` returns "not there" for a missing ref, upstream or path, and only other failures count as an entry (C7); Acceptance 3 row |
+| 2 | serious | Only the mod's run adds `Computed in`, which took budget lines, so the mod's list and the hook's differed and the token could never admit a long-list push | Adopted: `Computed in` sits outside the protected lines and the budget, which keeps one of the ten lines for it in every run; Acceptance 4 row admitting the twelve-file push by the mod's token |
+| 3 | minor | Walking past the first reason is not behaviour-free: a later segment that raises now reaches the could-not-evaluate handler | Adopted: the change is named in section 3 and commit 1, and a test row pins it (fails closed) |
+| 4 | minor | `outward()` would still pay `owed.push_line`, which `rule_bash` calls, and could disagree with `judgment()` on a shell-alias push | Adopted: `outward()` skips `review_state` too, and the shell-alias branch returns the push sentence |
+| 5 | minor | A shell-alias push was neither nested nor plain; an alias that names a built-in is ignored by git | Adopted: it counts as nested (denied where tests are sanctioned); aliases are resolved only for verbs that are not built-ins; Acceptance 3 row |
+| 6 | minor | A pattern refspec matching nothing printed only `Done`; a deletion of a ref the shadow lacks had no old value; the fetch-refspec skip had a misleading text | Adopted: `Done` with no ref line moves nothing; the absent deletion is uncomputable with its own text; the fetch-refspec case has its own text; Acceptance 1 and 2 rows |
+| 7 | minor | The mod's dialog quotes the command before the reason, and its clipping is unprobed | Adopted: Acceptance 6's auto-mode case uses a command of about 590 characters |
+| 8 | minor | The phone link's `PermissionRequest` hook is a third approval surface that shows no reason | Deferred, as recommended: constraint C8 and a breadcrumb; its alerts fail today and remote-workflow unit 7 retires it |
+| 9 | minor | "Three callers" where two pay the push pass; F17's end date; an undefined "two URLs" row | Adopted: two callers; F17 runs to 2026-12-10; the row is replaced by a remote with a non-default fetch refspec |
+| 10 | minor | A new copy of the `GIT_*` scrub would be the eleventh | Adopted: the new modules call `owed.git` |
