@@ -277,6 +277,33 @@ eq "no staging file is left beside the profile" "" \
   "$(ls -A "$H/Library/Application Support/iTerm2" | grep -v '^DynamicProfiles$')"
 eq "the profile keeps its GUID and the D5 and D6 keys" "3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E true true true false false 2 true" \
   "$(jq -r '.Profiles[0] | [.Guid, .["BM Growl"], .["Send Bell Alert"], .["Silence Bell"], .["Visual Bell"], .["Flashing Bell"], .["Option Key Sends"], .["Mouse Reporting"]] | join(" ")' "$profile")"
+# The profile's key map. iTerm2 handles a key the profile maps before any menu
+# shortcut (iTermApplication.m), and a child profile's Keyboard Map replaces
+# Main's, so the map carries Main's entries itself. In a server tab, iTerm2's
+# split keys send tmux's (prefix C-a, then | - arrow z), ⌘← sends C-a twice
+# (tmux passes one C-a on: start of line), and ⇧Enter sends ⌥Enter, the new
+# line mosh can carry.
+keymap=(
+  "0x2f-0x100000=29:102A7333-1546-4C64-9264-F5822A0CD949" # Main: ⌘/ opens the sheet
+  "0x44-0x120000=11:0x1 0x2d"                             # ⌘⇧D: C-a -
+  "0x64-0x100000=11:0x1 0x7c"                             # ⌘D: C-a |
+  "0x7f-0x100000=11:0x15"                                 # Main: ⌘⌫
+  "0x7f-0x80000=11:0x1b 0x7f"                             # Main: ⌥⌫
+  "0xd-0x120000=11:0x1 0x7a"                              # ⌘⇧Enter: C-a z
+  "0xd-0x20000=11:0x1b 0xd"                               # ⇧Enter: ⌥Enter
+  "f700-0x380000=11:0x1 0x1b 0x5b 0x41"                   # ⌘⌥↑: C-a ↑
+  "f701-0x380000=11:0x1 0x1b 0x5b 0x42"                   # ⌘⌥↓: C-a ↓
+  "f702-0x280000=10:b"                                    # Main: ⌥←
+  "f702-0x300000=11:0x1 0x1"                              # ⌘←: C-a C-a, Main's own key
+  "f702-0x380000=11:0x1 0x1b 0x5b 0x44"                   # ⌘⌥←: C-a ←
+  "f703-0x280000=10:f"                                    # Main: ⌥→
+  "f703-0x300000=11:0x5"                                  # Main: ⌘→
+  "f703-0x380000=11:0x1 0x1b 0x5b 0x43"                   # ⌘⌥→: C-a →
+  "f728-0x0=11:0x4"                                       # Main: fn⌫
+  "f728-0x80000=10:d"                                     # Main: ⌥fn⌫
+)
+eq "the profile's key map: Main's keys and the server-tab keys, each once" "$(printf '%s\n' "${keymap[@]}")" \
+  "$(jq -r '.Profiles[0]["Keyboard Map"] | to_entries[] | "\(.key)=\(.value.Action):\(.value.Text)"' "$profile" | LC_ALL=C sort)"
 out=$(HOME=$H "$IT/install.sh" 2>&1)
 has "a second install leaves the profile and the link alone" "unchanged: $profile" "$out"
 
