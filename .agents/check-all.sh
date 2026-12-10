@@ -24,6 +24,7 @@ python3 .agents/test-guard-publish.py
 .agents/iterm/server/test-remote.sh
 .agents/iterm/server/test-tmux-tools.sh
 .agents/iterm/tests/run.sh
+.agents/iterm/tests/test-shortcuts.sh
 # /colloid-only
 .agents/test-session-start.sh
 .agents/test-scrapling-launcher.sh
