@@ -26,6 +26,15 @@ user never saw is not approved. The publish-approval mod adds a third way: an
 approval in its dialog, which reaches the user in every mode, leaves a token
 that turns this guard's ask or deny into allow for that one call.
 
+A push's prompt names every sanctioned test, or file one depends on, that the
+push changes (protected_push.py), and where tests are sanctioned a push
+chained to other commands or run inside another one is denied, since no
+check before the line runs can see the commits it makes. The dialog's token
+holds the reason the user read, and admits the call only when it carries
+every protected-test line this guard computes for it. A payload whose `cwd`
+came from the session rather than the call (`cwd_source: "session"`, sent by
+the mod) gets the directory those lines were computed in named after them.
+
 Scope: Bash publish/push/deploy commands; migration, seed and schema-push
 commands whose database is hosted (database-target.py resolves the target);
 and every Artifact action that reaches claude.ai — publishing a page, adding or
@@ -43,16 +52,32 @@ import shlex
 import sys
 import time
 from collections.abc import Collection
+from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+_shell = []
+
+
 def load_shell_parser():
-    spec = importlib.util.spec_from_file_location(
-        "guard_destructive", os.path.join(HERE, "guard-destructive.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """guard-destructive.py's shell parser, loaded once per process."""
+    if not _shell:
+        spec = importlib.util.spec_from_file_location(
+            "guard_destructive", os.path.join(HERE, "guard-destructive.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _shell.append(module)
+    return _shell[0]
+
+
+def push_modules():
+    """(push_refs, protected_push), loaded only for a command that pushes."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import protected_push
+    import push_refs
+    return push_refs, protected_push
 
 
 GH_MUTATING_VERBS = {"create", "merge", "close", "reopen", "comment", "edit",
@@ -604,10 +629,9 @@ def unwrap(words, shell, stripped, place):
             words = words[width:]
             while words and words[0].startswith("-"):
                 if words[0] in RUNNER_CALL_FLAGS:
-                    for inner in shell.normalize(words[1] if len(words) > 1 else ""):
-                        reason = rule_bash(inner, shell, place)
-                        if reason:
-                            return [], reason
+                    reason = first_reason(shell.normalize(words[1] if len(words) > 1 else ""), shell, place)
+                    if reason:
+                        return [], reason
                     words = words[2:]
                 else:
                     env_files(words[:2], stripped)
@@ -620,6 +644,15 @@ def unwrap(words, shell, stripped, place):
             words = shell.lead(tool, stripped)
             continue
         return words, None
+
+
+def first_reason(commands, shell, place):
+    """The first reason of the commands a wrapper runs (`npx -c`, `eval`,
+    `xargs`), after judging every one, so each push among them is recorded
+    and a later command whose rule raises fails the whole call."""
+    inner = {**place, "nested": True}
+    reasons = [rule_bash(command, shell, inner) for command in commands]
+    return next((reason for reason in reasons if reason), None)
 
 
 def review_state(here):
@@ -635,12 +668,74 @@ def review_state(here):
         return f"The review state of the pushed commits could not be computed ({type(error).__name__}: {error})."
 
 
+PUSH_REASON = "git push publishes commits to the remote."
+# Short push options that may precede `-n` in one cluster: none takes a value.
+PUSH_SHORT = set("fuqvd46")
+
+
+def dry_run(args):
+    """True when the agent's own push is a dry run: the last of `-n`,
+    `--dry-run` and `--no-dry-run` decides, a long option read by any
+    unambiguous prefix as git reads it. A cluster's `n` counts only after
+    letters in PUSH_SHORT, and `o` takes the rest of its word or the next word
+    as its value; anything unrecognised leaves the push real."""
+    push_refs = push_modules()[0]
+    state, index = False, 0
+    while index < len(args) and args[index] != "--":
+        word, index = args[index], index + 1
+        option = push_refs.long_option(word) if word.startswith("--") else None
+        if option in ("dry-run", "no-dry-run"):
+            state = option == "dry-run"
+        elif option in push_refs.VALUED:
+            index += 0 if "=" in word else 1
+        elif word.startswith("-") and not word.startswith("--"):
+            for at, letter in enumerate(word[1:]):
+                if letter == "o":
+                    index += 0 if word[at + 2:] else 1
+                    break
+                if letter == "n":
+                    state = True
+                elif letter not in PUSH_SHORT:
+                    break
+    return state
+
+
+def push_call(words, shell, here):
+    """(git globals, push arguments) when the git words run a push, through
+    git's aliases; None otherwise, and for a shell (`!`) alias."""
+    verb, after = shell.git_verb(words)
+    if verb is None:
+        return None
+    globals = words[1:len(words) - len(after) - 1]
+    if verb != "push":
+        expanded = push_modules()[0].expand(globals, verb, after, here)
+        if expanded is None or expanded[0] != "push":
+            return None
+        after = expanded[1]
+    return globals, after
+
+
+def rule_push(words, shell, place):
+    """The push's reason, recording the push in `place["pushes"]`; None for
+    a dry run or a git verb that does not push."""
+    call = push_call(words, shell, place["here"])
+    if call is None or dry_run(call[1]):
+        return None
+    place["pushes"].append({"dir": place["here"], "remote": place["remote"], "globals": call[0],
+                            "args": call[1], "nested": place["nested"]})
+    line = review_state(place["here"]) if place["review"] else ""
+    return PUSH_REASON + (f" {line}" if line else "")
+
+
 def rule_bash(command, shell, place=None):
     """The reason to ask for one command. `place` locates it for the rules
-    that read files: {"here", "repo", "remote", "earlier", "lost"}, where
-    `earlier` holds the word lists of the command line's segments before this
-    one and `lost` marks a `cd` the guard could not follow."""
-    place = place or {"here": "", "repo": "", "remote": "", "earlier": [], "lost": False}
+    that read files: {"here", "repo", "remote", "earlier", "lost", "nested",
+    "pushes", "review"}, where `earlier` holds the word lists of the command
+    line's segments before this one, `lost` marks a `cd` the guard could not
+    follow, `nested` a command below the line's top level, `pushes` collects
+    each push and `review` asks for the push's review-state line."""
+    place = place or {"here": "", "repo": "", "remote": "", "earlier": [], "lost": False,
+                      "nested": False, "pushes": [], "review": True}
     stripped = []
     words, reason = unwrap(command.words, shell, stripped, place)
     if reason or not words:
@@ -649,11 +744,7 @@ def rule_bash(command, shell, place=None):
     # `eval '<literal>'` runs its literal as a command line; an eval of a
     # computed string is the database rule's concern for what follows it.
     if name == "eval" and rest and not any("$" in word or "`" in word for word in rest):
-        for inner in shell.normalize(" ".join(rest)):
-            reason = rule_bash(inner, shell, place)
-            if reason:
-                return reason
-        return None
+        return first_reason(shell.normalize(" ".join(rest)), shell, place)
 
     if name == "xargs":
         # `xargs` runs its command with the piped words appended, so the command
@@ -661,21 +752,10 @@ def rule_bash(command, shell, place=None):
         index = 0
         while index < len(rest) and rest[index].startswith("-"):
             index += 2 if rest[index] in shell.XARGS_VALUED else 1
-        for inner in shell.normalize(" ".join(shlex.quote(word) for word in rest[index:])):
-            reason = rule_bash(inner, shell, place)
-            if reason:
-                return reason
-        return None
+        return first_reason(shell.normalize(" ".join(shlex.quote(word) for word in rest[index:])),
+                            shell, place)
     if name == "git":
-        # git accepts global options (-C, -c, --git-dir) before the verb;
-        # git_verb in guard-destructive.py already knows how to skip them.
-        verb, after = shell.git_verb(words)
-        if verb == "push":
-            letters, longs, _ = shell.parts(after)
-            if "n" in letters or "--dry-run" in longs:
-                return None
-            line = review_state(place["here"])
-            return "git push publishes commits to the remote." + (f" {line}" if line else "")
+        return rule_push(words, shell, place)
     if name == "gh":
         # `-R/--repo <owner/repo>` may come before the area: `gh -R o/r pr merge 1`.
         area = rest
@@ -734,78 +814,114 @@ def verdict(tool_name, tool_input, outward=(), rehearsals=(), cwd=None, repo="")
     `rehearsals` names the entries whose --dry-run really rehearses; `cwd` is
     the directory the command starts in, when the host names it; `repo` the
     repository root, outside which no env file is read."""
+    return evaluate(tool_name, tool_input, context(outward, rehearsals, repo, True), cwd)[0]
+
+
+def evaluate(tool_name, tool_input, ctx, cwd):
+    """(the reason to ask or None, the pushes the command runs), judged with
+    `ctx` from directory `cwd`. `ctx.top` receives the line's segments."""
     if tool_name in ("Bash", "PowerShell", "Monitor"):
         text = tool_input.get("command")
         if not isinstance(text, str) or not text.strip():
-            return None
+            return None, []
         # Only a command naming a gated tool is worth the parser; a parser
         # fault must not turn every `ls` into a permission prompt.
-        gated = GATED_NAMES | {os.path.basename(entry) for entry in outward}
+        gated = GATED_NAMES | {os.path.basename(entry) for entry in ctx.outward}
         if gated.isdisjoint(re.findall(r"[A-Za-z0-9_.-]+", text)):
-            return None
-        return judge(text, outward, load_shell_parser(), rehearsals, cwd or "", repo=repo or "")
+            return None, []
+        return judge(text, ctx._replace(shell=load_shell_parser()), cwd or ""), ctx.pushes
     if tool_name == "Artifact":
         action = tool_input.get("action")
         if action in ARTIFACT_READ_ACTIONS:
-            return None
+            return None, []
         if action in ARTIFACT_REASONS:
-            return ARTIFACT_REASONS[action]
+            return ARTIFACT_REASONS[action], []
         if action is None or action == "publish":
-            return "Artifact publish puts this page on a claude.ai URL."
+            return "Artifact publish puts this page on a claude.ai URL.", []
         # The prompt is the whole decision surface, so an unrecognized action
         # must name itself rather than borrow the publish wording.
         return (f"Artifact {action} is not a known read-only action and may "
-                "change the published page.")
-    return None
+                "change the published page."), []
+    return None, []
 
 
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 
 
-def judge(text, outward, shell, rehearsals, here, depth=0, remote=False, repo="", earlier=()):
+class Context(NamedTuple):
+    """What judging a command line carries into the lines it runs: the
+    repository's outward scripts and rehearsals, the shell parser, the
+    repository root, the nesting depth, the remote host a line runs on (False
+    for this machine, whose package.json scripts and env files are readable)
+    and the segments that ran before it, as a package.json script inherits
+    what its caller exported. `pushes` collects every push the line runs and
+    `top` the line's own segments as (words, directory, followed cd), for the
+    push pass; `review` asks for each push's review-state line."""
+    outward: tuple
+    shell: object
+    rehearsals: tuple
+    repo: str
+    depth: int
+    remote: object
+    earlier: tuple
+    pushes: list
+    top: list
+    review: bool
+
+
+def context(outward, rehearsals, repo, review):
+    """A top-level Context; the shell parser is loaded once a command needs it."""
+    return Context(tuple(outward), None, tuple(rehearsals), repo or "", 0, False, (), [], [], review)
+
+
+def followed_cd(words, scoped):
+    """True for a `cd` or `pushd` to a literal path the guard can follow: not
+    inside a subshell or `sh -c` body (`scoped`), with no option, variable or
+    glob."""
+    return (words[:1] in (["cd"], ["pushd"]) and len(words) > 1 and not scoped
+            and not words[1].startswith("-") and not any(c in words[1] for c in "$`*?["))
+
+
+def judge(text, ctx, here):
     """The reason to ask for a command line run from directory `here` (empty
     when unknown), following its `cd`s, the package.json scripts it runs, and
-    the command it runs over ssh. `remote` marks a line the far host runs,
-    whose package.json scripts and env files are that host's and unreadable
-    from here. `earlier` carries the segments that ran before this line, as a
-    package.json script inherits what its caller exported."""
-    earlier, lost = list(earlier), False
+    the command it runs over ssh. Every segment is judged and the first reason
+    kept, so a later segment's rule runs even after an earlier one asked."""
+    shell, earlier, lost, first = ctx.shell, list(ctx.earlier), False, None
     commands = shell.normalize(text)
     # A `cd` inside `( … )` or a nested `sh -c` body ends with it, but the
     # segments arrive flat, so on such a line no `cd` can be followed.
     scoped = "(" in text or any(len(c.words) > 1 and os.path.basename(c.words[0]) in SHELLS
                                 and c.words[1].startswith("-") and "c" in c.words[1] for c in commands)
     for command in commands:
-        place = {"here": here, "repo": repo, "remote": remote, "earlier": earlier, "lost": lost}
-        reason = rule_bash(command, shell, place)
-        if reason:
-            return reason
+        place = {"here": here, "repo": ctx.repo, "remote": ctx.remote, "earlier": earlier, "lost": lost,
+                 "nested": ctx.depth > 0, "pushes": ctx.pushes, "review": ctx.review}
+        reasons = [rule_bash(command, shell, place)]
         words = shell.lead(command.words)
         while words and words[0] in shell.CONTROL_KEYWORDS:
             words = shell.lead(words[1:])
-        if not remote and os.path.isabs(here) and depth < 3:
-            reason = rule_script(words, outward, shell, rehearsals, here, depth, repo, earlier)
-            if reason:
-                return reason
+        if not ctx.remote and os.path.isabs(here) and ctx.depth < 3:
+            reasons.append(rule_script(words, ctx._replace(earlier=earlier), here))
         earlier.append(command.words)
         far = shell.ssh_remote(command.words)
-        if far and depth < 2:
+        followed = not far and followed_cd(words, scoped)
+        if ctx.depth == 0:
+            ctx.top.append((command.words, here, followed and command.words == words))
+        if far and ctx.depth < 2:
             # The far host's working directory is its own; nothing here locates it.
             host = shell.ssh_target(command.words) or "the remote host"
-            reason = judge(far, outward, shell, rehearsals, "", depth + 1, remote=host, repo=repo)
-        elif words[:1] in (["cd"], ["pushd"]) and len(words) > 1 and not scoped \
-                and not words[1].startswith("-") and not any(c in words[1] for c in "$`*?["):
+            reasons.append(judge(far, ctx._replace(depth=ctx.depth + 1, remote=host, earlier=()), ""))
+        elif followed:
             here = os.path.normpath(os.path.join(here, os.path.expanduser(words[1])))
         elif words[:1] in (["cd"], ["pushd"], ["popd"]):
             # `cd $DIR`, `cd -`, `cd -P x`, a glob, a bare `cd`, `popd` and a
             # `cd` in a subshell go where the guard cannot follow, so no env
             # file it would read there is known.
             lost = True
-        elif outward:
-            reason = rule_outward(words, outward, shell, rehearsals, place)
-        if reason:
-            return reason
-    return None
+        elif ctx.outward:
+            reasons.append(rule_outward(words, ctx.outward, shell, ctx.rehearsals, place))
+        first = first or next((reason for reason in reasons if reason), None)
+    return first
 
 
 SCRIPT_RUN_VERBS = {"run", "run-script", "rum", "urn"}
@@ -850,28 +966,30 @@ def package_scripts(here):
         directory = parent
 
 
-def rule_script(words, outward, shell, rehearsals, here, depth, repo="", earlier=()):
+def rule_script(words, ctx, here):
     """Judge the command a package.json script runs, with the arguments typed
     after its name appended as the manager appends them, and its pre- and
     post- hooks. Whether a manager runs those depends on its version and
-    settings, which this guard cannot see, so they are read for every one."""
-    call = script_call(words, shell)
+    settings, which this guard cannot see, so they are read for every one.
+    All three are judged; the first reason is kept."""
+    call = script_call(words, ctx.shell)
     if not call:
         return None
     manager, name, args = call
     # The repository's declaration that this alias rehearses covers its body.
-    if name in rehearsals and rehearsal(args):
+    if name in ctx.rehearsals and rehearsal(args):
         return None
     root, scripts = package_scripts(here)
+    first = None
     for script in (name, f"pre{name}", f"post{name}"):
         body = scripts.get(script)
         if not isinstance(body, str):
             continue
         line = body + "".join(" " + shlex.quote(arg) for arg in args) if script == name else body
-        reason = judge(line, outward, shell, rehearsals, root, depth + 1, repo=repo, earlier=earlier)
-        if reason:
-            return f"The package.json script {script} runs `{body}`: {reason}"
-    return None
+        reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
+        if reason and not first:
+            first = f"The package.json script {script} runs `{body}`: {reason}"
+    return first
 
 
 _config = []
@@ -1116,11 +1234,17 @@ UNPROMPTED = (
     "themselves with the ! prefix.")
 
 
-def emit(reason, mode):
+QUOTE = " Quote the protected-test line above to the operator word for word."
+
+
+def emit(reason, mode, lines=()):
+    """Ask where a human answers the prompt, else deny; a denial carrying
+    protected-test `lines` tells the agent to pass them on verbatim."""
     if mode in PROMPTING_MODES:
         decision, tail = "ask", APPROVAL
     else:
         decision, tail = "deny", APPROVAL + UNPROMPTED.format(mode=mode or "unnamed")
+        tail += QUOTE if lines else ""
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,
@@ -1140,9 +1264,11 @@ APPROVAL_WINDOW_SECONDS = 120
 TOOL_USE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
-def approved_in_dialog(repo, tool_use_id, now):
-    """Consume the dialog's token for this call: true once, while it is fresh.
-    Expired tokens of other calls are removed on the way."""
+def approved_in_dialog(repo, tool_use_id, now, lines):
+    """Consume the dialog's token for this call: true once, while it is fresh
+    and its text, the reason the dialog showed, holds every protected-test
+    line in `lines`. A token that is not UTF-8 approves nothing. Expired
+    tokens of other calls are removed on the way."""
     directory = os.path.join(repo, ".agents")
     try:
         names = [name for name in os.listdir(directory) if name.startswith(APPROVAL_TOKEN)]
@@ -1157,6 +1283,7 @@ def approved_in_dialog(repo, tool_use_id, now):
             fresh = now - os.path.getmtime(path) <= APPROVAL_WINDOW_SECONDS
             if name != wanted and fresh:
                 continue
+            shown = token_text(path) if name == wanted and fresh else None
             os.remove(path)
         except FileNotFoundError:
             continue                   # another hook consumed or pruned it first
@@ -1164,8 +1291,19 @@ def approved_in_dialog(repo, tool_use_id, now):
             print(f"guard-publish: cannot read or remove {path} ({error}); it approves nothing",
                   file=sys.stderr)
             continue
-        approved = approved or (name == wanted and fresh)
+        approved = approved or (shown is not None and all(line in shown for line in lines))
     return approved
+
+
+def token_text(path):
+    """The token's text, or None when it is not UTF-8."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        print(f"guard-publish: {path} is not UTF-8; it approves nothing", file=sys.stderr)
+        return None
 
 
 def allow(reason):
@@ -1211,35 +1349,91 @@ def hosted_script(tool_name, tool_input, project, cwd, repo, rehearsals=()):
                           lambda path, args: path in declared and rehearsal(args))
 
 
-def decide(payload, repo):
-    """The publish decision for one tool call, whatever the toggle says:
-    ("deny", reason) for a write to a hosted management API, which no approval
-    admits; ("ask", reason) for an outward call the user must approve; None
-    for a call the guard does not act on. `payload` carries a string
-    `tool_name` and a dict `tool_input`, and may name `project_dir` and `cwd`.
-    The approval token and the emitted envelope are main()'s; the workflow
-    guard calls this alone to learn whether a call is outward."""
+def judged(payload, repo, review):
+    """(kind, reason, Context) before the push pass, or None: a hosted-script
+    deny as it is, else the hosted ask or the rules' reason. The rules judge
+    the command even behind a hosted ask, so every push it runs is recorded."""
     tool_name, tool_input = payload["tool_name"], payload["tool_input"]
     project = payload.get("project_dir")
     cwd = payload.get("cwd")
     rehearsals = dry_run_commands(repo)
     hosted = hosted_script(tool_name, tool_input, project if isinstance(project, str) and project else repo,
                            cwd if isinstance(cwd, str) and cwd else None, repo, rehearsals)
+    ctx = context(outward_commands(repo), rehearsals, repo, review)
     if hosted and hosted[0] == "deny":
-        return "deny", hosted[1]
+        return "deny", hosted[1], ctx
     start = cwd if isinstance(cwd, str) and cwd else project if isinstance(project, str) and project else repo
-    reason = hosted[1] if hosted else verdict(tool_name, tool_input, outward_commands(repo), rehearsals, start, repo)
+    reason, _ = evaluate(tool_name, tool_input, ctx, start)
+    reason = with_broken_config(hosted[1] if hosted else reason, tool_name, tool_input.get("command"), repo)
+    return ("ask", reason, ctx) if reason else None
+
+
+def with_broken_config(reason, tool_name, command, repo):
+    """The reason, naming the policy or config file that does not parse; such
+    a file hides the outward-script list, so any command that could run a
+    listed script asks."""
     broken = unparsed(repo)
-    command = tool_input.get("command")
-    if broken and tool_name in ("Bash", "PowerShell", "Monitor") and isinstance(command, str):
-        if not reason and could_run_outward(command, load_shell_parser(), repo):
-            reason = "This command could run a script the repository lists as outward."
-        if reason:
-            names = " and ".join(broken)
-            reason += (f" {names} does not parse, so the guard cannot read which scripts "
-                       f"are outward and asks on every command that could run one. "
-                       f"Fix the JSON in {names} to restore the list.")
-    return ("ask", reason) if reason else None
+    if not broken or tool_name not in ("Bash", "PowerShell", "Monitor") or not isinstance(command, str):
+        return reason
+    if not reason and could_run_outward(command, load_shell_parser(), repo):
+        reason = "This command could run a script the repository lists as outward."
+    if reason:
+        names = " and ".join(broken)
+        reason += (f" {names} does not parse, so the guard cannot read which scripts "
+                   f"are outward and asks on every command that could run one. "
+                   f"Fix the JSON in {names} to restore the list.")
+    return reason
+
+
+def judgment(payload, repo):
+    """The publish decision for one tool call, whatever the toggle says:
+    ("deny", reason, []) for a write to a hosted management API, or for a push
+    that does not run alone where tests are sanctioned, which no approval
+    admits; ("ask", reason, lines) for an outward call the user must approve,
+    where `lines` are the protected-test lines the reason carries; None for a
+    call the guard does not act on. `payload` carries a string `tool_name` and
+    a dict `tool_input`, and may name `project_dir`, `cwd` and `cwd_source`."""
+    first = judged(payload, repo, True)
+    if first is None:
+        return None
+    kind, reason, ctx = first
+    if kind == "deny":
+        return kind, reason, []
+    return push_pass(reason, ctx, payload)
+
+
+def push_pass(reason, ctx, payload):
+    """The judgment once the command's pushes are computed: the push-alone
+    deny, or the reason with the protected-test lines after the push
+    sentence (in front of any other reason) and `Computed in` when the
+    directory came from the session rather than the call."""
+    if not ctx.pushes:
+        return "ask", reason, []
+    _, protected = push_modules()
+    assessment = protected.assess(ctx.pushes, ctx.top, load_shell_parser())
+    if assessment.deny:
+        return "deny", protected.ALONE, []
+    if not assessment.lines:
+        return "ask", reason, []
+    text = " ".join(assessment.lines)
+    if payload.get("cwd_source") == "session" or not payload.get("cwd"):
+        text += " " + protected.COMPUTED.format(assessment.dir)
+    if reason.startswith(PUSH_REASON):
+        return "ask", f"{PUSH_REASON} {text}{reason[len(PUSH_REASON):]}", assessment.lines
+    return "ask", f"{text} {reason}", assessment.lines
+
+
+def decide(payload, repo):
+    """judgment()'s (kind, reason), or None."""
+    decision = judgment(payload, repo)
+    return decision[:2] if decision else None
+
+
+def outward(payload, repo):
+    """Whether the call is outward: judgment()'s checks without the push pass
+    and without the review-state line, for the workflow guard, which only
+    needs to know and never shows a prompt."""
+    return judged(payload, repo, False) is not None
 
 
 def main():
@@ -1270,24 +1464,24 @@ def main():
         emit("The publish guard received an incomplete hook payload.", mode)
         return 0
     try:
-        decision = decide(payload, repo)
+        decision = judgment(payload, repo)
     except Exception:
         emit("The publish guard could not evaluate this tool call.", mode)
         return 0
     if not decision:
         return 0
-    kind, reason = decision
+    kind, reason, lines = decision
     if kind == "deny":
         refuse(reason)
         return 0
-    # Only a rule's ask is answerable in the dialog. The hosted-write refusal
-    # above and the could-not-evaluate paths never read a token.
+    # Only a rule's ask is answerable in the dialog. The hosted-write refusal,
+    # the push-alone refusal and the could-not-evaluate paths never read a token.
     # debt: publish-token-forgeable -- with the mod switched off, no token is read.
     if (read_setting(repo, "hooks.publish_approval.enabled", True)
-            and approved_in_dialog(repo, payload.get("tool_use_id"), time.time())):
+            and approved_in_dialog(repo, payload.get("tool_use_id"), time.time(), lines)):
         allow(reason + " The user approved this call in the publish-approval dialog.")
         return 0
-    emit(reason, mode)
+    emit(reason, mode, lines)
     return 0
 
 

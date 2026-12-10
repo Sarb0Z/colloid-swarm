@@ -286,6 +286,48 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a missing shell parser leaves a non-publish command quiet",
           result.returncode == 0 and result.stdout.strip() == "")
 
+# Every segment is judged after the first reason, so a later segment whose rule
+# raises (a package.json that does not parse) fails the whole call closed.
+with tempfile.TemporaryDirectory() as tmp:
+    (pathlib.Path(tmp) / "package.json").write_text("{not json")
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push && npm run x"},
+                             "permission_mode": "default", "cwd": tmp}))
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    check("a later segment that raises gives the could-not-evaluate ask",
+          out["permissionDecision"] == "ask"
+          and out["permissionDecisionReason"].startswith("The publish guard could not evaluate this tool call."),
+          f"got: {out}")
+
+# The agent's own dry-run flag: the last of -n, --dry-run and --no-dry-run
+# decides, a long option read by any prefix git reads, and -o takes its value,
+# so `-o n` and `-on` push for real.
+for args in ("-n --no-dry-run", "-o n", "-on", "--push-option n", "-xn", "-n --no-dry",
+             "--dry-run --no-dry-r", "--push-o -n", "--push-opt -n origin main"):
+    check(f"git push {args}: a real push", guard.dry_run(args.split()) is False)
+for command in ("git push --no-dry-run -n", "git push -un origin x", "git push --dry-run",
+                "git push -n -o ci.skip", "git push --dry"):
+    reason = guard.verdict("Bash", {"command": command})
+    check(f"{command}: a dry run is quiet", reason is None, reason or "quiet")
+
+# A non-built-in verb is read for an alias in its -C folder; a folder that does
+# not exist yet is dropped, as git would fail there anyway.
+reason = guard.verdict("Bash", {"command": "git -C /nonexistent-dir lfs pull"})
+check("git -C <missing folder> lfs pull gets no decision", reason is None, reason or "")
+
+# A hosted-script ask and a push on one line: the push pass still runs, and its
+# line goes in front of the hosted reason.
+with tempfile.TemporaryDirectory() as tmp:
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # clears GIT_DIR
+    subprocess.run(["git", "init", "-q", tmp], check=True, env=clean)
+    command = "curl -X PATCH https://api." + "vercel.com/v9/projects/web -d '{}' && git push"
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                             "permission_mode": "default", "cwd": tmp}))
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    check("a hosted ask with a push carries the push line in front of the hosted reason",
+          out["permissionDecision"] == "ask" and out["permissionDecisionReason"].startswith(
+              "The protected state of this push could not be computed: git's dry run failed. curl writes"),
+          f"got: {out}")
+
 # The publish-approval dialog's token: one fresh token for this exact call turns
 # a rule's ask into allow in any mode, once. Nothing else reads it.
 with tempfile.TemporaryDirectory() as tmp:
@@ -350,6 +392,12 @@ with tempfile.TemporaryDirectory() as tmp:
           out["permissionDecision"] == "deny" and switched_off.exists(), f"got: {out}")
     (agents / "policy.json").unlink()
     switched_off.unlink()
+
+    unreadable = token("toolu_U")
+    unreadable.write_bytes(b"\xff\xfe not utf-8")
+    out = decide("toolu_U")
+    check("a token that is not UTF-8 approves nothing and is removed",
+          out["permissionDecision"] == "deny" and not unreadable.exists(), f"got: {out}")
 
     kept = token("toolu_E")
     check("a quiet call leaves the token alone",

@@ -25,17 +25,19 @@ type Seen = {
   readonly guardInputs: string[]
   readonly questions: string[]
   readonly writes: string[]
+  readonly written: string[]
   readonly ran: { readonly command: string; readonly id: string }[]
 }
 
 function engine(on: On, world: World): Seen {
-  const seen: Seen = { guardInputs: [], questions: [], writes: [], ran: [] }
+  const seen: Seen = { guardInputs: [], questions: [], writes: [], written: [], ran: [] }
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: REPO }))
   on('ui.log', () => ({ value: undefined }))
   on('fs.stat', () => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: `${REPO}/.agents/claude/mods/publish-approval` } }))
   on('fs.write', ($, e) => {
     seen.writes.push(e.path)
+    seen.written.push(e.text)
     return { value: undefined }
   })
   on('process.run', ($, e) => {
@@ -86,8 +88,29 @@ test('Run it writes the token for that call, then the call goes on to the guard'
   const asked: unknown = JSON.parse(seen.guardInputs[0] ?? '')
   expect(asked).toEqual({
     tool_name: 'Bash', tool_input: { command: 'git push origin main' }, tool_use_id: id,
-    permission_mode: 'default', cwd: REPO, project_dir: REPO,
+    permission_mode: 'default', cwd: REPO, cwd_source: 'session', project_dir: REPO,
   })
+})
+
+test('the token holds the reason the dialog showed', async ($, on) => {
+  const reason = 'git push publishes commits to the remote. This push changes sanctioned tests or what they '
+    + 'depend on: t/a.sh (+3 −1). Approve only if you meant these changes. Computed in /repo.'
+  const ask = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } })
+  const seen = engine(on, { guard: () => ask })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'git push' })
+  expect(seen.questions[0]).toContain(reason)
+  expect(seen.written).toEqual([reason])
+})
+
+test('a push the guard refuses for not running alone opens no dialog', async ($, on) => {
+  const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Run git push as its own command so its prompt can name protected test changes.' } })
+  const seen = engine(on, { guard: () => deny })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'git commit -am x && git push' })
+  expect(seen.guardInputs).toHaveLength(1)
+  expect(seen.questions).toHaveLength(0)
+  expect(seen.writes).toHaveLength(0)
 })
 
 test('Refuse denies the call and writes nothing', async ($, on) => {

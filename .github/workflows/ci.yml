@@ -250,6 +250,9 @@ jobs:
       - name: Publish-gate policy
         run: python3 .agents/test-guard-publish.py
 
+      - name: Protected test changes at the push
+        run: python3 .agents/test-push-check.py
+
       - name: Device policy kit
         run: .agents/test-device-policy.sh
 
