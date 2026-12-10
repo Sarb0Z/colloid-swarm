@@ -29,10 +29,9 @@ jobs:
   scaffold:
     name: Scaffold suites
     runs-on: ubuntu-26.04
-    # No green run of this job's one-step shape exists yet; the job that ran
-    # each check as its own step took 16 to 21 minutes. Reset to about 3 times
-    # this job's first green run.
-    timeout-minutes: 30
+    # A full run of this job takes 7 to 9 minutes (CI runs 48632007167 and
+    # 48644458191, every check run); the limit is about three times that.
+    timeout-minutes: 25
     env:
       # The release the Claude Code mods were written and validated against;
       # raise it deliberately, after `claude plugin validate` and the mods'
