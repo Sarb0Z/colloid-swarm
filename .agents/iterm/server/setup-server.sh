@@ -50,7 +50,7 @@ plugins=(
   tmux-resurrect:e87d7d592cac97fa38c12395ebec042c154a1844   # v4.0.0
   tmux-continuum:46e0e0023476018ddb4cc0d44783eede27e5a8ec   # v3.1.0
 )
-tools=(ripgrep fd-find neovim)
+tools=(ripgrep fd-find neovim fzf)
 git_name=Sarb0z
 git_email=93070907+Sarb0Z@users.noreply.github.com
 changes=0

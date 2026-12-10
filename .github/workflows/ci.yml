@@ -378,9 +378,10 @@ jobs:
       - name: Check environment
         run: .agents/check-env.sh github
 
-      # The tools' hook mode reads its input with jq.
-      - name: Install tmux and jq
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux jq
+      # The tools' hook mode reads its input with jq; the launchers' test binds
+      # fzf's shell keys from the file its package ships.
+      - name: Install tmux, jq and fzf
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux jq fzf
 
       - name: tmux is Ubuntu 24.04's 3.4
         run: test "$(tmux -V)" = "tmux 3.4" || { echo "expected tmux 3.4, got $(tmux -V)" >&2; exit 1; }
@@ -394,6 +395,10 @@ jobs:
 
       - name: Server tab tools
         run: .agents/iterm/server/test-tmux-tools.sh
+
+      # The shortcuts sheet, checked on the server's release.
+      - name: Shortcuts sheet
+        run: .agents/iterm/tests/test-shortcuts.sh
 
       - name: Working tree is clean
         run: .agents/check-clean-tree.sh

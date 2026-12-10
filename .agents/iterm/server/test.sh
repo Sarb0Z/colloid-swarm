@@ -302,7 +302,7 @@ for line in "add the Mac's key" "add ppa:jgmath2000/et" "install et" "set teleme
   "check out tmux-resurrect at e87d7d592cac" "check out tmux-continuum at 46e0e0023476" \
   "write the account launchers" "make ~/.claude-work" "make ~/.claude-guest" \
   "write ~/.claude-family/settings.json" "update Claude Code from 2.1.207 to at least the Mac's $MAC_VERSION" \
-  "install ripgrep fd-find neovim" "link fd to fdfind" "install lazygit v0.67.0 (jesseduffield/lazygit, sha256 f4b6d081acec) as /usr/local/bin/lazygit" "set openclawops's git identity to Sarb0z <93070907+Sarb0Z@users.noreply.github.com>" \
+  "install ripgrep fd-find neovim fzf" "link fd to fdfind" "install lazygit v0.67.0 (jesseduffield/lazygit, sha256 f4b6d081acec) as /usr/local/bin/lazygit" "set openclawops's git identity to Sarb0z <93070907+Sarb0Z@users.noreply.github.com>" \
   "add GitHub's published host key" "make openclawops's ~/Projects" \
   "install Tailscale's apt signing key" "list Tailscale's apt repository" "apt-get update, to fetch Tailscale's package list" \
   "install tailscale" "set FLAGS=\"--no-logs-no-support\"" "enable and start the tailscaled service" \
@@ -374,14 +374,14 @@ eq "a launcher passes the clone's prompt file" \
   "--system-prompt-file $H/Projects/colloid-swarm/.agents/claude/system-prompt.md -c " "$(launch)"
 rm -rf "$H/Projects/colloid-swarm/.agents"
 has "run installs the tools with needrestart suspended" \
-  "apt-get install -y ripgrep fd-find neovim policy-rc.d=none NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive" "$calls"
+  "apt-get install -y ripgrep fd-find neovim fzf policy-rc.d=none NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive" "$calls"
 [[ -f $bk/apt-get-install-tools.log ]] && ok "the tools' apt output is kept in the backup folder" || bad "tools apt log missing"
 eq "fd names fdfind" /usr/bin/fdfind "$(readlink "$H/.local/bin/fd")"
 eq "run installs the pinned lazygit" "$(lg_real "$LG/good/lazygit")" "$(lg_real "$R/usr/local/bin/lazygit")"
 eq "lazygit is mode 755" "-rwxr-xr-x" "$(mode "$R/usr/local/bin/lazygit")"
 has "lazygit is root's" "chown root:root $R/usr/local/bin/lazygit.new" "$calls"
 has "run fetched lazygit's pinned release" "curl https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_x86_64.tar.gz" "$calls"
-eq "lazygit leaves no scratch folder and no half-moved file" "" "$(find "$T/tmpd" -mindepth 1)$(ls "$R/usr/local/bin" | grep -vx lazygit)"
+eq "lazygit leaves no scratch folder and no half-moved file" "" "$(find "$T/tmpd" -mindepth 1)$(find "$R/usr/local/bin" -mindepth 1 -not -name lazygit)"
 has "git identity is set as openclawops, in its home" \
   "git config --global user.email 93070907+Sarb0Z@users.noreply.github.com HOME=$H USER=openclawops" "$calls"
 eq "git identity" "Sarb0z 93070907+Sarb0Z@users.noreply.github.com" "$(gl name) $(gl email)"
@@ -606,7 +606,7 @@ eq "the Mac's key on its own line" "$KEY" "$(tail -n 1 "$H/.ssh/authorized_keys"
 
 # --- what the server already has for development is left alone ---------------------
 fresh "$R"
-touch "$STATE/installed-ripgrep" "$STATE/installed-neovim"
+touch "$STATE/installed-ripgrep" "$STATE/installed-neovim" "$STATE/installed-fzf"
 cp "$HERE/github-known-hosts" "$T/kh" && ssh-keygen -H -f "$T/kh" >/dev/null 2>&1 && cp "$T/kh" "$H/.ssh/known_hosts"
 printf '[user]\n\tname = Sarb0z\n\temail = 93070907+Sarb0Z@users.noreply.github.com\n' >"$H/.gitconfig"
 out=$(run --check "$B/mac.pub" 2>&1)
@@ -976,6 +976,16 @@ err=$(bash -c "source '$L'; claude --resume x" 2>&1); rc=$?
 [[ $rc -eq 1 && $err == *"pick an account"* ]] && ok "a bare claude names the accounts" || bad "bare claude (rc=$rc): $err"
 eq "claude --version passes through" "profile= dir= args=--version" \
   "$(env -u CLAUDE_PROFILE -u CLAUDE_CONFIG_DIR bash -c "source '$L'; claude --version")"
+# fzf's keys: an interactive shell binds Ctrl-r to fzf from the file Ubuntu's package ships;
+# a non-interactive one binds nothing.
+FZF_KEYS=/usr/share/doc/fzf/examples/key-bindings.bash
+if [[ -r $FZF_KEYS ]]; then
+  has "an interactive shell binds Ctrl-r to fzf" "fzf" \
+    "$(bash --norc --noprofile -i -c "source '$L'; bind -X" 2>/dev/null | grep -F '\C-r')"
+  eq "a non-interactive shell binds nothing" "" "$(bash --norc --noprofile -c "source '$L'; bind -X" 2>/dev/null)"
+else
+  echo "skip the fzf key rows ($FZF_KEYS is absent; Ubuntu's fzf package ships it)"
+fi
 rm "$T/bin/claude"
 
 # --- apply, end to end with ssh replaced by a local shell --------------------------
