@@ -8,7 +8,7 @@ local and ignored.
 
 ## Round 1 (2026-12-10)
 
-Covers: bbcab0c..dac3f58 (push)
+Covers: bbcab0c..2614d7f (push)
 Covers: bbcab0c..d10855f (redden)
 Covers: bbcab0c..d953550 (suiterows)
 
@@ -81,3 +81,46 @@ Reviewer's handoff: the native prompt with a twelve-file push and the full
 suite on the integrated tree. The lead captures the native prompt (the mod
 switched off in the fixture, as a satellite without it sees) and the mod's
 dialog again on the fixed push tip; `integrate` runs the suite.
+
+### Fixes folded into the push lane
+
+The push lane's tip moved from `dac3f58` to `2614d7f` with two trailing
+commits: `ff5faed` (findings 11, 12 and 18) and `2614d7f` (findings 1-10,
+13-16, 19 and 26). The serious fixes stay inside `push_refs.py`,
+`protected_push.py` and `guard-publish.py`, which this round read, and no
+finding was blocking, so the round stays open with its push `Covers:` line
+advanced rather than a second round. The writer ran each new row red against
+the pre-fix `hooks/lib` and green on `2614d7f`; finding 9's fix has no row,
+since every shadow shares the local objects and no fixture can reach that
+state. `redden.py --timeout 900 bbcab0c` reddened `test-guard-destructive.py`,
+`test-guard-publish.py`, `test-push-check.py` and `test-workflow-guard.py`.
+
+- Finding 5's disposition reads "a git global other than `-C`"; `plain()` also
+  admits `-c alias.*`, since plan Acceptance 2 asks and names
+  `git -c alias.p=push p` and git refuses an alias that sets configuration, so
+  such a key names no program. Kept by the lead: the operator-approved
+  Acceptance 2 governs the disposition's shorthand. A shell alias (`!`)
+  expands to no read-only verb and stays not plain.
+- The writer's residual: a `url.<local path>.pushInsteadOf` rewrite of a raw
+  URL that no remote names reads that local repository. Accepted: it needs a
+  repository or user config that already decides what git runs (a configured
+  pager runs on the read-only verbs the guard admits on the same terms).
+
+QA rerun on `2614d7f` (recorded on the run): ten scenario groups pass, the
+four named test files pass (`test-guard-publish.py` 1,422 rows). Observation:
+with nothing sanctioned anywhere, a push whose `remote.pushDefault` names a
+second remote is asked with "could not be computed: git could not read this
+repository", which names the wrong cause; deferred as a breadcrumb.
+
+Lead live captures on `2614d7f`, 80 columns, a twelve-file fixture outside the
+repository (`.agents/knowledge/research/2026-12-10-native-prompt-shows-hook-reason.md`):
+the mod's dialog shows the whole protected line in manual mode; the native
+prompt shows the `Bash(git push:*)` ask rule's text in place of the guard's
+reason for `git push`, and shows the reason whole for `git -C . push`; a
+601-character push in manual mode falls from the mod to the native prompt and
+shows the rule's text only. The operator accepted that gap (decision
+`push-line-native-prompt-gap-accepted`) and narrowed plan Acceptance 6 to the
+dialog. The auto-mode dialog capture on `dac3f58` stands: the fixes leave the
+mod unchanged, and the mod runs the guard with `permission_mode: 'default'`
+whatever the session's mode, so the manual-mode dialog on `2614d7f` shows the
+reason an auto-mode one would.
