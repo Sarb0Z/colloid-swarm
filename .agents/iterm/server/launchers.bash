@@ -38,4 +38,10 @@ claude() {
     "The login already in ~/.claude, once: command claude" >&2
   return 1
 }
+
+# fzf's shell keys (Ctrl-r history, Ctrl-t files, Alt-c folders), from the file
+# Ubuntu's fzf package ships; `fzf --bash` needs fzf 0.48 and noble has 0.44.
+if [[ $- == *i* && -r /usr/share/doc/fzf/examples/key-bindings.bash ]]; then
+  source /usr/share/doc/fzf/examples/key-bindings.bash
+fi
 # <<< claude account launchers (colloid-swarm .agents/iterm/server) <<<
