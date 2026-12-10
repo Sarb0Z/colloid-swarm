@@ -303,7 +303,7 @@ with tempfile.TemporaryDirectory() as tmp:
 # so `-o n` and `-on` push for real.
 for args in ("-n --no-dry-run", "-o n", "-on", "--push-option n", "-xn", "-n --no-dry",
              "--dry-run --no-dry-r", "--push-o -n", "--push-opt -n origin main"):
-    check(f"git push {args}: a real push", guard.dry_run(args.split()) is False)
+    check(f"git push {args}: a real push", guard.push_modules()[0].dry_run(args.split()) is False)
 for command in ("git push --no-dry-run -n", "git push -un origin x", "git push --dry-run",
                 "git push -n -o ci.skip", "git push --dry"):
     reason = guard.verdict("Bash", {"command": command})

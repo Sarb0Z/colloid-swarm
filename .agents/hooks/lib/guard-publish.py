@@ -669,35 +669,6 @@ def review_state(here):
 
 
 PUSH_REASON = "git push publishes commits to the remote."
-# Short push options that may precede `-n` in one cluster: none takes a value.
-PUSH_SHORT = set("fuqvd46")
-
-
-def dry_run(args):
-    """True when the agent's own push is a dry run: the last of `-n`,
-    `--dry-run` and `--no-dry-run` decides, a long option read by any
-    unambiguous prefix as git reads it. A cluster's `n` counts only after
-    letters in PUSH_SHORT, and `o` takes the rest of its word or the next word
-    as its value; anything unrecognised leaves the push real."""
-    push_refs = push_modules()[0]
-    state, index = False, 0
-    while index < len(args) and args[index] != "--":
-        word, index = args[index], index + 1
-        option = push_refs.long_option(word) if word.startswith("--") else None
-        if option in ("dry-run", "no-dry-run"):
-            state = option == "dry-run"
-        elif option in push_refs.VALUED:
-            index += 0 if "=" in word else 1
-        elif word.startswith("-") and not word.startswith("--"):
-            for at, letter in enumerate(word[1:]):
-                if letter == "o":
-                    index += 0 if word[at + 2:] else 1
-                    break
-                if letter == "n":
-                    state = True
-                elif letter not in PUSH_SHORT:
-                    break
-    return state
 
 
 def push_call(words, shell, here):
@@ -719,7 +690,7 @@ def rule_push(words, shell, place):
     """The push's reason, recording the push in `place["pushes"]`; None for
     a dry run or a git verb that does not push."""
     call = push_call(words, shell, place["here"])
-    if call is None or dry_run(call[1]):
+    if call is None or push_modules()[0].dry_run(call[1]):
         return None
     place["pushes"].append({"dir": place["here"], "remote": place["remote"], "globals": call[0],
                             "args": call[1], "nested": place["nested"]})
