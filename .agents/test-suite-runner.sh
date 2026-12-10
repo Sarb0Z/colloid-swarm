@@ -31,12 +31,25 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
+# Every way out but `fail` and a normal end prints one FAIL line naming the
+# command it stopped at and the last row that passed, so a stop is never silent.
+# The trap string passes $? and $BASH_COMMAND before anything else can change them.
+failed=0
+last_ok="no row yet"
+on_exit() {  # <status> <command the script stopped at>
+  if (($1 != 0 && !failed)); then
+    printf 'FAIL: test-suite-runner.sh stopped at %s (exit %s) after: %s\n' "'$2'" "$1" "$last_ok" >&2
+  fi
+  rm -rf "$scratch"
+}
+trap 'on_exit $? "$BASH_COMMAND"' EXIT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 mkdir "$scratch/tmp"
 export TMPDIR="$scratch/tmp"
 tmp="$(cd "$TMPDIR" && pwd -P)"
-fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-ok() { printf 'ok    %s\n' "$*"; }
+fail() { failed=1; printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+ok() { last_ok="$*"; printf 'ok    %s\n' "$*"; }
 
 fx="$scratch/fx"
 mkdir -p "$fx/.agents/hooks/lib"
@@ -277,6 +290,18 @@ out="$(suite)" || { cleanup_settings; fail "extensions.worktreeConfig turned on,
 cleanup_settings
 [[ -s "$pass" ]] || fail "a run that only turned extensions.worktreeConfig on must record a pass"
 ok "extensions.worktreeConfig going from absent to true is not a check's escape"
+
+# With extensions.worktreeConfig on before the run, a check's write to the
+# worktree level counts too, and the setting is named with its scope.
+cleanup_worktree_settings() {
+  git -C "$fx" config --worktree --unset-all core.ignorecase || true
+  g config --unset-all extensions.worktreeconfig || true
+}
+g config extensions.worktreeConfig true
+printf '#!/usr/bin/env bash\ngit -C "%s" config --worktree core.ignorecase true\n' "$fx" | probe_suite
+escape_run worktree:core.ignorecase
+cleanup_worktree_settings
+ok "a check that sets a worktree-level core setting fails the run when extensions.worktreeConfig is on, and names it with its scope"
 passing_suite
 
 # ── the copy's own tree ─────────────────────────────────────────────────────
@@ -328,7 +353,7 @@ running() {  # <pid>: the process exists and is not a zombie
   [[ "$state" != Z* ]]
 }
 start_suite "$scratch/int.log"
-kill -INT "$suite_pid"
+kill -INT "$suite_pid" || fail "suite.sh had already exited before the INT: $(cat "$scratch/int.log")"
 ended "$suite_pid" 300 || { stop_leftovers; fail "an interrupt must end suite.sh: $(cat "$scratch/int.log")"; }
 # suite.sh stops the checks before it removes their copy, so none is left the
 # moment it has exited.
@@ -338,9 +363,72 @@ left="$(dirname "$(copy_of "$(cat "$scratch/int.log")")")"
 [[ "$left" != . && ! -e "$left" ]] || fail "an interrupted run left its scratch folder $left"
 ok "an interrupt stops the checks' process group and removes the scratch folder"
 
+# suite.sh's own exit statuses. A bash parent reads 130 both for `exit 130` and
+# for a death by SIGINT, so these runs use a Python parent, which tells them
+# apart: a trap gives 130, 143 or 129, no trap gives -2, -15 or -1. The parent
+# sets the three signals to their default first, since one it ignored would stay
+# ignored in suite.sh, where bash cannot trap it. suite.sh is in its `wait` for
+# the check when the signal arrives.
+signal_status() {  # <signal name> <expected exit status>
+  python3 -I - "$fx" "$scratch" "$1" "$2" <<'PY' || fail "suite.sh must exit $2 after $1, with its scratch folder gone and no check left running (see above)"
+import os, signal, subprocess, sys, time
+fx, scratch, name, want = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+for default in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(default, signal.SIG_DFL)
+child_file, log_file = f"{scratch}/child", f"{scratch}/signal-status.log"
+if os.path.exists(child_file):
+    os.unlink(child_file)
+with open(log_file, "w") as log:
+    suite = subprocess.Popen([".agents/suite.sh"], cwd=fx, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+child = None
+def stop_all(why):
+    if child:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        os.killpg(suite.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    raise SystemExit(f"{why}: {open(log_file).read()}")
+for _ in range(600):
+    if os.path.exists(child_file) and os.path.getsize(child_file):
+        child = int(open(child_file).read())
+        break
+    time.sleep(0.1)
+else:
+    stop_all("the check never started")
+suite.send_signal(getattr(signal, name))
+try:
+    status = suite.wait(timeout=30)
+except subprocess.TimeoutExpired:
+    stop_all(f"suite.sh did not end within 30 s of {name}")
+if status != want:
+    stop_all(f"suite.sh must exit {want} after {name}, not {status}")
+copy = [l.split(" in ", 1)[1].strip() for l in open(log_file) if l.startswith("suite.sh: checks run in ")][0]
+for _ in range(100):
+    try:
+        os.kill(child, 0)
+    except ProcessLookupError:
+        break
+    time.sleep(0.1)
+else:
+    stop_all("a check was still running after suite.sh exited")
+if os.path.exists(os.path.dirname(copy)):
+    stop_all(f"the scratch folder {os.path.dirname(copy)} outlived suite.sh")
+PY
+}
+for case in "SIGINT 130" "SIGTERM 143" "SIGHUP 129"; do
+  read -r name want <<<"$case"
+  signal_status "$name" "$want"
+  ok "$name to suite.sh, seen by a parent that tells a trap from a death by the signal, exits $want, removes its scratch folder and leaves no check running"
+done
+
 # A verify timeout SIGKILLs the process group suite.sh runs in.
 start_suite "$scratch/group-kill.log"
-kill -KILL -- "-$suite_pid"; wait "$suite_pid" 2>/dev/null || true
+kill -KILL -- "-$suite_pid" || fail "suite.sh had already exited before the SIGKILL to its group: $(cat "$scratch/group-kill.log")"
+wait "$suite_pid" 2>/dev/null || true
 if ! ended "$child" 300; then stop_leftovers; fail "the checks must end within 30 s of a SIGKILL to suite.sh's group"; fi
 left="$(dirname "$(copy_of "$(cat "$scratch/group-kill.log")")")"
 passing_suite
@@ -350,7 +438,8 @@ ok "a SIGKILL to suite.sh's process group ends the checks, and the next run remo
 
 printf '#!/usr/bin/env bash\nsleep 300 &\necho "$!" > "%s/child"\nwait\n' "$scratch" | probe_suite
 start_suite "$scratch/kill.log"
-kill -KILL "$suite_pid"; wait "$suite_pid" 2>/dev/null || true
+kill -KILL "$suite_pid" || fail "suite.sh had already exited before the SIGKILL: $(cat "$scratch/kill.log")"
+wait "$suite_pid" 2>/dev/null || true
 ended "$child" 300 || stop_leftovers
 left="$(dirname "$(copy_of "$(cat "$scratch/kill.log")")")"
 [[ "$left" != . && -d "$left" ]] || fail "a killed run must leave its scratch folder for this row to sweep: $left"
@@ -461,7 +550,7 @@ SH
 rm -f "$scratch/copy-records" "$scratch/runner-status" "$scratch/hold-pid"
 rm -rf "$fx/.agents/.readout/suite-times"
 start_suite "$scratch/run-int.log"
-kill -INT "$suite_pid"
+kill -INT "$suite_pid" || fail "suite.sh had already exited before the INT: $(cat "$scratch/run-int.log")"
 ended "$suite_pid" 300 || { stop_leftovers; fail "an interrupt must end suite.sh running the runner: $(cat "$scratch/run-int.log")"; }
 status=0; wait "$suite_pid" 2>/dev/null || status=$?
 if running "$child" || running "$(cat "$scratch/hold-pid")"; then stop_leftovers; fail "a check was alive when suite.sh exited"; fi
@@ -487,14 +576,14 @@ setlist .agents/hold.sh
 sig_job() {  # <jobs>: start check-all.sh as its own job, once its check's child runs
   rm -f "$scratch/sig-child"
   set -m; (cd "$fxr" && exec .agents/check-all.sh -j "$1") >"$scratch/sig.log" 2>&1 & job=$!; set +m
-  appeared "$scratch/sig-child" || { kill -KILL -- "-$job" 2>/dev/null; fail "the check never started: $(cat "$scratch/sig.log")"; }
+  appeared "$scratch/sig-child" || { kill -KILL -- "-$job" 2>/dev/null || true; fail "the check never started: $(cat "$scratch/sig.log")"; }
   sig_child="$(cat "$scratch/sig-child")"
 }
 sig_leftovers() { kill -KILL -- "-$job" 2>/dev/null || true; kill -KILL "$sig_child" 2>/dev/null || true; }
 for case in "INT 130" "TERM 143"; do
   read -r name want <<<"$case"
   sig_job 2
-  kill -"$name" "$job"
+  kill -"$name" "$job" || fail "check-all.sh had already exited before the $name: $(cat "$scratch/sig.log")"
   ended "$job" 100 || { sig_leftovers; fail "$name must end check-all.sh: $(cat "$scratch/sig.log")"; }
   status=0; wait "$job" 2>/dev/null || status=$?
   [[ "$status" == "$want" ]] || { sig_leftovers; fail "check-all.sh must die of $name (status $want), not $status: $(cat "$scratch/sig.log")"; }
@@ -516,7 +605,7 @@ set -m; bash "$scratch/pipeline.sh" >"$scratch/pipeline.log" 2>&1 & recorder=$!;
 sibling="" sig_child="" orphan=""
 appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" || { kill_pipeline; fail "the pipeline never started: $(cat "$scratch/pipeline.log")"; }
 sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"; orphan="$(cat "$scratch/orphan")"
-kill -INT "$(cat "$scratch/runner-pid")"
+kill -INT "$(cat "$scratch/runner-pid")" || { kill_pipeline; fail "the runner had already exited before the INT: $(cat "$scratch/pipeline.log")"; }
 ended "$recorder" 100 || { kill_pipeline; fail "an INT must end the pipeline: $(cat "$scratch/pipeline.log")"; }
 [[ "$(cat "$scratch/runner-status")" == 130 ]] || { kill_pipeline; fail "the runner must die of SIGINT, wait status 130, not $(cat "$scratch/runner-status")"; }
 for _ in $(seq 40); do running "$sig_child" || break; sleep 0.1; done
@@ -540,14 +629,14 @@ SH
 rm -f "$scratch/sibling" "$scratch/deep" "$scratch/later" "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/runner-pid"
 set -m; bash "$scratch/led.sh" >"$scratch/led.log" 2>&1 & recorder=$!; set +m
 sibling="" sig_child="" orphan="" deep="" later=""
-appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" && appeared "$scratch/deep" && appeared "$scratch/later" || { kill_pipeline; kill -KILL "$deep" "$(cat "$scratch/later" 2>/dev/null)" 2>/dev/null; fail "the led pipeline never started: $(cat "$scratch/led.log")"; }
+appeared "$scratch/sig-child" && appeared "$scratch/orphan" && appeared "$scratch/sibling" && appeared "$scratch/deep" && appeared "$scratch/later" || { kill_pipeline; kill -KILL "$deep" "$(cat "$scratch/later" 2>/dev/null)" 2>/dev/null || true; fail "the led pipeline never started: $(cat "$scratch/led.log")"; }
 sig_child="$(cat "$scratch/sig-child")"; sibling="$(cat "$scratch/sibling")"; orphan="$(cat "$scratch/orphan")"; deep="$(cat "$scratch/deep")"; later="$(cat "$scratch/later")"
 led_group="$(cat "$scratch/runner-pid")"
-[[ "$(ps -o pgid= -p "$led_group" | tr -d ' ')" == "$led_group" && "$(ps -o pgid= -p "$deep" | tr -d ' ')" == "$led_group" ]] || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the job-control pipeline must put the runner and its late member in the runner's group"; }
-kill -INT "$led_group"
-ended "$led_group" 100 || { kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "an INT must end the led runner: $(cat "$scratch/led.log")"; }
+[[ "$(ps -o pgid= -p "$led_group" | tr -d ' ')" == "$led_group" && "$(ps -o pgid= -p "$deep" | tr -d ' ')" == "$led_group" ]] || { kill_pipeline; kill -KILL "$deep" 2>/dev/null || true; fail "the job-control pipeline must put the runner and its late member in the runner's group"; }
+kill -INT "$led_group" || { kill_pipeline; kill -KILL "$deep" 2>/dev/null || true; fail "the led runner had already exited before the INT: $(cat "$scratch/led.log")"; }
+ended "$led_group" 100 || { kill_pipeline; kill -KILL "$deep" 2>/dev/null || true; fail "an INT must end the led runner: $(cat "$scratch/led.log")"; }
 for _ in $(seq 40); do running "$sig_child" || break; sleep 0.1; done
-if running "$sig_child"; then kill_pipeline; kill -KILL "$deep" 2>/dev/null; fail "the led runner's check child must be stopped by the interrupt"; fi
+if running "$sig_child"; then kill_pipeline; kill -KILL "$deep" 2>/dev/null || true; fail "the led runner's check child must be stopped by the interrupt"; fi
 survived=""
 running "$sibling" && survived+=" sibling"
 running "$deep" && survived+=" deep"
@@ -558,7 +647,8 @@ kill_pipeline; kill -KILL "$deep" "$later" 2>/dev/null || true
 ok "an INT to a runner that leads a job-control pipeline kills the late orphan and spares the sibling, its later child and the member present at its start"
 
 sig_job 8
-kill -KILL -- "-$job"; wait "$job" 2>/dev/null || true
+kill -KILL -- "-$job" || { sig_leftovers; fail "check-all.sh -j 8 had already exited before the SIGKILL to its group: $(cat "$scratch/sig.log")"; }
+wait "$job" 2>/dev/null || true
 ended "$sig_child" 100 || { sig_leftovers; fail "a SIGKILL to the group running check-all.sh must leave no check alive within 10 s"; }
 ok "a SIGKILL to the process group running check-all.sh -j 8 leaves no check process alive, though a child ignores TERM"
 
@@ -577,11 +667,11 @@ echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
 SH
 rm -f "$scratch/sig-child" "$scratch/orphan" "$scratch/runner-status" "$scratch/epipe.tsv"
 bash "$scratch/epipe.sh" >"$scratch/epipe.log" 2>&1 & recorder=$!
-appeared "$scratch/sig-child" || { kill -KILL "$recorder" 2>/dev/null; fail "the check never started: $(cat "$scratch/epipe.log")"; }
+appeared "$scratch/sig-child" || { kill -KILL "$recorder" 2>/dev/null || true; fail "the check never started: $(cat "$scratch/epipe.log")"; }
 sig_child="$(cat "$scratch/sig-child")"
-ended "$recorder" 200 || { kill -KILL "$recorder" "$sig_child" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/epipe.log")"; }
+ended "$recorder" 200 || { kill -KILL "$recorder" "$sig_child" 2>/dev/null || true; fail "a closed output must end the runner: $(cat "$scratch/epipe.log")"; }
 for _ in $(seq 100); do running "$sig_child" || break; sleep 0.1; done
-if running "$sig_child"; then kill -KILL "$sig_child"; fail "check-all.sh | head -n 1 left a check's child alive"; fi
+if running "$sig_child"; then kill -KILL "$sig_child" || true; fail "check-all.sh | head -n 1 left a check's child alive"; fi
 kill -KILL "$(cat "$scratch/orphan")" 2>/dev/null || true
 [[ "$(cat "$scratch/runner-status")" == 141 ]] || fail "the runner must die of SIGPIPE, wait status 141, not $(cat "$scratch/runner-status")"
 grep -q $'^.agents/hold.sh\tstopped' "$scratch/epipe.tsv" || fail "the table must be written, with the stopped check: $(cat "$scratch/epipe.tsv")"
@@ -601,7 +691,7 @@ echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
 SH
 rm -f "$scratch/runner-status" "$scratch/plain.tsv"
 bash "$scratch/plain.sh" >"$scratch/plain.log" 2>&1 & recorder=$!
-ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/plain.log")"; }
+ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null || true; fail "a closed output must end the runner: $(cat "$scratch/plain.log")"; }
 child_gone "$scratch/plain-child" || fail "check-all.sh | head -n 1 left a check's child alive"
 grep -q $'^.agents/hold.sh\tqueued' "$scratch/plain.tsv" || fail "the write fails before any check starts, so the check stays queued: $(cat "$scratch/plain.tsv")"
 [[ "$(cat "$scratch/runner-status")" == 141 && -s "$scratch/plain.tsv" ]] || fail "the runner must die of SIGPIPE (141) with its table written, not $(cat "$scratch/runner-status"): $(cat "$scratch/plain.log")"
@@ -682,8 +772,8 @@ rm -f "$scratch/stopped.tsv"
 set -m; (cd "$fxr" && COLLOID_CHECK_TABLE="$scratch/stopped.tsv" exec .agents/check-all.sh -j 3) >"$scratch/stopped.log" 2>&1 & job=$!; set +m
 for _ in $(seq 100); do [[ "$(grep -c '^== ' "$scratch/stopped.log")" == 3 ]] && break; sleep 0.1; done
 sleep 0.3
-kill -INT -- "-$job"
-ended "$job" 100 || { kill -KILL -- "-$job" 2>/dev/null; fail "an INT to the group must end the runner: $(cat "$scratch/stopped.log")"; }
+kill -INT -- "-$job" || { kill -KILL -- "-$job" 2>/dev/null || true; fail "check-all.sh had already exited before the INT to its group: $(cat "$scratch/stopped.log")"; }
+ended "$job" 100 || { kill -KILL -- "-$job" 2>/dev/null || true; fail "an INT to the group must end the runner: $(cat "$scratch/stopped.log")"; }
 status=0; wait "$job" 2>/dev/null || status=$?
 [[ "$status" == 130 && "$(grep -c '^FAILED' "$scratch/stopped.log")" == 0 && "$(grep -c $'\tstopped\t' "$scratch/stopped.tsv")" == 3 ]] || fail "three sleeping checks interrupted with their group must be stopped, none failed (exit $status): $(cat "$scratch/stopped.log") $(cat "$scratch/stopped.tsv")"
 ok "an INT to the group of three sleeping checks records them stopped and prints no FAILED line"
@@ -698,8 +788,8 @@ setlist .agents/probe.sh
 rm -f "$scratch/runner-pid" "$scratch/check-ignores-int" "$scratch/ignored-status"
 bash -c 'cd "$1" && .agents/check-all.sh -j 2 > "$2" 2>&1 & wait $!; echo $? > "$3"' _ "$fxr" "$scratch/ignored.log" "$scratch/ignored-status" &
 recorder=$!
-appeared "$scratch/runner-pid" || { kill -KILL "$recorder" 2>/dev/null; fail "the check never started: $(cat "$scratch/ignored.log")"; }
-kill -INT "$(cat "$scratch/runner-pid")"
+appeared "$scratch/runner-pid" || { kill -KILL "$recorder" 2>/dev/null || true; fail "the check never started: $(cat "$scratch/ignored.log")"; }
+kill -INT "$(cat "$scratch/runner-pid")" || fail "the runner had already exited before the INT: $(cat "$scratch/ignored.log")"
 wait "$recorder" || true
 [[ "$(cat "$scratch/ignored-status")" == 0 && "$(tail -n 1 "$scratch/ignored.log")" == "all checks passed" ]] || fail "a runner started with INT ignored must go on after an INT (status $(cat "$scratch/ignored-status")): $(cat "$scratch/ignored.log")"
 [[ "$(cat "$scratch/check-ignores-int")" == False ]] || fail "a check must start with INT at its default, not ignored"
@@ -712,7 +802,7 @@ mkcheck hold "$holdbody"
 setlist .agents/hold.sh .agents/bad.sh
 sig_job 2
 for _ in $(seq 100); do [[ "$(cat "$scratch/sig.log")" == *"failed"* ]] && break; sleep 0.1; done
-kill -INT "$job"
+kill -INT "$job" || { sig_leftovers; fail "check-all.sh had already exited before the INT: $(cat "$scratch/sig.log")"; }
 ended "$job" 100 || { sig_leftovers; fail "INT must end check-all.sh: $(cat "$scratch/sig.log")"; }
 status=0; wait "$job" 2>/dev/null || status=$?
 kept="$(sed -n 's/^logs kept in //p' "$scratch/sig.log")"
@@ -1054,11 +1144,11 @@ set -m; bash -c 'cd "$1" || exit 1; set -m; .agents/check-all.sh -j 2 > "$2" 2>&
 orphan=""
 appeared "$scratch/sig-child" && appeared "$scratch/orphan" || fail "the runner never started: $(cat "$scratch/init.log")"
 sig_child="$(cat "$scratch/sig-child")"; orphan="$(cat "$scratch/orphan")"; init_runner="$(cat "$scratch/runner-pid")"
-[[ "$(ps -o ppid= -p "$init_runner" | tr -d ' ')" == 1 && "$(ps -o pgid= -p "$init_runner" | tr -d ' ')" == "$init_runner" ]] || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null; fail "the runner must lead its group and have init as its parent"; }
-kill -INT "$init_runner"
-ended "$init_runner" 100 || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null; fail "an INT must end the runner: $(cat "$scratch/init.log")"; }
+[[ "$(ps -o ppid= -p "$init_runner" | tr -d ' ')" == 1 && "$(ps -o pgid= -p "$init_runner" | tr -d ' ')" == "$init_runner" ]] || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null || true; fail "the runner must lead its group and have init as its parent"; }
+kill -INT "$init_runner" || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null || true; fail "the runner had already exited before the INT: $(cat "$scratch/init.log")"; }
+ended "$init_runner" 100 || { kill -KILL -- "-$init_runner" "$orphan" 2>/dev/null || true; fail "an INT must end the runner: $(cat "$scratch/init.log")"; }
 for _ in $(seq 40); do running "$orphan" || break; sleep 0.1; done
-if running "$orphan"; then kill -KILL "$orphan" "$sig_child" 2>/dev/null; fail "a runner whose parent is init must kill a late orphan, not spare it"; fi
+if running "$orphan"; then kill -KILL "$orphan" "$sig_child" 2>/dev/null || true; fail "a runner whose parent is init must kill a late orphan, not spare it"; fi
 kill -KILL "$sig_child" 2>/dev/null || true
 ok "a runner whose parent is init, leading its group, kills a late orphan instead of sparing it by descent"
 
@@ -1131,7 +1221,7 @@ echo "\${PIPESTATUS[0]}" > "$scratch/runner-status"
 SH2
 rm -f "$scratch/runner-status" "$scratch/exit130.tsv"
 bash "$scratch/exit130.sh" >"$scratch/exit130.log" 2>&1 & recorder=$!
-ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null; fail "a closed output must end the runner: $(cat "$scratch/exit130.log")"; }
+ended "$recorder" 200 || { kill -KILL "$recorder" 2>/dev/null || true; fail "a closed output must end the runner: $(cat "$scratch/exit130.log")"; }
 [[ "$(cat "$scratch/runner-status")" == 141 ]] || fail "the runner must die of SIGPIPE (141), not $(cat "$scratch/runner-status"): $(cat "$scratch/exit130.log")"
 grep -q $'^.agents/bad.sh\tfailed' "$scratch/exit130.tsv" || fail "a check that exited 130 after the output closed must stay failed: $(cat "$scratch/exit130.tsv")"
 ok "a check that exits 130 after the output closed stays failed in the table"
