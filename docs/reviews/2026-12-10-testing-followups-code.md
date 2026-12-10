@@ -9,7 +9,7 @@ signal, and that an unfinished exit fails by status.
 
 ## Round 1 (2026-12-10)
 
-Covers: 7b1d670..ea81a00 (ci)
+Covers: 7b1d670..62ac007 (ci)
 Covers: 7b1d670..be18ec2 (doneflag)
 
 Reviewer: one Claude `reviewer` cell on fable reading both lanes and their
@@ -85,6 +85,12 @@ names, behind any prefix or arguments. The QA rerun of the lint item at
 `run:`; the real `ci.yml` and an `env:`-only copy pass. Accepted residual: a
 script path built from a variable, and paths outside `run:`, are not read.
 
+`62ac007` sets the scaffold job's limit the plan left open: both full runs of
+the one-step job on GitHub (CI runs 48632007167 and 48644458191, every check
+run) took 8 min 26 s and 7 min 12 s, so `timeout-minutes` drops from the
+placeholder 30 to 25, about three times a run, and its comment cites the two
+runs. `lint-suite.py` passes at the tip.
+
 ### Fixes folded into the doneflag lane
 
 The lane's history was rewritten for finding 5 (`dae37ff` reworded to
@@ -135,3 +141,48 @@ every pass-through row empty with the server dead.
 | 1 | minor | `.agents/iterm/tests/run.sh` skips `test-pane-run-server.sh` on Linux because its `claude` stand-in is a `sleep` link, so that suite is ungated now that CI runs on 26.04; the same cause appears in `docs/reviews/2026-11-28-iterm-ci-skips.md` finding 2 | Deferred: breadcrumb "`test-pane-run-server.sh` never runs on CI", with this lane's stand-in as the fix |
 | 2 | minor | `test-pane-run.sh:86` keeps the `sleep` stand-in | Accepted: `run.sh` runs it on macOS only, where `sleep` runs under another name |
 | 3 | minor | `--norc` does nothing beside `-c` | Accepted: harmless, and the commit claims nothing for it |
+
+## Round 3 (2026-12-11)
+
+Covers: 7b1d670..ca3731f (pushopt)
+
+The rerun of the integrated tree on GitHub (CI run 48644458191) first failed
+installing packages on a runner whose Ubuntu package sources were empty
+(actions/runner-images#15501, filed as a breadcrumb), then, on the rerun of
+that job, one row of `.agents/test-push-check.py`: `git push -o n` got "git's
+dry run failed". The lead's reading of git 2.56.1 `send-pack.c`: a dry run
+that carries push options ends with a flush written after the shadow's
+receive-pack may have read the first flush and exited, so git dies of
+SIGPIPE. A raw-git probe reproduced it once in 480 runs under load on macOS
+(exit 141, no output). The operator ruled to drop push options from the
+guard's dry run. Lane `pushopt` (`653d036`) ends the agent's options with
+`--no-push-option`, runs git with an empty `push.pushOption`, and stops the
+shadow advertising push options, so an option that reached it would fail
+every run; a row covers a configured push option. Both rows went red against
+a shadow advertising none before the fix, and each half's mutant reddens
+only its own row.
+
+Reviewer: one Claude `reviewer` cell on opus, reading git 2.56.1's
+`builtin/push.c`, `send-pack.c`, `transport.c`, `parse-options.c` and
+`receive-pack.c`. Conformance: yes. No blocking, two serious, four minor. The
+two serious findings sit in the guard's code from run `testing-part-two`; the
+lead reproduced both (git's own dry run pushes to the remote named `-n`, and
+`_push_arguments` returned `--repo --no-quiet`) and the operator ruled to fold
+them into this lane.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | `dry_run` in `guard-publish.py` stopped reading options only at `--`; git stops at `--end-of-options` too, so `git push --end-of-options -n HEAD:main`, a real push to a remote named `-n`, read as a dry run and was not asked | Adopted (`ca3731f`): one scan, `push_refs._read_options`, finds where git stops reading options; `dry_run` moves beside it. Rows for `--end-of-options -n` and `-o x --end-of-options origin` |
+| 2 | serious | `_push_arguments` cut at the first `--`, even an option's value: in `git push -q --repo -- origin main` the guard's options followed `--repo`, which took `--no-quiet`, so the quiet dry run listed no refs, the prompt dropped its protected line and a chained push touching a sanctioned test was not refused | Adopted (`ca3731f`): `_push_arguments` places the guard's options where the scan says options end; row for the form |
+| 3 | minor | The new comment named the options as the late write, and "the shadow advertises none" holds only while no global or system config sets it | Adopted (`ac31499`) |
+| 4 | minor | No row fails if the guard's empty `push.pushOption` moves before the agent's own `-c push.pushOption` | Adopted (`ac31499`): a row on `pairs` with `-c push.pushOption=n` in the globals; the guard prompt itself refuses that push where tests are sanctioned, since a `-c` global other than an alias is not a push alone (`protected_push.plain`) |
+| 5 | minor | The lane's reviewer brief states the run's two-lane objective and no acceptance for this lane | Declined: both QA briefs carried the lane's acceptance in the dispatch; the brief's run-wide text is the open breadcrumb "A lane's reviewer and QA briefs state the run's goal, not the lane's" |
+| 6 | minor | `push_refs.py` (453 lines) and `test-push-check.py` pass 300 lines | Deferred: the split review `2026-12-10-testing-part-two-code` finding 19 deferred |
+
+`ca3731f` also makes `long_option` and `VALUED` private, so `push_refs` keeps
+11 public names. Each fix has its mutant: without `--end-of-options` in the
+scan, both of its rows go red; without skipping a long option's value, the
+`--repo --` row does; with the guard's `-c` before the agent's, the `-c` row
+does. QA at `653d036`: the seven push-option forms named the file like plain
+`git push`, dry runs stayed silent, and 480 guard runs of `git push -o x`
+under load all named the file.
