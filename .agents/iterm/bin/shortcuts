@@ -1,0 +1,136 @@
+#!/bin/bash
+# Shortcut legend: Cmd+/ in iTerm2 (a split that closes on q), `shortcuts` in any
+# shell, C-a ? inside tmux, on the Mac and on the server (setup-server.sh links
+# it there from the colloid-swarm clone). On the server it prints only what
+# applies in a server tab. The skhd rows are read from skhd's own config on every
+# run; every other row is typed here, so keep it in step with the Main profile
+# (~/Library/Application Support/iTerm2/DynamicProfiles/main.json), the Dev
+# server profile (connect/dev-server.json), Raycast, ~/.zshrc, ~/.config/nvim,
+# ~/.config/tmux/tmux.conf and the server's tmux.conf (server/tmux.conf).
+# C.UTF-8 exists on macOS and on Ubuntu, so ${#key} counts characters on both.
+export LC_ALL=C.UTF-8
+h() { printf '\n\033[1;38;2;122;162;247m %s\033[0m\n' "$1"; }
+k() { local pad=$(( 26 - ${#1} )); (( pad < 1 )) && pad=1; printf "   \033[38;2;187;154;247m%s%*s\033[0m %s\n" "$1" "$pad" "" "$2"; }
+n() { printf '   \033[38;2;86;95;137m%s\033[0m\n' "$1"; }
+on_mac() { [[ $(uname -s) == Darwin ]]; }
+
+# One row per plain skhd hotkey ("mods - key : command"). Mode, app-specific and
+# .load lines are skipped. skhd looks for its config in this order.
+skhd_rows() {
+  local rc found="" rows=0 line mods key cmd keys label m
+  for rc in "${XDG_CONFIG_HOME:+$XDG_CONFIG_HOME/skhd/skhdrc}" "$HOME/.config/skhd/skhdrc" "$HOME/.skhdrc"; do
+    [[ -n $rc && -f $rc ]] && { found=$rc; break; }
+  done
+  if [[ -z $found ]]; then n "no skhd config found (~/.config/skhd/skhdrc)"; return; fi
+  local re='^[[:space:]]*(([a-z]+)([[:space:]]*\+[[:space:]]*[a-z]+)*[[:space:]]*-[[:space:]]*)?([A-Za-z0-9_]+)[[:space:]]*(->)?[[:space:]]*:[[:space:]]*(.+)$'
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ $re ]] || continue
+    mods=${BASH_REMATCH[1]%-*} key=${BASH_REMATCH[4]} cmd=${BASH_REMATCH[6]} keys=""
+    for m in ${mods//+/ }; do
+      case $m in
+        cmd|lcmd|rcmd) keys+=⌘ ;;
+        alt|lalt|ralt) keys+=⌥ ;;
+        shift|lshift|rshift) keys+=⇧ ;;
+        ctrl|lctrl|rctrl) keys+=C- ;;
+        *) keys+="$m " ;;
+      esac
+    done
+    case $key in
+      space) key=Space ;; return) key=Enter ;; tab) key=Tab ;; escape) key=Esc ;;
+      backspace) key=⌫ ;; delete) key=⌦ ;; left) key=← ;; right) key=→ ;; up) key=↑ ;; down) key=↓ ;;
+      ?) key=$(printf %s "$key" | tr '[:lower:]' '[:upper:]') ;;
+    esac
+    if [[ $cmd =~ ^open[[:space:]]+-a[[:space:]]+(.+)$ ]]; then
+      label=${BASH_REMATCH[1]//\"/}; label=${label//\'/}; label="open $label"
+    else
+      label=${cmd%%[[:space:]]*}; label="run ${label##*/}"
+    fi
+    k "$keys$key" "$label"
+    rows=$(( rows + 1 ))
+  done < "$found"
+  if (( rows == 0 )); then n "no plain hotkeys in $found"; return; fi
+  if pgrep -x skhd >/dev/null; then
+    n "skhd keys pause while iTerm2's Secure Keyboard Entry is on (iTerm2 menu)"
+  else
+    n "skhd is not running, so these keys do nothing: skhd --start-service"
+  fi
+}
+{
+printf '\033[38;2;86;95;137m  ⌘ Cmd  ⌥ Option  ⇧ Shift  C- Ctrl.   q closes · / searches · space pages down\033[0m\n'
+if on_mac; then
+  h "Anywhere on the Mac"
+  k "⌘Space"                "Raycast (Spotlight's own ⌘Space is off)"
+  skhd_rows
+fi
+h "Tabs & splits (iTerm2)"
+k "⌘T · ⌃⌘S"              "new tab, in the current folder · new server tab"
+k "⌘W · ⌘Z"               "close tab or split · undo the close (within 5 s)"
+k "⌘1-9 · ⌘⇧[ ]"          "go to tab N · previous / next tab"
+k "⌘D · ⌘⇧D"              "split side by side · split top / bottom"
+k "⌘⌥ arrows · ⌘[ ]"      "move between splits"
+k "⌘⇧Enter"               "maximize the split / restore"
+n "in a server tab, ⌘D ⌘⇧D ⌘⌥ arrows ⌘⇧Enter act on tmux's splits; ⌘[ ] on iTerm2's"
+k "⌘⇧O"                   "search every tab by name, folder or command"
+k "⌘F · ⌘⇧H"              "find in scrollback · paste history"
+k "⌘click"                "open a URL or file path"
+k "⌘Enter"                "full screen on / off"
+k "⌘⇧B"                   "toolbelt (Claude session status sidebar, Mac sessions)"
+k "⌥⇧⌘1/2/3"              "Claude bar: chat / diff / code review (Mac sessions)"
+h "Editing a command (shell)"
+k "⌥← ⌥→"                 "jump a word"
+k "⌘← ⌘→ · C-a C-e"        "start / end of the line (C-a C-a inside server tmux)"
+k "⌥⌫ · ⌘⌫"               "delete a word · delete the whole line"
+k "C-k · C-w · C-u"       "delete to the end · a word back · the whole line"
+n "inside server tmux, C-k is C-a C-k and C-l (clear) is C-a C-l in a shell"
+k "C-r"                   "search command history (fzf)"
+k "C-t · ⌥C"              "insert a file path · jump to a folder (fzf)"
+h "Claude Code"
+k "claudew/p/f/g"         "start Claude: work / personal / family / guest"
+k "⇧Enter · C-j"          "new line in your message"
+k "Esc"                   "stop Claude mid-answer"
+k "⇧Tab"                  "cycle the permission mode (shown bottom left)"
+k "! cmd · @ file"        "run a shell command · mention a file"
+k "/resume · /exit"       "open an earlier conversation · quit"
+k "C-r · C-g"             "search earlier messages · write in your editor"
+k "C-b"                   "send a running command to the background"
+k "C-o"                   "show every tool call in full / collapse again"
+k "← on empty prompt"     "agent view: every session of this account"
+k "⌥P · ⌥T"               "pick the model · thinking on / off"
+h "Tabs come back"
+if on_mac; then
+  k "reopen iTerm2"         "each tab returns to its folder; Claude tabs resume"
+  k "/exit in Claude"       "that tab comes back as a plain shell instead"
+  k "claude-tab-state reopen" "after a reboot with no windows (--dry-run previews)"
+fi
+k "server tabs"           "come back on the tmux session they last showed"
+if on_mac; then
+  h "Files & Git (Mac)"
+  k "fe · frg"              "find a file · search text, then open in Neovim"
+  k "rg text"               "search; ⌘click a result to open it in Zed"
+  k "zed path"              "open a file or folder in Zed"
+  k "z name · lg"           "jump to a folder you've visited · lazygit"
+  h "Neovim (Mac; Space = leader)"
+  k "Space Space · Space /" "find a file · search text"
+  k "Space e · -"           "file tree · edit the folder as text (oil)"
+  k "Space g g"             "lazygit"
+  k "Space a c/p/F/g"       "Claude split: work / personal / family / guest"
+  k "Space a a · Space a d" "accept / reject Claude's edit (:w accepts too)"
+fi
+h "Server tabs (tmux on contabo)"
+k "⌃⌘S"                   "open a server tab"
+k "rem [project]"         "in a Mac shell: attach a project's session (none: pick)"
+k "rem --list · --code P" "in a Mac shell: list the sessions · open P in VS Code"
+k "⌘W · exit"             "close the tab, the session runs on · end the session"
+k "C-a f · C-a s"         "switch project · pick a session or window"
+k "⌘D ⌘⇧D · C-a | C-a -"  "split side by side · top / bottom"
+k "⌘⌥ arrows · C-h/j/k/l" "move between splits"
+n "C-h/j/k/l reach the program instead in a Claude, Neovim or fzf split"
+k "⌘⇧Enter · C-a z"       "zoom a split / restore"
+k "C-a a/A/F/G"           "Claude split: work / personal / family / guest"
+k "C-a d · C-a g"         "diff of the change not yet pushed · lazygit"
+k "C-a C-l · C-a C-k"     "clear the screen · delete to the end (in a shell)"
+k "status bar"            "Claude per window: working · waiting · idle"
+h "This sheet"
+k "⌘/"                    "in iTerm2 (q closes the split)"
+k "shortcuts · C-a ?"     "in any terminal · inside tmux (Mac and server)"
+} | less -R --prompt=' q quit · / search · space page down '
