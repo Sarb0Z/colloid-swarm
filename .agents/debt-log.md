@@ -207,6 +207,6 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### dev-server-keymap-copy
 
-- **Condition** — the Dev server profile (`.agents/iterm/connect/dev-server.json`) carries its own `Keyboard Map`: the server-tab keys plus a copy of 8 entries from the Main profile's map (⌥←/→, ⌥⌫, ⌘⌫, ⌘→, fn⌫, ⌥fn⌫, ⌘/), because a child profile's map replaces its parent's. Main lives only on the Mac, untracked, so a later change to Main's keys does not reach server tabs. Acceptable: Main's map has been stable since 2026-11-06, and `test-rem.sh` pins the copy.
-- **Trigger** — a key added to or changed in Main's map, or a server tab where a Mac key behaves differently from a local tab.
+- **Condition** — the Dev server profile (`.agents/iterm/connect/dev-server.json`) carries its own `Keyboard Map`: the server-tab keys plus a copy of 8 entries from the Main profile's map (⌥←/→, ⌥⌫, ⌘⌫, ⌘→, fn⌫, ⌥fn⌫, ⌘/), because a child profile's map replaces its parent's. Main lives only on the Mac, untracked, so a later change to Main's keys does not reach server tabs. Acceptable: the map's entries have not changed since 2026-11-06, although iTerm2 cut `main.json` to a 4-key stub on 8 Nov and 8 Dec 2026 and it was restored each time (it is now locked `uchg`), and `test-rem.sh` pins the copy.
+- **Trigger** — a key added to or changed in Main's map, a rewrite or restore of `main.json`, or a server tab where a Mac key behaves differently from a local tab.
 - **Rework** — track the Main profile in a repository and have `install.sh` render the Dev server map from Main's plus the server-tab keys; about 40 lines and one test row.
