@@ -290,6 +290,18 @@ out="$(suite)" || { cleanup_settings; fail "extensions.worktreeConfig turned on,
 cleanup_settings
 [[ -s "$pass" ]] || fail "a run that only turned extensions.worktreeConfig on must record a pass"
 ok "extensions.worktreeConfig going from absent to true is not a check's escape"
+
+# With extensions.worktreeConfig on before the run, a check's write to the
+# worktree level counts too, and the setting is named with its scope.
+cleanup_worktree_settings() {
+  git -C "$fx" config --worktree --unset-all core.ignorecase || true
+  g config --unset-all extensions.worktreeconfig || true
+}
+g config extensions.worktreeConfig true
+printf '#!/usr/bin/env bash\ngit -C "%s" config --worktree core.ignorecase true\n' "$fx" | probe_suite
+escape_run worktree:core.ignorecase
+cleanup_worktree_settings
+ok "a check that sets a worktree-level core setting fails the run when extensions.worktreeConfig is on, and names it with its scope"
 passing_suite
 
 # ── the copy's own tree ─────────────────────────────────────────────────────
@@ -350,6 +362,68 @@ wait "$suite_pid" 2>/dev/null && fail "an interrupted run must not exit 0"
 left="$(dirname "$(copy_of "$(cat "$scratch/int.log")")")"
 [[ "$left" != . && ! -e "$left" ]] || fail "an interrupted run left its scratch folder $left"
 ok "an interrupt stops the checks' process group and removes the scratch folder"
+
+# suite.sh's own exit statuses. A bash parent reads 130 both for `exit 130` and
+# for a death by SIGINT, so these runs use a Python parent, which tells them
+# apart: a trap gives 130, 143 or 129, no trap gives -2, -15 or -1. The parent
+# sets the three signals to their default first, since one it ignored would stay
+# ignored in suite.sh, where bash cannot trap it. suite.sh is in its `wait` for
+# the check when the signal arrives.
+signal_status() {  # <signal name> <expected exit status>
+  python3 -I - "$fx" "$scratch" "$1" "$2" <<'PY' || fail "suite.sh must exit $2 after $1, with its scratch folder gone and no check left running (see above)"
+import os, signal, subprocess, sys, time
+fx, scratch, name, want = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+for default in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(default, signal.SIG_DFL)
+child_file, log_file = f"{scratch}/child", f"{scratch}/signal-status.log"
+if os.path.exists(child_file):
+    os.unlink(child_file)
+with open(log_file, "w") as log:
+    suite = subprocess.Popen([".agents/suite.sh"], cwd=fx, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+child = None
+def stop_all(why):
+    if child:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        os.killpg(suite.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    raise SystemExit(f"{why}: {open(log_file).read()}")
+for _ in range(600):
+    if os.path.exists(child_file) and os.path.getsize(child_file):
+        child = int(open(child_file).read())
+        break
+    time.sleep(0.1)
+else:
+    stop_all("the check never started")
+suite.send_signal(getattr(signal, name))
+try:
+    status = suite.wait(timeout=30)
+except subprocess.TimeoutExpired:
+    stop_all(f"suite.sh did not end within 30 s of {name}")
+if status != want:
+    stop_all(f"suite.sh must exit {want} after {name}, not {status}")
+copy = [l.split(" in ", 1)[1].strip() for l in open(log_file) if l.startswith("suite.sh: checks run in ")][0]
+for _ in range(100):
+    try:
+        os.kill(child, 0)
+    except ProcessLookupError:
+        break
+    time.sleep(0.1)
+else:
+    stop_all("a check was still running after suite.sh exited")
+if os.path.exists(os.path.dirname(copy)):
+    stop_all(f"the scratch folder {os.path.dirname(copy)} outlived suite.sh")
+PY
+}
+for case in "SIGINT 130" "SIGTERM 143" "SIGHUP 129"; do
+  read -r name want <<<"$case"
+  signal_status "$name" "$want"
+  ok "$name to suite.sh, seen by a parent that tells a trap from a death by the signal, exits $want, removes its scratch folder and leaves no check running"
+done
 
 # A verify timeout SIGKILLs the process group suite.sh runs in.
 start_suite "$scratch/group-kill.log"
