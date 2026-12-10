@@ -83,15 +83,35 @@ transport() {
   # The server offers no exit node (spec ruling 4). `tailscale set` changes the
   # running node's preference and leaves the service as it is. An advertised
   # exit node is the default routes in AdvertiseRoutes; any other route stays.
+  #
+  # It does offer Proton's address ranges as subnet routes: the Mac's network
+  # resets connections to Proton, and the Mac accepts tailnet routes, so only
+  # Proton's packets leave through this server. AS62371's IPv4 prefixes from
+  # stat.ripe.net/data/announced-prefixes/data.json?resource=AS62371 (2026-12-10).
+  # --advertise-routes replaces the whole list, so it is rebuilt from the
+  # current routes, without the exit node's default routes.
+  local proton_routes=(185.70.40.0/22 79.135.106.0/23 95.36.96.0/24 95.36.98.0/24
+    109.224.244.0/24 176.119.200.0/24 185.205.70.0/24 194.0.147.0/24) routes
   if ! command -v tailscale >/dev/null; then
-    echo "skip:  tailscale is not installed, so there is no exit node to turn off"
+    echo "skip:  tailscale is not installed, so there is no exit node to turn off and no route to offer"
   elif ! prefs=$(tailscale debug prefs 2>&1); then
-    problem "cannot read tailscale's preferences, so the exit node advertisement is unchecked: $prefs"
+    problem "cannot read tailscale's preferences, so the exit node advertisement and Proton's routes are unchecked: $prefs"
   elif ! jq -e 'type == "object"' <<<"$prefs" >/dev/null 2>&1; then
-    problem "cannot parse tailscale's preferences as JSON, so the exit node advertisement is unchecked: $prefs"
-  elif jq -e '[.AdvertiseRoutes[]?] | any(. == "0.0.0.0/0" or . == "::/0")' <<<"$prefs" >/dev/null; then
-    if change "turn off this node's Tailscale exit node advertisement"; then
-      tailscale set --advertise-exit-node=false
+    problem "cannot parse tailscale's preferences as JSON, so the exit node advertisement and Proton's routes are unchecked: $prefs"
+  else
+    if jq -e '[.AdvertiseRoutes[]?] | any(. == "0.0.0.0/0" or . == "::/0")' <<<"$prefs" >/dev/null; then
+      if change "turn off this node's Tailscale exit node advertisement"; then
+        tailscale set --advertise-exit-node=false
+      fi
+    fi
+    if ! jq -e --args '[.AdvertiseRoutes[]?] as $have | $ARGS.positional - $have | length == 0' \
+      "${proton_routes[@]}" <<<"$prefs" >/dev/null; then
+      if change "advertise Proton's address ranges (AS62371) as Tailscale subnet routes"; then
+        routes=$(jq -r --args '[.AdvertiseRoutes[]? | select(. != "0.0.0.0/0" and . != "::/0")] as $keep
+          | $keep + ($ARGS.positional - $keep) | join(",")' "${proton_routes[@]}" <<<"$prefs")
+        tailscale set --advertise-routes="$routes"
+        echo "note: approve them at login.tailscale.com/admin/machines (this node › Edit route settings); until then no client uses them"
+      fi
     fi
   fi
 

@@ -135,6 +135,8 @@ stub tailscale 'case "$*" in
   "set --advertise-exit-node=false") echo "tailscale $*" >>"$CALLS"
     jq -c "map(select(. != \"0.0.0.0/0\" and . != \"::/0\"))" "$STATE/routes" >"$STATE/routes.next"
     mv "$STATE/routes.next" "$STATE/routes" ;;
+  "set --advertise-routes="*) echo "tailscale $*" >>"$CALLS"
+    jq -cn --arg list "${2#--advertise-routes=}" "\$list | split(\",\")" >"$STATE/routes" ;;
   *) echo "tailscale stand-in: unexpected $*" >&2; exit 3 ;;
 esac'
 # sysctl -p <file> loads the file's keys into the pretend /proc.
@@ -900,7 +902,7 @@ esac'
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --check 2>&1); rc=$?
   eq "apply --check exits 0" 0 "$rc"
   has "apply --check runs the check on the server" "check: 56 change(s) to make; nothing was changed" "$out"
-  has "apply --check runs the remote check on the server" "check: 4 change(s) to make; nothing was changed" "$out"
+  has "apply --check runs the remote check on the server" "check: 5 change(s) to make; nothing was changed" "$out"
   has "apply sends the Mac's version" "to at least the Mac's $MAC_VERSION" "$out"
   has "apply --check names the clone" "would: clone git@github.com:$slug.git into openclawops' ~/Projects/colloid-swarm" "$out"
   eq "apply --check changes nothing" "$before" "$(tree "$R")"
@@ -929,7 +931,7 @@ esac'
   out=$(HOME=$AH SETUP_ROOT=$R TMPDIR=$T/tmpd "$HERE/apply" --cutover --check 2>&1); rc=$?
   eq "apply --cutover --check exits 0" 0 "$rc"
   eq "it runs the cutover's check, then setup-server.sh's, then setup-remote.sh's" \
-    "check: 2 change(s) to make; nothing was changed|check: 56 change(s) to make; nothing was changed|check: 4 change(s) to make; nothing was changed" \
+    "check: 2 change(s) to make; nothing was changed|check: 56 change(s) to make; nothing was changed|check: 5 change(s) to make; nothing was changed" \
     "$(grep '^check: ' <<<"$out" | paste -sd'|' -)"
   has "the cutover's check names the install" "would: install tmux 3.8 (tmux/tmux-builds v3.8" "$out"
   lacks "and downloads nothing" "curl" "$(cat "$CALLS")"
@@ -944,6 +946,7 @@ esac'
     "ssh -A contabo-dev GIT_CONFIG_GLOBAL=/dev/null git clone -q git@github.com:$slug.git ~/Projects/colloid-swarm SSH_AUTH_SOCK=/agent.sock" "$calls"
   has "apply stops the agent" "ssh-agent -k" "$calls"
   has "apply turns off the exit node advertisement" "tailscale set --advertise-exit-node=false" "$calls"
+  has "apply offers Proton's address ranges" "tailscale set --advertise-routes=10.9.0.0/24,185.70.40.0/22," "$calls"
   has "apply adds the tailnet ssh rule before the limit" "ufw insert 1 allow in on tailscale0 to any port 22 proto tcp" "$calls"
   has "apply adds the tailnet mosh rule" "ufw allow in on tailscale0 to any port 60000:61000 proto udp" "$calls"
   : >"$CALLS"

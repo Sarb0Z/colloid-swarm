@@ -104,6 +104,8 @@ stub tailscale 'case "$*" in
   "set --advertise-exit-node=false") echo "tailscale $*" >>"$CALLS"
     jq -c "map(select(. != \"0.0.0.0/0\" and . != \"::/0\"))" "$STATE/routes" >"$STATE/routes.next"
     mv "$STATE/routes.next" "$STATE/routes" ;;
+  "set --advertise-routes="*) echo "tailscale $*" >>"$CALLS"
+    jq -cn --arg list "${2#--advertise-routes=}" "\$list | split(\",\")" >"$STATE/routes" ;;
   *) echo "tailscale stand-in: unexpected $*" >&2; exit 3 ;;
 esac'
 export PATH=$T/bin:$PATH
@@ -148,9 +150,10 @@ out=$(run --check); rc=$?
 eq "check exits 0" 0 "$rc"
 has "check names the packages" "would: install mosh fzf" "$out"
 has "check names the exit node change" "would: turn off this node's Tailscale exit node advertisement" "$out"
+has "check names the Proton routes" "would: advertise Proton's address ranges (AS62371) as Tailscale subnet routes" "$out"
 has "check explains why no ufw rule is added" "tailnet traffic already passes; no ufw rule is added" "$out"
 lacks "check adds no ufw rule" "ufw allow" "$out"
-has "check counts the changes" "check: 2 change(s) to make; nothing was changed" "$out"
+has "check counts the changes" "check: 3 change(s) to make; nothing was changed" "$out"
 has "without --cutover a missing tmux 3.8 is only a note" "note: tmux 3.8 is not installed as /usr/local/bin/tmux" "$out"
 lacks "and no tmux server is listed or stopped" "tmux 3.4 server on" "$out"
 
@@ -162,7 +165,7 @@ out=$(run --check); rc=$?
 eq "check with no ts-input exits 0" 0 "$rc"
 has "check names the 22 rule at the limit's place" "would: ufw allow in on tailscale0 to any port 22 proto tcp at 1" "$out"
 has "check names the mosh rule" "would: ufw allow in on tailscale0 to any port 60000:61000 proto udp at end" "$out"
-has "check counts four changes" "check: 4 change(s) to make; nothing was changed" "$out"
+has "check counts five changes" "check: 5 change(s) to make; nothing was changed" "$out"
 eq "check leaves the server unchanged" "$before" "$(tree "$R")"
 eq "check calls nothing that changes state" "" "$(cat "$CALLS")"
 
@@ -172,7 +175,10 @@ calls=$(cat "$CALLS")
 has "run installs mosh and fzf with needrestart suspended" \
   "apt-get install -y mosh fzf NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive" "$calls"
 has "run turns the advertisement off" "tailscale set --advertise-exit-node=false" "$calls"
-eq "the other advertised route stays" '["10.9.0.0/24"]' "$(cat "$STATE/routes")"
+eq "the other route stays, Proton's ranges join it, and no default route" \
+  '["10.9.0.0/24","185.70.40.0/22","79.135.106.0/23","95.36.96.0/24","95.36.98.0/24","109.224.244.0/24","176.119.200.0/24","185.205.70.0/24","194.0.147.0/24"]' \
+  "$(cat "$STATE/routes")"
+has "run says the ranges need approval" "approve them at login.tailscale.com/admin/machines" "$out"
 eq "the tailnet's 22 rule sits before the limit, the mosh range after the rules" \
   "22/tcp on tailscale0 ALLOW Anywhere|22/tcp LIMIT Anywhere|2022/tcp ALLOW Anywhere|22/tcp (v6) LIMIT Anywhere (v6)|60000:61000/udp on tailscale0 ALLOW Anywhere" \
   "$(ufw_rules)"
@@ -221,7 +227,17 @@ printf '%s\n' '["10.9.0.0/24"]' >"$STATE/routes"
 out=$(run --check)
 lacks "no advertisement, no change" "exit node" "$out"
 run >/dev/null
-lacks "no advertisement, no tailscale set" "tailscale set" "$(cat "$CALLS")"
+lacks "no advertisement, no exit node call" "advertise-exit-node" "$(cat "$CALLS")"
+
+# --- Proton's ranges: set only when one is missing ---------------------------------
+fresh
+printf '%s\n' '["10.9.0.0/24","185.70.40.0/22","79.135.106.0/23","95.36.96.0/24","95.36.98.0/24","109.224.244.0/24","176.119.200.0/24","185.205.70.0/24","194.0.147.0/24"]' >"$STATE/routes"
+run >/dev/null
+lacks "every Proton range advertised: no routes call" "advertise-routes" "$(cat "$CALLS")"
+fresh
+printf '%s\n' '["185.70.40.0/22"]' >"$STATE/routes"
+out=$(run --check)
+has "one range is not enough: the change is named" "would: advertise Proton's address ranges" "$out"
 fresh
 touch "$STATE/ts-down"
 out=$(run); rc=$?
