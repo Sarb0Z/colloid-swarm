@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 """Run the checks listed in a check-all.sh, several at a time.
 
-Usage: python3 .agents/run-checks.py PATH/TO/check-all.sh [-j JOBS]
+Usage: python3 .agents/run-checks.py PATH/TO/check-all.sh [-j JOBS] [--annotations]
 
 `check-all.sh` execs this with its own path. The list is the heredoc between
 `cat <<'LIST'` and `LIST`; the checkout is the folder above the script's.
+
+`--annotations`, which only CI's check step passes, ends the run with GitHub
+workflow commands for each failed, timed-out or missing check, each quarantined
+failure and each quarantine entry not applied, and the `::notice` and
+`::warning` lines the checks printed, and appends one table of all of them to
+`$GITHUB_STEP_SUMMARY` (`lib/annotations.py`). Nothing reacts to
+`GITHUB_ACTIONS`, so a nested run inside a check prints none of it.
 
 Every check runs in this process's own process group, the group that the
 controller's killpg, suite.sh's stop_checks and its watchdog already kill, so
@@ -169,28 +176,33 @@ def script_of(check: str) -> str:
     return check.removeprefix("python3 ").split()[0]
 
 
-def read_quarantine(root: Path, checks: list[str]) -> dict[str, Any]:
-    """The check lines the policy's quarantine entries cover today, by line. An entry counts only
-    for a sanctioned check, so each one that does not is named and its check gates as usual."""
+def read_quarantine(root: Path, checks: list[str]) -> tuple[dict[str, Any], list[str]]:
+    """The check lines the policy's quarantine entries cover today, by line, and one printed
+    notice per entry not applied. An entry counts only for a sanctioned check, so each one that
+    does not is named and its check gates as usual."""
     try:
         entries = quarantine.entries(str(root))
     except tests_policy.Unreadable as error:
-        say(f"quarantine is not applied: {error}")
-        return {}
+        notice = f"quarantine is not applied: {error}"
+        say(notice)
+        return {}, [notice]
     today = date.today()
     covered: dict[str, Any] = {}
+    notices: list[str] = []
     for entry in entries:
         if not entry.sanctioned:
-            say(f"quarantine ignored: {entry.path} is not sanctioned")
+            notices.append(f"quarantine ignored: {entry.path} is not sanctioned")
         elif entry.expires is None:
-            say(f"quarantine ignored: {entry.path} has no valid expires date (YYYY-MM-DD)")
+            notices.append(f"quarantine ignored: {entry.path} has no valid expires date (YYYY-MM-DD)")
         elif entry.expired(today):
-            say(f"quarantine expired {entry.expires_text}: {entry.path} gates the suite again")
+            notices.append(f"quarantine expired {entry.expires_text}: {entry.path} gates the suite again")
         else:
             for line in checks:
                 if quarantine.line_path(str(root), line) == entry.path:
                     covered.setdefault(line, entry)
-    return covered
+    for notice in notices:
+        say(notice)
+    return covered, notices
 
 
 def read_serial(path: Path, checks: list[str], carrier: bool) -> set[str]:
@@ -640,6 +652,34 @@ def store_table(run: Run, root: Path) -> None:
             print(f"run-checks.py: the table is written, but old tables were not pruned: {error}", file=sys.stderr)
 
 
+def annotate(run: Run, notices: list[str]) -> None:
+    """Print the run's GitHub annotations and append its step summary, for `--annotations`."""
+    # Imported here, so the fixture runners of this file's own tests, which copy it without lib/,
+    # keep running it without the flag.
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+    import annotations
+
+    notes = [annotations.failure(check.line, check.outcome) for check in run.failed()]
+    for check in run.checks:
+        if check.outcome == "quarantined fail":
+            entry = run.quarantined[check.line]
+            notes.append(annotations.quarantined(entry.path, entry.expires_text))
+    notes += [annotations.quarantine_notice(notice) for notice in notices]
+    for check in run.checks:
+        if check.process is not None and check.log.exists():
+            with open(check.log, encoding="utf-8", errors="replace") as log:
+                notes += annotations.forwarded(check.line, log)
+    for line in annotations.capped(notes):
+        say(line)
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        try:
+            with open(target, "a", encoding="utf-8") as stream:
+                stream.write(annotations.summary(notes))
+        except OSError as error:
+            print(f"run-checks.py: cannot append the step summary to {target}: {error}", file=sys.stderr)
+
+
 def die_of(number: int) -> int:
     """End this process by the signal's default action."""
     signal.signal(number, signal.SIG_DFL)
@@ -652,6 +692,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="run-checks.py", description=SUMMARY)
     parser.add_argument("script", help="the check-all.sh whose list to run")
     parser.add_argument("-j", "--jobs", help="checks to run at once")
+    parser.add_argument("--annotations", action="store_true",
+                        help="end with GitHub workflow commands and a $GITHUB_STEP_SUMMARY table (CI's check step)")
     args = parser.parse_args()
     script = Path(args.script).resolve()
     here = Path(__file__).resolve().parent
@@ -670,7 +712,7 @@ def main() -> int:
             say(f"no {helper.name} beside the runner: checks run in the caller's environment")
             helper = None
         serial = read_serial(script.parent / "check-schedule.json", checks, carrier)
-        quarantined = read_quarantine(root, checks)
+        quarantined, notices = read_quarantine(root, checks)
     except (Refusal, OSError) as error:
         print(f"run-checks.py: {error}", file=sys.stderr)
         return 2
@@ -701,6 +743,8 @@ def main() -> int:
         # An interrupt keeps the logs of checks that had already failed, and names them.
         if run.failed():
             run.failed_lines()
+        if args.annotations:
+            annotate(run, notices)
         run.clean(keep_logs=bool(run.failed()))
         return die_of(stop_signal)
     run.report()
@@ -709,6 +753,8 @@ def main() -> int:
         run.failed_lines()
     else:
         say("all checks passed")
+    if args.annotations:
+        annotate(run, notices)
     run.clean(keep_logs=bool(failed))
     if stop_signal is not None:
         return die_of(stop_signal)

@@ -131,6 +131,9 @@ jobs:
       - name: Quarantine
         run: .agents/test-quarantine.sh
 
+      - name: Runner annotations
+        run: python3 .agents/test-run-annotations.py
+
       - name: Testing settings reader
         run: python3 .agents/test-tests-policy.py
 

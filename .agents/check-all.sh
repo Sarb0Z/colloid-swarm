@@ -90,6 +90,7 @@ python3 .agents/test-save-reply.py
 .agents/test-label-warn.sh
 .agents/test-protected-warn.sh
 .agents/test-quarantine.sh
+python3 .agents/test-run-annotations.py
 python3 .agents/test-tests-policy.py
 python3 .agents/test-browser-sync.py
 .agents/test-style-inject.sh
