@@ -36,7 +36,12 @@ _EMPTY_TREES = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
 # The agent's git globals the dry run carries; any other one makes the push
 # uncomputable, since the guard's own run would otherwise carry it.
 _CARRIED = ("-C", "--git-dir", "--work-tree")
-_GUARD_OPTIONS = ["--no-quiet", "--dry-run", "--porcelain"]
+# Push options never change which refs move, and a dry run that carries them
+# writes them after the shadow's receive-pack may have exited, so git dies of
+# SIGPIPE on a busy machine. `--no-push-option` drops the command line's, and
+# an empty `push.pushOption` in `pairs` drops the configured ones; the shadow
+# advertises none, so one that reached it would fail every dry run.
+_GUARD_OPTIONS = ["--no-quiet", "--dry-run", "--porcelain", "--no-push-option"]
 # git push's long options (git 2.56), each also negatable, then the ones that
 # are not; git's parser takes any unambiguous prefix of them.
 _NEGATABLE = ("verbose", "quiet", "repo", "all", "branches", "mirror", "delete", "tags", "dry-run",
@@ -268,7 +273,6 @@ def _build_shadow(at, path, name, branches):
         updates += [f"create {ref} {sha}" for sha, ref in (line.split(" ", 1) for line in tags.splitlines())]
     hooks = f"core.hooksPath={os.path.join(scratch, 'hooks')}"
     read(["-c", hooks, "update-ref", "--stdin"], path, "\n".join(updates) + "\n")
-    read(["config", "receive.advertisePushOptions", "true"], path)
 
 
 def _mappings(base, here, scratch):
@@ -336,7 +340,8 @@ def pairs(globals, args, here):
             words, targets = _mappings(base, here, scratch)
             code, out, err = run([*base, "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
                                   "-c", f"core.hooksPath={os.path.join(scratch, 'hooks')}",
-                                  "-c", "core.abbrev=no", *words, "push", *arguments], here)
+                                  "-c", "core.abbrev=no", "-c", "push.pushOption=", *words, "push",
+                                  *arguments], here)
             if code not in (0, 1) or "Done" not in out.splitlines():
                 raise Uncomputable(_failure(err, scratch))
             lines = _ref_lines(out, targets)

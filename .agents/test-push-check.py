@@ -471,6 +471,10 @@ check("a shell alias stays a generic command: no decision", guard(work, "git sp"
 for command in ("git push -n --no-dry-run", "git push -o n"):
     got = reason_of(work, command)
     check(f"{command}: a real push, asked and named", isinstance(got, str) and "t/a.sh" in got, got)
+git(work, "config", "push.pushOption", "n")
+got = reason_of(work, "git push")
+check("a push option from push.pushOption: asked and named", isinstance(got, str) and "t/a.sh" in got, got)
+git(work, "config", "--unset", "push.pushOption")
 check("git push --no-dry-run -n: a dry run, no decision", guard(work, "git push --no-dry-run -n") is None)
 
 lane_tree = work.parent / "lane-tree"
