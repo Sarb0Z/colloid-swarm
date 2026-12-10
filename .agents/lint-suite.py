@@ -12,12 +12,17 @@ workflow's steps; the workflow is read by indentation, job by job and step by
 step. The workflow fails the lint when:
 
   - no step, or more than one, runs `.agents/check-all.sh`, or the one that
-    does lacks `--annotations`;
+    does has a `run:` other than exactly RUNNER_STEP (an `|| true` or a pipe
+    would hide its exit status);
+  - the runner step, its job, or a CLEAN_STEP step after it carries
+    `continue-on-error:` or `if:`; one step carries every check, so a masked
+    step masks them all;
   - in the runner's job, a check step comes before ENVIRONMENT_STEP (which
     gives the job's later steps the environment suite.sh gives each check), or
     no ENVIRONMENT_STEP step precedes the runner;
   - in the runner's job, no CLEAN_STEP step follows the runner;
-  - any step of any job runs a listed check on its own.
+  - any step of any job runs a check other than the runner and the CI_ONLY
+    steps, listed or not.
 
 CI_ONLY holds the steps CI runs beside the list, which the list must not carry.
 
@@ -42,6 +47,7 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,41 +93,74 @@ def script_checks(path):
     return found
 
 
-def step_checks(lines):
-    """The checks one step's `run:` names, inline or in a block."""
-    found, block, indent = [], False, 0
+KEY = re.compile(r"^\s*(?:- )?([A-Za-z][\w-]*):")
+# Keys that let a step or job fail without failing the workflow, or skip it.
+MASKS = ("continue-on-error", "if")
+
+
+@dataclass
+class Step:
+    checks: list  # the checks its `run:` names
+    run: str  # its `run:` text, a block's lines stripped and joined by newlines
+    keys: set  # its own keys: `run`, `name`, `if`, ...
+
+
+@dataclass
+class Job:
+    keys: set = field(default_factory=set)
+    steps: list = field(default_factory=list)
+
+
+def read_step(lines):
+    """One step's checks, `run:` text and keys, from its lines (the first one starts with `- `)."""
+    found, run, keys, block, indent = [], [], set(), False, 0
+    key_indent = len(lines[0]) - len(lines[0].lstrip()) + 2
     for line in lines:
         stripped = line.strip()
         if block:
             if stripped and len(line) - len(line.lstrip()) <= indent:
                 block = False
             else:
+                if stripped:
+                    run.append(stripped)
                 check = normalize(stripped)
                 if check:
                     found.append(check)
                 continue
+        key = KEY.match(line)
+        if key and (line is lines[0] or len(line) - len(line.lstrip()) == key_indent):
+            keys.add(key.group(1))
         match = re.match(r"^(\s*)(?:- )?run:\s*(.*)$", line)
         if not match:
             continue
         if match.group(2) in ("|", ">", "|-", ">-"):
             block, indent = True, len(match.group(1))
         else:
+            run.append(match.group(2).strip())
             check = normalize(match.group(2))
             if check:
                 found.append(check)
-    return found
+    return Step(found, "\n".join(run), keys)
 
 
 def ci_jobs(path):
-    """{job: [checks of each step, in order]} from the workflow's `jobs:` block, read by indentation."""
+    """{job: Job} from the workflow's `jobs:` block, read by indentation."""
     jobs, job, step = {}, None, None
-    in_jobs, job_indent, steps_indent, dash_indent = False, None, None, None
+    in_jobs, job_indent, key_indent, steps_indent, dash_indent = False, None, None, None, None
 
     def close_step():
         nonlocal step
         if step is not None:
-            jobs[job].append(step_checks(step))
+            jobs[job].steps.append(read_step(step))
             step = None
+
+    def job_key(line, indent):
+        nonlocal key_indent
+        if key_indent is None:
+            key_indent = indent
+        key = KEY.match(line)
+        if key and indent == key_indent:
+            jobs[job].keys.add(key.group(1))
 
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -140,12 +179,13 @@ def ci_jobs(path):
             job_indent = indent
         if indent == job_indent:
             close_step()
-            job, steps_indent, dash_indent = stripped.rstrip(":"), None, None
-            jobs[job] = []
+            job, key_indent, steps_indent, dash_indent = stripped.rstrip(":"), None, None, None
+            jobs[job] = Job()
             continue
         if job is None:
             continue
         if steps_indent is None:
+            job_key(line, indent)
             if stripped == "steps:":
                 steps_indent = indent
             continue
@@ -153,6 +193,7 @@ def ci_jobs(path):
         if indent < steps_indent or (indent == steps_indent and not dash):
             close_step()
             steps_indent = None
+            job_key(line, indent)
             continue
         if dash and indent == (dash_indent if dash_indent is not None else indent):
             dash_indent = indent
@@ -177,29 +218,38 @@ def problems(script, ci):
     for entry in CI_ONLY:
         if entry in listed_paths:
             errors.append(f"CI_ONLY entry {entry}: listed in {Path(script).name}, but CI runs it beside the list")
-    for job, steps in jobs.items():
-        for checks in steps:
-            for check in checks:
-                if script_path(check) in listed_paths:
+    for job, spec in jobs.items():
+        for step in spec.steps:
+            for check in step.checks:
+                path = script_path(check)
+                if path in listed_paths:
                     errors.append(f"{check}: listed in {Path(script).name}, and {name} also runs it as a step of its own in job {job}")
-    runners = [(job, index, check) for job, steps in jobs.items() for index, checks in enumerate(steps)
-               for check in checks if script_path(check) == RUNNER]
+                elif path != RUNNER and path not in CI_ONLY:
+                    errors.append(f"{check}: {name} runs it as a step of its own in job {job}; list it in {Path(script).name} instead")
+    runners = [(job, index, step) for job, spec in jobs.items() for index, step in enumerate(spec.steps)
+               for check in step.checks if script_path(check) == RUNNER]
     if not runners:
         errors.append(f"no step of {name} runs {RUNNER_STEP}")
         return errors, len(listed)
     if len(runners) > 1:
         errors.append(f"{RUNNER}: {name} runs it in {len(runners)} steps; it must run once")
         return errors, len(listed)
-    job, index, check = runners[0]
-    if check != RUNNER_STEP:
-        errors.append(f"{RUNNER}: {name} must run it as {RUNNER_STEP}")
-    steps = jobs[job]
-    first = next(checks[0] for checks in steps if checks)
-    if not any(script_path(c) == ENVIRONMENT_STEP for checks in steps[:index] for c in checks):
+    job, index, runner = runners[0]
+    if runner.run != RUNNER_STEP:
+        errors.append(f"{RUNNER}: {name} must run it as {RUNNER_STEP}, alone on its run: line, not {runner.run!r}")
+    steps = jobs[job].steps
+    cleans = [step for step in steps[index + 1:] if any(script_path(c) == CLEAN_STEP for c in step.checks)]
+    for place, keys in ([(f"the runner step of job {job}", runner.keys), (f"job {job}", jobs[job].keys)]
+                        + [(f"the clean-tree step of job {job}", step.keys) for step in cleans]):
+        for key in MASKS:
+            if key in keys:
+                errors.append(f"{place} in {name} carries {key}:, so a failing check could pass")
+    first = next(step.checks[0] for step in steps if step.checks)
+    if not any(script_path(c) == ENVIRONMENT_STEP for step in steps[:index] for c in step.checks):
         errors.append(f"job {job} of {name} runs {RUNNER_STEP} with no {ENVIRONMENT_STEP} step before it")
     elif script_path(first) != ENVIRONMENT_STEP:
         errors.append(f"{first}: runs before {ENVIRONMENT_STEP} in job {job} of {name}, in the runner's own environment")
-    if not any(script_path(c) == CLEAN_STEP for checks in steps[index + 1:] for c in checks):
+    if not cleans:
         errors.append(f"job {job} of {name} has no {CLEAN_STEP} step after {RUNNER_STEP}")
     return errors, len(listed)
 

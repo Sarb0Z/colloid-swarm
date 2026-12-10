@@ -454,6 +454,47 @@ out="$(lint "$scratch/check-all.sh" "$scratch/ci-f2.yml")" && fail "a clean-tree
 [[ "$out" == *"FAIL: job scaffold of ci-f2.yml has no .agents/check-clean-tree.sh step after .agents/check-all.sh --annotations"* ]] || fail "wrong message: $out"
 ok "lint-suite fails a workflow that lacks the clean-tree step or runs it before the runner"
 
+# One step carries every check, so a masked runner step masks them all.
+for tail in '|| true' '| head -1'; do
+  printf 'jobs:\n  scaffold:\n    steps:\n      - run: .agents/check-env.sh github\n      - run: .agents/check-all.sh --annotations %s\n      - run: .agents/check-clean-tree.sh\n' "$tail" > "$scratch/ci-g.yml"
+  out="$(lint "$scratch/check-all.sh" "$scratch/ci-g.yml")" && fail "a runner step ending in '$tail' must fail"
+  [[ "$out" == *"FAIL: .agents/check-all.sh: ci-g.yml must run it as .agents/check-all.sh --annotations, alone on its run: line, not '.agents/check-all.sh --annotations $tail'"* ]] || fail "wrong message for '$tail': $out"
+done
+ok "lint-suite fails a runner step whose run: line adds '|| true' or a pipe"
+
+masked() {  # <job key line> <runner step key line> <clean step key line>: a workflow with one of them set
+  printf 'jobs:\n  scaffold:\n    runs-on: ubuntu-26.04\n%s    steps:\n      - run: .agents/check-env.sh github\n      - name: Checks\n        run: .agents/check-all.sh --annotations\n%s      - name: Clean\n        run: .agents/check-clean-tree.sh\n%s' "$1" "$2" "$3" > "$scratch/ci-m.yml"
+  lint "$scratch/check-all.sh" "$scratch/ci-m.yml"
+}
+for key in 'continue-on-error: true' 'if: always()'; do
+  name="${key%%:*}"
+  out="$(masked "" "        $key"$'\n' "")" && fail "$name on the runner step must fail"
+  [[ "$out" == *"FAIL: the runner step of job scaffold in ci-m.yml carries $name:, so a failing check could pass"* ]] || fail "wrong message for $name on the runner step: $out"
+  out="$(masked "    $key"$'\n' "" "")" && fail "$name on the runner's job must fail"
+  [[ "$out" == *"FAIL: job scaffold in ci-m.yml carries $name:, so a failing check could pass"* ]] || fail "wrong message for $name on the job: $out"
+  out="$(masked "" "" "        $key"$'\n')" && fail "$name on the clean-tree step must fail"
+  [[ "$out" == *"FAIL: the clean-tree step of job scaffold in ci-m.yml carries $name:, so a failing check could pass"* ]] || fail "wrong message for $name on the clean-tree step: $out"
+done
+out="$(masked "" "        env:"$'\n'"          TMPDIR: /tmp"$'\n' "")" || fail "an env: block on the runner step must pass: $out"
+ok "lint-suite fails continue-on-error: or if: on the runner step, its job or the clean-tree step"
+
+cat > "$scratch/ci-h.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-clean-tree.sh
+  other:
+    steps:
+      - run: python3 .agents/lint-extra.py
+      - run: demo/deploy-thing.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-h.yml")" && fail "an unlisted check run as a step must fail"
+[[ "$out" == *"FAIL: .agents/lint-extra.py: ci-h.yml runs it as a step of its own in job other; list it in check-all.sh instead"* \
+   && "$out" == *"FAIL: demo/deploy-thing.sh: ci-h.yml runs it as a step of its own in job other; list it in check-all.sh instead"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a check step that is neither the runner nor a CI-only step"
+
 python3 "$repo/.agents/lint-suite.py" >/dev/null || fail "the real ci.yml does not run check-all.sh through the runner"
 ok "the real ci.yml runs the real check-all.sh through the runner"
 
