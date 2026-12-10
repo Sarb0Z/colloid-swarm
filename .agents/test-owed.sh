@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Firing tests for the owed-work flags (hooks/lib/owed.py), the suite runner
-# (suite.sh) and the suite/CI reconciliation (lint-suite.py).
+# (suite.sh) and the lint that CI runs the suite's list (lint-suite.py).
 #
 # Seams under test:
 #   owed.py over a fixture repository with edit-record and commit-record files
@@ -9,8 +9,11 @@
 #     gone); misses the real hook's attribution of shell-written files.
 #   suite.sh's pass record: catches a stale pass read as current; misses a
 #     suite that passes vacuously. suite.sh's isolation is test-suite-runner.sh's.
-#   lint-suite.py against a fixture ci.yml and the real one: catches a check
-#     in one list and not the other; misses a CI step whose failure is ignored.
+#   lint-suite.py against fixture ci.ymls and the real one: catches a workflow
+#     that runs a listed check outside the runner, drops or doubles the runner
+#     step or its --annotations, runs a check above check-env.sh, or misplaces
+#     the clean-tree step; misses a broken job setup and a step whose failure
+#     is ignored, which only a run on GitHub shows.
 #   lint-suite.py's test walk and reach over a fixture git repository: catches
 #     a test file no listed check names on a non-comment line, at any depth,
 #     and a stale allowlist entry; misses a test whose name appears in a
@@ -318,47 +321,141 @@ LIST
 SH
 cat > "$scratch/ci.yml" <<'YML'
 jobs:
-  x:
+  scaffold:
+    runs-on: ubuntu-26.04
     steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v1
       - name: Check environment
         run: .agents/check-env.sh github
-      - name: A
-        run: python3 .agents/a.py
-      - name: B
-        run: .agents/test-b.sh | tee b.log
+      - name: Checks
+        run: .agents/check-all.sh --annotations
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - name: Clean
+        run: .agents/check-clean-tree.sh
+  servers:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: npm ci
+      - name: Clean
+        run: '"$GITHUB_WORKSPACE/.agents/check-clean-tree.sh"'
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci.yml")" || fail "CI running the list through the runner must pass: $out"
+ok "lint-suite passes a workflow that runs the list through the runner between check-env.sh and the clean-tree step"
+
+cat > "$scratch/ci-a.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-clean-tree.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-a.yml")" && fail "a workflow without the runner step must fail"
+[[ "$out" == *"FAIL: no step of ci-a.yml runs .agents/check-all.sh --annotations"* ]] || fail "wrong message: $out"
+cat > "$scratch/ci-a2.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-all.sh
+      - run: .agents/check-clean-tree.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-a2.yml")" && fail "a runner step without --annotations must fail"
+[[ "$out" == *"FAIL: .agents/check-all.sh: ci-a2.yml must run it as .agents/check-all.sh --annotations"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a workflow whose runner step is missing or lacks --annotations"
+
+cat > "$scratch/ci-b.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-clean-tree.sh
+  other:
+    steps:
       - name: P
         run: |
           pip install thing
           python3 .agents/port-public.py check
-      - name: Clean
-        run: .agents/check-clean-tree.sh
-      - name: Inventory
-        run: python3 demo/check-inventory.py
 YML
-out="$(lint "$scratch/check-all.sh" "$scratch/ci.yml")" || fail "agreeing lists must pass: $out"
-ok "lint-suite passes when the lists agree, with the CI-only steps named"
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-b.yml")" && fail "a listed check run as a step of its own must fail"
+[[ "$out" == *"FAIL: .agents/port-public.py check: listed in check-all.sh, and ci-b.yml also runs it as a step of its own in job other"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a listed check that CI also runs as a step of its own, in any job"
 
-cp "$scratch/ci.yml" "$scratch/ci-ordered.yml"
-printf 'jobs:\n  x:\n    steps:\n      - name: A first\n        run: python3 .agents/a.py\n' > "$scratch/ci.yml"
-sed '1,3d' "$scratch/ci-ordered.yml" >> "$scratch/ci.yml"
-out="$(lint "$scratch/check-all.sh" "$scratch/ci.yml")" && fail "a check before the environment step must fail"
-[[ "$out" == *".agents/a.py: runs before .agents/check-env.sh in ci.yml"* ]] || fail "wrong message: $out"
-cp "$scratch/ci-ordered.yml" "$scratch/ci.yml"
-ok "lint-suite fails a check CI runs before the step that gives it the checks' environment"
+cat > "$scratch/ci-c.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/test-z.sh
+      - run: .agents/check-env.sh github
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-clean-tree.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-c.yml")" && fail "a check above check-env.sh must fail"
+[[ "$out" == *"FAIL: .agents/test-z.sh: runs before .agents/check-env.sh in job scaffold of ci-c.yml, in the runner's own environment"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a check CI runs before the step that gives the job the checks' environment"
 
-sed -i.bak '/test-b.sh/d' "$scratch/ci.yml"
-out="$(lint "$scratch/check-all.sh" "$scratch/ci.yml")" && fail "a check missing from CI must fail"
-[[ "$out" == *".agents/test-b.sh: in check-all.sh but not run by ci.yml"* ]] || fail "wrong message: $out"
-ok "lint-suite fails a check the script has and CI lacks"
+cat > "$scratch/ci-d.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-clean-tree.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-d.yml")" && fail "running the runner twice must fail"
+[[ "$out" == *"FAIL: .agents/check-all.sh: ci-d.yml runs it in 2 steps; it must run once"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a workflow that runs the runner twice"
 
-printf '      - name: Extra\n        run: .agents/test-extra.sh\n' >> "$scratch/ci.yml"
-printf '      - name: B\n        run: .agents/test-b.sh\n' >> "$scratch/ci.yml"
-out="$(lint "$scratch/check-all.sh" "$scratch/ci.yml")" && fail "a check missing from the script must fail"
-[[ "$out" == *".agents/test-extra.sh: run by ci.yml but not in check-all.sh"* ]] || fail "wrong message: $out"
-ok "lint-suite fails a check CI has and the script lacks"
+cat > "$scratch/ci-e.yml" <<'YML'
+jobs:
+  setup:
+    steps:
+      - run: .agents/check-env.sh github
+  scaffold:
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v1
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-clean-tree.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-e.yml")" && fail "the runner in a job without check-env.sh must fail"
+[[ "$out" == *"FAIL: job scaffold of ci-e.yml runs .agents/check-all.sh --annotations with no .agents/check-env.sh step before it"* ]] || fail "wrong message: $out"
+cat > "$scratch/ci-e2.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-all.sh --annotations
+      - run: .agents/check-env.sh github
+      - run: .agents/check-clean-tree.sh
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-e2.yml")" && fail "check-env.sh after the runner must fail"
+[[ "$out" == *"FAIL: job scaffold of ci-e2.yml runs .agents/check-all.sh --annotations with no .agents/check-env.sh step before it"* ]] || fail "wrong message: $out"
+ok "lint-suite fails the runner in a job where check-env.sh does not run first"
 
-python3 "$repo/.agents/lint-suite.py" >/dev/null || fail "the real script and ci.yml disagree"
-ok "the real check-all.sh and ci.yml agree"
+cat > "$scratch/ci-f.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-all.sh --annotations
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-f.yml")" && fail "a workflow without the clean-tree step must fail"
+[[ "$out" == *"FAIL: job scaffold of ci-f.yml has no .agents/check-clean-tree.sh step after .agents/check-all.sh --annotations"* ]] || fail "wrong message: $out"
+cat > "$scratch/ci-f2.yml" <<'YML'
+jobs:
+  scaffold:
+    steps:
+      - run: .agents/check-env.sh github
+      - run: .agents/check-clean-tree.sh
+      - run: .agents/check-all.sh --annotations
+YML
+out="$(lint "$scratch/check-all.sh" "$scratch/ci-f2.yml")" && fail "a clean-tree step before the runner must fail"
+[[ "$out" == *"FAIL: job scaffold of ci-f2.yml has no .agents/check-clean-tree.sh step after .agents/check-all.sh --annotations"* ]] || fail "wrong message: $out"
+ok "lint-suite fails a workflow that lacks the clean-tree step or runs it before the runner"
+
+python3 "$repo/.agents/lint-suite.py" >/dev/null || fail "the real ci.yml does not run check-all.sh through the runner"
+ok "the real ci.yml runs the real check-all.sh through the runner"
 
 # Every test file must be listed or called by a listed check. The fixture tree
 # is a git repository so the walk sees tracked, untracked and ignored files.
@@ -373,8 +470,6 @@ printf 'x\n' > "$tt/.agents/test-leaf.py"
 for f in .agents/node_modules/p/test-n.sh .agents/worktrees/w/test-w.sh .agents/mcp-servers/m/test-m.sh .agents/ignored/test-i.sh; do printf 'x\n' > "$tt/$f"; done
 git -C "$tt" init -q -b main && git -C "$tt" add -A
 treelint() { python3 "$repo/.agents/lint-suite.py" --script "$tt/.agents/check-all.sh" --ci "$scratch/ci.yml" --root "$tt" 2>&1; }
-# the shared fixture ci.yml was edited above; give this check an agreeing one
-printf 'jobs:\n  x:\n    steps:\n      - run: .agents/check-env.sh github\n      - run: .agents/test-b.sh\n      - run: .agents/check-clean-tree.sh\n' > "$scratch/ci.yml"
 out="$(treelint)" || fail "a listed test, tests called one and two levels down, and skipped folders must pass: $out"
 [[ "$out" == *"3 test files reached"* ]] || fail "the reached count must be 3: $out"
 ok "lint-suite reaches tests listed or called two levels down, and skips ignored and vendored folders"
@@ -427,8 +522,7 @@ printf '"""the lint"""\nUNLISTED_TESTS = {".agents/test-x.sh": "r"}\n' > "$ttl/.
 printf 'checks() {\n  cat <<'"'"'LIST'"'"'\n.agents/test-b.sh\npython3 .agents/lint-suite.py\nLIST\n}\n' > "$ttl/.agents/check-all.sh"
 printf '#!/usr/bin/env bash\n.agents/test-leaf.py\n' > "$ttl/.agents/sub/test-mid.sh"
 git -C "$ttl" add -A
-printf 'jobs:\n  x:\n    steps:\n      - run: .agents/check-env.sh github\n      - run: .agents/test-b.sh\n      - run: python3 .agents/lint-suite.py\n      - run: .agents/check-clean-tree.sh\n' > "$scratch/ci-lint.yml"
-out="$(allowlint '{".agents/test-x.sh": "r"}' --script "$ttl/.agents/check-all.sh" --ci "$scratch/ci-lint.yml" --root "$ttl")" || fail "the lint's own allowlist line must not read as a call to the test it names: $out"
+out="$(allowlint '{".agents/test-x.sh": "r"}' --script "$ttl/.agents/check-all.sh" --ci "$scratch/ci.yml" --root "$ttl")" || fail "the lint's own allowlist line must not read as a call to the test it names: $out"
 ok "lint-suite does not read its own file as a caller"
 
 # a root git cannot read fails with git's own message, not a traceback
