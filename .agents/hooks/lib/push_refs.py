@@ -37,10 +37,11 @@ _EMPTY_TREES = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
 # uncomputable, since the guard's own run would otherwise carry it.
 _CARRIED = ("-C", "--git-dir", "--work-tree")
 # Push options never change which refs move, and a dry run that carries them
-# writes them after the shadow's receive-pack may have exited, so git dies of
-# SIGPIPE on a busy machine. `--no-push-option` drops the command line's, and
-# an empty `push.pushOption` in `pairs` drops the configured ones; the shadow
-# advertises none, so one that reached it would fail every dry run.
+# ends with a flush written after the shadow's receive-pack may have exited,
+# so git dies of SIGPIPE on a busy machine. `--no-push-option` drops the
+# command line's, and an empty `push.pushOption` in `pairs` drops the
+# configured ones; the fresh shadow does not advertise them, so one that
+# reached it would fail every dry run.
 _GUARD_OPTIONS = ["--no-quiet", "--dry-run", "--porcelain", "--no-push-option"]
 # git push's long options (git 2.56), each also negatable, then the ones that
 # are not; git's parser takes any unambiguous prefix of them.

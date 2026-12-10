@@ -475,6 +475,9 @@ git(work, "config", "push.pushOption", "n")
 got = reason_of(work, "git push")
 check("a push option from push.pushOption: asked and named", isinstance(got, str) and "t/a.sh" in got, got)
 git(work, "config", "--unset", "push.pushOption")
+got = uncomputable(work, [], globals=["-c", "push.pushOption=n"])
+check("a push option from `git -c push.pushOption` is dropped too: main's move computed",
+      got == f"computed {[P('origin', 'refs/heads/main', base, git(work, 'rev-parse', 'HEAD'))]}", got)
 check("git push --no-dry-run -n: a dry run, no decision", guard(work, "git push --no-dry-run -n") is None)
 
 lane_tree = work.parent / "lane-tree"
