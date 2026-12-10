@@ -1,0 +1,65 @@
+# Code review: workloop run `testing-followups` (two lanes)
+
+Contract: `.agents/playbooks/hostile-review.md`. Plans:
+`docs/notes/2026-12-10-ci-runs-the-runner-plan.md` (revision 2, every job on
+`ubuntu-26.04`) for lane `ci`; findings 23 and 24 of
+`docs/reviews/2026-12-10-testing-part-two-code.md` for lane `doneflag`, with
+the lead's amendment that the FAIL line names the command and status, not the
+signal, and that an unfinished exit fails by status.
+
+## Round 1 (2026-12-10)
+
+Covers: 7b1d670..48b07c0 (ci)
+Covers: 7b1d670..949aab3 (doneflag)
+
+Reviewer: one Claude `reviewer` cell on fable reading both lanes and their
+boundary, with probes under `$TMPDIR` and reads of `actions/runner`, the
+runner-images README and GitHub's workflow-commands page. Conformance: yes for
+`ci` (Acceptance 1-5 run), no for `doneflag`. No blocking, no serious, fifteen
+minor. The findings are condensed by the lead.
+
+Disprove pass: not needed; no blocking or serious finding.
+
+QA beside it (recorded on the run, sonnet `qa-verifier`): `ci` Acceptance 1-5
+pass; `doneflag` fails its signal item. In about 6 of 19 INT and TERM probes
+sent to the script's pid while a nested suite wrote into the scratch folder,
+the exit trap's `rm -rf` failed with "Directory not empty", ended the trap
+under `set -e` before the FAIL line, and left the folder. The normal run, the
+done-flag mutant (rc 1, one FAIL line) and the run through `run-checks.py`
+with an 8 s limit pass. QA also noted that a `ci.yml` naming `ubuntu-latest`
+passes the lint.
+
+### doneflag lane
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | minor | The exit trap removes the scratch folder before printing FAIL, under `set -e`, while the script's children still write there: a TERM at row 7 printed no FAIL line and left the folder (reproduced, and QA's failure) | Adopted: FAIL line first, then stop the script's own descendants on the unfinished path, then an `rm` whose failure names the folder left instead of ending the trap, then `exit` |
+| 2 | minor | The header says the shell dies of a signal at once even inside a foreground command; an INT to the pid alone is discarded while a foreground command that survives it runs | Adopted: the comment says TERM and HUP end the shell at once, and INT does when the foreground command dies of it too (a terminal's Ctrl-C reaches the whole group) |
+| 3 | minor | The FAIL line's "(status N, 0 when a signal ended it)" shows 1, 3 or 130 for signal stops | Adopted: the clause says the status is the last command's, whatever stopped the script |
+| 4 | minor | Nothing goes red if a later edit restores a TERM trap or reorders the exit trap; finding 1 shipped through this gap | Adopted: one row that runs the file's exit-trap block, cut between two marker comments, with a child that keeps writing, sends it TERM, and asserts the FAIL line, the death by TERM and the folder gone. Silent stops in this file recur (the 2026-12-09 stop, findings 23 and 24, finding 1), so the invariant is encoded |
+| 5 | minor | Commit `dae37ff` says it drops "the INT, TERM and HUP traps"; the base had TERM and HUP only | Adopted: reworded before landing |
+| 6 | minor | The file is 1,248 lines | Deferred: the open size breadcrumb |
+
+### ci lane
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 7 | minor | The lint accepts a runner step that masks its status (`… \|\| true`, `\| head -1`), and `continue-on-error` or `if:` on the runner step, its job or the clean-tree step; with one step carrying every check, a masked step masks them all | Adopted: the runner step's `run:` must equal `RUNNER_STEP`, and the runner step, its job and the clean-tree step may carry neither key; one fixture row each |
+| 8 | minor | A CI step running an unlisted script under `.agents/`, `demo/` or `scripts/` passes the lint, though `ci.yml`'s header and the docstring say the lists cannot drift | Adopted: a check step that is neither the runner nor a `CI_ONLY` entry fails; one row |
+| 9 | minor | Three statements the lane made stale: `.agents/README.md:677`, `.agents/iterm/server/test.sh:915` (tmux 3.4 in "CI's server job"), and `check-all.sh`'s header (no `--annotations`) | Adopted: the writer rewords `check-all.sh`; the lead rewords the other two, outside the lane's paths, after landing |
+| 10 | minor | `test-run-annotations.py` and `test-quarantine.sh` leave a `colloid-checks.<pid>.*` folder in the caller's `TMPDIR`; on CI that is `runner.temp`, whose files the upload takes | Adopted: both run their fixture runners with `TMPDIR` inside their own scratch folders |
+| 11 | minor | No row pins the eight notice print sites | Accepted: each is one line behind an environment test, all eight were run by hand by the reviewer and QA, and a lost notice hides a skip without failing a check |
+| 12 | minor | The proxy's browser-block skip prints "Scrapling proxy browser block not exercised", where plan Design 3 asks for today's text | Accepted: today's text said the named-proxy rows did not run, which was false when only the browser block skipped; the departure is disclosed in `71a27e2` |
+| 13 | minor | `annotations.py`'s comment and a fixture row say an indented `::notice` was never a command; GitHub's runner trims leading whitespace (`actions/runner` `ActionCommand.cs`) | Adopted: both say only lines starting at column 0 are forwarded, as the plan's `^::` intends |
+| 14 | minor | `annotations.py` has 19 public names; `ci_jobs` is 50 lines, `main()` 71, `run-checks.py` 765 lines, `test-owed.sh` 539 | Adopted in part: the module's helpers become private; the sizes stay with the open breadcrumbs |
+| 15 | minor | The step summary is uncapped; GitHub fails to upload a summary over 1 MiB | Deferred: no check prints that much today; breadcrumb filed |
+
+### across lanes
+
+No defect at the boundary: the lanes share no file, and `doneflag`'s script
+passes against `ci`'s runner with `GITHUB_ACTIONS=true` (51 ok). Departures
+recorded with the plan: the scaffold job installs `fzf` beside tmux and jq, as
+the removed `contabo` job did for the launchers' test; the proxy notice text
+(finding 12). QA's note that the lint passes an `ubuntu-latest` job is
+accepted: decision `ci-runs-the-runner` holds the release, and a lint pinning
+it would need its own change at the next move.
