@@ -32,10 +32,13 @@ sheet() { # os
 
 linux=$(sheet Linux); rc=$?
 eq "on the server the sheet exits 0 with nothing on stderr" "0 " "$rc $(cat "$T/err-Linux")"
-has "on the server the sheet has the Server tabs section" "Server tabs (tmux on contabo)" "$linux"
-for mac_only in "Anywhere on the Mac" "Files & Git" "Neovim (Mac" "claude-tab-state"; do
-  lacks "on the server the sheet leaves out: $mac_only" "$mac_only" "$linux"
-done
+esc=$'\033'
+headings() { sed -n "s/^${esc}\[1;38;2;122;162;247m \(.*\)${esc}\[0m\$/\1/p" | paste -sd '|' -; }
+# "Tabs come back" stays on the server for its one server-tab row.
+eq "on the server the sheet shows exactly the sections a server tab uses" \
+  "Tabs & splits (iTerm2)|Editing a command (shell)|Claude Code|Tabs come back|Server tabs (tmux on contabo)|This sheet" \
+  "$(headings <<<"$linux")"
+lacks "on the server the sheet leaves out the Mac's tab-restore rows" "claude-tab-state" "$linux"
 
 mac=$(sheet Darwin); rc=$?
 eq "on the Mac the sheet exits 0 with nothing on stderr" "0 " "$rc $(cat "$T/err-Darwin")"
