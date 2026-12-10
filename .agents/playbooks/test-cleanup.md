@@ -38,10 +38,6 @@ Tests that pin spec behaviour and properties over all inputs are the usual
 candidates. The operator picks. Write only the entries they pick, as
 `tests.sanctioned` entries `{ "tests": [globs], "depends_on": [globs] }`.
 
-Tell the operator, in the same message, that no push prompt names protected
-changes yet: until the push-prompt unit lands, a change to a sanctioned test is
-warned about at edit time only.
-
 `qa.state_paths` lists the files a QA run must not change. When it is empty,
 ask the operator which saved state, seed files and fixtures a QA run reads,
 and write the answer. Leave it empty only when none exists, and say so in the
