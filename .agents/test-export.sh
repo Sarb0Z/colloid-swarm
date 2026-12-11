@@ -66,9 +66,21 @@ for path in \
   .agents/decisions.md \
   .agents/export .agents/export-scaffold.py .agents/test-export.sh \
   .agents/leak_gate.py .agents/test-leak-gate.sh .githooks/pre-commit .githooks/pre-push \
-  .agents/test-stack-packs.sh .agents/test-showcase.sh; do
+  .agents/test-stack-packs.sh .agents/test-showcase.sh \
+  .agents/claude/device .agents/claude/install-device-policy.sh .agents/test-device-policy.sh; do
   [[ ! -e "$kit/$path" ]] || fail "export retained $path"
 done
+
+# Only the carrier builds or installs the machine-wide policy, so no exported
+# line names its kit, and every check the kit lists is a file the kit holds.
+if grep -rnE 'install-device-policy|claude/device|test-device-policy' "$kit" \
+  --exclude-dir=node_modules --exclude-dir=export >&2; then
+  fail "the export names the device-policy kit it dropped"
+fi
+while IFS= read -r entry; do
+  entry="${entry#python3 }"
+  [[ -e "$kit/$entry" ]] || fail "check-all.sh lists $entry, which the kit does not hold"
+done < <(awk "/<<'LIST'/{f=1;next} /^LIST/{f=0} f" "$kit/.agents/check-all.sh" | grep -vE '^[[:space:]]*(#|$)')
 
 retained=(
   .agents/AGENTS.md .agents/check-layout.py .agents/lenses.md .agents/mcp.py .agents/mcp_agy.py .agents/mcp_codex.py \

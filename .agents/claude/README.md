@@ -37,7 +37,18 @@ Claude hook payloads and passes JSON on stdin to engine-neutral policies under
 
 The guard keeps a moved or older checkout from reaching the adapter's missing-policy answer, which asks or denies on PreToolUse. A repository that says `false` in `policy.json` or `config.json` still wins, so a `config.json` copied whole from `config.json.example` turns the operator's registration off in that repository; delete the key there to inherit it. `python3 .agents/hooks/lib/worktree-sessions.py sweep --dry-run` lists folders that predate the hook. Never run `claude purge` on a worktree's folder: it follows the symlink to the root's history.
 
-The device policy (below) appends `output-style.md`'s body to the end of every session's system prompt on a machine where `install-device-policy.sh` has run; a machine without it gets the root `AGENTS.md` but not the style. `settings.json` selects no output style, since selecting it as well puts the text in the prompt twice. `.claude/output-styles/colloid.md` links to `output-style.md` for an operator who selects it with `outputStyle` in `.claude/settings.local.json` on a machine with no device policy; `keep-coding-instructions: true` keeps the host's coding instructions then. `settings.json` sets `includeGitInstructions: false`, and the device policy sets it for every repository: the style says when to commit, and the host's built-in git section says otherwise; `.agents/playbooks/commits.md` carries that section's other rules. The host sends neither the style nor the device policy's appended prompt to a subagent, so `style-inject.sh` hands each one the style's body as SubagentStart context (`hooks.style_inject`). In the carrier, `session-start.sh` reports an installed copy (the device policy or the account's `output-styles/colloid.md`) that differs from this file. `.agents/codex/config.toml` mirrors the same text as `developer_instructions`, and `test-codex.sh` fails when the two drift. An operator who wants another style sets `outputStyle` in `.claude/settings.local.json`.
+<!-- colloid-only -->
+The device policy (below) appends `output-style.md`'s body to the end of every session's system prompt on a machine where `install-device-policy.sh` has run; a machine without it gets the root `AGENTS.md` but not the style.
+<!-- /colloid-only -->
+`settings.json` selects no output style, since selecting it as well puts the text in the prompt twice. `.claude/output-styles/colloid.md` links to `output-style.md` for an operator who selects it with `outputStyle` in `.claude/settings.local.json`; `keep-coding-instructions: true` keeps the host's coding instructions then. `settings.json` sets `includeGitInstructions: false`: the style says when to commit, and the host's built-in git section says otherwise; `.agents/playbooks/commits.md` carries that section's other rules.
+<!-- colloid-only -->
+The device policy sets `includeGitInstructions` for every repository too.
+<!-- /colloid-only -->
+The host does not send the style to a subagent, so `style-inject.sh` hands each one the style's body as SubagentStart context (`hooks.style_inject`).
+<!-- colloid-only -->
+In the carrier, `session-start.sh` reports an installed copy (the device policy or the account's `output-styles/colloid.md`) that differs from this file.
+<!-- /colloid-only -->
+`.agents/codex/config.toml` mirrors the same text as `developer_instructions`, and `test-codex.sh` fails when the two drift. An operator who wants another style sets `outputStyle` in `.claude/settings.local.json`.
 
 ## Keeping edits on the Edit tool
 
@@ -150,6 +161,7 @@ its read tools, because tool names load only once the server runs; and
 operator to approve without reading (the same reason `gh api` relies on
 the parser).
 
+<!-- colloid-only -->
 Both layers stop at this repository. To cover every session on a machine, use a
 Claude Code policy helper. `managed-settings.json` names an executable file.
 The executable writes `{"appendSystemPrompt": ..., "managedSettings": ...}` to
@@ -173,6 +185,7 @@ account (resolved via `CLAUDE_CONFIG_DIR`, or `CLAUDE_PROFILE` after environment
 lift a limit, delete the account's entry and reinstall. Anyone who can edit the profile's `.claude.json`
 can change the email the helper reads, and a sign-in after start takes effect
 at the next hourly refresh.
+<!-- /colloid-only -->
 
 The adapter fails closed on an unknown or non-executable policy. Policies own
 their behavior and exit contract; do not duplicate that logic here.

@@ -82,7 +82,9 @@ python3 .agents/lint-contract.py
 .agents/test-revert-check.sh
 python3 .agents/test-hosted-scripts.py
 .agents/test-ui-gate.sh
+# colloid-only
 .agents/test-device-policy.sh
+# /colloid-only
 .agents/test-workloop-authority.sh
 .agents/test-agent-waits.sh
 python3 .agents/test-lsp.py

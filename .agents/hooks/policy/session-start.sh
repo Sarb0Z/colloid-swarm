@@ -345,7 +345,9 @@ EOF
     link_target="$style_file"
     [[ "$common" == */.git ]] && link_target="${common%/.git}/.agents/claude/output-style.md"
     echo "  An account copy is fixed by linking it to the main checkout's file: ln -sf \"$link_target\" <that path>."
+    # colloid-only
     echo "  The device policy is rebuilt with \`python3 .agents/claude/device/build.py <staging folder>\` and installed by the operator with admin rights; the machine's setup guide names both."
+    # /colloid-only
   fi
 
   if [[ -n "$workloop_digest" ]]; then
