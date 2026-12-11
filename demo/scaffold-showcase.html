@@ -635,7 +635,7 @@ detect:
               <div class="top"><span class="id">session-start</span><span class="badge context">context</span></div>
               <p class="what">Hands the session what it would otherwise have to go and find: every open decision and the five newest breadcrumbs, the headings of settled decisions, the knowledge index, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
               <div class="io"><b>in</b> {source} &nbsp;→&nbsp; <b>out</b> additionalContext JSON &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 458 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 460 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: surface deferred work, and re-state the Discovered
 # Subprojects policy after compaction.
 #
@@ -982,7 +982,9 @@ EOF
     link_target=&quot;$style_file&quot;
     [[ &quot;$common&quot; == */.git ]] &amp;&amp; link_target=&quot;${common%/.git}/.agents/claude/output-style.md&quot;
     echo &quot;  An account copy is fixed by linking it to the main checkout&#x27;s file: ln -sf \&quot;$link_target\&quot; &lt;that path&gt;.&quot;
+    # colloid-only
     echo &quot;  The device policy is rebuilt with \`python3 .agents/claude/device/build.py &lt;staging folder&gt;\` and installed by the operator with admin rights; the machine&#x27;s setup guide names both.&quot;
+    # /colloid-only
   fi
 
   if [[ -n &quot;$workloop_digest&quot; ]]; then
@@ -16586,7 +16588,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 127 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 129 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16670,7 +16672,9 @@ python3 .agents/lint-contract.py
 .agents/test-revert-check.sh
 python3 .agents/test-hosted-scripts.py
 .agents/test-ui-gate.sh
+# colloid-only
 .agents/test-device-policy.sh
+# /colloid-only
 .agents/test-workloop-authority.sh
 .agents/test-agent-waits.sh
 python3 .agents/test-lsp.py
@@ -19666,7 +19670,7 @@ task in `breadcrumbs.md`.
           <div class="kicker">Transplant</div>
           <h3>export-scaffold.py</h3>
           <p>Builds a kit of the scaffold for another repository: it subtracts the Colloid-only paths, hook entries, JSON keys and marked regions. It reads the committed Git tree, never the working tree, and refuses a non-empty destination.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 349 lines</span></summary><div class="srcpath">.agents/export-scaffold.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 352 lines</span></summary><div class="srcpath">.agents/export-scaffold.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Export the committed scaffold without Colloid-only subsystems.
 
 Usage: export-scaffold.py &lt;empty-target-dir&gt;. The export subtracts whole paths,
@@ -19694,6 +19698,9 @@ DROPPED_PATHS = (
     &quot;.agents/skills/panspermia-mutation&quot;,
     &quot;.agents/eval&quot;,
     &quot;.agents/iterm&quot;,
+    &quot;.agents/claude/device&quot;,
+    &quot;.agents/claude/install-device-policy.sh&quot;,
+    &quot;.agents/test-device-policy.sh&quot;,
     &quot;.agents/fixtures&quot;,
     &quot;.agents/export-scaffold.py&quot;,
     &quot;.agents/test-export.sh&quot;,
