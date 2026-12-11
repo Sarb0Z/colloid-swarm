@@ -146,6 +146,28 @@ run_dart write '["pkg/lib/a.dart"]'
   || fail "write mode must run dart format on the edited file, got: $(cat "$scratch/dart.log")"
 ok "write mode formats a Dart file and never analyzes it"
 
+# A formatter that fails is reported, not discarded.
+failbin="$scratch/failbin"; mkdir -p "$failbin"
+printf '#!/usr/bin/env bash\necho "format probe failure" >&2\nexit 1\n' > "$failbin/dart"
+chmod +x "$failbin/dart"
+set +e
+err="$(printf '{"project_dir":"%s","files":["pkg/lib/a.dart"]}' "$proj" \
+  | PATH="$failbin:$PATH" POST_EDIT_MODE=write bash "$policy" 2>&1)"
+rc=$?
+set -e
+[[ $rc -eq 0 && "$err" == *"[dart format] exited 1: format probe failure"* ]] \
+  || fail "a failed dart format must be reported with exit 0, got rc=$rc: $err"
+ok "a failed dart format is reported instead of discarded"
+
+# An ESLint report parser that crashes is a finding, not a clean run.
+cp "$dir/.agents/hooks/lib/tool-errors.py" "$scratch/tool-errors.py.orig"
+printf '#!/usr/bin/env python3\nimport sys\nsys.stderr.write("parser probe crash\\n")\nsys.exit(3)\n' > "$dir/.agents/hooks/lib/tool-errors.py"
+run '["apps/web/src/a.ts"]'
+cp "$scratch/tool-errors.py.orig" "$dir/.agents/hooks/lib/tool-errors.py"
+[[ $rc -eq 2 && "$err" == *"tool-errors.py eslint exited 3"* && "$err" == *"parser probe crash"* ]] \
+  || fail "a crashed ESLint report parser must be reported, got rc=$rc: $err"
+ok "a crashed ESLint report parser is reported instead of passing the gate"
+
 # An unresolved package is skipped with a note: analyzing it would run pub get.
 mv "$dir/pkg/.dart_tool/package_config.json" "$scratch/pc.json"
 : > "$scratch/dart.log"

@@ -259,7 +259,10 @@ out="$(COLLOID_HOOK_LAUNCH="$launch_repo" adapt new.sh <<<"$pretool")" && rc=0 |
 before=$fails
 policy_dir="${HOOK_LOOKUP_POLICY_DIR:-$repo/.agents/hooks/policy}"
 named_count=0
-for host_file in "$repo/.agents/claude/settings.json" "$repo/.agents/codex/hooks.json" "$repo/.kimi/config.toml.example"; do
+host_files=("$repo/.agents/claude/settings.json" "$repo/.agents/codex/hooks.json")
+# A kit exported without Kimi has no Kimi host file.
+[[ -f "$repo/.kimi/config.toml.example" ]] && host_files+=("$repo/.kimi/config.toml.example")
+for host_file in "${host_files[@]}"; do
   names="$(grep -v '^ *#' "$host_file" | grep -oE '[A-Za-z0-9_-]+\.sh' | sort -u | grep -vxE 'adapter\.sh|statusline\.sh' || true)"
   [[ -n "$names" ]] || fail "policy names: found none in $host_file"
   while IFS= read -r name; do

@@ -97,7 +97,9 @@ files="$(printf '%s' "$input" | python3 "$lib/edited-files.py" "$proj")"
 
 # The walk resolves a directory, but what runs is a binary, and once a symlink
 # is involved those are different questions: a directory inside the repository
-# can point anywhere. Judge the binary, after following links. Failing this is
+# can point anywhere. Judge the directory the binary sits in, after following
+# directory links; a binary symlinked out of the tree is trusted, as a
+# virtualenv interpreter must be. Failing this is
 # not a reason to stop climbing — a workspace symlinked out of the tree should
 # still be checked, by the nearest binary the repository does own, which the
 # caller finds by continuing upward.
@@ -431,8 +433,11 @@ if [[ -n "$js_ts_edited" ]]; then
         issues+=$'\n'"[eslint] exited $eslint_rc with no report — ${eslint_bin#$proj/} could not run (most often no resolvable config). Nothing was linted."$'\n'
         continue
       fi
-      eslint_errs="$(printf '%s' "$eslint_raw" | python3 "$lib/tool-errors.py" eslint "$proj" || true)"
-      if [[ -n "$eslint_errs" ]]; then
+      parser_rc=0
+      eslint_errs="$(printf '%s' "$eslint_raw" | python3 "$lib/tool-errors.py" eslint "$proj" 2>&1)" || parser_rc=$?
+      if [[ $parser_rc -ne 0 ]]; then
+        issues+=$'\n'"[post-edit-check] tool-errors.py eslint exited $parser_rc, so the ESLint report was not read: $(printf '%s' "$eslint_errs" | tail -n 3)"$'\n'
+      elif [[ -n "$eslint_errs" ]]; then
         issues+=$'\n'"[eslint] (scoped to edited files; errors only)"$'\n'"$eslint_errs"$'\n'
       fi
     done <<< "$(js_groups eslint)"
@@ -528,8 +533,9 @@ if [[ -n "$dart_edited" ]]; then
   done <<< "$dart_edited"
 
   if [[ "$mode" == "write" ]]; then
-    command -v dart >/dev/null 2>&1 &&
-      dart format "${dart_files[@]}" >/dev/null 2>&1 || true
+    if command -v dart >/dev/null 2>&1; then
+      fixer 1 "dart format" dart format "${dart_files[@]}"
+    fi
   else
     dart_pairs=""
     for df in "${dart_files[@]}"; do
