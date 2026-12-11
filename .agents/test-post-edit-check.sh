@@ -450,6 +450,33 @@ fxrun check s1 '["src/a.py"]'
   || fail "STUB pyright: stderr of an unreadable run must be kept and reported, got rc=$rc: $err"
 ok "STUB pyright: an unreadable run is reported with its stderr"
 
+# A crashed pyright report parser is a finding, and the issues collected before
+# it are kept: the hook does not end under `set -e`.
+newfix pycrash
+printf '{}\n' > "$fx/pyrightconfig.json"
+printf 'x = 1\n' > "$fx/src/a.py"
+printf 'export default [];\n' > "$fx/eslint.config.mjs"
+printf 'export const x = 1;\n' > "$fx/src/a.js"
+stub "$fx/node_modules/.bin/pyright" 'echo "{\"generalDiagnostics\":[]}"; exit 0'
+stub "$fx/node_modules/.bin/eslint" 'printf "[{\"filePath\":\"%s\",\"messages\":[{\"ruleId\":\"probe/kept-issue\",\"severity\":2,\"message\":\"kept\",\"line\":1,\"column\":1}],\"errorCount\":1}]" "${@: -1}"; exit 1'
+mv "$fx/.agents/hooks/lib/tool-errors.py" "$fx/.agents/hooks/lib/tool-errors-real.py"
+printf 'import runpy, sys\nif sys.argv[1] == "pyright":\n    sys.stderr.write("pyright parser probe crash\\n")\n    sys.exit(3)\nrunpy.run_path(sys.path[0] + "/tool-errors-real.py", run_name="__main__")\n' > "$fx/.agents/hooks/lib/tool-errors.py"
+fxrun check s1 '["src/a.js","src/a.py"]'
+[[ $rc -eq 2 && "$err" == *"tool-errors.py pyright exited 3, so the pyright report was not read: pyright parser probe crash"* ]] \
+  || fail "a crashed pyright report parser must be reported, got rc=$rc: $err"
+[[ "$err" == *"probe/kept-issue"* ]] || fail "issues collected before a parser crash must be kept, got rc=$rc: $err"
+ok "STUB pyright: a crashed report parser is reported and keeps the issues already collected"
+
+# A failing ESLint run whose report names no error must not read as clean.
+newfix eslintjunk
+printf 'export default [];\n' > "$fx/eslint.config.mjs"
+printf 'export const x = 1;\n' > "$fx/src/a.js"
+stub "$fx/node_modules/.bin/eslint" 'echo "not a json report"; echo "second line"; exit 1'
+fxrun check s1 '["src/a.js"]'
+[[ $rc -eq 2 && "$err" == *"[post-edit-check] eslint exited 1 and its report named no error: not a json report"* && "$err" != *"second line"* ]] \
+  || fail "an ESLint failure with an unreadable report must be reported, got rc=$rc: $err"
+ok "STUB eslint: a non-zero exit whose report names no error is reported"
+
 # A service keeps its packages in its own environment (services/api/.venv) while
 # pyright comes from PATH. pyright must be handed that environment's interpreter
 # and run from the service, or every third-party import is reported missing.

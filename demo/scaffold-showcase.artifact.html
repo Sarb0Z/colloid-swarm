@@ -7458,7 +7458,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">post-edit-check</span><span class="badge gate">gate</span></div>
               <p class="what">Runs on only the files just edited — scoped strictly to the tool's file list, never a repo-wide sweep — as two entries. <code>write</code> runs the fixers and formatters, then the advisory scans, including tombstone comments (see <a href="#tracking">Tracking</a>), and exits 0 with context. <code>check</code> runs the linters and typecheckers in the background and exits 2 with findings. A configured tool that is missing is reported once per session.</p>
               <div class="io"><b>in</b> {files[]} &nbsp;→&nbsp; <b>out</b> additionalContext (write) | exit 2 + findings (check)</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 686 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 710 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: lint / format / typecheck edited files.
 #
 # Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;files&quot;: [&quot;...&quot;, ...]}
@@ -7589,6 +7589,23 @@ checkers_py() {  # &lt;checkers.py arguments&gt; (report text on stdin when it t
 # Write mode runs fixers whose own failure the agent never saw: a Prettier that
 # cannot load its configuration leaves the file unformatted without a word. A fixer
 # that exits at or above its floor is reported as an advisory in fixer_failures.
+# Run `tool-errors.py &lt;tool&gt;` on the report in stdin. The parsed errors land in
+# parsed_errs; a parser that exits non-zero lands in parse_note instead, with the
+# last lines of its own stderr, so a crash is a finding and the hook goes on.
+# Parser stderr on a successful run is not part of the errors.
+parsed_errs=&quot;&quot;
+parse_note=&quot;&quot;
+parse_report() {  # &lt;tool&gt; &lt;label&gt; &lt;project dir&gt;, report on stdin
+  local errfile parser_rc=0
+  errfile=&quot;$(mktemp)&quot;
+  parsed_errs=&quot;$(python3 &quot;$lib/tool-errors.py&quot; &quot;$1&quot; &quot;$3&quot; 2&gt;&quot;$errfile&quot;)&quot; || parser_rc=$?
+  parse_note=&quot;&quot;
+  if [[ $parser_rc -ne 0 ]]; then
+    parsed_errs=&quot;&quot;
+    parse_note=&quot;[post-edit-check] tool-errors.py $1 exited $parser_rc, so the $2 report was not read: $(tail -n 3 &quot;$errfile&quot;)&quot;
+  fi
+  rm -f &quot;$errfile&quot;
+}
 fixer_failures=&quot;&quot;
 fixer() {  # &lt;lowest failing exit status&gt; &lt;label&gt; &lt;command...&gt;
   local floor=&quot;$1&quot; label=&quot;$2&quot; out rc=0
@@ -7893,12 +7910,15 @@ if [[ -n &quot;$js_ts_edited&quot; ]]; then
         issues+=$&#x27;\n&#x27;&quot;[eslint] exited $eslint_rc with no report — ${eslint_bin#$proj/} could not run (most often no resolvable config). Nothing was linted.&quot;$&#x27;\n&#x27;
         continue
       fi
-      parser_rc=0
-      eslint_errs=&quot;$(printf &#x27;%s&#x27; &quot;$eslint_raw&quot; | python3 &quot;$lib/tool-errors.py&quot; eslint &quot;$proj&quot; 2&gt;&amp;1)&quot; || parser_rc=$?
-      if [[ $parser_rc -ne 0 ]]; then
-        issues+=$&#x27;\n&#x27;&quot;[post-edit-check] tool-errors.py eslint exited $parser_rc, so the ESLint report was not read: $(printf &#x27;%s&#x27; &quot;$eslint_errs&quot; | tail -n 3)&quot;$&#x27;\n&#x27;
-      elif [[ -n &quot;$eslint_errs&quot; ]]; then
-        issues+=$&#x27;\n&#x27;&quot;[eslint] (scoped to edited files; errors only)&quot;$&#x27;\n&#x27;&quot;$eslint_errs&quot;$&#x27;\n&#x27;
+      parse_report eslint ESLint &quot;$proj&quot; &lt;&lt;&lt; &quot;$eslint_raw&quot;
+      if [[ -n &quot;$parse_note&quot; ]]; then
+        issues+=$&#x27;\n&#x27;&quot;$parse_note&quot;$&#x27;\n&#x27;
+      elif [[ -n &quot;$parsed_errs&quot; ]]; then
+        issues+=$&#x27;\n&#x27;&quot;[eslint] (scoped to edited files; errors only)&quot;$&#x27;\n&#x27;&quot;$parsed_errs&quot;$&#x27;\n&#x27;
+      elif [[ &quot;$eslint_rc&quot; -ne 0 ]]; then
+        # A failing run whose report names no error (a report that is not JSON,
+        # say) would otherwise read as clean.
+        issues+=$&#x27;\n&#x27;&quot;[post-edit-check] eslint exited $eslint_rc and its report named no error: ${eslint_raw%%$&#x27;\n&#x27;*}&quot;$&#x27;\n&#x27;
       fi
     done &lt;&lt;&lt; &quot;$(js_groups eslint)&quot;
   fi
@@ -7964,7 +7984,11 @@ if [[ &quot;$mode&quot; == &quot;check&quot; &amp;&amp; -n &quot;$py_edited&quot
       pyright_raw=&quot;$(cd &quot;$py_ws&quot; &amp;&amp; &quot;$pyright_bin&quot; --outputjson &quot;${pyfiles[@]}&quot; 2&gt;&quot;$pyright_err&quot;)&quot; || pyright_rc=$?
     fi
     scoped=&quot;&quot;
-    [[ -n &quot;$pyright_raw&quot; ]] &amp;&amp; scoped=&quot;$(printf &#x27;%s&#x27; &quot;$pyright_raw&quot; | python3 &quot;$lib/tool-errors.py&quot; pyright &quot;$proj&quot;)&quot;
+    if [[ -n &quot;$pyright_raw&quot; ]]; then
+      parse_report pyright pyright &quot;$proj&quot; &lt;&lt;&lt; &quot;$pyright_raw&quot;
+      scoped=&quot;$parsed_errs&quot;
+      [[ -n &quot;$parse_note&quot; ]] &amp;&amp; issues+=$&#x27;\n&#x27;&quot;$parse_note&quot;$&#x27;\n&#x27;
+    fi
     has_scoped=0
     if [[ -n &quot;$scoped&quot; ]]; then
       has_scoped=1
