@@ -674,7 +674,10 @@ It needs a running Docker daemon, so `check-all.sh` does not list it. It exits
 0 when all pass, 1 when a test or the self-check fails and 2 on a setup
 failure.
 <!-- colloid-only -->
-`lint-suite.py` fails when `ci.yml` and the script run different checks.
+CI runs the script's list in one step, `.agents/check-all.sh --annotations`,
+so quarantine applies there too; `lint-suite.py` fails when `ci.yml` runs the
+list any other way, masks that step's status, or runs a repository script
+outside the list and its CI-only steps.
 <!-- /colloid-only -->
 
 `revert-check.sh <base> --tests <paths> -- <command>` proves a fix's test
