@@ -927,16 +927,18 @@ eq "tmux.conf sets extended-keys-format only inside the tmux 3.5 version guard" 
 if [[ ! -e $T/bin/tmux ]]; then
   KT=$T/keys
   mkdir -p "$KT/bin"
-  for name in claude 2.1.37 nvim; do ln -s "$(command -v sleep)" "$KT/bin/$name"; done
+  # The stand-ins are bash, waiting in a builtin: a multicall coreutils (uutils, on
+  # Ubuntu 26.04) refuses to run `sleep` under another name and the pane would die.
+  for name in claude 2.1.37 nvim; do ln -s "$(command -v bash)" "$KT/bin/$name"; done
   tk() { tmux -S "$KT/sock" "$@"; }
   {
     grep -m1 '^%hidden pass_keys=' "$HERE/tmux.conf"
     echo 'set -g @pk "$pass_keys"'
   } >"$KT/pk.conf"
-  HOME=$KT tk -f "$HERE/tmux.conf" new-session -d -s keys -x 80 -y 24 "exec $KT/bin/claude 300" 2>/dev/null
+  HOME=$KT tk -f "$HERE/tmux.conf" new-session -d -s keys -x 80 -y 24 "exec $KT/bin/claude --norc -c 'read -rt 300'" 2>/dev/null
   tk source-file "$KT/pk.conf"
-  tk new-window -t keys: "exec $KT/bin/2.1.37 300"
-  tk new-window -t keys: "exec $KT/bin/nvim 300"
+  tk new-window -t keys: "exec $KT/bin/2.1.37 --norc -c 'read -rt 300'"
+  tk new-window -t keys: "exec $KT/bin/nvim --norc -c 'read -rt 300'"
   tk new-window -t keys: "exec bash --norc"
   sleep 1
   probe() { # window
