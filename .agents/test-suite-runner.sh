@@ -142,6 +142,27 @@ ok "a failed --again drops the tree's pass, so the next plain run runs the suite
 out="$(cd "$fx/.agents" && ./suite.sh 2>&1)" || fail "suite.sh run from .agents by a relative path: $out"
 ok "suite.sh runs when started by a relative path from a subfolder"
 
+# The runner selects against this checkout's last passing tree; --again runs every check.
+probe_suite <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\${COLLOID_CHECK_SINCE-unset}" > "$scratch/since"
+SH
+recorded="$(sed -n 1p "$pass")"
+out="$(suite)" || fail "suite.sh with the since probe: $out"
+[[ "$(cat "$scratch/since")" == "$recorded" ]] || fail "COLLOID_CHECK_SINCE must be the last passing tree $recorded, got $(cat "$scratch/since")"
+printf '\n' >> "$fx/.agents/fake-suite.sh"
+out="$(cd "$fx" && .agents/suite.sh --again 2>&1)" || fail "suite.sh --again with the since probe: $out"
+[[ "$(cat "$scratch/since")" == unset ]] || fail "--again must run every check, but COLLOID_CHECK_SINCE was $(cat "$scratch/since")"
+# The checkout still names its last pass, but the shared list no longer holds
+# it (a run on that tree failed elsewhere): it is no base.
+rm "$(g rev-parse --path-format=absolute --git-common-dir)/colloid-suite-passes"
+printf '\n' >> "$fx/.agents/fake-suite.sh"
+out="$(suite)" || fail "suite.sh with the shared list gone: $out"
+[[ "$(cat "$scratch/since")" == unset ]] || fail "a pass the shared list no longer holds must not be a base, but COLLOID_CHECK_SINCE was $(cat "$scratch/since")"
+passing_suite
+out="$(suite)" || fail "suite.sh recording the fixture's pass again: $out"
+ok "suite.sh passes the checkout's last passing tree as COLLOID_CHECK_SINCE while the shared list holds its pass, and none with --again"
+
 g worktree add -q "$scratch/wt" HEAD
 rm -f "$pass"
 out="$(cd "$scratch/wt" && .agents/suite.sh 2>&1)" || fail "suite.sh in a second worktree: $out"
@@ -667,7 +688,8 @@ child_gone() {  # <pid file>: the check's child is gone within 10 s, or never st
 }
 runner_libs() {  # <root>: the readers run-checks.py imports
   mkdir -p "$1/.agents/hooks/lib"
-  cp "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" "$1/.agents/hooks/lib/"
+  cp "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" \
+    "$repo/.agents/hooks/lib/owed.py" "$repo/.agents/hooks/lib/config.py" "$1/.agents/hooks/lib/"
 }
 newfx() {  # <name>: an empty runner fixture in $fxr
   fxr="$rfx/$1"; rm -rf "$fxr"; mkdir -p "$fxr/.agents"
@@ -1165,6 +1187,49 @@ touch "$fxr/.agents/export-scaffold.py"
 runner -j 3
 [[ "$status" != 0 && "$out" == *"not-listed.sh"* && "$out" != *"== "* ]] || fail "a name the list does not carry must fail the run in the carrier (exit $status): $out"
 ok "a serial check runs alone and after the rest; an absent schedule is said so; a schedule that does not parse fails the run; an unlisted name fails the carrier and is ignored in a satellite"
+
+# row 10b: COLLOID_CHECK_SINCE runs only the checks the schedule's depends map
+# to a changed path, every unmapped check, and every check when the runner's
+# own files changed or the base cannot be read
+newfx select
+mkdir -p "$fxr/src/a" "$fxr/src/b"
+printf 'a\n' > "$fxr/src/a/x"; printf 'b\n' > "$fxr/src/b/y"
+for name in a b always; do mkcheck "$name" "echo ran >> '$scratch/select-$name'"; done
+setlist .agents/a.sh .agents/b.sh .agents/always.sh
+printf '{"serial": [], "groups": {"bsrc": ["src/b/**"]}, "depends": {".agents/a.sh": ["src/a/**"], ".agents/b.sh": ["@bsrc"]}}\n' \
+  > "$fxr/.agents/check-schedule.json"
+printf '.agents/.readout/\n__pycache__/\n' > "$fxr/.gitignore"
+git -C "$fxr" init -q -b main && git -C "$fxr" add -A && git -C "$fxr" -c user.name=t -c user.email=t@t commit -qm base
+base="$(git -C "$fxr" rev-parse HEAD)"
+ran() { local name list=""; for name in a b always; do [[ -e "$scratch/select-$name" ]] && list+="$name "; rm -f "$scratch/select-$name"; done; printf '%s' "${list% }"; }
+printf 'a2\n' >> "$fxr/src/a/x"
+COLLOID_CHECK_SINCE="$base" runner -j 3
+[[ "$status" == 0 && "$(ran)" == "a always" && "$out" == *"selection: 2 of 3 checks for 1 changed path(s) since ${base:0:12}; 1 skipped"* ]] \
+  || fail "a change under src/a must run a.sh and the unmapped check only (exit $status): $out"
+printf 'new\n' > "$fxr/src/b/new"
+COLLOID_CHECK_SINCE="$base" runner -j 3
+[[ "$status" == 0 && "$(ran)" == "a b always" ]] || fail "an untracked file under src/b must select b.sh through its group: $out"
+rm "$fxr/src/b/new"; git -C "$fxr" checkout -q -- src
+printf '\n' >> "$fxr/.agents/check-schedule.json"
+COLLOID_CHECK_SINCE="$base" runner -j 3
+[[ "$status" == 0 && "$(ran)" == "a b always" ]] || fail "a change to check-schedule.json must run every check: $out"
+git -C "$fxr" checkout -q -- .agents/check-schedule.json
+COLLOID_CHECK_SINCE="$base" runner -j 3
+[[ "$status" == 0 && "$(ran)" == "always" && "$out" == *"selection: 1 of 3 checks for 0 changed path(s)"* ]] || fail "no change must run only the unmapped check: $out"
+runner -j 3
+[[ "$status" == 0 && "$(ran)" == "a b always" && "$out" != *"selection:"* ]] || fail "with no COLLOID_CHECK_SINCE every check must run: $out"
+COLLOID_CHECK_SINCE=0000000000000000000000000000000000000000 runner -j 3
+[[ "$status" == 0 && "$(ran)" == "a b always" && "$out" == *"git cannot resolve COLLOID_CHECK_SINCE"* ]] || fail "an unreadable base must run every check and say so: $out"
+printf '{"serial": [], "depends": {".agents/a.sh": ["src/a/**"], ".agents/b.sh": ["src/b/**"], ".agents/always.sh": ["src/c/**"]}}\n' > "$fxr/.agents/check-schedule.json"
+git -C "$fxr" add -A && git -C "$fxr" -c user.name=t -c user.email=t@t commit -qm 'every check mapped'
+COLLOID_CHECK_SINCE="$(git -C "$fxr" rev-parse HEAD)" runner -j 3
+[[ "$status" == 0 && "$(ran)" == "a b always" && "$out" == *"selection: no check matches the 0 changed path(s)"*"every check runs"* ]] \
+  || fail "a selection that picks no check must run every check: $out"
+printf '{"serial": [], "depends": {".agents/a.sh": ["@nogroup"]}}\n' > "$fxr/.agents/check-schedule.json"
+runner -j 3
+[[ "$status" != 0 && "$out" == *"@nogroup"* && "$out" != *"== "* ]] || fail "a depends entry naming an undefined group must fail the run before any check (exit $status): $out"
+ran >/dev/null
+ok "COLLOID_CHECK_SINCE runs the checks whose depends match a changed or untracked path and every unmapped one, every check on a change to the schedule, with no base, an unreadable one or a selection of none; an undefined group is refused"
 
 # row 16 (runner half): a listed script that is missing
 newfx missing

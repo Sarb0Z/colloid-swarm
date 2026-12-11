@@ -40,10 +40,19 @@ named; none share a name today. UNLISTED_TESTS holds the tests that are meant
 to be unreached, each with its reason; an entry whose test is reached or gone
 fails.
 
+In the carrier (where export-scaffold.py sits beside the list), every listed
+check must have a `depends` entry in check-schedule.json, the globs
+run-checks.py selects it by. For an entry traced to its own files (neither
+`**` nor `.agents/**` among its globs), every `$repo/<path>` its test file
+names must fall under one of them; a path reached through another variable,
+an import or a sourced file is not seen.
+
 The tree check runs on the real tree when `--script` is the default
 `check-all.sh`, and otherwise only on the tree named by `--root`.
 """
 import argparse
+import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -66,6 +75,12 @@ CLEAN_STEP = ".agents/check-clean-tree.sh"
 RUNNER = ".agents/check-all.sh"
 RUNNER_STEP = ".agents/check-all.sh --annotations"
 
+# A path a check script names under the repository root it runs against:
+# `$repo/<path>`, `${repo}/<path>` or `"$repo"/<path>`, cut at the first
+# character that ends a literal path (a quote, a space, a glob or a variable).
+REPO_PATH = re.compile(r"""(?:\$repo|\$\{repo\}|"\$repo")/([A-Za-z0-9._/-]+)""")
+CHECKOUT_REPO = re.compile(r'''^repo="\$\(cd "\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)/\.\." && pwd\)"$''', re.M)
+REPO_ASSIGNMENT = re.compile(r"^\s*(?:local\s+)?repo=", re.M)
 CHECK = re.compile(r"^(?:python3\s+)?((?:\.agents|demo|scripts)/\S+(?:\s+[A-Za-z][\w-]*)?)\s*(?:$|\|)")
 
 
@@ -318,6 +333,50 @@ def test_problems(root, script):
     return errors, len(tests & reached)
 
 
+def schedule_problems(script):
+    """In the carrier, every listed check needs a `depends` entry in the
+    check-schedule.json beside the list, so a new check is mapped to what it
+    reads when it is added. A satellite's own checks have none and always run."""
+    folder = Path(script).resolve().parent
+    if not (folder / "export-scaffold.py").exists():
+        return []
+    sys.path.insert(0, str(folder / "hooks" / "lib"))
+    import owed
+    import quarantine
+    listed = quarantine.check_lines(Path(script).read_text(encoding="utf-8"))
+    schedule = folder / "check-schedule.json"
+    try:
+        data = json.loads(schedule.read_text(encoding="utf-8"))
+        depends, groups = data.get("depends", {}), data.get("groups", {})
+    except (OSError, ValueError) as error:
+        return [f"{schedule}: cannot be read as a schedule: {error}"]
+    errors = [f"{line}: no depends entry in {schedule.name}; map it to the paths it reads"
+              for line in listed if line not in depends]
+    runner = importlib.util.spec_from_file_location("run_checks", folder / "run-checks.py")
+    assert runner and runner.loader
+    run_checks = importlib.util.module_from_spec(runner)
+    runner.loader.exec_module(run_checks)
+    for line in listed:
+        globs = [g for raw in depends.get(line, []) for g in (groups.get(raw[1:], []) if raw.startswith("@") else [raw])]
+        if not globs or "**" in globs or ".agents/**" in globs:
+            continue
+        test = folder.parent / script_path(line)
+        if not test.is_file():
+            continue
+        text = test.read_text(encoding="utf-8", errors="replace")
+        # Only a script whose $repo is the checkout it runs from, set once.
+        if not CHECKOUT_REPO.search(text) or len(REPO_ASSIGNMENT.findall(text)) != 1:
+            continue
+        for path in sorted(set(REPO_PATH.findall(text))):
+            path = path.rstrip("/")
+            # A literal cut at a glob or a variable is a prefix: any glob under it covers it.
+            covered = (path in run_checks.RUNS_EVERY_CHECK
+                       or any(owed.glob_regex(g).match(path) or g.startswith(path) for g in globs))
+            if path and not covered:
+                errors.append(f"{line}: its test reads $repo/{path}, which no glob of its depends entry covers")
+    return errors
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     default_script = ROOT / ".agents" / "check-all.sh"
@@ -329,6 +388,7 @@ def main(argv):
     uses_default = Path(script).resolve() == default_script.resolve()
     root = args.root or (str(ROOT) if uses_default else None)
     errors, count = problems(script, args.ci)
+    errors += schedule_problems(script)
     tests_reached = None
     if root:
         more, tests_reached = test_problems(root, script)

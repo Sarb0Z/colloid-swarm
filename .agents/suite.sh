@@ -147,6 +147,11 @@ if (( ! again )) && passed="$(python3 "$owed" passed "$tree")"; then
   exit 0
 fi
 
+# The runner runs only the checks a change since this checkout's last passing
+# tree can affect (COLLOID_CHECK_SINCE); --again, or no such tree, runs them all.
+since=""
+if (( ! again )); then since="$(python3 "$owed" pass-base)" || exit 1; fi
+
 # The copy shares the checkout's objects, where `owed.py tree` wrote the tree's.
 # Its branch is the commit read above and its working files are the tree, so
 # every uncommitted edit, untracked unignored file, deletion and symlink is
@@ -218,6 +223,7 @@ SH
   # A push needs a fully green run, so the first failure ends this one: the
   # runner stops the rest instead of running them all to report one red check.
   export COLLOID_CHECK_FAIL_FAST=1
+  if [[ -n "$since" ]]; then export COLLOID_CHECK_SINCE="$since"; else unset COLLOID_CHECK_SINCE; fi
   # bash starts a background command with interrupts ignored, and a check
   # inherits that through exec; the leader restores the default first.
   exec python3 -c 'import os, signal, sys

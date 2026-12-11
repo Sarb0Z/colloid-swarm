@@ -16712,7 +16712,7 @@ exec python3 &quot;$PWD/.agents/run-checks.py&quot; &quot;$PWD/.agents/check-all
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>owed.py</h3><p>What a session still owes, computed from its own records: <code>review</code> for a critical-path file committed with no review record covering its content, <code>suite</code> for edits since the last passing run, <code>report</code>, <code>worklog</code> and <code>cleanup</code>, and <code>learning</code> when pairing reports are on. A review record covers a file through its <code>Covers: &lt;base&gt;..&lt;tip&gt;</code> line. A flag informs and never blocks.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 652 lines</span></summary><div class="srcpath">.agents/hooks/lib/owed.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 670 lines</span></summary><div class="srcpath">.agents/hooks/lib/owed.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;What a session still owes: five flags computed from its own records.
 
 A flag informs and never blocks. Each is true only while something is owed,
@@ -16759,6 +16759,8 @@ Usage:
   owed.py record-pass TREE [--reused] [--repo DIR]      remember a passing tree;
                                           --reused: one another run passed on
   owed.py forget-pass TREE [--repo DIR]                 drop a tree&#x27;s pass after a failed run
+  owed.py pass-base [--repo DIR]                        print the last passing tree a
+                                          run selects checks against, or nothing
   owed.py passed TREE [--repo DIR]                      exit 0 and say when, if
                                           any checkout of the repository passed TREE
   owed.py suite-command [--repo DIR]                    print `owed.suite`
@@ -17126,6 +17128,19 @@ def quarantine_expiry(repo):
         return None
 
 
+def pass_base(repo):
+    &quot;&quot;&quot;The tree a run may select checks against (`COLLOID_CHECK_SINCE`): this
+    checkout&#x27;s last passing tree, or &quot;&quot; when none is recorded, git no longer
+    holds it, or the shared list no longer holds its pass (a run on it failed
+    since, in any checkout, its quarantine expired, or the list dropped it),
+    so every check runs.&quot;&quot;&quot;
+    recorded = (lines(pass_file(repo)) or [&quot;&quot;])[0].strip()
+    if (not recorded or git(repo, &quot;cat-file&quot;, &quot;-e&quot;, f&quot;{recorded}^{{tree}}&quot;) is None
+            or not recorded_pass(repo, recorded)):
+        return &quot;&quot;
+    return recorded
+
+
 def pass_expired(repo):
     &quot;&quot;&quot;True when the recorded pass stood on a quarantine whose last day is past.&quot;&quot;&quot;
     stamp = (lines(pass_file(repo)) + [&quot;&quot;, &quot;&quot;])[1].strip()
@@ -17306,6 +17321,7 @@ def main(argv):
     p.add_argument(&quot;--reused&quot;, action=&quot;store_true&quot;)
     p = sub.add_parser(&quot;forget-pass&quot;); p.add_argument(&quot;tree&quot;); common(p)
     p = sub.add_parser(&quot;passed&quot;); p.add_argument(&quot;tree&quot;); common(p)
+    common(sub.add_parser(&quot;pass-base&quot;))
     common(sub.add_parser(&quot;suite-command&quot;))
     args = parser.parse_args(argv)
 
@@ -17348,6 +17364,8 @@ def main(argv):
         (reuse_pass if args.reused else record_pass)(args.repo, args.tree)
     elif args.command == &quot;forget-pass&quot;:
         forget_pass(args.repo, args.tree)
+    elif args.command == &quot;pass-base&quot;:
+        print(pass_base(args.repo))
     elif args.command == &quot;passed&quot;:
         found = recorded_pass(args.repo, args.tree)
         if not found:
@@ -19525,7 +19543,7 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 
 ### owed-shared-helpers
 
-- **Condition** — `owed.py` (569 lines, a 70-line `main`) repeats three pieces other scaffold code carries: the glob translation (`owed.glob_regex`, `workloop_git._glob_regex`, `check-stack-packs.py`), the session key, which is the session id&#x27;s `cksum` (`owed.cksum_key`, `edit-record.sh`, `session-start.sh`, `session-wrap.sh`), and the work-log check (`owed.worklog_flag`, and `session-wrap.sh` for Codex and Kimi). Acceptable: each copy is short with its own test rows, and `test-owed.sh` checks the shell&#x27;s `cksum` key against `owed.py`&#x27;s (review harness-u4, finding 17).
+- **Condition** — `owed.py` (652 lines, an 80-line `main`) repeats three pieces other scaffold code carries: the glob translation (`owed.glob_regex`, `workloop_git._glob_regex`, `check-stack-packs.py`), the session key, which is the session id&#x27;s `cksum` (`owed.cksum_key`, `edit-record.sh`, `session-start.sh`, `session-wrap.sh`), and the work-log check (`owed.worklog_flag`, and `session-wrap.sh` for Codex and Kimi). Acceptable: each copy is short with its own test rows, and `test-owed.sh` checks the shell&#x27;s `cksum` key against `owed.py`&#x27;s (review harness-u4, finding 17).
 - **Trigger** — a change to the glob syntax `critical_paths` or lanes accept, to how a session is keyed, or to the work-log rule; or `owed.py` passing 500 lines.
 - **Rework** — a `hooks/lib/globs.py` the Python callers import, the key computed once by `edit-record.sh` and passed on, and the Codex and Kimi wrap reading `owed.py`&#x27;s work-log answer; ~60 lines.
 
