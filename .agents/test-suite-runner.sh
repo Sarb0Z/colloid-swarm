@@ -31,20 +31,60 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$(mktemp -d)"
+# exit-trap begin (a row below runs this block on its own)
 # Every way out but `fail` and a normal end prints one FAIL line naming the
 # command it stopped at and the last row that passed, so a stop is never silent.
+# TERM and HUP set no trap here: they end the shell at once, even inside a
+# foreground command, where a trap would wait for that command, past the
+# runner's grace. INT ends it at once only when the foreground command dies of
+# it too, as with a terminal's Ctrl-C, which reaches the whole group; sent to
+# the shell alone, it is discarded while a foreground command survives it. The
+# exit trap runs either way, with $? the status of the last command, often 0.
+# So `finished` says the script reached its end, and a stop with neither
+# `finished` nor `failed` set is reported whatever $? holds, and leaves the
+# script with a non-zero status (1 when $? is 0), so a missing flag is a red run,
+# not a FAIL line on a pass.
+# The shell dies before its children, which may still write into the scratch
+# folder, so the unfinished path prints first, stops the script's descendants,
+# then removes the folder and names it if it stays; no step may end the trap
+# before the FAIL line is out.
 # The trap string passes $? and $BASH_COMMAND before anything else can change them.
 failed=0
+finished=0
 last_ok="no row yet"
+descendants() {  # the live pids below this shell (zombies are not), from one snapshot of the process table
+  ps -A -o pid= -o ppid= -o stat= | awk -v root="$$" '
+    { parent[$1] = $2; state[$1] = $3 }
+    END {
+      do {
+        grew = 0
+        for (p in parent) if (!(p in found) && (parent[p] == root || parent[p] in found)) { found[p] = 1; grew = 1 }
+      } while (grew)
+      for (p in found) if (state[p] !~ /^Z/) print p
+    }'
+}
+stop_descendants() {  # repeats while a pass still finds a live one; the snapshot's own ps and awk are gone by then
+  local pass pid killed
+  for pass in 1 2 3 4 5 6 7 8; do
+    killed=0
+    for pid in $(descendants); do
+      if kill -KILL "$pid" 2>/dev/null; then killed=1; fi
+    done
+    ((killed)) || return 0
+  done
+}
 on_exit() {  # <status> <command the script stopped at>
-  if (($1 != 0 && !failed)); then
-    printf 'FAIL: test-suite-runner.sh stopped at %s (exit %s) after: %s\n' "'$2'" "$1" "$last_ok" >&2
+  if ((finished || failed)); then
+    rm -rf "$scratch"
+    return
   fi
-  rm -rf "$scratch"
+  printf 'FAIL: test-suite-runner.sh stopped at %s after: %s (the last command'"'"'s status: %s)\n' "'$2'" "$last_ok" "$1" >&2
+  stop_descendants
+  rm -rf "$scratch" || printf 'FAIL: test-suite-runner.sh left its scratch folder %s\n' "$scratch" >&2
+  exit $(($1 != 0 ? $1 : 1))
 }
 trap 'on_exit $? "$BASH_COMMAND"' EXIT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+# exit-trap end
 mkdir "$scratch/tmp"
 export TMPDIR="$scratch/tmp"
 tmp="$(cd "$TMPDIR" && pwd -P)"
@@ -480,6 +520,55 @@ fi
 wait "$tty_pid" 2>/dev/null && fail "a check that cannot read the terminal must fail the run: $(cat "$scratch/tty.log")"
 ok "a check that reads the terminal fails the run instead of hanging it"
 passing_suite
+
+# ── the exit trap ───────────────────────────────────────────────────────────
+# This file's own exit-trap block, run alone with children that keep writing
+# into its scratch folder, sent a TERM: it must print its one FAIL line before
+# anything can end it, die of the TERM and leave no folder. A restored TERM
+# trap, a trap that removes the folder before the FAIL line, or a child left
+# writing each fail one of the three.
+trapfx="$scratch/trap-fx"
+mkdir "$trapfx"
+{
+  printf '#!/usr/bin/env bash\nset -euo pipefail\nscratch="$(mktemp -d)"\n'
+  sed -n '/^# exit-trap begin/,/^# exit-trap end/p' "${BASH_SOURCE[0]}"
+  cat <<'SH'
+mkdir "$scratch/tmp"
+printf '%s\n' "$scratch" > "$1"
+for n in 1 2 3; do
+  ( end=$((SECONDS + 20)); while ((SECONDS < end)); do mkdir -p "$scratch/w$n/d$((RANDOM % 40))"; : > "$scratch/w$n/f$RANDOM"; done ) &
+done
+last_ok="the writers started"
+: > "$1.ready"
+wait
+SH
+} > "$trapfx/probe.sh"
+grep -q '^on_exit()' "$trapfx/probe.sh" || fail "the exit-trap markers must still bracket the block"
+status="$(python3 -I - "$trapfx" <<'PY'
+import os, signal, subprocess, sys, time
+folder = sys.argv[1]
+def default():
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+with open(folder + "/stderr", "w") as err:
+    p = subprocess.Popen(["bash", folder + "/probe.sh", folder + "/path"], stderr=err, preexec_fn=default)
+    for _ in range(100):
+        if os.path.exists(folder + "/path.ready"):
+            break
+        time.sleep(0.05)
+    time.sleep(0.2)
+    p.send_signal(signal.SIGTERM)
+    try:
+        print(p.wait(timeout=10))
+    except subprocess.TimeoutExpired:
+        p.kill()
+        print("hung")
+PY
+)"
+left="$(cat "$trapfx/path")"
+[[ "$status" == -15 ]] || fail "the exit trap must leave the script dying of TERM (-15), not $status: $(cat "$trapfx/stderr")"
+[[ "$(grep -c '^FAIL: test-suite-runner.sh stopped at' "$trapfx/stderr")" == 1 ]] || fail "a TERM must print one FAIL line: $(cat "$trapfx/stderr")"
+[[ ! -e "$left" ]] || fail "the scratch folder $left outlived a TERM (its writers end within 20 s): $(cat "$trapfx/stderr")"
+ok "a TERM to a script whose children keep writing into its scratch folder prints one FAIL line, dies of the TERM and removes the folder"
 
 # ── run-checks.py: the parallel runner ──────────────────────────────────────
 # Each fixture is a folder with the runner, check-env.sh, a check-all.sh holding
@@ -1238,3 +1327,4 @@ out="$(cd "$fxr" && env -u COLLOID_CHECK_TABLE python3 .agents/run-checks.py .ag
 table="$(table_of "$out")"
 [[ "$status" == 0 && -s "$table" && "$out" == *"old tables were not pruned"* && "$out" != *"cannot write the table"* && "$out" != *Traceback* ]] || fail "a pruning failure must be its own line with the table reported and exit 0 (exit $status): $out"
 ok "a failure pruning old tables leaves the table: line, prints its own stderr line and keeps the exit status"
+finished=1
