@@ -117,6 +117,83 @@ out="$(suite)" || fail "suite.sh must pass on the fixture: $out"
 [[ -s "$pass" ]] || fail "a passing run must record its tree"
 ok "a passing run records its tree"
 
+# ── a tree that passed is not run again ─────────────────────────────────────
+out="$(suite)" || fail "suite.sh on a passed tree: $out"
+[[ "$out" == *"passed (recorded)"* && "$out" != *"checks run in"* ]] || fail "a second run on the passed tree ran the suite: $out"
+out="$(cd "$fx" && .agents/suite.sh --again 2>&1)" || fail "suite.sh --again: $out"
+[[ "$out" == *"checks run in"* ]] || fail "--again did not run the suite: $out"
+ok "a second run on a passed tree prints 'passed (recorded)' and runs nothing; --again runs it"
+
+# The suite's verdict hangs on a file outside the tree, so the tree stays the
+# one that passed while the suite turns red.
+probe_suite <<SH
+#!/usr/bin/env bash
+[[ ! -e "$scratch/turn-red" ]]
+SH
+out="$(suite)" || fail "suite.sh with the outside switch off: $out"
+touch "$scratch/turn-red"
+out="$(cd "$fx" && .agents/suite.sh --again 2>&1)" && fail "--again passed with the suite red: $out"
+out="$(suite)" && fail "a plain run after a failed --again reused the pass: $out"
+[[ "$out" == *"checks run in"* ]] || fail "a plain run after a failed --again did not run the suite: $out"
+rm -f "$scratch/turn-red"
+passing_suite
+ok "a failed --again drops the tree's pass, so the next plain run runs the suite"
+
+out="$(cd "$fx/.agents" && ./suite.sh 2>&1)" || fail "suite.sh run from .agents by a relative path: $out"
+ok "suite.sh runs when started by a relative path from a subfolder"
+
+g worktree add -q "$scratch/wt" HEAD
+rm -f "$pass"
+out="$(cd "$scratch/wt" && .agents/suite.sh 2>&1)" || fail "suite.sh in a second worktree: $out"
+[[ "$out" == *"passed (recorded)"*"in $(cd "$fx" && pwd -P)"* ]] || fail "the pass recorded in the checkout did not count in its worktree: $out"
+out="$(suite)" || fail "suite.sh after the worktree's run: $out"
+[[ "$out" == *"passed (recorded)"* && -s "$pass" ]] || fail "a reused pass must still record the checkout's tree: $out"
+g worktree remove --force "$scratch/wt"
+ok "a pass recorded in one checkout counts in another checkout of the repository with the same tree"
+
+passes="$(g rev-parse --path-format=absolute --git-common-dir)/colloid-suite-passes"
+yesterday="$(python3 -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=1))')"
+awk -F'\t' -v OFS='\t' -v d="$yesterday" '{ $2 = d; print }' "$passes" > "$scratch/passes" && mv "$scratch/passes" "$passes"
+out="$(suite)" || fail "suite.sh after the quarantine expired: $out"
+[[ "$out" == *"checks run in"* ]] || fail "a pass that stood on an expired quarantine was reused: $out"
+ok "a pass that stood on a quarantine now expired is not reused"
+
+# ── one run at a time ───────────────────────────────────────────────────────
+python3 -c 'import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.ftruncate(fd, 0); os.write(fd, b"the test holder\n")
+open(sys.argv[2], "w").close()
+while not os.path.exists(sys.argv[3]): time.sleep(0.05)' "$tmp/colloid-suite.lock" "$scratch/held" "$scratch/release" &
+holder=$!
+for _ in $(seq 100); do [[ -e "$scratch/held" ]] && break; sleep 0.05; done
+(cd "$fx" && .agents/suite.sh > "$scratch/second" 2>&1; echo "$?" > "$scratch/second.rc") &
+for _ in $(seq 200); do grep -q "waiting for the suite run" "$scratch/second" 2>/dev/null && break; sleep 0.05; done
+grep -q "waiting for the suite run that holds .*: the test holder" "$scratch/second" || fail "a second run did not wait on the lock and name its holder: $(cat "$scratch/second")"
+[[ ! -e "$scratch/second.rc" ]] || fail "a second run finished while the lock was held: $(cat "$scratch/second")"
+touch "$scratch/release"; wait "$holder"
+for _ in $(seq 600); do [[ -e "$scratch/second.rc" ]] && break; sleep 0.05; done
+[[ "$(cat "$scratch/second.rc" 2>/dev/null)" == 0 ]] && grep -q "passed (recorded)" "$scratch/second" || fail "the waiting run did not reuse the pass once the lock was free: $(cat "$scratch/second")"
+ok "a second run waits on the lock, names its holder, then reuses the first run's pass"
+
+probe_suite <<SH
+#!/usr/bin/env bash
+python3 -c 'import os, sys
+lock = os.stat(sys.argv[1])
+held = []
+for fd in range(3, 256):
+    try:
+        if os.path.samestat(os.fstat(fd), lock):
+            held.append(fd)
+    except OSError:
+        continue
+print(held, os.environ.get("COLLOID_SUITE_LOCK_FD", "unset"))' "$tmp/colloid-suite.lock" > "$scratch/lock-in-check"
+SH
+out="$(suite)" || fail "suite.sh with the lock probe: $out"
+[[ "$(cat "$scratch/lock-in-check")" == "[] unset" ]] || fail "a check holds the suite lock: $(cat "$scratch/lock-in-check")"
+passing_suite
+ok "no check holds the suite lock or its descriptor variable"
+
 # ── the copy and the temporary home ─────────────────────────────────────────
 probe="suite-probe-$$.ign"
 probe_suite <<SH

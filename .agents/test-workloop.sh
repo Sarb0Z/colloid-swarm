@@ -2445,6 +2445,18 @@ out="$("${T[@]}" status sgw)"
 [[ "$out" == *$'closed\tlanded'* && "$out" == *$'verify\tpass at'* && "$out" == *verify-ran* ]] || fail "status of the landed run lacks the close or the verify output: $out"
 ok "rows 5, 16: one-writer land refuses a failing verify and keeps the run; the 5-command loop lands with no merge commit and status shows the verify"
 
+# A verify that check already passed at the accepted commit is not run again by land.
+"${T[@]}" init sgv --objective x --acceptance y --repo "$sg" --verify "echo ran >> '$scratch/sgv-runs'" --lane solo --worker implementer --path src >/dev/null
+printf 'v\n' >> "$sg/src/app.txt"; commit_paths "$sg" v src/app.txt
+"${T[@]}" submit sgv solo --evidence ok >/dev/null 2>&1
+"${T[@]}" review sgv solo --reference "$scratch/sg-review.md#ok" --result accept --tip "$(git -C "$sg" rev-parse HEAD)" >/dev/null
+"${T[@]}" qa sgv --evidence ok >/dev/null
+"${T[@]}" check sgv >/dev/null 2>&1 || fail "check of the verified one-writer run failed"
+out="$("${T[@]}" land sgv 2>&1)" || fail "land refused a run check had verified: $out"
+[[ "$(wc -l < "$scratch/sgv-runs" | tr -d ' ')" == 1 ]] || fail "check then land ran the verify $(wc -l < "$scratch/sgv-runs") times, not once"
+[[ "$out" == *"when check ran it; not run again"* ]] || fail "land did not say it reused check's verify: $out"
+ok "one-writer check then land runs the verify once"
+
 # row 26: a run started on mvp/roadmap lands there and leaves main alone
 sm="$scratch/sm"; sf_repo "$sm" mvp/roadmap
 printf '.agents/.workloop-state.json*\n.agents/worktrees/\n' >> "$sm/.gitignore"; commit "$sm" 'ignore state'

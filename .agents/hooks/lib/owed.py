@@ -42,7 +42,11 @@ Usage:
             `learning` is raised beside `report` while hooks.learning_report.enabled
             is true, and names .agents/playbooks/learning-report.md
   owed.py tree [--repo DIR]                             tree hash of the work tree
-  owed.py record-pass TREE [--repo DIR]                 remember a passing tree
+  owed.py record-pass TREE [--reused] [--repo DIR]      remember a passing tree;
+                                          --reused: one another run passed on
+  owed.py forget-pass TREE [--repo DIR]                 drop a tree's pass after a failed run
+  owed.py passed TREE [--repo DIR]                      exit 0 and say when, if
+                                          any checkout of the repository passed TREE
   owed.py suite-command [--repo DIR]                    print `owed.suite`
 """
 import argparse
@@ -319,14 +323,83 @@ def pass_file(repo):
     return Path(repo) / ".agents" / ".readout" / "suite-pass"
 
 
-def record_pass(repo, tree_hash):
-    """Remember a passing tree. A second line, the earliest expiry among the
-    active quarantines, dates the pass: it ran with those failures let through,
-    so it stands only through that day (`suite_flag`)."""
+def record_checkout_pass(repo, tree_hash, expiry):
+    """Make `tree_hash` this checkout's last passing tree, which `suite_flag`
+    compares edits with. A second line, the earliest expiry among the active
+    quarantines, dates the pass: it ran with those failures let through, so it
+    stands only through that day."""
     path = pass_file(repo)
     path.parent.mkdir(parents=True, exist_ok=True)
-    expiry = quarantine_expiry(repo)
     path.write_text(tree_hash + "\n" + (f"{expiry}\n" if expiry else ""), encoding="utf-8")
+
+
+def record_pass(repo, tree_hash):
+    """Remember a tree the suite just passed on, in this checkout and in the shared list."""
+    expiry = quarantine_expiry(repo)
+    record_checkout_pass(repo, tree_hash, expiry)
+    row = "\t".join([tree_hash, expiry.isoformat() if expiry else "-",
+                     datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                     str(Path(repo).resolve())])
+    path = passes_file(repo)
+    kept = [line for line in lines(path) if line.split("\t", 1)[0] != tree_hash]
+    write_passes(path, kept[-(PASSES_KEPT - 1):] + [row])
+
+
+def reuse_pass(repo, tree_hash):
+    """Make a tree another run passed on this checkout's last pass. The shared
+    row is left as it is, so it keeps where and when the suite ran."""
+    found = recorded_pass(repo, tree_hash)
+    if not found:
+        raise SystemExit(f"owed.py: tree {tree_hash} has no pass to reuse")
+    record_checkout_pass(repo, tree_hash, "" if found[0] == "-" else found[0])
+
+
+def forget_pass(repo, tree_hash):
+    """Drop every record of a pass on `tree_hash`: a run on that tree just failed."""
+    path = passes_file(repo)
+    kept = [line for line in lines(path) if line.split("\t", 1)[0] != tree_hash]
+    if len(kept) != len(lines(path)):
+        write_passes(path, kept)
+    if (lines(pass_file(repo)) or [""])[0].strip() == tree_hash:
+        pass_file(repo).unlink()
+
+
+PASSES_KEPT = 50
+
+
+def passes_file(repo):
+    """The trees `owed.suite` passed on in any checkout of the repository: one
+    file in git's common folder, which the main checkout and every worktree
+    share, so a pass recorded in a lane's worktree counts after it lands."""
+    common = git_ok(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    return Path(common) / "colloid-suite-passes"
+
+
+def write_passes(path, rows):
+    """Replace the shared list whole. A row is: tree, the quarantine expiry
+    it stood on or `-`, when it passed, the checkout it ran in; newest last."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}")
+    tmp.write_text("".join(row + "\n" for row in rows), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def stamp_expired(stamp):
+    """True when `stamp`, a quarantine's last day as YYYY-MM-DD, is past; an
+    empty stamp or `-` has no quarantine. Other text raises ValueError."""
+    if stamp in ("", "-"):
+        return False
+    return datetime.date.fromisoformat(stamp) < datetime.date.today()
+
+
+def recorded_pass(repo, tree_hash):
+    """(expiry, when, checkout) of the shared list's pass of `tree_hash`, or None
+    when the tree never passed or its pass stood on a quarantine whose last day is past."""
+    for line in reversed(lines(passes_file(repo))):
+        fields = line.split("\t")
+        if len(fields) != 4 or fields[0] != tree_hash:
+            continue
+        return None if stamp_expired(fields[1]) else (fields[1], fields[2], fields[3])
+    return None
 
 
 def quarantine_expiry(repo):
@@ -343,7 +416,7 @@ def pass_expired(repo):
     """True when the recorded pass stood on a quarantine whose last day is past."""
     stamp = (lines(pass_file(repo)) + ["", ""])[1].strip()
     try:
-        return datetime.date.fromisoformat(stamp) < datetime.date.today()
+        return stamp_expired(stamp)
     except ValueError:
         return False
 
@@ -516,6 +589,9 @@ def main(argv):
     p.add_argument("--all", action="store_true")
     common(sub.add_parser("tree"))
     p = sub.add_parser("record-pass"); p.add_argument("tree"); common(p)
+    p.add_argument("--reused", action="store_true")
+    p = sub.add_parser("forget-pass"); p.add_argument("tree"); common(p)
+    p = sub.add_parser("passed"); p.add_argument("tree"); common(p)
     common(sub.add_parser("suite-command"))
     args = parser.parse_args(argv)
 
@@ -555,7 +631,14 @@ def main(argv):
     elif args.command == "tree":
         print(tree(args.repo))
     elif args.command == "record-pass":
-        record_pass(args.repo, args.tree)
+        (reuse_pass if args.reused else record_pass)(args.repo, args.tree)
+    elif args.command == "forget-pass":
+        forget_pass(args.repo, args.tree)
+    elif args.command == "passed":
+        found = recorded_pass(args.repo, args.tree)
+        if not found:
+            return 1
+        print(f"passed at {found[1]} in {found[2]}")
     else:
         command = policy(args.repo).get("suite")
         if not command:

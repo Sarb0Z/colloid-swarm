@@ -661,7 +661,11 @@ python3 .agents/check-stack-packs.py
 all; `.agents/suite.sh` runs it and records the tree it passed on, which
 `hooks/lib/owed.py` compares with the session's edits. `suite.sh` stops at the
 first failed check (`COLLOID_CHECK_FAIL_FAST=1`), so its `FAILED:` line names
-that check alone; `check-all.sh` run by itself names every failure. `suite.sh` runs the
+that check alone; `check-all.sh` run by itself names every failure. A tree that
+any checkout of the repository already passed on is not run again: `suite.sh`
+prints `passed (recorded)` and exits 0 (`--again` runs it anyway). One
+`suite.sh` runs at a time per machine user; a second waits for the first, then
+reuses its pass when the tree is the same. `suite.sh` runs the
 command from a copy of the tracked and unignored files under a temporary home,
 so the checks see no gitignored file (`node_modules`, `.venv`, `.env`) and none
 of the real home's settings; a check that changes the checkout's core or
