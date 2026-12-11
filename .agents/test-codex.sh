@@ -677,3 +677,7 @@ PY
 
 python3 "$repo/.agents/codex/test-trust-hooks.py"
 echo "Codex integration checks passed (host loader: $loader)."
+# On GitHub the suite runner forwards this line to the run page as a notice.
+if [[ "$loader" == skipped && "${GITHUB_ACTIONS:-}" == true ]]; then
+  echo '::notice title=Codex loader check skipped::codex is not on PATH; static persona and project-config checks still ran.'
+fi

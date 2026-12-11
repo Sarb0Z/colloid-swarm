@@ -1,24 +1,31 @@
-"""Fail when `check-all.sh` and `.github/workflows/ci.yml` run different checks.
+"""Fail when `.github/workflows/ci.yml` does not run `check-all.sh`'s list through
+the suite runner, or when a test file is reached by neither.
 
 Usage: python3 .agents/lint-suite.py [--script PATH] [--ci PATH] [--root DIR]
 
 The suite script is the list a session runs (`suite.sh` runs it as
-`owed.suite`); CI is the list that gates a merge. A check in one and not the
-other means a session reads a green suite that CI rejects, or the reverse.
+`owed.suite`). CI gates a merge on the same list by running RUNNER_STEP, so
+both apply the same quarantine and the two cannot drift. A listed check is a
+command line naming a script under `.agents/`, `demo/` or `scripts/`, with at
+most one argument. The workflow is read by indentation, job by job and step by
+step, and a step runs every repository script its `run:` text names, whatever
+the prefix (`bash`, `env X=1`, `$GITHUB_WORKSPACE/`) or arguments. The
+workflow fails the lint when:
 
-A check is a command line naming a script under `.agents/`, `demo/` or
-`scripts/`, with its arguments, read from the script's list and from the `run:`
-lines of the workflow. Two named lists hold the differences that are meant:
+  - no step, or more than one, runs `.agents/check-all.sh`, or the one that
+    does has a `run:` other than exactly RUNNER_STEP (an `|| true` or a pipe
+    would hide its exit status);
+  - the runner step, its job, or a CLEAN_STEP step after it carries
+    `continue-on-error:` or `if:`; one step carries every check, so a masked
+    step masks them all;
+  - in the runner's job, a check step comes before ENVIRONMENT_STEP (which
+    gives the job's later steps the environment suite.sh gives each check), or
+    no ENVIRONMENT_STEP step precedes the runner;
+  - in the runner's job, no CLEAN_STEP step follows the runner;
+  - any step of any job runs a repository script other than the runner and
+    the CI_ONLY steps, listed or not.
 
-  CI_ONLY    steps that are not suite checks: the step that gives the job
-             the checks' environment and the clean-tree check. A step that
-             drops out of CI fails the lint.
-  NOT_ON_CI  checks the runner cannot run, each with its reason.
-
-An entry that no longer describes a difference is itself a failure. The first
-check CI runs is ENVIRONMENT_STEP, which gives the job's later steps the
-environment suite.sh gives each check; a check above it runs in the runner's
-own.
+CI_ONLY holds the steps CI runs beside the list, which the list must not carry.
 
 The same list must also reach every test file. Every `test-*` file under
 `.agents/` that git tracks or could track (ignored files, and folders named
@@ -41,6 +48,7 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,9 +60,11 @@ CI_ONLY = {
     ".agents/check-env.sh": "gives the job's later steps the environment suite.sh gives each check",
     ".agents/check-clean-tree.sh": "asserts the workflow's own earlier steps left the tree clean",
 }
-NOT_ON_CI = {}
 UNLISTED_TESTS = {}
 ENVIRONMENT_STEP = ".agents/check-env.sh"
+CLEAN_STEP = ".agents/check-clean-tree.sh"
+RUNNER = ".agents/check-all.sh"
+RUNNER_STEP = ".agents/check-all.sh --annotations"
 
 CHECK = re.compile(r"^(?:python3\s+)?((?:\.agents|demo|scripts)/\S+(?:\s+[A-Za-z][\w-]*)?)\s*(?:$|\|)")
 
@@ -84,28 +94,116 @@ def script_checks(path):
     return found
 
 
-def ci_checks(path):
-    found, block, indent = [], False, 0
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+KEY = re.compile(r"^\s*(?:- )?([A-Za-z][\w-]*):")
+# Keys that let a step or job fail without failing the workflow, or skip it.
+MASKS = ("continue-on-error", "if")
+
+
+# A repository script anywhere in a `run:` line, whatever runs it (`bash`, `env X=1`, a
+# `$GITHUB_WORKSPACE/` prefix) and whatever follows it.
+SCRIPT = re.compile(r"(?<![\w.-])((?:\.agents|demo|scripts)/[^\s'\"|;&()<>]+)")
+
+
+@dataclass
+class Step:
+    scripts: list  # the repository scripts its `run:` names, in order
+    run: str  # its `run:` text, a block's lines stripped and joined by newlines
+    keys: set  # its own keys: `run`, `name`, `if`, ...
+
+
+@dataclass
+class Job:
+    keys: set = field(default_factory=set)
+    steps: list = field(default_factory=list)
+
+
+def read_step(lines):
+    """One step's scripts, `run:` text and keys, from its lines (the first one starts with `- `)."""
+    run, keys, block, indent = [], set(), False, 0
+    key_indent = len(lines[0]) - len(lines[0].lstrip()) + 2
+    for line in lines:
         stripped = line.strip()
         if block:
             if stripped and len(line) - len(line.lstrip()) <= indent:
                 block = False
             else:
-                check = normalize(stripped)
-                if check:
-                    found.append(check)
+                if stripped:
+                    run.append(stripped)
                 continue
+        key = KEY.match(line)
+        if key and (line is lines[0] or len(line) - len(line.lstrip()) == key_indent):
+            keys.add(key.group(1))
         match = re.match(r"^(\s*)(?:- )?run:\s*(.*)$", line)
         if not match:
             continue
         if match.group(2) in ("|", ">", "|-", ">-"):
             block, indent = True, len(match.group(1))
         else:
-            check = normalize(match.group(2))
-            if check:
-                found.append(check)
-    return found
+            run.append(match.group(2).strip())
+    scripts = [path for line in run if not line.startswith("#") for path in SCRIPT.findall(line)]
+    return Step(scripts, "\n".join(run), keys)
+
+
+def ci_jobs(path):
+    """{job: Job} from the workflow's `jobs:` block, read by indentation."""
+    jobs, job, step = {}, None, None
+    in_jobs, job_indent, key_indent, steps_indent, dash_indent = False, None, None, None, None
+
+    def close_step():
+        nonlocal step
+        if step is not None:
+            jobs[job].steps.append(read_step(step))
+            step = None
+
+    def job_key(line, indent):
+        nonlocal key_indent
+        if key_indent is None:
+            key_indent = indent
+        key = KEY.match(line)
+        if key and indent == key_indent:
+            jobs[job].keys.add(key.group(1))
+
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            if step is not None:
+                step.append(line)
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            close_step()
+            in_jobs, job = stripped == "jobs:", None
+            continue
+        if not in_jobs:
+            continue
+        if job_indent is None:
+            job_indent = indent
+        if indent == job_indent:
+            close_step()
+            job, key_indent, steps_indent, dash_indent = stripped.rstrip(":"), None, None, None
+            jobs[job] = Job()
+            continue
+        if job is None:
+            continue
+        if steps_indent is None:
+            job_key(line, indent)
+            if stripped == "steps:":
+                steps_indent = indent
+            continue
+        dash = stripped.startswith("- ")
+        if indent < steps_indent or (indent == steps_indent and not dash):
+            close_step()
+            steps_indent = None
+            job_key(line, indent)
+            continue
+        if dash and indent == (dash_indent if dash_indent is not None else indent):
+            dash_indent = indent
+            close_step()
+            step = [line]
+        elif step is not None:
+            step.append(line)
+    close_step()
+    return jobs
 
 
 def script_path(check):
@@ -113,23 +211,47 @@ def script_path(check):
 
 
 def problems(script, ci):
-    in_script, in_ci = script_checks(script), ci_checks(ci)
+    listed = script_checks(script)
+    jobs = ci_jobs(ci)
+    name = Path(ci).name
+    listed_by_path = {script_path(check): check for check in listed}
     errors = []
-    if in_ci and script_path(in_ci[0]) != ENVIRONMENT_STEP:
-        errors.append(f"{in_ci[0]}: runs before {ENVIRONMENT_STEP} in {Path(ci).name}, in the runner's own environment")
-    for check in in_script:
-        if check not in in_ci and script_path(check) not in NOT_ON_CI:
-            errors.append(f"{check}: in {Path(script).name} but not run by {Path(ci).name}")
-    for check in in_ci:
-        if check not in in_script and script_path(check) not in CI_ONLY:
-            errors.append(f"{check}: run by {Path(ci).name} but not in {Path(script).name}")
-    for name in CI_ONLY:
-        if not any(script_path(c) == name for c in in_ci) or any(script_path(c) == name for c in in_script):
-            errors.append(f"CI_ONLY entry {name} no longer describes a CI-only check")
-    for name in NOT_ON_CI:
-        if any(script_path(c) == name for c in in_ci) or not any(script_path(c) == name for c in in_script):
-            errors.append(f"NOT_ON_CI entry {name} no longer describes a check missing from CI")
-    return errors, len(in_script)
+    for entry in CI_ONLY:
+        if entry in listed_by_path:
+            errors.append(f"CI_ONLY entry {entry}: listed in {Path(script).name}, but CI runs it beside the list")
+    for job, spec in jobs.items():
+        for step in spec.steps:
+            for path in step.scripts:
+                if path in listed_by_path:
+                    errors.append(f"{listed_by_path[path]}: listed in {Path(script).name}, and {name} also runs it as a step of its own in job {job}")
+                elif path != RUNNER and path not in CI_ONLY:
+                    errors.append(f"{path}: {name} runs it as a step of its own in job {job}; list it in {Path(script).name} instead")
+    runners = [(job, index, step) for job, spec in jobs.items() for index, step in enumerate(spec.steps)
+               for path in step.scripts if path == RUNNER]
+    if not runners:
+        errors.append(f"no step of {name} runs {RUNNER_STEP}")
+        return errors, len(listed)
+    if len(runners) > 1:
+        errors.append(f"{RUNNER}: {name} runs it in {len(runners)} steps; it must run once")
+        return errors, len(listed)
+    job, index, runner = runners[0]
+    if runner.run != RUNNER_STEP:
+        errors.append(f"{RUNNER}: {name} must run it as {RUNNER_STEP}, alone on its run: line, not {runner.run!r}")
+    steps = jobs[job].steps
+    cleans = [step for step in steps[index + 1:] if CLEAN_STEP in step.scripts]
+    for place, keys in ([(f"the runner step of job {job}", runner.keys), (f"job {job}", jobs[job].keys)]
+                        + [(f"the clean-tree step of job {job}", step.keys) for step in cleans]):
+        for key in MASKS:
+            if key in keys:
+                errors.append(f"{place} in {name} carries {key}:, so a failing check could pass")
+    first = next(step.scripts[0] for step in steps if step.scripts)
+    if not any(ENVIRONMENT_STEP in step.scripts for step in steps[:index]):
+        errors.append(f"job {job} of {name} runs {RUNNER_STEP} with no {ENVIRONMENT_STEP} step before it")
+    elif first != ENVIRONMENT_STEP:
+        errors.append(f"{first}: runs before {ENVIRONMENT_STEP} in job {job} of {name}, in the runner's own environment")
+    if not cleans:
+        errors.append(f"job {job} of {name} has no {CLEAN_STEP} step after {RUNNER_STEP}")
+    return errors, len(listed)
 
 
 def test_files(root):
@@ -216,7 +338,7 @@ def main(argv):
     if errors:
         return 1
     suffix = f"; {tests_reached} test files reached" if tests_reached is not None else ""
-    print(f"suite lint: {count} checks, script and CI agree{suffix}")
+    print(f"suite lint: {count} checks, run by CI through {RUNNER_STEP}{suffix}")
     return 0
 
 

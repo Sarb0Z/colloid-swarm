@@ -1,8 +1,11 @@
 # Gates the scaffold's own suites and the two repository-owned MCP servers.
 #
-# `.agents/fetch-extension.sh` is deliberately absent: it downloads a release
-# from api.github.com, and the reader-tier suites already cover the install path
-# against a synthetic MV3 fixture. Do not add it.
+# The scaffold job runs `.agents/check-all.sh`, the list a session runs, through
+# the suite runner, so CI applies the same `tests.quarantine` entries and the
+# two lists cannot drift; `lint-suite.py` fails a listed check run as a step of
+# its own. `.agents/fetch-extension.sh` is deliberately absent from that list:
+# it downloads a release from api.github.com, and the reader-tier suites already
+# cover the install path against a synthetic MV3 fixture. Do not add it.
 name: CI
 
 on:
@@ -19,402 +22,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Named, not ubuntu-latest, so a move of that label changes nothing silently.
+  # Ubuntu 26.04's apt tmux is newer than the 3.4 contabo-hop runs until its
+  # tmux 3.8 cutover, so the contabo-hop suites here do not prove tmux.conf's
+  # guard around the options tmux 3.4 lacks.
   scaffold:
     name: Scaffold suites
-    runs-on: ubuntu-latest
-    # No green run of this job's current steps exists yet; one local suite run
-    # took 23 minutes on 2026-11-12. Reset to about 3 times its first green run.
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-      # The Scrapling launcher test resolves its pinned environment with uvx.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-
-      # Every later step runs as suite.sh runs a check: a temporary home with
-      # only a git identity, and no system git settings, where this runner
-      # image marks every folder safe. lint-suite.py fails a check above it.
-      - name: Check environment
-        run: .agents/check-env.sh github
-
-      - name: Host layout
-        run: python3 .agents/check-layout.py
-
-      - name: Skill format
-        run: .agents/lint-skills.sh
-
-      - name: Skill format link rules
-        run: .agents/test-lint-skills.sh
-
-      - name: Status strip
-        run: .agents/test-statusline.sh
-
-      - name: Agent rates readout
-        run: .agents/test-agent-rates.sh
-
-      - name: Readout reader
-        run: .agents/test-readout.sh
-
-      - name: Hook script lookup
-        run: .agents/test-hook-lookup.sh
-
-      - name: Product-folder grant
-        run: .agents/test-product-folder.sh
-
-      - name: SEO quick-audit file checks
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh
-
-      - name: SEO audit comparison and search-status tools
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-site-tools.sh
-
-      - name: SEO audit run folder on the engine's fixture sites
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-collect.sh
-
-      - name: SEO engine offline tests
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-engine.sh
-
-      - name: SEO audit probes
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-probes.sh
-
-      - name: SEO Search Console reader
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-gsc.sh
-
-      - name: SEO audit coverage states
-        run: .agents/skills/seo-geo-growth-audit/scripts/test-coverage.sh
-
-      - name: App store listing reader and linter
-        run: .agents/skills/app-store-audit/scripts/test-store-listing.sh
-
-      - name: Acquisition surfaces reader
-        run: .agents/skills/acquisition-audit/scripts/test-surfaces.sh
-
-      - name: Acquisition traffic segments
-        run: .agents/skills/acquisition-audit/scripts/test-segments.sh
-
-      - name: Breadcrumb shape
-        run: python3 .agents/lint-breadcrumbs.py
-
-      - name: Decision shape
-        run: python3 .agents/lint-decisions.py
-
-      - name: Test isolation
-        run: python3 .agents/check-test-isolation.py
-
-      - name: Suite and CI list agree
-        run: python3 .agents/lint-suite.py
-
-      - name: Owed-work flags
-        run: .agents/test-owed.sh
-
-      - name: Suite runner isolation
-        run: .agents/test-suite-runner.sh
-
-      - name: SessionStart policy
-        run: .agents/test-session-start.sh
-
-      - name: Done-prime policy
-        run: .agents/test-done-prime.sh
-
-      - name: Label-warn policy
-        run: .agents/test-label-warn.sh
-
-      - name: Protected-warn policy
-        run: .agents/test-protected-warn.sh
-
-      - name: Quarantine
-        run: .agents/test-quarantine.sh
-
-      - name: Testing settings reader
-        run: python3 .agents/test-tests-policy.py
-
-      - name: UI gate policy
-        run: .agents/test-ui-gate.sh
-
-      - name: Teardown gate policy
-        run: .agents/test-teardown-gate.sh
-
-      - name: Task readouts policy
-        run: .agents/test-task-readouts.sh
-
-      - name: QA fingerprint policy
-        run: .agents/test-qa-fingerprint.sh
-
-      - name: Session-end policy
-        run: .agents/test-session-end.sh
-
-      - name: Workloop controller
-        run: .agents/test-workloop.sh
-
-      - name: Provisioning
-        run: .agents/test-provision.sh
-
-      - name: Worktree-provision policy
-        run: .agents/test-worktree-provision.sh
-
-      - name: Worktree-sessions policy
-        run: .agents/test-worktree-sessions.sh
-
-      - name: Parallel-writers gate
-        run: .agents/test-parallel-writers.sh
-
-      - name: Fan-out record of read-only cells
-        run: .agents/test-fanout-record.sh
-
-      - name: Workloop inbox policy
-        run: .agents/test-workloop-inbox.sh
-
-      - name: Commit nudge
-        run: .agents/test-commit-nudge.sh
-
-      - name: Agent-death reader
-        run: .agents/test-agent-deaths.sh
-
-      - name: Agents waiting on the operator
-        run: .agents/test-agent-waits.sh
-
-      - name: iTerm2 sidebar attention
-        run: .agents/test-iterm-attention.sh
-
-      - name: Output style reach
-        run: .agents/test-style-inject.sh
-
-      # The post-edit rows run the real TypeScript compiler and pyright; with CI
-      # set, a row that cannot find one fails rather than skipping.
-      - name: Typecheckers for the post-edit policy
-        run: npm install -g --no-fund --no-audit typescript@7.0.2 pyright@1.1.414
-
-      - name: Post-edit policy
-        run: .agents/test-post-edit-check.sh
-
-      - name: Stop-investigate policy
-        run: .agents/test-stop-investigate.sh
-
-      - name: Declared system access
-        run: .agents/test-access.sh
-
-      - name: Revert check
-        run: .agents/test-revert-check.sh
-
-      - name: Provenance gate policy
-        run: .agents/test-provenance-gate.sh
-
-      - name: Reviewer contract
-        run: .agents/test-review-contract.sh
-
-      - name: Provenance matcher
-        run: python3 .agents/test-sources-matcher.py
-
-      - name: Untrusted-content note policy
-        run: .agents/test-untrusted-content.sh
-
-      - name: Reddening check
-        run: python3 .agents/test-redden.py
-
-      - name: Churn report
-        run: python3 .agents/test-churn-report.py
-
-      - name: Wait gate
-        run: python3 .agents/test-wait-gate.py
-
-      - name: Saved cell reports
-        run: python3 .agents/test-save-reply.py
-
-      - name: Session relink
-        run: python3 .agents/test-relink-sessions.py
-
-      - name: Research claims ledger
-        run: python3 .agents/skills/research-claims/scripts/test-claims.py
-
-      - name: Keychain notice
-        run: .agents/test-keychain-notice.sh
-
-      - name: Session-wrap policy
-        run: .agents/test-session-wrap.sh
-
-      - name: Hosted-script detection
-        run: python3 .agents/test-hosted-scripts.py
-
-      - name: Destructive-command policy
-        run: python3 .agents/test-guard-destructive.py
-
-      - name: Workloop lead-only commands
-        run: .agents/test-workloop-authority.sh
-
-      - name: Publish-gate policy
-        run: python3 .agents/test-guard-publish.py
-
-      - name: Protected test changes at the push
-        run: python3 .agents/test-push-check.py
-
-      - name: Device policy kit
-        run: .agents/test-device-policy.sh
-
-      - name: MCP registry
-        run: .agents/test-mcp.sh
-
-      - name: OpenCode adapter
-        run: .agents/test-opencode.sh
-
-      - name: Antigravity (agy) adapter
-        shell: bash
-        run: |
-          .agents/test-agy.sh | tee "$RUNNER_TEMP/agy.log"
-          if grep -q 'host validator: skipped' "$RUNNER_TEMP/agy.log"; then
-            echo '::notice title=Antigravity validator skipped::agy is not on PATH; static renderer and rule checks still ran.'
-          fi
-
-      - name: Code-intelligence plugin
-        run: python3 .agents/test-lsp.py
-
-      - name: Browser sync
-        run: python3 .agents/test-browser-sync.py
-
-      - name: Permission rules
-        run: .agents/test-permissions.sh
-
-      # The suite's strongest Codex assertion loads the generated config with
-      # the real binary, and self-skips when codex is absent. Nothing installs
-      # it here, so surface the gap rather than reading a green run as coverage.
-      - name: Codex integration
-        shell: bash
-        run: |
-          .agents/test-codex.sh | tee "$RUNNER_TEMP/codex.log"
-          if grep -q 'host loader: skipped' "$RUNNER_TEMP/codex.log"; then
-            echo '::notice title=Codex loader check skipped::codex is not on PATH; static persona and project-config checks still ran.'
-          fi
-
-      # Self-skips where uvx is absent; the step above provides it here, so a
-      # skip means the setup step broke and surfaces as a notice. The runner
-      # installs no Scrapling browser, so the live block row skips too and
-      # says so in a second notice.
-      - name: Scrapling launcher
-        shell: bash
-        run: |
-          .agents/test-scrapling-launcher.sh | tee "$RUNNER_TEMP/scrapling.log"
-          if grep -q '^SKIP scrapling launcher' "$RUNNER_TEMP/scrapling.log"; then
-            echo '::notice title=Scrapling launcher check skipped::The launcher schema was not checked; the SKIP line in the log says why.'
-          fi
-          if grep -q '^SKIP scrapling browser block' "$RUNNER_TEMP/scrapling.log"; then
-            echo '::notice title=Scrapling browser block not exercised::No live browser row ran; the SKIP line in the log says why.'
-          fi
-
-      - name: Named proxies
-        run: python3 .agents/test-proxy-names.py
-
-      # Self-skips where uvx is absent; the browser rows skip with a notice
-      # where no Scrapling browser is installed, as in the step above.
-      - name: Scrapling named proxies
-        shell: bash
-        run: |
-          .agents/test-scrapling-proxy.sh | tee "$RUNNER_TEMP/scrapling-proxy.log"
-          if grep -q '^SKIP scrapling proxy' "$RUNNER_TEMP/scrapling-proxy.log"; then
-            echo '::notice title=Scrapling proxy check skipped::The named-proxy rows did not run; the SKIP line in the log says why.'
-          fi
-
-      - name: Proxy env-file guard
-        run: .agents/test-proxy-file-guard.sh
-
-      - name: Audit keys-file guard
-        run: .agents/test-audit-keys-guard.sh
-
-      - name: Root contract size
-        run: python3 .agents/lint-contract.py
-
-      - name: Contract lint
-        run: python3 .agents/test-lint-contract.py
-
-      - name: Workflow guard
-        run: python3 .agents/test-workflow-guard.py
-
-      - name: Cell-time eval
-        run: python3 .agents/eval/test-cell-time.py
-
-      - name: Paper-fetch tool
-        run: python3 scripts/paper-fetch/test-papers.py
-
-      - name: Export kit
-        run: .agents/test-export.sh
-
-      - name: Exported MCP servers
-        run: .agents/test-export-servers.sh
-
-      - name: Stack packs
-        run: .agents/test-stack-packs.sh
-
-      - name: Leak gate
-        run: .agents/test-leak-gate.sh
-
-      - name: Showcase inventory
-        run: python3 demo/check-inventory.py
-
-      - name: Showcase staleness rows
-        run: .agents/test-showcase.sh
-
-      # The real-diffview run needs Neovim and diffview-plus, which the runner
-      # lacks; the suite says so and runs every other row.
-      - name: iTerm2 panes
-        run: .agents/iterm/tests/run.sh
-
-      - name: Working tree is clean
-        run: .agents/check-clean-tree.sh
-
-  # contabo-hop's suites run on Ubuntu 24.04, its release, whose apt tmux is the
-  # 3.4 the server runs before the cutover (ubuntu-latest carries a newer one):
-  # test.sh loads tmux.conf into it, which proves the version guard around the
-  # options tmux 3.4 lacks, and the tmux tools' test runs a real server on it.
-  contabo:
-    name: contabo-hop suites
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check environment
-        run: .agents/check-env.sh github
-
-      # The tools' hook mode reads its input with jq; the launchers' test binds
-      # fzf's shell keys from the file its package ships.
-      - name: Install tmux, jq and fzf
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux jq fzf
-
-      - name: tmux is Ubuntu 24.04's 3.4
-        run: test "$(tmux -V)" = "tmux 3.4" || { echo "expected tmux 3.4, got $(tmux -V)" >&2; exit 1; }
-
-      # Every other server command is a stand-in.
-      - name: contabo-hop setup
-        run: .agents/iterm/server/test.sh
-
-      - name: contabo-hop remote transport setup
-        run: .agents/iterm/server/test-remote.sh
-
-      - name: Server tab tools
-        run: .agents/iterm/server/test-tmux-tools.sh
-
-      # The shortcuts sheet, checked on the server's release.
-      - name: Shortcuts sheet
-        run: .agents/iterm/tests/test-shortcuts.sh
-
-      - name: Working tree is clean
-        run: .agents/check-clean-tree.sh
-
-  # A mod's tests run inside the Claude Code binary itself, with no login.
-  # The pin is the release the mods were written and validated against; raise
-  # it deliberately, after `claude plugin validate` and the tests pass on the
-  # new one locally.
-  mods:
-    name: Claude Code mods
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-26.04
+    # A full run of this job takes 7 to 9 minutes (CI runs 48632007167 and
+    # 48644458191, every check run); the limit is about three times that.
+    timeout-minutes: 25
     env:
+      # The release the Claude Code mods were written and validated against;
+      # raise it deliberately, after `claude plugin validate` and the mods'
+      # tests pass on the new one locally.
       CLAUDE_CODE_VERSION: '2.1.325'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -426,14 +47,53 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+      # The Scrapling checks resolve their pinned environment with uvx.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      # The contabo-hop tools' hook mode reads its input with jq; the launchers'
+      # test binds fzf's shell keys from the file its package ships.
+      - name: Install tmux, jq and fzf
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends tmux jq fzf
+
+      # The post-edit rows run the real TypeScript compiler and pyright; with CI
+      # set, a row that cannot find one fails rather than skipping.
+      - name: Typecheckers for the post-edit policy
+        run: npm install -g --no-fund --no-audit typescript@7.0.2 pyright@1.1.414
+
+      # A mod's tests run inside the Claude Code binary itself, with no login.
       - name: Install Claude Code
         run: npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
-      - name: Mods
-        run: .agents/test-mods.sh
+
+      # Every later step runs as suite.sh runs a check: a temporary home with
+      # only a git identity, and no system git settings, where this runner
+      # image marks every folder safe. lint-suite.py fails a check above it.
+      - name: Check environment
+        run: .agents/check-env.sh github
+
+      # One step for the whole list. --annotations ends the run with an
+      # annotation per failure, quarantined failure and check notice, and a
+      # step summary listing all of them. The runner keeps a failed run's
+      # logs under TMPDIR, which the upload below reads.
+      - name: Scaffold checks
+        run: .agents/check-all.sh --annotations
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+      - name: Working tree is clean
+        run: .agents/check-clean-tree.sh
+
+      - name: Keep the failed checks' logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scaffold-check-logs
+          path: ${{ runner.temp }}/colloid-checks.*
+          if-no-files-found: ignore
+          retention-days: 14
 
   servers:
     name: ${{ matrix.server }} on node ${{ matrix.node }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false

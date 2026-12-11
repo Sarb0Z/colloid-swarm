@@ -5,6 +5,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 - "$repo" <<'PY'
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -302,4 +303,7 @@ if fails:
     print(f"{fails} FAILURE(S)")
     sys.exit(1)
 print("ALL PASS")
+# On GitHub the suite runner forwards this line to the run page as a notice.
+if shutil.which("agy") is None and os.environ.get("GITHUB_ACTIONS") == "true":
+    print("::notice title=Antigravity validator skipped::agy is not on PATH; static renderer and rule checks still ran.")
 PY

@@ -471,6 +471,22 @@ check("a shell alias stays a generic command: no decision", guard(work, "git sp"
 for command in ("git push -n --no-dry-run", "git push -o n"):
     got = reason_of(work, command)
     check(f"{command}: a real push, asked and named", isinstance(got, str) and "t/a.sh" in got, got)
+git(work, "config", "push.pushOption", "n")
+got = reason_of(work, "git push")
+check("a push option from push.pushOption: asked and named", isinstance(got, str) and "t/a.sh" in got, got)
+git(work, "config", "--unset", "push.pushOption")
+got = uncomputable(work, [], globals=["-c", "push.pushOption=n"])
+check("a push option from `git -c push.pushOption` is dropped too: main's move computed",
+      got == f"computed {[P('origin', 'refs/heads/main', base, git(work, 'rev-parse', 'HEAD'))]}", got)
+# git reads `--` as an option's value, and stops reading options at `--end-of-options`.
+for command in ("git push -q --repo -- origin main", "git push -o x --end-of-options origin"):
+    got = reason_of(work, command)
+    check(f"{command}: a real push, asked and named", isinstance(got, str) and "t/a.sh" in got, got)
+dash_n, _ = fixture(policy=SANCTIONED)
+git(dash_n, "remote", "add", "--", "-n", URL)
+got = reason_of(dash_n, "git push --end-of-options -n HEAD:main")
+check("git push --end-of-options -n HEAD:main pushes to the remote named -n: asked",
+      isinstance(got, str) and got.startswith(PUSH), got)
 check("git push --no-dry-run -n: a dry run, no decision", guard(work, "git push --no-dry-run -n") is None)
 
 lane_tree = work.parent / "lane-tree"

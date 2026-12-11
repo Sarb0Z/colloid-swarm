@@ -36,7 +36,13 @@ _EMPTY_TREES = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
 # The agent's git globals the dry run carries; any other one makes the push
 # uncomputable, since the guard's own run would otherwise carry it.
 _CARRIED = ("-C", "--git-dir", "--work-tree")
-_GUARD_OPTIONS = ["--no-quiet", "--dry-run", "--porcelain"]
+# Push options never change which refs move, and a dry run that carries them
+# ends with a flush written after the shadow's receive-pack may have exited,
+# so git dies of SIGPIPE on a busy machine. `--no-push-option` drops the
+# command line's, and an empty `push.pushOption` in `pairs` drops the
+# configured ones; the fresh shadow does not advertise them, so one that
+# reached it would fail every dry run.
+_GUARD_OPTIONS = ["--no-quiet", "--dry-run", "--porcelain", "--no-push-option"]
 # git push's long options (git 2.56), each also negatable, then the ones that
 # are not; git's parser takes any unambiguous prefix of them.
 _NEGATABLE = ("verbose", "quiet", "repo", "all", "branches", "mirror", "delete", "tags", "dry-run",
@@ -46,8 +52,11 @@ _NEGATABLE = ("verbose", "quiet", "repo", "all", "branches", "mirror", "delete",
 _LONG_OPTIONS = _NEGATABLE + tuple(f"no-{name}" for name in _NEGATABLE) + ("no-verify", "verify",
                                                                           "ipv4", "ipv6")
 # Long options whose value may be the next word, and those naming a program.
-VALUED = ("repo", "push-option", "receive-pack", "exec", "recurse-submodules")
+_VALUED = ("repo", "push-option", "receive-pack", "exec", "recurse-submodules")
 _PROGRAMS = ("receive-pack", "exec")
+# git push's short switches, none taking a value; `-o` takes one.
+_SHORT = "fuqvdn46"
+_OPTIONS_END = ("--", "--end-of-options")
 _REFUSED = "it carries a git option the guard does not run"
 _ELSEWHERE = "it goes to a local repository with no remote-tracking refs"
 _OFFLINE = "it goes to a URL the guard cannot read offline"
@@ -114,7 +123,7 @@ def read(args, here, stdin=""):
     raise GitError(f"git {' '.join(args[:3])}: {err.strip() or f'exit {code}'}")
 
 
-def long_option(word):
+def _long_option(word):
     """The push option a `--name[=value]` word names, as git's parser reads
     an unambiguous prefix; None for no option or several."""
     name = word[2:].split("=", 1)[0]
@@ -122,6 +131,43 @@ def long_option(word):
         return name
     found = [option for option in _LONG_OPTIONS if option.startswith(name)]
     return found[0] if name and len(found) == 1 else None
+
+
+def _read_options(args):
+    """(the push arguments git reads before its operands, without the values
+    options take from the next word; the index where only operands follow).
+    Options end at the first `--` or `--end-of-options` that is not an
+    option's value, and a short cluster's `o` takes the rest of its word or
+    the next word."""
+    words, index = [], 0
+    while index < len(args) and args[index] not in _OPTIONS_END:
+        word, index = args[index], index + 1
+        words.append(word)
+        if word.startswith("--"):
+            index += _long_option(word) in _VALUED and "=" not in word
+        elif word.startswith("-"):
+            index += word[1:].lstrip(_SHORT) == "o"
+    return words, index
+
+
+def dry_run(args):
+    """True when the push `git push <args>` is a dry run: the last of `-n`,
+    `--dry-run` and `--no-dry-run` among the words git reads as options
+    decides, a long option read by any unambiguous prefix. A cluster's `n`
+    counts only after other short switches; anything unrecognised leaves the
+    push real."""
+    state = False
+    for word in _read_options(args)[0]:
+        option = _long_option(word) if word.startswith("--") else None
+        if option in ("dry-run", "no-dry-run"):
+            state = option == "dry-run"
+        elif word.startswith("-") and not word.startswith("--"):
+            for letter in word[1:]:
+                if letter == "n":
+                    state = True
+                elif letter not in _SHORT:
+                    break
+    return state
 
 
 def _config_key(word):
@@ -268,7 +314,6 @@ def _build_shadow(at, path, name, branches):
         updates += [f"create {ref} {sha}" for sha, ref in (line.split(" ", 1) for line in tags.splitlines())]
     hooks = f"core.hooksPath={os.path.join(scratch, 'hooks')}"
     read(["-c", hooks, "update-ref", "--stdin"], path, "\n".join(updates) + "\n")
-    read(["config", "receive.advertisePushOptions", "true"], path)
 
 
 def _mappings(base, here, scratch):
@@ -296,14 +341,12 @@ def _mappings(base, here, scratch):
 
 
 def _push_arguments(args):
-    """The agent's push arguments with the guard's options before any `--`.
-    Raises Uncomputable for an option that names a program to run."""
-    for word in args:
-        if word == "--":
-            break
-        if word.startswith("--") and long_option(word) in _PROGRAMS:
-            raise Uncomputable("it names its own receive-pack program")
-    cut = args.index("--") if "--" in args else len(args)
+    """The agent's push arguments with the guard's options where git's
+    options end. Raises Uncomputable for an option that names a program to
+    run."""
+    words, cut = _read_options(args)
+    if any(word.startswith("--") and _long_option(word) in _PROGRAMS for word in words):
+        raise Uncomputable("it names its own receive-pack program")
     return list(args[:cut]) + _GUARD_OPTIONS + list(args[cut:])
 
 
@@ -336,7 +379,8 @@ def pairs(globals, args, here):
             words, targets = _mappings(base, here, scratch)
             code, out, err = run([*base, "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
                                   "-c", f"core.hooksPath={os.path.join(scratch, 'hooks')}",
-                                  "-c", "core.abbrev=no", *words, "push", *arguments], here)
+                                  "-c", "core.abbrev=no", "-c", "push.pushOption=", *words, "push",
+                                  *arguments], here)
             if code not in (0, 1) or "Done" not in out.splitlines():
                 raise Uncomputable(_failure(err, scratch))
             lines = _ref_lines(out, targets)

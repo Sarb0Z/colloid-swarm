@@ -10,6 +10,8 @@
 # failure, so a single run names every failure; a check whose script this
 # repository does not carry is skipped and named. `-j N` sets how many run at
 # once; `.agents/check-schedule.json` names the checks that run alone.
+# `--annotations`, which only CI's check step passes, ends the run with GitHub
+# annotations and a step summary.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -90,6 +92,7 @@ python3 .agents/test-save-reply.py
 .agents/test-label-warn.sh
 .agents/test-protected-warn.sh
 .agents/test-quarantine.sh
+python3 .agents/test-run-annotations.py
 python3 .agents/test-tests-policy.py
 python3 .agents/test-browser-sync.py
 .agents/test-style-inject.sh

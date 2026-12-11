@@ -20,6 +20,12 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
+# The runner keeps a failed run's logs under TMPDIR; on CI the caller's is
+# runner.temp, whose colloid-checks.* folders the workflow uploads, so the
+# fixture runs keep theirs here.
+export TMPDIR="$scratch/tmp"
+mkdir "$TMPDIR"
+tmp="$(cd "$TMPDIR" && pwd -P)"
 
 fx="$scratch/fx"
 mkdir -p "$fx/.agents/hooks/lib" "$fx/.agents/fx"
@@ -62,7 +68,8 @@ policy '[]' '[]'
 out="$(suite)"
 [[ "$(rc)" -ne 0 ]] || fail "with no entry the failing check must fail the suite: $out"
 [[ "$out" != *quarantine* ]] || fail "with no entry nothing is said about quarantine: $out"
-ok "a failing check fails the suite when nothing is quarantined"
+[[ "$out" == *"logs kept in $tmp/colloid-checks."* ]] || fail "the failed run must keep its logs in the private TMPDIR: $out"
+ok "a failing check fails the suite when nothing is quarantined, its logs kept in the private TMPDIR"
 
 today="$(day 0)"
 policy "$sanctioned_bad" "$(entry "$today")"
