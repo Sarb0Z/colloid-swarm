@@ -134,6 +134,7 @@ import json, sys
 document = json.load(sys.stdin)
 assert document["appendSystemPrompt"].strip()
 assert {"Artifact", "ArtifactData"} <= set(document["managedSettings"]["permissions"]["ask"])
+assert "ArtifactComments" in document["managedSettings"]["permissions"]["deny"]
 assert document["managedSettings"]["permissions"]["defaultMode"] == "auto"
 print(document["managedSettings"].get("deniedModels"))'
 denied() {  # denied <home> [<config dir>] : print the payload's deniedModels

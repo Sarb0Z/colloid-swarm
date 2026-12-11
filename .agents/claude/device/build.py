@@ -36,6 +36,10 @@ HOOK_LIB = os.path.join(HERE, "..", "..", "hooks", "lib")
 # Their absence would let a publish or a page-database call run unasked in every
 # repository on the machine.
 REQUIRED_ASK = ("Artifact", "ArtifactData")
+# Tools denied in every repository on the machine: a reply through
+# ArtifactComments is visible to every viewer of the page, so the operator
+# keeps the tool off.
+DEVICE_DENY = ("ArtifactComments",)
 # The only keys Claude Code accepts from a policy helper's stdout.
 ENVELOPE_KEYS = {"managedSettings", "claudeMd", "appendSystemPrompt"}
 # The managed settings an account entry may set. A key outside this set is
@@ -69,7 +73,8 @@ def payload():
     if settings.get("includeGitInstructions") is not False:
         raise SystemExit("build: settings.json must set includeGitInstructions to false")
     return {"appendSystemPrompt": prose,
-            "managedSettings": {"permissions": {"ask": ask, "defaultMode": DEFAULT_MODE},
+            "managedSettings": {"permissions": {"ask": ask, "deny": list(DEVICE_DENY),
+                                                "defaultMode": DEFAULT_MODE},
                                 "includeGitInstructions": False}}
 
 
