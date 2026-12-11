@@ -4170,7 +4170,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1489 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1460 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -4841,35 +4841,6 @@ def review_state(here):
 
 
 PUSH_REASON = &quot;git push publishes commits to the remote.&quot;
-# Short push options that may precede `-n` in one cluster: none takes a value.
-PUSH_SHORT = set(&quot;fuqvd46&quot;)
-
-
-def dry_run(args):
-    &quot;&quot;&quot;True when the agent&#x27;s own push is a dry run: the last of `-n`,
-    `--dry-run` and `--no-dry-run` decides, a long option read by any
-    unambiguous prefix as git reads it. A cluster&#x27;s `n` counts only after
-    letters in PUSH_SHORT, and `o` takes the rest of its word or the next word
-    as its value; anything unrecognised leaves the push real.&quot;&quot;&quot;
-    push_refs = push_modules()[0]
-    state, index = False, 0
-    while index &lt; len(args) and args[index] != &quot;--&quot;:
-        word, index = args[index], index + 1
-        option = push_refs.long_option(word) if word.startswith(&quot;--&quot;) else None
-        if option in (&quot;dry-run&quot;, &quot;no-dry-run&quot;):
-            state = option == &quot;dry-run&quot;
-        elif option in push_refs.VALUED:
-            index += 0 if &quot;=&quot; in word else 1
-        elif word.startswith(&quot;-&quot;) and not word.startswith(&quot;--&quot;):
-            for at, letter in enumerate(word[1:]):
-                if letter == &quot;o&quot;:
-                    index += 0 if word[at + 2:] else 1
-                    break
-                if letter == &quot;n&quot;:
-                    state = True
-                elif letter not in PUSH_SHORT:
-                    break
-    return state
 
 
 def push_call(words, shell, here):
@@ -4891,7 +4862,7 @@ def rule_push(words, shell, place):
     &quot;&quot;&quot;The push&#x27;s reason, recording the push in `place[&quot;pushes&quot;]`; None for
     a dry run or a git verb that does not push.&quot;&quot;&quot;
     call = push_call(words, shell, place[&quot;here&quot;])
-    if call is None or dry_run(call[1]):
+    if call is None or push_modules()[0].dry_run(call[1]):
         return None
     place[&quot;pushes&quot;].append({&quot;dir&quot;: place[&quot;here&quot;], &quot;remote&quot;: place[&quot;remote&quot;], &quot;globals&quot;: call[0],
                             &quot;args&quot;: call[1], &quot;nested&quot;: place[&quot;nested&quot;]})
