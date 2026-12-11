@@ -982,6 +982,31 @@ if running "$(cat "$scratch/limit-child")"; then fail "the timed out check's chi
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
 ok "a check over COLLOID_CHECK_LIMIT is stopped with its child, marked timed out and named, and the others finish"
 
+# row 8a: fail-fast, which suite.sh sets, ends the run at the first failure
+newfx failfast
+mkcheck bad 'echo broken; exit 3'
+mkcheck slow "sleep 20 & echo \$! > '$scratch/failfast-child'; wait"
+mkcheck later 'echo later'
+setlist .agents/bad.sh .agents/slow.sh .agents/later.sh
+rm -f "$scratch/failfast-child"
+started=$SECONDS
+COLLOID_CHECK_FAIL_FAST=1 runner -j 2
+(( SECONDS - started < 15 )) || fail "fail-fast must not wait for the 20 s check: $((SECONDS - started)) s"
+[[ "$status" == 1 && "$(last_line "$out")" == "FAILED: .agents/bad.sh" ]] || fail "fail-fast must end with the first failure's FAILED line (exit $status): $out"
+[[ "$out" == *"fail-fast: .agents/bad.sh failed; stopping 1 running check(s), 1 not started"* ]] || fail "fail-fast must say what it stopped: $out"
+[[ "$out" != *"== .agents/later.sh"* ]] || fail "fail-fast must start no check after the failure: $out"
+appeared "$scratch/failfast-child" || fail "the slow check never started its child: $out"
+child_gone "$scratch/failfast-child" || fail "the stopped check's child still runs"
+[[ "$(awk -F'\t' '$1 == ".agents/later.sh" { print $2 }' "$(table_of "$out")")" == queued ]] || fail "a check never started stays queued in the table: $(cat "$(table_of "$out")")"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+mkcheck slow 'sleep 1'
+runner -j 2
+[[ "$status" == 1 && "$out" == *"passed"*".agents/later.sh"* && "$out" != *"fail-fast"* ]] || fail "without COLLOID_CHECK_FAIL_FAST every check runs after a failure (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+COLLOID_CHECK_FAIL_FAST=yes runner
+[[ "$status" == 2 && "$out" == *"COLLOID_CHECK_FAIL_FAST must be 1 or 0"* && "$out" != *"== "* ]] || fail "a bad COLLOID_CHECK_FAIL_FAST must be refused before any check (exit $status): $out"
+ok "COLLOID_CHECK_FAIL_FAST=1 stops the running checks and their children at the first failure, starts no more, and names it; unset, every check runs; a bad value is refused"
+
 # row 9: the job count
 newfx jobs
 mkcheck quick 'true'

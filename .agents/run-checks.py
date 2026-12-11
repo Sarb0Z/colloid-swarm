@@ -34,7 +34,11 @@ default action, which ends the runner at once, checks running and no table (a
 terminal's Ctrl-\\ reaches the whole group).
 
 Environment: COLLOID_CHECK_JOBS, COLLOID_CHECK_LIMIT (seconds, default 900),
-COLLOID_CHECK_TABLE (where the table goes), and COLLOID_CHECK_LOADAVG and
+COLLOID_CHECK_TABLE (where the table goes), COLLOID_CHECK_FAIL_FAST (`1`, which
+suite.sh sets: the first failed, timed-out or missing check stops the running
+checks and starts no more, so a pre-push run reports its first failure at once;
+a workloop verify runs without it and names every failure), and
+COLLOID_CHECK_LOADAVG and
 COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
 rows. None of them reaches a check.
 """
@@ -61,6 +65,7 @@ import tests_policy
 SUMMARY = "Run the checks listed in a check-all.sh, several at a time."
 CONTROL_VARIABLES = (
     "COLLOID_CHECK_TABLE",
+    "COLLOID_CHECK_FAIL_FAST",
     "COLLOID_CHECK_JOBS",
     "COLLOID_CHECK_LIMIT",
     "COLLOID_CHECK_LOADAVG",
@@ -436,9 +441,10 @@ def keep_newest(folder: Path) -> None:
 class Run:
     def __init__(self, script: Path, jobs: int, limit: float, helper: Path | None, carrier: bool,
                  serial: set[str], checks: list[str], load: float, spared: set[int], parent: int,
-                 quarantined: dict[str, Any]) -> None:
+                 quarantined: dict[str, Any], fail_fast: bool) -> None:
         self.root = script.resolve().parent.parent
         self.quarantined = quarantined
+        self.fail_fast = fail_fast
         self.jobs, self.limit, self.helper, self.carrier = jobs, limit, helper, carrier
         self.serial = serial
         self.load = load
@@ -546,9 +552,13 @@ class Run:
                 self.finish(check, "timed out")
                 say(f"   {check.line} was stopped after {self.limit:g} s")
 
+    def halted(self) -> bool:
+        """Fail-fast and a check has failed: start nothing more."""
+        return self.fail_fast and bool(self.failed())
+
     def drain(self, queue: list[Check], width: int) -> None:
-        while (queue or self.running) and stop_signal is None:
-            while queue and len(self.running) < width and stop_signal is None:
+        while (queue or self.running) and stop_signal is None and not self.halted():
+            while queue and len(self.running) < width and stop_signal is None and not self.halted():
                 self.launch(queue.pop(0))
             time.sleep(POLL)
             watch_output()
@@ -578,6 +588,22 @@ class Run:
         self.drain(alone, 1)
         if stop_signal is not None:
             self.stop_all()
+        elif self.halted():
+            self.stop_at_failure()
+
+    def stop_at_failure(self) -> None:
+        """Fail-fast: stop the checks still running; the ones never started stay queued."""
+        self.poll(limits=False)
+        first = self.failed()[0].line
+        waiting = sum(1 for c in self.checks if c.outcome == "queued" and c not in self.running)
+        say(f"fail-fast: {first} failed; stopping {len(self.running)} running check(s), "
+            f"{waiting} not started")
+        for check in self.running:
+            say(f"   running: {check.line}")
+        stop_trees(self.running)
+        for check in self.running:
+            check.outcome, check.end = "stopped", self.now()
+        self.running = []
 
     def stop_all(self) -> None:
         # A check that already exited keeps its real outcome; no limit check here, so one
@@ -713,11 +739,16 @@ def main() -> int:
             helper = None
         serial = read_serial(script.parent / "check-schedule.json", checks, carrier)
         quarantined, notices = read_quarantine(root, checks)
+        fail_fast_text = os.environ.get("COLLOID_CHECK_FAIL_FAST", "")
+        if fail_fast_text not in ("", "0", "1"):
+            refuse(f"COLLOID_CHECK_FAIL_FAST must be 1 or 0, not {fail_fast_text!r}")
+        fail_fast = fail_fast_text == "1"
     except (Refusal, OSError) as error:
         print(f"run-checks.py: {error}", file=sys.stderr)
         return 2
     os.chdir(root)
-    run = Run(script, jobs, limit, helper, carrier, serial, checks, load, spared, parent, quarantined)
+    run = Run(script, jobs, limit, helper, carrier, serial, checks, load, spared, parent, quarantined,
+              fail_fast)
     try:
         run.prepare()
     except Refusal as error:
@@ -729,7 +760,8 @@ def main() -> int:
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, run.on_signal)
-    say(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s")
+    say(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s"
+        + ("; stops at the first failure" if fail_fast else ""))
     try:
         run.execute()
     except BaseException:

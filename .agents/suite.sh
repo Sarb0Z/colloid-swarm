@@ -159,6 +159,9 @@ SH
     esac
   done <<<"$environment"
   export COLLOID_CHECK_TABLE="$table"
+  # A push needs a fully green run, so the first failure ends this one: the
+  # runner stops the rest instead of running them all to report one red check.
+  export COLLOID_CHECK_FAIL_FAST=1
   # bash starts a background command with interrupts ignored, and a check
   # inherits that through exec; the leader restores the default first.
   exec python3 -c 'import os, signal, sys
