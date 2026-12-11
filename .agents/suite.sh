@@ -3,7 +3,8 @@
 # passes, record the tree it passed on, so `owed.py` stops reporting the suite
 # as owed until the next edit. Owed means owed before the next push: the suite
 # runs once on the tree about to be pushed, not after each edit
-# (.agents/playbooks/commits.md).
+# (.agents/playbooks/commits.md). The run stops at its first failed check
+# (COLLOID_CHECK_FAIL_FAST, read by run-checks.py), so it names one failure.
 #
 # The checks run in a copy of the checkout built from that tree, under a
 # temporary HOME, so a check that writes relative to its own script or under
@@ -159,6 +160,9 @@ SH
     esac
   done <<<"$environment"
   export COLLOID_CHECK_TABLE="$table"
+  # A push needs a fully green run, so the first failure ends this one: the
+  # runner stops the rest instead of running them all to report one red check.
+  export COLLOID_CHECK_FAIL_FAST=1
   # bash starts a background command with interrupts ignored, and a check
   # inherits that through exec; the leader restores the default first.
   exec python3 -c 'import os, signal, sys

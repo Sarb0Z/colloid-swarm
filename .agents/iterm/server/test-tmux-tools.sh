@@ -321,9 +321,14 @@ eq "real client: client-attached restored the record the test overwrote" alpha "
 real_map=$TABS/tty.${client_tty//\//_}
 read -r _ map_pid <"$real_map"
 eq "real client: the map holds the client's pid" "$client_pid" "$map_pid"
+ln "$TABS/REAL1" "$T/REAL1.before"
 tm switch-client -c "$client_tty" -t =late
 for _ in $(seq 50); do [[ $(cat "$TABS/REAL1") == late ]] && break || sleep 0.1; done
 eq "real client: client-session-changed recorded the switch" late "$(cat "$TABS/REAL1")"
+# A record is replaced by a rename, never emptied in place, so a reader racing
+# the hook sees the old line or the new one: the file is a new one each time.
+[[ ! "$TABS/REAL1" -ef "$T/REAL1.before" ]] && ok "record: a rewrite replaces the file whole" || bad "record: a rewrite emptied the file in place"
+eq "record: no temporary file is left behind" "" "$(find "$TABS" -name '.record.*')"
 printf 'REAL1 1\n' >"$real_map" # a reused tty: the map's pid is no longer the client's
 picker --record "$client_tty" Beta
 eq "record: a stale map writes nothing" late "$(cat "$TABS/REAL1")"

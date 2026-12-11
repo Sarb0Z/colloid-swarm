@@ -145,6 +145,25 @@ PY
 [[ "$(owed push-line)" == *"h2.sh"* ]] || fail "push-line on a repository with no remote: $(owed push-line)"
 ok "a push with no remote reads a bounded history and says so"
 
+# Every push prompt and session wrap reads all review records, so the git
+# processes a review line starts must not grow with their number.
+real_git="$(command -v git)"
+mkdir "$scratch/shim"
+printf '#!/bin/sh\necho x >> "%s/git-calls"\nexec "%s" "$@"\n' "$scratch" "$real_git" > "$scratch/shim/git"
+chmod +x "$scratch/shim/git"
+launches() {  # <records>: git processes one review-line starts with that many covering records
+  rm -f "$fx"/docs/reviews/scale-*.md "$scratch/git-calls"
+  for n in $(seq "$1"); do
+    printf '# Review\nCovers: %s..%s\n' "$base" "$(g rev-parse "HEAD~$((n % 3))")" > "$fx/docs/reviews/scale-$n.md"
+  done
+  PATH="$scratch/shim:$PATH" owed review-line "$base..HEAD" > /dev/null
+  wc -l < "$scratch/git-calls" | tr -d ' '
+}
+few="$(launches 1)"; many="$(launches 40)"
+rm -f "$fx"/docs/reviews/scale-*.md
+[[ "$few" == "$many" ]] || fail "git launches grew with review records: $few for 1, $many for 40"
+ok "a review line starts as many git processes for 40 records as for 1 ($few)"
+
 # ── suite ───────────────────────────────────────────────────────────────────
 rm -f "$fx/.agents/.wrap-commits-$key" "$fx/.agents/.wrap-edits-$key"
 edit_record app.txt

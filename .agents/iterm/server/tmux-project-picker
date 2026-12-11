@@ -30,7 +30,8 @@
 #
 # Tab records live in ~/.local/state/server-tabs/: <tab id> holds the session
 # name, tty.<tty> holds "<tab id> <picker pid>" as the picker stored them when it
-# attached on that tty, picker.log holds the restore lines. Records older than 30 days are pruned
+# attached on that tty, picker.log holds the restore lines, and .record.* are writes in
+# flight (write_record). Records older than 30 days are pruned
 # on each run.
 set -euo pipefail
 
@@ -120,9 +121,21 @@ record_tab() {
   local session=$1 tty_name
   [[ -n $TAB_ID ]] || return 0
   mkdir -p "$TAB_DIR"
-  printf '%s\n' "$session" >"$TAB_DIR/$TAB_ID"
+  write_record "$TAB_DIR/$TAB_ID" "$session"
   if [[ -z ${TMUX:-} ]] && tty_name=$(tty 2>/dev/null); then
-    printf '%s %s\n' "$TAB_ID" "$$" >"$TAB_DIR/tty.${tty_name//\//_}"
+    write_record "$TAB_DIR/tty.${tty_name//\//_}" "$TAB_ID $$"
+  fi
+}
+
+# <file> <line>: replace the file whole. A tmux hook's --record can run while
+# another write is in flight, and a plain `>` empties the file before writing,
+# so a reader between the two would see no record; a rename never shows that.
+write_record() {
+  local tmp
+  tmp=$(mktemp "$TAB_DIR/.record.XXXXXX") || return 1
+  if ! { printf '%s\n' "$2" >"$tmp" && mv -f "$tmp" "$1"; }; then
+    rm -f "$tmp"
+    return 1
   fi
 }
 
@@ -242,7 +255,7 @@ case $MODE in
       if clients=$(tmux list-clients -F '#{client_tty} #{client_pid}' 2>/dev/null); then
         current=$(awk -v t="$RECORD_TTY" '$1 == t { print $2; exit }' <<<"$clients")
         if [[ -n $tab && -n $pid && $pid == "$current" ]]; then
-          printf '%s\n' "$RECORD_SESSION" >"$TAB_DIR/$tab"
+          write_record "$TAB_DIR/$tab" "$RECORD_SESSION"
         elif [[ -n $current ]]; then
           rm -f "$map" # the tty now belongs to another client
         fi
