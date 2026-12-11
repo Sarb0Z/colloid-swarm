@@ -30,7 +30,8 @@
 #
 # Tab records live in ~/.local/state/server-tabs/: <tab id> holds the session
 # name, tty.<tty> holds "<tab id> <picker pid>" as the picker stored them when it
-# attached on that tty, picker.log holds the restore lines. Records older than 30 days are pruned
+# attached on that tty, picker.log holds the restore lines, and .record.* are writes in
+# flight (write_record). Records older than 30 days are pruned
 # on each run.
 set -euo pipefail
 
