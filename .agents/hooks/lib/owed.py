@@ -165,8 +165,10 @@ def commit_files(repo, commits):
     order, from one `git log`."""
     if not commits:
         return []
-    out = git_ok(repo, "-c", "log.showRoot=true", "log", "--no-walk=unsorted", "--first-parent", "-m",
-                 "--name-only", "--no-renames", "--format=", *commits)
+    # On stdin, so an unbounded `@{u}..HEAD` cannot overflow the argument list.
+    out = git_ok(repo, "-c", "log.showRoot=true", "log", "--stdin", "--no-walk=unsorted", "--first-parent",
+                 "-m", "--name-only", "--no-renames", "--format=",
+                 input="".join(f"{commit}\n" for commit in commits))
     return list(dict.fromkeys(line for line in out.splitlines() if line))
 
 
@@ -190,23 +192,58 @@ def covers_lines(repo):
 
 
 def changed_paths(repo, pairs):
-    """{(old tree, new tree): set of paths that differ}, from one
-    `git diff-tree --stdin`. Each answer opens with its input line echoed;
-    identical trees differ nowhere and are not asked."""
+    """{(old tree, new tree): {path: its object id in the new tree}} for every
+    path that differs, from one `git diff-tree --stdin --raw`. Each answer opens
+    with its input line echoed; identical trees differ nowhere and are not
+    asked. A path deleted in the new tree maps to the all-zero id."""
     asked = list(dict.fromkeys(pair for pair in pairs if pair[0] != pair[1]))
-    changed = {pair: set() for pair in pairs}
+    changed = {pair: {} for pair in pairs}
     if not asked:
         return changed
     headers = {f"{old} {new}": (old, new) for old, new in asked}
-    out = git_ok(repo, "diff-tree", "--stdin", "-r", "--name-only", "--no-renames",
+    out = git_ok(repo, "diff-tree", "--stdin", "-r", "--raw", "--no-renames", "--no-abbrev",
                  input="".join(f"{line}\n" for line in headers))
     current = None
     for line in out.splitlines():
         if line in headers:
             current = headers[line]
-        elif line and current is not None:
-            changed[current].add(line)
+        elif line.startswith(":") and current is not None:
+            meta, _, path = line.partition("\t")
+            changed[current][path] = meta.split()[3]
     return changed
+
+
+def head_objects(repo, paths):
+    """{path: object id at HEAD} for the paths HEAD holds, from one `ls-tree`,
+    which reads the tree without opening the objects: a submodule's commit or a
+    blob a partial clone has not fetched still counts."""
+    if not paths:
+        return {}
+    out = git(repo, "ls-tree", "HEAD", "--", *paths) or ""
+    asked, found = set(paths), {}
+    for line in out.splitlines():
+        meta, _, path = line.partition("\t")
+        if path in asked:  # a folder's pathspec also lists what it holds
+            found[path] = meta.split()[2]
+    return {path: found[path] for path in paths if path in found}
+
+
+def record_trees(repo, lines_found):
+    """([(base tree, tip tree)] for each `Covers:` line whose ends both resolve
+    to commits, [record names that do not]). An end must be a hexadecimal object
+    name of at least seven digits: `HEAD` or a branch name moves with later
+    commits and would cover them."""
+    ends = [end for base, tip, _ in lines_found for end in (base, tip) if HASH.fullmatch(end)]
+    trees = objects(repo, [f"{end}^{{commit}}^{{tree}}" for end in ends])
+    good, unresolved = [], []
+    for base, tip, name in lines_found:
+        pair = tuple(trees.get(f"{end}^{{commit}}^{{tree}}") if HASH.fullmatch(end) else None
+                     for end in (base, tip))
+        if all(pair):
+            good.append(pair)
+        else:
+            unresolved.append(f"{name} (Covers: {base}..{tip})")
+    return good, unresolved
 
 
 def review_states(repo, files):
@@ -214,38 +251,23 @@ def review_states(repo, files):
     and the unresolvable record names. A record covers a file only when its
     range touched the file: the file is `reviewed` when its content at the
     record's tip equals HEAD, and `changed since review` when a record touched
-    it and the content has moved. A record end must be a hexadecimal object
-    name of at least seven digits that resolves to a commit: `HEAD` or a branch
-    name moves with later commits and would cover them.
+    it and the content has moved.
 
-    Three git processes however many records and files: one `cat-file` for
-    every record end and HEAD blob, one `diff-tree` for every record range, one
-    `cat-file` for every touched file at its record's tip."""
+    Three git processes however many records and files: `ls-tree` for the files
+    at HEAD, `cat-file` for every record end, `diff-tree --raw` for every record
+    range, whose new side is each touched file's content at the record's tip."""
     patterns = critical_regexes(repo)
-    candidates = [f for f in dict.fromkeys(files) if any(p.match(f) for p in patterns)]
-    if not candidates:
-        return {}, []
-    lines_found = covers_lines(repo)
-    ends = [end for base, tip, _ in lines_found for end in (base, tip) if HASH.fullmatch(end)]
-    resolved = objects(repo, [f"HEAD:{f}" for f in candidates]
-                       + [f"{end}^{{{kind}}}" for end in ends for kind in ("commit", "tree")])
-    critical = {f: resolved[f"HEAD:{f}"] for f in candidates if resolved.get(f"HEAD:{f}")}
+    critical = head_objects(repo, [f for f in dict.fromkeys(files) if any(p.match(f) for p in patterns)])
     if not critical:
         return {}, []
-    good, unresolved = [], []
-    for base, tip, name in lines_found:
-        if all(HASH.fullmatch(end) and resolved.get(f"{end}^{{commit}}") for end in (base, tip)):
-            good.append((resolved[f"{base}^{{tree}}"], resolved[f"{tip}^{{tree}}"], tip))
-        else:
-            unresolved.append(f"{name} (Covers: {base}..{tip})")
-    changed = changed_paths(repo, [(old, new) for old, new, _ in good])
-    seen = {path: [tip for old, new, tip in good if path in changed[(old, new)]] for path in critical}
-    at_tip = objects(repo, [f"{tip}:{path}" for path, tips in seen.items() for tip in tips])
+    good, unresolved = record_trees(repo, covers_lines(repo))
+    changed = changed_paths(repo, good)
     states = {}
     for path, head in critical.items():
-        if any(at_tip.get(f"{tip}:{path}") == head for tip in seen[path]):
+        at_tips = [changed[pair][path] for pair in good if path in changed[pair]]
+        if head in at_tips:
             states[path] = "reviewed"
-        elif seen[path]:
+        elif at_tips:
             states[path] = "changed since review"
         else:
             states[path] = "unreviewed"
