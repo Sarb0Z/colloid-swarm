@@ -9,7 +9,7 @@ signal, and that an unfinished exit fails by status.
 
 ## Round 1 (2026-12-10)
 
-Covers: 7b1d670..62ac007 (ci)
+Covers: 7b1d670..a5851ce (ci)
 Covers: 7b1d670..be18ec2 (doneflag)
 
 Reviewer: one Claude `reviewer` cell on fable reading both lanes and their
@@ -91,6 +91,12 @@ run) took 8 min 26 s and 7 min 12 s, so `timeout-minutes` drops from the
 placeholder 30 to 25, about three times a run, and its comment cites the two
 runs. `lint-suite.py` passes at the tip.
 
+The lane was then rebased onto lane `pushopt` (round 3), whose change to
+`guard-publish.py` made the showcase panel this lane owns stale; the rebase
+gave every commit a new hash (`62ac007` is `213bce1`), and `a5851ce`
+re-embeds that panel. `demo/check-inventory.py` and `lint-suite.py` pass at
+`a5851ce`.
+
 ### Fixes folded into the doneflag lane
 
 The lane's history was rewritten for finding 5 (`dae37ff` reworded to
@@ -144,7 +150,7 @@ every pass-through row empty with the server dead.
 
 ## Round 3 (2026-12-11)
 
-Covers: 7b1d670..b92107b (pushopt)
+Covers: 7b1d670..ca3731f (pushopt)
 
 The rerun of the integrated tree on GitHub (CI run 48644458191) first failed
 installing packages on a runner whose Ubuntu package sources were empty
@@ -194,6 +200,7 @@ x` and 320 of `git push -q --repo -- origin main` all named the file.
 `redden.py 7b1d670` reddened both changed test files.
 
 The merged tree then failed `demo/check-inventory.py`: the showcase's panel
-for `guard-publish.py` was stale. `b92107b` re-embeds that panel only; the
-showcase is owned by lane `ci`, so the file is listed outside the lane, and
-the two lanes' edits to it merge without conflict.
+for `guard-publish.py` was stale. The showcase is owned by lane `ci`, so
+`submit` refused this lane's re-embed; lane `ci` was rebased onto this lane
+instead, as the workloop skill allows for a reviewed sibling, and re-embeds
+the panel in its own tree (`a5851ce`).
