@@ -659,7 +659,9 @@ python3 .agents/check-stack-packs.py
 
 `.agents/check-all.sh` lists every check, one command per line, and runs them
 all; `.agents/suite.sh` runs it and records the tree it passed on, which
-`hooks/lib/owed.py` compares with the session's edits. `suite.sh` runs the
+`hooks/lib/owed.py` compares with the session's edits. `suite.sh` stops at the
+first failed check (`COLLOID_CHECK_FAIL_FAST=1`), so its `FAILED:` line names
+that check alone; `check-all.sh` run by itself names every failure. `suite.sh` runs the
 command from a copy of the tracked and unignored files under a temporary home,
 so the checks see no gitignored file (`node_modules`, `.venv`, `.env`) and none
 of the real home's settings; a check that changes the checkout's core or

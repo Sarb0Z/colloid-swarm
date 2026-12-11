@@ -56,7 +56,7 @@ import tempfile
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks" / "lib"))
 import quarantine
@@ -445,6 +445,7 @@ class Run:
         self.root = script.resolve().parent.parent
         self.quarantined = quarantined
         self.fail_fast = fail_fast
+        self.first_failure: Check | None = None
         self.jobs, self.limit, self.helper, self.carrier = jobs, limit, helper, carrier
         self.serial = serial
         self.load = load
@@ -517,6 +518,8 @@ class Run:
             outcome = "quarantined pass" if outcome == "passed" else "quarantined fail"
         check.outcome = outcome
         check.end = self.now()
+        if outcome in FAILED_OUTCOMES and self.first_failure is None:
+            self.first_failure = check
         if check.home is not None:
             shutil.rmtree(check.home, ignore_errors=True)
         say(f"   {outcome} {check.end - check.start:.1f}s {check.line}")
@@ -554,7 +557,7 @@ class Run:
 
     def halted(self) -> bool:
         """Fail-fast and a check has failed: start nothing more."""
-        return self.fail_fast and bool(self.failed())
+        return self.fail_fast and self.first_failure is not None
 
     def drain(self, queue: list[Check], width: int) -> None:
         while (queue or self.running) and stop_signal is None and not self.halted():
@@ -575,6 +578,8 @@ class Run:
                 # a repository that pruned a skill or a subsystem skips it.
                 say(f"== {check.line} (listed but missing)")
                 check.outcome = "missing"
+                if self.first_failure is None:
+                    self.first_failure = check
             else:
                 say(f"== {check.line} (absent here, skipped)")
                 check.outcome = "skipped"
@@ -591,13 +596,11 @@ class Run:
         elif self.halted():
             self.stop_at_failure()
 
-    def stop_at_failure(self) -> None:
-        """Fail-fast: stop the checks still running; the ones never started stay queued."""
+    def stop_running(self, headline: Callable[[int], str]) -> None:
+        """Stop every running check in one pass of at most 2.5 s. A check that already exited
+        keeps its real outcome, so no limit check here; `headline` gets the number still running."""
         self.poll(limits=False)
-        first = self.failed()[0].line
-        waiting = sum(1 for c in self.checks if c.outcome == "queued" and c not in self.running)
-        say(f"fail-fast: {first} failed; stopping {len(self.running)} running check(s), "
-            f"{waiting} not started")
+        say(headline(len(self.running)))
         for check in self.running:
             say(f"   running: {check.line}")
         stop_trees(self.running)
@@ -605,18 +608,16 @@ class Run:
             check.outcome, check.end = "stopped", self.now()
         self.running = []
 
+    def stop_at_failure(self) -> None:
+        """Fail-fast: stop the checks still running; the ones never started stay queued."""
+        first = self.first_failure
+        assert first is not None
+        waiting = sum(1 for c in self.checks if c.outcome == "queued" and c not in self.running)
+        self.stop_running(lambda running: f"fail-fast: {first.line} {first.outcome}; stopping "
+                                          f"{running} running check(s), {waiting} not started")
+
     def stop_all(self) -> None:
-        # A check that already exited keeps its real outcome; no limit check here, so one
-        # stop is one pass of at most 2.5 s.
-        self.poll(limits=False)
-        names = [check.line for check in self.running]
-        say(f"interrupted by signal {stop_signal}; stopping {len(names)} running check(s)")
-        for name in names:
-            say(f"   running: {name}")
-        stop_trees(self.running)
-        for check in self.running:
-            check.outcome, check.end = "stopped", self.now()
-        self.running = []
+        self.stop_running(lambda running: f"interrupted by signal {stop_signal}; stopping {running} running check(s)")
         if os.getpgrp() == os.getpid():
             kill_group_leftovers(self.spared, self.parent)
 

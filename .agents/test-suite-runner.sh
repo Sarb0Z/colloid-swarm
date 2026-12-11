@@ -984,28 +984,43 @@ ok "a check over COLLOID_CHECK_LIMIT is stopped with its child, marked timed out
 
 # row 8a: fail-fast, which suite.sh sets, ends the run at the first failure
 newfx failfast
-mkcheck bad 'echo broken; exit 3'
-mkcheck slow "sleep 20 & echo \$! > '$scratch/failfast-child'; wait"
+# bad fails only once slow's child exists, so the stop always finds a child to end.
+mkcheck bad "until [[ -s '$scratch/failfast-child' ]]; do sleep 0.05; done; echo broken; exit 3"
+mkcheck slow "echo \"\${COLLOID_CHECK_FAIL_FAST-unset}\" > '$scratch/failfast-seen'
+sleep 20 & echo \$! > '$scratch/failfast-child'; wait"
 mkcheck later 'echo later'
 setlist .agents/bad.sh .agents/slow.sh .agents/later.sh
-rm -f "$scratch/failfast-child"
+rm -f "$scratch/failfast-child" "$scratch/failfast-seen"
 started=$SECONDS
 COLLOID_CHECK_FAIL_FAST=1 runner -j 2
 (( SECONDS - started < 15 )) || fail "fail-fast must not wait for the 20 s check: $((SECONDS - started)) s"
 [[ "$status" == 1 && "$(last_line "$out")" == "FAILED: .agents/bad.sh" ]] || fail "fail-fast must end with the first failure's FAILED line (exit $status): $out"
 [[ "$out" == *"fail-fast: .agents/bad.sh failed; stopping 1 running check(s), 1 not started"* ]] || fail "fail-fast must say what it stopped: $out"
 [[ "$out" != *"== .agents/later.sh"* ]] || fail "fail-fast must start no check after the failure: $out"
-appeared "$scratch/failfast-child" || fail "the slow check never started its child: $out"
 child_gone "$scratch/failfast-child" || fail "the stopped check's child still runs"
+[[ "$(cat "$scratch/failfast-seen")" == unset ]] || fail "COLLOID_CHECK_FAIL_FAST must not reach a check: $(cat "$scratch/failfast-seen")"
 [[ "$(awk -F'\t' '$1 == ".agents/later.sh" { print $2 }' "$(table_of "$out")")" == queued ]] || fail "a check never started stays queued in the table: $(cat "$(table_of "$out")")"
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+# In the carrier a listed but missing script is a failure found before any check starts.
+touch "$fxr/.agents/export-scaffold.py"
+setlist .agents/gone.sh .agents/later.sh
+COLLOID_CHECK_FAIL_FAST=1 runner -j 2
+[[ "$status" == 1 && "$out" == *"fail-fast: .agents/gone.sh missing; stopping 0 running check(s), 1 not started"* && "$out" != *"== .agents/later.sh"* ]] || fail "a missing script must stop a fail-fast run before any check (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+rm "$fxr/.agents/export-scaffold.py"
+setlist .agents/bad.sh .agents/slow.sh .agents/later.sh
+mkcheck bad 'echo broken; exit 3'
 mkcheck slow 'sleep 1'
 runner -j 2
 [[ "$status" == 1 && "$out" == *"passed"*".agents/later.sh"* && "$out" != *"fail-fast"* ]] || fail "without COLLOID_CHECK_FAIL_FAST every check runs after a failure (exit $status): $out"
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
 COLLOID_CHECK_FAIL_FAST=yes runner
 [[ "$status" == 2 && "$out" == *"COLLOID_CHECK_FAIL_FAST must be 1 or 0"* && "$out" != *"== "* ]] || fail "a bad COLLOID_CHECK_FAIL_FAST must be refused before any check (exit $status): $out"
-ok "COLLOID_CHECK_FAIL_FAST=1 stops the running checks and their children at the first failure, starts no more, and names it; unset, every check runs; a bad value is refused"
+printf '#!/usr/bin/env bash\necho "suite fail-fast: ${COLLOID_CHECK_FAIL_FAST-unset}"\n' | probe_suite
+out="$(suite)" || fail "the probing suite must pass: $out"
+[[ "$out" == *"suite fail-fast: 1"* ]] || fail "suite.sh must start its suite with COLLOID_CHECK_FAIL_FAST=1: $out"
+passing_suite
+ok "COLLOID_CHECK_FAIL_FAST=1, which suite.sh sets, stops the running checks and their children at the first failure or missing script, starts no more, names it, and stays out of each check; unset, every check runs; a bad value is refused"
 
 # row 9: the job count
 newfx jobs
