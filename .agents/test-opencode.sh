@@ -66,6 +66,9 @@ check("an MCP deny names the tool",
       by_key.get(("linear_delete*", "*")) == "deny")
 check("the Claude-only Artifact and ArtifactData rules are dropped",
       not any(resource in ("Artifact", "ArtifactData") for _, resource in by_key), rules)
+for claude_only in ("Artifact", "ArtifactData"):
+    check(f"a lone Claude-only {claude_only} ask renders no rule",
+          mcp_opencode.permission_rules({"ask": [claude_only], "deny": []}) == [])
 
 effects = [rule["effect"] for rule in rules]
 check("every deny follows every ask",
