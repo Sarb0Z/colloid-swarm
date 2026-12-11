@@ -66,7 +66,13 @@ printf 'a\n' > "$dir/src/a.txt"; printf 'b\n' > "$dir/src/b.txt"
 edit w1 "$dir/src/a.txt" 31
 edit w1 "$dir/src/b.txt" 5
 got="$(fire w1)"
-since="$(python3 -c 'import time; print(time.strftime("%H:%M", time.localtime(time.time() - 31 * 60)))')"
+# The local clock time of the oldest edit's own stamp: a second reading of
+# the clock would name the next minute when one starts between the two.
+since="$(python3 -c '
+import calendar, json, sys, time
+stamp = json.loads(open(sys.argv[1]).readline())["timestamp"]
+print(time.strftime("%H:%M", time.localtime(calendar.timegm(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S")))))
+' "$scratch/project/s1/subagents/agent-w1.jsonl")"
 [[ "$got" == "COMMIT: 2 of your edited files have been uncommitted since $since (31 min). Commit each piece whose acceptance passes, staging by path, unless this repository says commits wait for the operator." ]] \
   || fail "1: the nudge read '$got' (stderr: $(cat "$scratch/err"))"
 ok "a lane writer whose oldest uncommitted edit is 31 minutes old hears one COMMIT: line"
