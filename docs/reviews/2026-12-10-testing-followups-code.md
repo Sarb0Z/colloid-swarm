@@ -204,3 +204,13 @@ for `guard-publish.py` was stale. The showcase is owned by lane `ci`, so
 `submit` refused this lane's re-embed; lane `ci` was rebased onto this lane
 instead, as the workloop skill allows for a reviewed sibling, and re-embeds
 the panel in its own tree (`a5851ce`).
+
+## Landing
+
+The merged tree `f3181d6` passed the full suite locally and on GitHub (CI
+run 48755316707). Its first attempt failed one row of
+`.agents/test-commit-nudge.sh`, outside this run: the row read the clock
+twice and the run crossed a minute between the readings. That was reproduced
+locally by starting the test 0.4 s before a minute, and is fixed in
+`cdf1056`. The rerun of the scaffold job passed in 6 min 17 s. The run landed
+on `main` at `f3181d6`; the throwaway branch `ci-runs-the-runner` is deleted.
