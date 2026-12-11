@@ -70,3 +70,42 @@ Added from a satellite sync's verification the same day: `test-audit-keys-guard.
 copies `.kimi/hooks/adapter.sh` unconditionally, so it fails in every
 repository that dropped Kimi. Disposition: adopted; the Kimi copy and probes
 run only where `.kimi/` exists, as `test-hook-lookup.sh` now does.
+
+### Fixes folded in, read again
+
+Covers: 6ad54fe..0561d58 (foldback)
+
+Reviewer: a second Claude `reviewer` cell on opus over the fix commits and
+the two ruled changes, with `redden.py 6ad54fe`. Conformance: yes; every
+adopted disposition above is carried out. No blocking or serious finding; ten
+minor. `export/merge-kit.py` deletes a satellite's unedited copy of a file the
+new kit dropped and reports a conflict for an edited one (`decide()`), so the
+device-kit removal reaches each satellite at its next merge.
+
+QA beside it (recorded on the run): a `qa-verifier` on a fresh clone of
+`1cf5dcc` passed all six A13 items, including `test-guard-publish.py` failing
+on `2d44288`'s `settings.json` ("permissions.ask gates the Artifact and
+ArtifactData tools").
+
+1. [minor] The `deny` assert ran only in the account-limit cases, which skip
+   off macOS. Adopted in `0561d58`: the shared payload check asserts it; with
+   `DEVICE_DENY` emptied it prints "the payload does not deny
+   ArtifactComments".
+2. [minor] `redden.py` cannot redden `test-export.sh`, which exports from a
+   clone of the committed tree. Adopted: the new `test-export.sh`, committed
+   onto `6ad54fe` in a throwaway worktree, fails with "export retained
+   .agents/claude/device".
+3. [minor] Neither ruling had a decision entry; the README's device section
+   did not name the deny. Adopted: two local decision entries, and `0561d58`
+   adds the README sentence.
+4. [minor] Round 1's finding 10 breadcrumb was missing. Adopted: filed.
+5. [minor] An exported README sentence lost its antecedent. Adopted in
+   `0561d58`.
+6. [minor] `test-export.sh` parses the check list a third way. Deferred:
+   breadcrumb.
+7. [minor] The fixer comment headed the parser wrapper. Adopted in `0561d58`.
+8. [minor] A failed `mktemp` in `parse_report` ends the hook silently.
+   Deferred: breadcrumb.
+9. [minor] The ESLint no-error note pastes ESLint's whole first line.
+   Deferred: breadcrumb.
+10. [minor] Touched files over 300 lines. Deferred with round 1's finding 10.
