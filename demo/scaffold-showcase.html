@@ -16720,7 +16720,7 @@ exec python3 &quot;$PWD/.agents/run-checks.py&quot; &quot;$PWD/.agents/check-all
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>owed.py</h3><p>What a session still owes, computed from its own records: <code>review</code> for a critical-path file committed with no review record covering its content, <code>suite</code> for edits since the last passing run, <code>report</code>, <code>worklog</code> and <code>cleanup</code>, and <code>learning</code> when pairing reports are on. A review record covers a file through its <code>Covers: &lt;base&gt;..&lt;tip&gt;</code> line. A flag informs and never blocks.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 503 lines</span></summary><div class="srcpath">.agents/hooks/lib/owed.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 547 lines</span></summary><div class="srcpath">.agents/hooks/lib/owed.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;What a session still owes: five flags computed from its own records.
 
 A flag informs and never blocks. Each is true only while something is owed,
@@ -16807,6 +16807,13 @@ def git(repo, *args, env=None, check=False, input=None):
     return result.stdout if result.returncode == 0 else None
 
 
+def git_ok(repo, *args, input=None) -&gt; str:
+    &quot;&quot;&quot;`git` that raises on failure, so its output is always text.&quot;&quot;&quot;
+    out = git(repo, *args, check=True, input=input)
+    assert out is not None
+    return out
+
+
 def policy(repo):
     document = config.read_json(os.path.join(repo, &quot;.agents&quot;, &quot;policy.json&quot;))
     owed = document.get(&quot;owed&quot;) if isinstance(document, dict) else None
@@ -16850,22 +16857,39 @@ def lines(path):
         return []
 
 
+OBJECT_ID = re.compile(r&quot;[0-9a-f]{40}|[0-9a-f]{64}&quot;)
+
+
+def objects(repo, names):
+    &quot;&quot;&quot;{name: object id, or None where git cannot resolve it}, from one
+    `git cat-file --batch-check` however many names there are. A name is any
+    revision expression (`&lt;rev&gt;^{commit}`, `&lt;rev&gt;:&lt;path&gt;`); an ambiguous short
+    hash resolves to None, as `rev-parse --verify` refuses it.&quot;&quot;&quot;
+    names = list(dict.fromkeys(n for n in names if &quot;\n&quot; not in n))
+    if not names:
+        return {}
+    out = git_ok(repo, &quot;cat-file&quot;, &quot;--batch-check=%(objectname)&quot;,
+                 input=&quot;&quot;.join(f&quot;{n}\n&quot; for n in names)).splitlines()
+    if len(out) != len(names):
+        raise RuntimeError(f&quot;git cat-file --batch-check answered {len(out)} lines for {len(names)} names&quot;)
+    return {name: line if OBJECT_ID.fullmatch(line) else None for name, line in zip(names, out)}
+
+
 def session_commits(repo, key):
     &quot;&quot;&quot;The session&#x27;s recorded commits that git still resolves.&quot;&quot;&quot;
-    found = []
-    for commit in dict.fromkeys(lines(Path(repo) / &quot;.agents&quot; / f&quot;.wrap-commits-{key}&quot;)):
-        if git(repo, &quot;cat-file&quot;, &quot;-e&quot;, f&quot;{commit}^{{commit}}&quot;) is not None:
-            found.append(commit)
-    return found
+    recorded = list(dict.fromkeys(lines(Path(repo) / &quot;.agents&quot; / f&quot;.wrap-commits-{key}&quot;)))
+    found = objects(repo, [f&quot;{commit}^{{commit}}&quot; for commit in recorded])
+    return [commit for commit in recorded if found.get(f&quot;{commit}^{{commit}}&quot;)]
 
 
 def commit_files(repo, commits):
-    files = []
-    for commit in commits:
-        out = git(repo, &quot;show&quot;, &quot;--first-parent&quot;, &quot;-m&quot;, &quot;--name-only&quot;, &quot;--no-renames&quot;,
-                  &quot;--format=&quot;, commit)
-        files += [line for line in (out or &quot;&quot;).splitlines() if line]
-    return list(dict.fromkeys(files))
+    &quot;&quot;&quot;The files the commits change against their first parent, in commit
+    order, from one `git log`.&quot;&quot;&quot;
+    if not commits:
+        return []
+    out = git_ok(repo, &quot;-c&quot;, &quot;log.showRoot=true&quot;, &quot;log&quot;, &quot;--no-walk=unsorted&quot;, &quot;--first-parent&quot;, &quot;-m&quot;,
+                 &quot;--name-only&quot;, &quot;--no-renames&quot;, &quot;--format=&quot;, *commits)
+    return list(dict.fromkeys(line for line in out.splitlines() if line))
 
 
 def edited_files(repo, key):
@@ -16877,53 +16901,73 @@ def edited_files(repo, key):
     return list(dict.fromkeys(paths))
 
 
-def resolves(repo, rev):
-    return git(repo, &quot;rev-parse&quot;, &quot;-q&quot;, &quot;--verify&quot;, f&quot;{rev}^{{commit}}&quot;) is not None
-
-
-def records(repo):
-    &quot;&quot;&quot;([(base, tip, name)] with both ends resolvable, [names git cannot resolve]).
-    An end must be a hexadecimal object name of at least seven digits: `HEAD`
-    or a branch name moves with later commits and would cover them.&quot;&quot;&quot;
-    good, unresolved = [], []
+def covers_lines(repo):
+    &quot;&quot;&quot;[(base, tip, record name)] for every `Covers:` line, in file order.&quot;&quot;&quot;
+    found = []
     for path in sorted(glob.glob(os.path.join(repo, &quot;docs&quot;, &quot;reviews&quot;, &quot;*.md&quot;))):
         text = Path(path).read_text(encoding=&quot;utf-8&quot;, errors=&quot;replace&quot;)
-        for base, tip in COVERS.findall(text):
-            name = os.path.relpath(path, repo)
-            if HASH.fullmatch(base) and HASH.fullmatch(tip) and resolves(repo, base) and resolves(repo, tip):
-                good.append((base, tip, name))
-            else:
-                unresolved.append(f&quot;{name} (Covers: {base}..{tip})&quot;)
-    return good, unresolved
+        name = os.path.relpath(path, repo)
+        found += [(base, tip, name) for base, tip in COVERS.findall(text)]
+    return found
 
 
-def blob(repo, rev, path):
-    out = git(repo, &quot;rev-parse&quot;, &quot;-q&quot;, &quot;--verify&quot;, f&quot;{rev}:{path}&quot;)
-    return out.strip() if out else None
+def changed_paths(repo, pairs):
+    &quot;&quot;&quot;{(old tree, new tree): set of paths that differ}, from one
+    `git diff-tree --stdin`. Each answer opens with its input line echoed;
+    identical trees differ nowhere and are not asked.&quot;&quot;&quot;
+    asked = list(dict.fromkeys(pair for pair in pairs if pair[0] != pair[1]))
+    changed = {pair: set() for pair in pairs}
+    if not asked:
+        return changed
+    headers = {f&quot;{old} {new}&quot;: (old, new) for old, new in asked}
+    out = git_ok(repo, &quot;diff-tree&quot;, &quot;--stdin&quot;, &quot;-r&quot;, &quot;--name-only&quot;, &quot;--no-renames&quot;,
+                 input=&quot;&quot;.join(f&quot;{line}\n&quot; for line in headers))
+    current = None
+    for line in out.splitlines():
+        if line in headers:
+            current = headers[line]
+        elif line and current is not None:
+            changed[current].add(line)
+    return changed
 
 
-# debt: owed-record-lookups -- one git call per record and critical file.
 def review_states(repo, files):
     &quot;&quot;&quot;{file: state} for each critical-path file in `files` that exists at HEAD,
     and the unresolvable record names. A record covers a file only when its
     range touched the file: the file is `reviewed` when its content at the
     record&#x27;s tip equals HEAD, and `changed since review` when a record touched
-    it and the content has moved.&quot;&quot;&quot;
+    it and the content has moved. A record end must be a hexadecimal object
+    name of at least seven digits that resolves to a commit: `HEAD` or a branch
+    name moves with later commits and would cover them.
+
+    Three git processes however many records and files: one `cat-file` for
+    every record end and HEAD blob, one `diff-tree` for every record range, one
+    `cat-file` for every touched file at its record&#x27;s tip.&quot;&quot;&quot;
     patterns = critical_regexes(repo)
-    critical = [f for f in files if any(p.match(f) for p in patterns) and blob(repo, &quot;HEAD&quot;, f)]
+    candidates = [f for f in dict.fromkeys(files) if any(p.match(f) for p in patterns)]
+    if not candidates:
+        return {}, []
+    lines_found = covers_lines(repo)
+    ends = [end for base, tip, _ in lines_found for end in (base, tip) if HASH.fullmatch(end)]
+    resolved = objects(repo, [f&quot;HEAD:{f}&quot; for f in candidates]
+                       + [f&quot;{end}^{{{kind}}}&quot; for end in ends for kind in (&quot;commit&quot;, &quot;tree&quot;)])
+    critical = {f: resolved[f&quot;HEAD:{f}&quot;] for f in candidates if resolved.get(f&quot;HEAD:{f}&quot;)}
     if not critical:
         return {}, []
-    good, unresolved = records(repo)
-    touched = {}
-    for base, tip, _ in good:
-        touched[(base, tip)] = set((git(repo, &quot;diff&quot;, &quot;--name-only&quot;, &quot;--no-renames&quot;, base, tip) or &quot;&quot;).splitlines())
+    good, unresolved = [], []
+    for base, tip, name in lines_found:
+        if all(HASH.fullmatch(end) and resolved.get(f&quot;{end}^{{commit}}&quot;) for end in (base, tip)):
+            good.append((resolved[f&quot;{base}^{{tree}}&quot;], resolved[f&quot;{tip}^{{tree}}&quot;], tip))
+        else:
+            unresolved.append(f&quot;{name} (Covers: {base}..{tip})&quot;)
+    changed = changed_paths(repo, [(old, new) for old, new, _ in good])
+    seen = {path: [tip for old, new, tip in good if path in changed[(old, new)]] for path in critical}
+    at_tip = objects(repo, [f&quot;{tip}:{path}&quot; for path, tips in seen.items() for tip in tips])
     states = {}
-    for path in critical:
-        head = blob(repo, &quot;HEAD&quot;, path)
-        seen = [(base, tip) for (base, tip), names in touched.items() if path in names]
-        if any(blob(repo, tip, path) == head for _, tip in seen):
+    for path, head in critical.items():
+        if any(at_tip.get(f&quot;{tip}:{path}&quot;) == head for tip in seen[path]):
             states[path] = &quot;reviewed&quot;
-        elif seen:
+        elif seen[path]:
             states[path] = &quot;changed since review&quot;
         else:
             states[path] = &quot;unreviewed&quot;
@@ -19271,7 +19315,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 218 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 212 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -19381,12 +19425,6 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — the rule that a run declared without `--verify` is finished once it holds a cell and every cell is back lives in three places: the controller&#x27;s `completion_problems` (`workloop_main.py`), the digest&#x27;s cell notes (`hooks/lib/workloop-inbox.py`) and the session start&#x27;s lead-less close (`hooks/lib/worktree_runs.py`). The hooks import nothing from the controller, so a trimmed export without it still runs them. Acceptable: the copies disagree only on a run holding lanes and no `verify`, which only a run made before `--verify` was required can be.
 - **Trigger** — a change to the fan-out rule, or a fourth reader of it.
 - **Rework** — one pure `fanout_state(run)` in `hooks/lib`, which the controller loads as the hooks do; ~30 lines and the three callers&#x27; test rows.
-
-### owed-record-lookups
-
-- **Condition** — `owed.py`&#x27;s `review_states` runs one git call per review record and per critical-path file at each record&#x27;s tip, so a push prompt&#x27;s cost grows with records × files: 201 records and 6 files took 6.9 s (review harness-u4, finding 7). Acceptable: one record in `docs/reviews/` carries `Covers:` today, and a push with no remote reads at most 200 commits.
-- **Trigger** — a push prompt that takes over a second, or about 50 records carrying `Covers:`.
-- **Rework** — one `git cat-file --batch-check` pass over every `&lt;tip&gt;:&lt;path&gt;` pair and one `git diff --name-only` per record range, cached for the call; ~30 lines and a timing row in `test-owed.sh`.
 
 ### owed-shared-helpers
 
