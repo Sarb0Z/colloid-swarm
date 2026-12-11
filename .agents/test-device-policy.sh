@@ -77,6 +77,8 @@ if ask != settings["permissions"]["ask"]:
     problems.append("the payload ask list has drifted from settings.json")
 if document.get("managedSettings", {}).get("permissions", {}).get("defaultMode") != "auto":
     problems.append("the payload does not start sessions in auto mode")
+if "ArtifactComments" not in document.get("managedSettings", {}).get("permissions", {}).get("deny", []):
+    problems.append("the payload does not deny ArtifactComments")
 # A static managed payload rejects these keys; only helper stdout carries them.
 forbidden = {"appendSystemPrompt", "claudeMd", "policyHelper", "policyHelpers",
              "path", "script", "interpreter", "timeoutMs", "refreshIntervalMs",

@@ -7596,9 +7596,6 @@ checkers_py() {  # &lt;checkers.py arguments&gt; (report text on stdin when it t
   fi
   return 0
 }
-# Write mode runs fixers whose own failure the agent never saw: a Prettier that
-# cannot load its configuration leaves the file unformatted without a word. A fixer
-# that exits at or above its floor is reported as an advisory in fixer_failures.
 # Run `tool-errors.py &lt;tool&gt;` on the report in stdin. The parsed errors land in
 # parsed_errs; a parser that exits non-zero lands in parse_note instead, with the
 # last lines of its own stderr, so a crash is a finding and the hook goes on.
@@ -7616,6 +7613,9 @@ parse_report() {  # &lt;tool&gt; &lt;label&gt; &lt;project dir&gt;, report on st
   fi
   rm -f &quot;$errfile&quot;
 }
+# Write mode runs fixers whose own failure the agent never saw: a Prettier that
+# cannot load its configuration leaves the file unformatted without a word. A fixer
+# that exits at or above its floor is reported as an advisory in fixer_failures.
 fixer_failures=&quot;&quot;
 fixer() {  # &lt;lowest failing exit status&gt; &lt;label&gt; &lt;command...&gt;
   local floor=&quot;$1&quot; label=&quot;$2&quot; out rc=0

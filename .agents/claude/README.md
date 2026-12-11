@@ -40,7 +40,7 @@ The guard keeps a moved or older checkout from reaching the adapter's missing-po
 <!-- colloid-only -->
 The device policy (below) appends `output-style.md`'s body to the end of every session's system prompt on a machine where `install-device-policy.sh` has run; a machine without it gets the root `AGENTS.md` but not the style.
 <!-- /colloid-only -->
-`settings.json` selects no output style, since selecting it as well puts the text in the prompt twice. `.claude/output-styles/colloid.md` links to `output-style.md` for an operator who selects it with `outputStyle` in `.claude/settings.local.json`; `keep-coding-instructions: true` keeps the host's coding instructions then. `settings.json` sets `includeGitInstructions: false`: the style says when to commit, and the host's built-in git section says otherwise; `.agents/playbooks/commits.md` carries that section's other rules.
+`settings.json` selects no output style: on a machine whose machine-wide policy already appends the style, selecting it puts the text in the prompt twice. `.claude/output-styles/colloid.md` links to `output-style.md` for an operator who selects it with `outputStyle` in `.claude/settings.local.json`; `keep-coding-instructions: true` keeps the host's coding instructions then. `settings.json` sets `includeGitInstructions: false`: the style says when to commit, and the host's built-in git section says otherwise; `.agents/playbooks/commits.md` carries that section's other rules.
 <!-- colloid-only -->
 The device policy sets `includeGitInstructions` for every repository too.
 <!-- /colloid-only -->
@@ -172,7 +172,9 @@ kit and `install-device-policy.sh` installs it. The managed settings also set
 `permissions.defaultMode` to `auto`, so every session starts in auto mode
 instead of reaching it through plan mode on the Shift+Tab cycle; Claude Code
 ignores `auto` as a project setting's `defaultMode` (`sessions-start-in-auto`
-in `.agents/decisions.md`).
+in `.agents/decisions.md`). They deny `ArtifactComments` (`build.py`'s
+`DEVICE_DENY`), because a reply on a published page reaches every viewer and
+the operator keeps that tool off.
 
 One machine can limit one signed-in account more than the others. A
 machine-local file, `~/.config/claude-policy/account-limits.json` by default
