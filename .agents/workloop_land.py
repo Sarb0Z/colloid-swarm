@@ -1,7 +1,8 @@
 """`land`: put a finished run's work on its source branch in this checkout, verified there, and close it.
 
 A one-writer run's work is on the source branch already: `land` runs the
-run's `--verify` at the accepted commit and closes the run. A run with
+run's `--verify` at the accepted commit, unless `check` already recorded a
+passing verify there with the same command, and closes the run. A run with
 worktree lanes is composed again on the source branch's tip when that branch
 moved since `integrate` (or was never integrated), verified there under the
 run's integration lock, and the source branch is fast-forwarded to the
@@ -88,8 +89,12 @@ def cmd_land(args: argparse.Namespace) -> None:
 
 
 def land_main(args: argparse.Namespace, state: Path, run: dict, repo: Path) -> str:
-    """Run a one-writer run's verify at its accepted commit and record it; return that commit. No merge is made."""
+    """Run a one-writer run's verify at its accepted commit and record it; return that commit. No merge is made.
+    A passing verify that `check` already recorded at that commit with the same command is not run again."""
     name, lane = wm.main_lane(run)
+    if not wm.verification_problems(run):
+        print(f"land: verify passed at {lane['accepted_tip'][:12]} when check ran it; not run again", file=sys.stderr)
+        return lane["accepted_tip"]
     with run_lock(state, args.run, "land"):
         print(f"land: running verify at {lane['accepted_tip'][:12]} in {wm.verify_workspace(repo, args.run)}: {run['verify']}", file=sys.stderr)
         verified = wm.verify_main(args.run, run, name, lane, repo)
