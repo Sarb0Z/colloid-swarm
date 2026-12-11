@@ -7458,7 +7458,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">post-edit-check</span><span class="badge gate">gate</span></div>
               <p class="what">Runs on only the files just edited — scoped strictly to the tool's file list, never a repo-wide sweep — as two entries. <code>write</code> runs the fixers and formatters, then the advisory scans, including tombstone comments (see <a href="#tracking">Tracking</a>), and exits 0 with context. <code>check</code> runs the linters and typecheckers in the background and exits 2 with findings. A configured tool that is missing is reported once per session.</p>
               <div class="io"><b>in</b> {files[]} &nbsp;→&nbsp; <b>out</b> additionalContext (write) | exit 2 + findings (check)</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 680 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 686 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: lint / format / typecheck edited files.
 #
 # Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;files&quot;: [&quot;...&quot;, ...]}
@@ -7557,7 +7557,9 @@ files=&quot;$(printf &#x27;%s&#x27; &quot;$input&quot; | python3 &quot;$lib/edit
 
 # The walk resolves a directory, but what runs is a binary, and once a symlink
 # is involved those are different questions: a directory inside the repository
-# can point anywhere. Judge the binary, after following links. Failing this is
+# can point anywhere. Judge the directory the binary sits in, after following
+# directory links; a binary symlinked out of the tree is trusted, as a
+# virtualenv interpreter must be. Failing this is
 # not a reason to stop climbing — a workspace symlinked out of the tree should
 # still be checked, by the nearest binary the repository does own, which the
 # caller finds by continuing upward.
@@ -7891,8 +7893,11 @@ if [[ -n &quot;$js_ts_edited&quot; ]]; then
         issues+=$&#x27;\n&#x27;&quot;[eslint] exited $eslint_rc with no report — ${eslint_bin#$proj/} could not run (most often no resolvable config). Nothing was linted.&quot;$&#x27;\n&#x27;
         continue
       fi
-      eslint_errs=&quot;$(printf &#x27;%s&#x27; &quot;$eslint_raw&quot; | python3 &quot;$lib/tool-errors.py&quot; eslint &quot;$proj&quot; || true)&quot;
-      if [[ -n &quot;$eslint_errs&quot; ]]; then
+      parser_rc=0
+      eslint_errs=&quot;$(printf &#x27;%s&#x27; &quot;$eslint_raw&quot; | python3 &quot;$lib/tool-errors.py&quot; eslint &quot;$proj&quot; 2&gt;&amp;1)&quot; || parser_rc=$?
+      if [[ $parser_rc -ne 0 ]]; then
+        issues+=$&#x27;\n&#x27;&quot;[post-edit-check] tool-errors.py eslint exited $parser_rc, so the ESLint report was not read: $(printf &#x27;%s&#x27; &quot;$eslint_errs&quot; | tail -n 3)&quot;$&#x27;\n&#x27;
+      elif [[ -n &quot;$eslint_errs&quot; ]]; then
         issues+=$&#x27;\n&#x27;&quot;[eslint] (scoped to edited files; errors only)&quot;$&#x27;\n&#x27;&quot;$eslint_errs&quot;$&#x27;\n&#x27;
       fi
     done &lt;&lt;&lt; &quot;$(js_groups eslint)&quot;
@@ -7988,8 +7993,9 @@ if [[ -n &quot;$dart_edited&quot; ]]; then
   done &lt;&lt;&lt; &quot;$dart_edited&quot;
 
   if [[ &quot;$mode&quot; == &quot;write&quot; ]]; then
-    command -v dart &gt;/dev/null 2&gt;&amp;1 &amp;&amp;
-      dart format &quot;${dart_files[@]}&quot; &gt;/dev/null 2&gt;&amp;1 || true
+    if command -v dart &gt;/dev/null 2&gt;&amp;1; then
+      fixer 1 &quot;dart format&quot; dart format &quot;${dart_files[@]}&quot;
+    fi
   else
     dart_pairs=&quot;&quot;
     for df in &quot;${dart_files[@]}&quot;; do
