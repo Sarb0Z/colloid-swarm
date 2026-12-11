@@ -21,3 +21,21 @@ Reviewer: `reviewer` on opus. CONFORMANCE: yes, with exceptions. EFFECTS: none.
 | 11 | minor | Runs per day of the review check are not stated | Accepted: it runs on every push prompt, Stop and session wrap, and no longer grows with records |
 
 AMBIGUITY (acceptance 3, flag or variable): the plan's variable stands, since `owed.suite` may name a command other than the runner.
+
+## Round 2: the tmux picker's atomic record writes
+
+The lane's first suite run failed `test-tmux-tools.sh` once ("the picker recorded the session before its exec: expected [alpha] got []"): the `--record` hook rewrote the tab record with `>` while the test read it. Commit `84b07cc` writes records by rename; this round reviews it.
+
+Covers: 77a117e..06dfaa1
+
+Reviewer: `reviewer` on sonnet. CONFORMANCE: yes. EFFECTS: none.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | minor | No deterministic test: the row that failed passes almost always without the fix, so reverting it stays green | Fix (`06dfaa1`): the client-session-changed row asserts the rewritten record is a new file and no `.record.*` is left; a plain `>` write fails it (140 passed, 1 failed), the fix passes (141) |
+| 2 | minor | One green run is no evidence against a race that failed once | Fix through finding 1: the new row fails on every run against the in-place write, independent of load |
+| 3 | minor | A picker killed between `mktemp` and `mv` leaves a `.record.*` file | Accepted: `prune_records` removes it after 30 days and nothing globs the folder |
+| 4 | minor | The picker's header does not list the `.record.*` files | Fix (`06dfaa1`) |
+| 5 | minor | `tmux-project-picker` is over 300 lines (305 before, 318 now) | Deferred: splitting the picker is outside this lane |
+
+not obtained: whether tmux fires `client-session-changed` on a client's first attach — tried `man tmux` (reviewer) → the page does not say — needs the tmux source; the fix and its row hold either way, since every `--record` write now renames.
