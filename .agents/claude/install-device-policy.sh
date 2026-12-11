@@ -34,7 +34,7 @@ import json, sys
 document = json.load(sys.stdin)
 assert set(document) <= {"managedSettings", "claudeMd", "appendSystemPrompt"}, document.keys()
 assert document["appendSystemPrompt"].strip()
-assert "Artifact" in document["managedSettings"]["permissions"]["ask"]
+assert {"Artifact", "ArtifactData"} <= set(document["managedSettings"]["permissions"]["ask"])
 print("verified: helper emits a valid policy envelope")
 '
 # The helper serves an account's payload to that account alone, so each one

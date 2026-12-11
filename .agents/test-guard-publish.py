@@ -1147,7 +1147,8 @@ with tempfile.TemporaryDirectory() as tmp:
 # is that every rule names something this guard also treats as outward.
 settings = json.loads((here / "claude" / "settings.json").read_text(encoding="utf-8"))
 ask_rules = settings["permissions"]["ask"]
-check("permissions.ask gates the Artifact tool", "Artifact" in ask_rules)
+check("permissions.ask gates the Artifact and ArtifactData tools",
+      {"Artifact", "ArtifactData"} <= set(ask_rules))
 
 # The direction that protects the operator. With `guard_publish` disabled the
 # settings layer stands alone, so every plain form the parser gates must have a

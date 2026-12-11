@@ -26,6 +26,30 @@ else
   sed 's/^/      /' "$staging/build-stderr.txt"
 fi
 
+# A settings copy that stops gating ArtifactData must not build: the payload
+# would let a published page's database call run unasked on every repository.
+ungated="$staging/ungated"
+mkdir -p "$ungated/claude/device" "$ungated/hooks"
+cp "$device/build.py" "$ungated/claude/device/"
+cp "$here/claude/output-style.md" "$ungated/claude/"
+cp -R "$here/hooks/lib" "$ungated/hooks/lib"
+python3 - "$here/claude/settings.json" "$ungated/claude/settings.json" <<'PY'
+import json
+import sys
+
+settings = json.load(open(sys.argv[1], encoding="utf-8"))
+settings["permissions"]["ask"].remove("ArtifactData")
+json.dump(settings, open(sys.argv[2], "w", encoding="utf-8"))
+PY
+if python3 "$ungated/claude/device/build.py" "$ungated/out" >/dev/null 2>"$ungated/stderr.txt"; then
+  check "build.py refuses a settings copy that does not gate ArtifactData" 1
+elif grep -q "does not gate ArtifactData" "$ungated/stderr.txt"; then
+  check "build.py refuses a settings copy that does not gate ArtifactData" 0
+else
+  check "build.py refuses a settings copy that does not gate ArtifactData" 1
+  sed 's/^/      /' "$ungated/stderr.txt"
+fi
+
 cp "$device/policy-helper.sh" "$staging/"
 chmod 755 "$staging/policy-helper.sh"
 
@@ -109,7 +133,7 @@ envelope='
 import json, sys
 document = json.load(sys.stdin)
 assert document["appendSystemPrompt"].strip()
-assert "Artifact" in document["managedSettings"]["permissions"]["ask"]
+assert {"Artifact", "ArtifactData"} <= set(document["managedSettings"]["permissions"]["ask"])
 assert document["managedSettings"]["permissions"]["defaultMode"] == "auto"
 print(document["managedSettings"].get("deniedModels"))'
 denied() {  # denied <home> [<config dir>] : print the payload's deniedModels

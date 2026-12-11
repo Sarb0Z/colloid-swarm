@@ -21,9 +21,10 @@ STYLE = ".agents/claude/output-style.md"
 CONFIG = ".opencode/opencode.json"
 INSTRUCTIONS = ".opencode/instructions/colloid.md"
 
-# Rules OpenCode cannot express: `Artifact` names a Claude tool with no
-# counterpart here, and the artifact tool is switched off in user settings.
-UNTRANSLATABLE = frozenset({"Artifact"})
+# Rules OpenCode cannot express: `Artifact` and `ArtifactData` name Claude
+# tools with no counterpart here, and the artifact tool is switched off in user
+# settings.
+UNTRANSLATABLE = frozenset({"Artifact", "ArtifactData"})
 
 # Persona tools with no OpenCode action. `TaskStop` stops a background shell;
 # OpenCode leaves that to the operator's interrupt, so the grant is dropped

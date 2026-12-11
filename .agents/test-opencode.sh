@@ -44,6 +44,7 @@ settings = {
         "mcp__playwright-reader__*",
         "mcp__my.server__*",
         "Artifact",
+        "ArtifactData",
     ],
     "deny": ["mcp__linear__delete*"],
 }
@@ -63,8 +64,8 @@ check("an unsupported character in a server name becomes `_`, a hyphen is kept",
       and by_key.get(("playwright-reader_*", "*")) == "ask", rules)
 check("an MCP deny names the tool",
       by_key.get(("linear_delete*", "*")) == "deny")
-check("the Claude-only Artifact rule is dropped",
-      not any(action == "Artifact" for action, _ in by_key), rules)
+check("the Claude-only Artifact and ArtifactData rules are dropped",
+      not any(resource in ("Artifact", "ArtifactData") for _, resource in by_key), rules)
 
 effects = [rule["effect"] for rule in rules]
 check("every deny follows every ask",

@@ -33,6 +33,9 @@ SETTINGS = os.path.join(HERE, "..", "settings.json")
 STYLE = os.path.join(HERE, "..", "output-style.md")
 HOOK_LIB = os.path.join(HERE, "..", "..", "hooks", "lib")
 
+# Their absence would let a publish or a page-database call run unasked in every
+# repository on the machine.
+REQUIRED_ASK = ("Artifact", "ArtifactData")
 # The only keys Claude Code accepts from a policy helper's stdout.
 ENVELOPE_KEYS = {"managedSettings", "claudeMd", "appendSystemPrompt"}
 # The managed settings an account entry may set. A key outside this set is
@@ -60,8 +63,9 @@ def payload():
     ask = settings["permissions"]["ask"]
     if not prose:
         raise SystemExit("build: output-style.md has no body")
-    if "Artifact" not in ask:
-        raise SystemExit("build: settings.json permissions.ask does not gate Artifact")
+    missing = [name for name in REQUIRED_ASK if name not in ask]
+    if missing:
+        raise SystemExit(f"build: settings.json permissions.ask does not gate {', '.join(missing)}")
     if settings.get("includeGitInstructions") is not False:
         raise SystemExit("build: settings.json must set includeGitInstructions to false")
     return {"appendSystemPrompt": prose,
