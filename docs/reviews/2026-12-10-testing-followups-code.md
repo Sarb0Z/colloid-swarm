@@ -144,7 +144,7 @@ every pass-through row empty with the server dead.
 
 ## Round 3 (2026-12-11)
 
-Covers: 7b1d670..ca3731f (pushopt)
+Covers: 7b1d670..b92107b (pushopt)
 
 The rerun of the integrated tree on GitHub (CI run 48644458191) first failed
 installing packages on a runner whose Ubuntu package sources were empty
@@ -185,4 +185,15 @@ scan, both of its rows go red; without skipping a long option's value, the
 `--repo --` row does; with the guard's `-c` before the agent's, the `-c` row
 does. QA at `653d036`: the seven push-option forms named the file like plain
 `git push`, dry runs stayed silent, and 480 guard runs of `git push -o x`
-under load all named the file.
+under load all named the file. QA at `ca3731f`: the five forms with `--` or
+`--end-of-options` as a value or an end of options were asked and named, as
+were the three `-n` forms with a remote named `-n`; git's own dry runs read
+each `-n` as a remote or a value; six dry-run forms stayed silent and five
+real pushes were asked; under a load average of 160, 640 runs of `git push -o
+x` and 320 of `git push -q --repo -- origin main` all named the file.
+`redden.py 7b1d670` reddened both changed test files.
+
+The merged tree then failed `demo/check-inventory.py`: the showcase's panel
+for `guard-publish.py` was stale. `b92107b` re-embeds that panel only; the
+showcase is owned by lane `ci`, so the file is listed outside the lane, and
+the two lanes' edits to it merge without conflict.
