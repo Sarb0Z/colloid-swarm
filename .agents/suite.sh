@@ -11,12 +11,60 @@
 # `~` writes the copy or the temporary home and never the checkout or the real
 # home. A check that changes the checkout's core or extensions git settings, or
 # writes a tracked or unignored file of the copy, fails the run.
+#
+# A tree that any checkout of the repository already passed on is not run
+# again: the run prints "passed (recorded)" and exits 0, unless the pass stood
+# on a quarantine that has since expired. `--again` runs it anyway. The key is
+# the work tree alone: HEAD, the index, the date and the installed tools are
+# not in it, so a suite whose verdict hangs on one of them runs with --again.
+# A run that fails drops the tree's pass.
+#
+# One suite run at a time per machine user: a run takes the lock
+# $TMPDIR/colloid-suite.lock, and a second run waits for it, then reuses the
+# first run's pass when the tree is the same.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+
+again=0
+case "${1-}" in
+  "") ;;
+  --again) again=1 ;;
+  *) echo "usage: suite.sh [--again]" >&2; exit 2 ;;
+esac
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 owed="$repo/.agents/hooks/lib/owed.py"
 cd "$repo" || exit 1
+tmp="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 1
+
+# The lock is an flock on an open file, held by this script's own process
+# through exec, so it is released however the run ends. Python's fcntl takes
+# it because macOS ships no flock command and Linux no lockf. The lock's file
+# descriptor number is passed on in COLLOID_SUITE_LOCK_FD; the checks get it
+# closed and the variable unset. A check that runs suite.sh must give it a
+# TMPDIR of its own, or it waits on the lock this run holds.
+if [[ -z "${COLLOID_SUITE_LOCK_FD:-}" ]]; then
+  exec python3 -c 'import fcntl, os, sys
+path, script, *args = sys.argv[1:]
+fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    holder = os.pread(fd, 400, 0).decode(errors="replace").strip() or "a run that wrote no name"
+    print(f"suite.sh: waiting for the suite run that holds {path}: {holder}", file=sys.stderr, flush=True)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+os.ftruncate(fd, 0)
+os.pwrite(fd, f"pid {os.getpid()} in {os.getcwd()}\n".encode(), 0)
+os.set_inheritable(fd, True)
+os.environ["COLLOID_SUITE_LOCK_FD"] = str(fd)
+os.execvp("bash", ["bash", script, *args])' "$tmp/colloid-suite.lock" "$repo/.agents/suite.sh" "$@"
+fi
+lock_fd="$COLLOID_SUITE_LOCK_FD"
+unset COLLOID_SUITE_LOCK_FD
+if [[ ! "$lock_fd" =~ ^[0-9]+$ ]]; then
+  echo "suite.sh: COLLOID_SUITE_LOCK_FD must be a file descriptor number, got '$lock_fd'" >&2
+  exit 2
+fi
 
 command="$(python3 "$owed" suite-command)" || exit 1
 
@@ -30,7 +78,6 @@ gone() {
   answer="$(LC_ALL=C; kill -0 "$1" 2>&1)" && return 1
   [[ "$answer" == *"No such process"* ]]
 }
-tmp="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 1
 for old in "$tmp"/colloid-suite.*; do
   [[ -d "$old" ]] || continue
   maker="${old##*/colloid-suite.}"; maker="${maker%%.*}"
@@ -94,6 +141,12 @@ for attempt in 1 2 3; do
   fi
 done
 
+if (( ! again )) && passed="$(python3 "$owed" passed "$tree")"; then
+  echo "suite.sh: passed (recorded): tree ${tree:0:12} $passed; nothing ran (suite.sh --again runs it)"
+  python3 "$owed" record-pass --reused "$tree" || exit 1
+  exit 0
+fi
+
 # The copy shares the checkout's objects, where `owed.py tree` wrote the tree's.
 # Its branch is the commit read above and its working files are the tree, so
 # every uncommitted edit, untracked unignored file, deletion and symlink is
@@ -153,6 +206,8 @@ SH
 )"
 (
   cd "$copy" || exit 1
+  # A check, or a process it leaves behind, must not hold the suite lock.
+  eval "exec $lock_fd>&-"
   while IFS= read -r setting; do
     case "$setting" in
       "unset "*) unset "${setting#unset }" ;;
@@ -208,6 +263,9 @@ if [[ "$copy_tree" != "$tree" ]]; then
   escaped=1
 fi
 
+if (( status != 0 || escaped )); then
+  python3 "$owed" forget-pass "$tree" || echo "suite.sh: the failed tree's pass could not be dropped" >&2
+fi
 if (( status != 0 )); then exit "$status"; fi
 if (( escaped )); then echo "suite.sh: no pass recorded" >&2; exit 1; fi
 python3 "$owed" record-pass "$tree"
