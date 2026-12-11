@@ -261,7 +261,7 @@ policy_dir="${HOOK_LOOKUP_POLICY_DIR:-$repo/.agents/hooks/policy}"
 named_count=0
 host_files=("$repo/.agents/claude/settings.json" "$repo/.agents/codex/hooks.json")
 # A kit exported without Kimi has no Kimi host file.
-[[ -f "$repo/.kimi/config.toml.example" ]] && host_files+=("$repo/.kimi/config.toml.example")
+[[ -d "$repo/.kimi" ]] && host_files+=("$repo/.kimi/config.toml.example")
 for host_file in "${host_files[@]}"; do
   names="$(grep -v '^ *#' "$host_file" | grep -oE '[A-Za-z0-9_-]+\.sh' | sort -u | grep -vxE 'adapter\.sh|statusline\.sh' || true)"
   [[ -n "$names" ]] || fail "policy names: found none in $host_file"

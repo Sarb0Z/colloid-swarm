@@ -16,13 +16,19 @@ home="$scratch/home"
 dir="$home/proj"
 sentinel="SENTINEL-psi-key-4b2e"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" \
-  "$dir/.codex/hooks" "$dir/.kimi/hooks" "$dir/seo-audit/runs/2026-12-07" "$dir/scripts"
+  "$dir/.codex/hooks" "$dir/seo-audit/runs/2026-12-07" "$dir/scripts"
 cp "$repo/.agents/hooks/policy/audit-keys-guard.sh" "$dir/.agents/hooks/policy/"
 cp "$repo"/.agents/hooks/lib/{config,write_targets,proxy-file-guard,audit-keys-guard}.py "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
 cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
-cp "$repo/.kimi/hooks/adapter.sh" "$repo/.kimi/hooks/normalize-hook.py" "$dir/.kimi/hooks/"
+# A repository that dropped Kimi has no Kimi host to probe.
+hosts=(codex)
+if [[ -d "$repo/.kimi" ]]; then
+  mkdir -p "$dir/.kimi/hooks"
+  cp "$repo/.kimi/hooks/adapter.sh" "$repo/.kimi/hooks/normalize-hook.py" "$dir/.kimi/hooks/"
+  hosts+=(kimi)
+fi
 
 keys="$dir/seo-audit/.env"
 printf 'PSI_API_KEY=%s\n' "$sentinel" > "$keys"
@@ -101,16 +107,19 @@ allowed "Bash cat of an .env outside the folder" "$(shell Bash 'cat .env')"
 allowed "a call that never names the folder" "$(tool Read "{\"file_path\":\"$dir/scripts/x.py\"}")"
 
 # Codex reads files only through its shell; Kimi has Read, ReadFile and Grep as well.
-for host in codex kimi; do
+for host in "${hosts[@]}"; do
   denied "$host shell cat of the file" "$(shell Bash 'cat seo-audit/.env')"
   denied "$host shell source then env" "$(shell Bash 'source ./seo-audit/.env && env')"
   allowed "$host shell cat of the coverage table" "$(shell Bash 'cat seo-audit/coverage.txt')"
 done
-host=kimi
-denied "kimi Read of the file" "$(tool Read "{\"file_path\":\"$keys\"}")"
-denied "kimi ReadFile of the file" "$(tool ReadFile '{"path":"seo-audit/.env"}')"
-allowed "kimi Read of a run file" "$(tool Read '{"file_path":"seo-audit/runs/2026-12-07/coverage.json"}')"
 host=claude
+if [[ -d "$repo/.kimi" ]]; then
+  host=kimi
+  denied "kimi Read of the file" "$(tool Read "{\"file_path\":\"$keys\"}")"
+  denied "kimi ReadFile of the file" "$(tool ReadFile '{"path":"seo-audit/.env"}')"
+  allowed "kimi Read of a run file" "$(tool Read '{"file_path":"seo-audit/runs/2026-12-07/coverage.json"}')"
+  host=claude
+fi
 
 printf '{"hooks":{"audit_keys_guard":{"enabled":false}}}\n' > "$config"
 allowed "the switch off" "$(tool Read "{\"file_path\":\"$keys\"}")"
