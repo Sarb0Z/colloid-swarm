@@ -665,7 +665,14 @@ that check alone; `check-all.sh` run by itself names every failure. A tree that
 any checkout of the repository already passed on is not run again: `suite.sh`
 prints `passed (recorded)` and exits 0 (`--again` runs it anyway). One
 `suite.sh` runs at a time per machine user; a second waits for the first, then
-reuses its pass when the tree is the same. `suite.sh` runs the
+reuses its pass when the tree is the same. On a changed tree `suite.sh` runs
+only the checks the change can affect: it passes the checkout's last passing
+tree to the runner as `COLLOID_CHECK_SINCE`, and `check-schedule.json`'s
+`depends` maps each check to the path globs it reads (`@name` names a list in
+`groups`). An unmapped check always runs, and a change to the runner, its list,
+its schedule, `suite.sh`, `check-env.sh` or `policy.json` runs every check.
+`lint-suite.py` fails a carrier check with no entry. CI runs every check.
+`suite.sh` runs the
 command from a copy of the tracked and unignored files under a temporary home,
 so the checks see no gitignored file (`node_modules`, `.venv`, `.env`) and none
 of the real home's settings; a check that changes the checkout's core or

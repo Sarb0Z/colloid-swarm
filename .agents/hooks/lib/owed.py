@@ -45,6 +45,8 @@ Usage:
   owed.py record-pass TREE [--reused] [--repo DIR]      remember a passing tree;
                                           --reused: one another run passed on
   owed.py forget-pass TREE [--repo DIR]                 drop a tree's pass after a failed run
+  owed.py pass-base [--repo DIR]                        print the last passing tree a
+                                          run selects checks against, or nothing
   owed.py passed TREE [--repo DIR]                      exit 0 and say when, if
                                           any checkout of the repository passed TREE
   owed.py suite-command [--repo DIR]                    print `owed.suite`
@@ -412,6 +414,19 @@ def quarantine_expiry(repo):
         return None
 
 
+def pass_base(repo):
+    """The tree a run may select checks against (`COLLOID_CHECK_SINCE`): this
+    checkout's last passing tree, or "" when none is recorded, git no longer
+    holds it, or the shared list no longer holds its pass (a run on it failed
+    since, in any checkout, its quarantine expired, or the list dropped it),
+    so every check runs."""
+    recorded = (lines(pass_file(repo)) or [""])[0].strip()
+    if (not recorded or git(repo, "cat-file", "-e", f"{recorded}^{{tree}}") is None
+            or not recorded_pass(repo, recorded)):
+        return ""
+    return recorded
+
+
 def pass_expired(repo):
     """True when the recorded pass stood on a quarantine whose last day is past."""
     stamp = (lines(pass_file(repo)) + ["", ""])[1].strip()
@@ -592,6 +607,7 @@ def main(argv):
     p.add_argument("--reused", action="store_true")
     p = sub.add_parser("forget-pass"); p.add_argument("tree"); common(p)
     p = sub.add_parser("passed"); p.add_argument("tree"); common(p)
+    common(sub.add_parser("pass-base"))
     common(sub.add_parser("suite-command"))
     args = parser.parse_args(argv)
 
@@ -634,6 +650,8 @@ def main(argv):
         (reuse_pass if args.reused else record_pass)(args.repo, args.tree)
     elif args.command == "forget-pass":
         forget_pass(args.repo, args.tree)
+    elif args.command == "pass-base":
+        print(pass_base(args.repo))
     elif args.command == "passed":
         found = recorded_pass(args.repo, args.tree)
         if not found:

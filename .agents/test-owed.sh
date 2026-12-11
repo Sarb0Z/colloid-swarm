@@ -362,6 +362,33 @@ YML
 out="$(lint "$scratch/check-all.sh" "$scratch/ci.yml")" || fail "CI running the list through the runner must pass: $out"
 ok "lint-suite passes a workflow that runs the list through the runner between check-env.sh and the clean-tree step"
 
+carrier="$scratch/carrier/.agents"
+mkdir -p "$carrier/hooks/lib"
+cp "$scratch/check-all.sh" "$carrier/check-all.sh"
+cp "$repo/.agents/hooks/lib/quarantine.py" "$repo/.agents/hooks/lib/tests_policy.py" \
+  "$repo/.agents/hooks/lib/owed.py" "$repo/.agents/hooks/lib/config.py" "$carrier/hooks/lib/"
+cp "$repo/.agents/run-checks.py" "$carrier/"
+touch "$carrier/export-scaffold.py"
+printf '{"serial": [], "depends": {"python3 .agents/a.py": ["**"], ".agents/test-b.sh": ["**"], "python3 .agents/port-public.py check": ["**"]}}\n' > "$carrier/check-schedule.json"
+out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" && fail "a carrier check with no depends entry must fail the lint: $out"
+[[ "$out" == *"python3 demo/check-inventory.py: no depends entry in check-schedule.json"* ]] || fail "the lint must name the unmapped check: $out"
+printf '{"serial": [], "depends": {"python3 .agents/a.py": ["**"], ".agents/test-b.sh": ["**"], "python3 .agents/port-public.py check": ["**"], "python3 demo/check-inventory.py": ["demo/**"]}}\n' > "$carrier/check-schedule.json"
+out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" || fail "a carrier list whose every check is mapped must pass: $out"
+ok "lint-suite fails a carrier check with no depends entry in check-schedule.json and names it"
+
+cat > "$carrier/test-b.sh" <<'SH'
+#!/usr/bin/env bash
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cp "$repo/.agents/b-tool.sh" "$repo/.agents/b-lib/helper.sh" "$repo/.agents/run-checks.py" /dev/null
+SH
+printf '{"serial": [], "depends": {"python3 .agents/a.py": ["**"], ".agents/test-b.sh": [".agents/test-b.sh", ".agents/b-tool.sh"], "python3 .agents/port-public.py check": ["**"], "python3 demo/check-inventory.py": ["demo/**"]}}\n' > "$carrier/check-schedule.json"
+out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" && fail "a traced entry missing a \$repo path its test reads must fail the lint: $out"
+[[ "$out" == *'.agents/test-b.sh: its test reads $repo/.agents/b-lib/helper.sh'* && "$out" != *b-tool.sh* && "$out" != *run-checks.py* ]] \
+  || fail "the lint must name the uncovered path only, not a covered one or a runner file: $out"
+printf '{"serial": [], "depends": {"python3 .agents/a.py": ["**"], ".agents/test-b.sh": [".agents/test-b.sh", ".agents/b-tool.sh", ".agents/b-lib/**"], "python3 .agents/port-public.py check": ["**"], "python3 demo/check-inventory.py": ["demo/**"]}}\n' > "$carrier/check-schedule.json"
+out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" || fail "a traced entry covering every \$repo path must pass: $out"
+ok "lint-suite fails a traced depends entry that misses a \$repo path its test reads, and names that path alone"
+
 cat > "$scratch/ci-a.yml" <<'YML'
 jobs:
   scaffold:

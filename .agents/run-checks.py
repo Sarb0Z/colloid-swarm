@@ -37,7 +37,11 @@ Environment: COLLOID_CHECK_JOBS, COLLOID_CHECK_LIMIT (seconds, default 900),
 COLLOID_CHECK_TABLE (where the table goes), COLLOID_CHECK_FAIL_FAST (`1`, which
 suite.sh sets: the first failed, timed-out or missing check stops the running
 checks and starts no more, so a pre-push run reports its first failure at once;
-a workloop verify runs without it and names every failure), and
+a workloop verify runs without it and names every failure), COLLOID_CHECK_SINCE
+(a commit or tree, which suite.sh sets to the checkout's last passing tree:
+only the checks a change since then can affect run, by `depends` in
+check-schedule.json; a check it does not map always runs, and a change to a
+RUNS_EVERY_CHECK file runs them all), and
 COLLOID_CHECK_LOADAVG and
 COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
 rows. None of them reaches a check.
@@ -66,6 +70,7 @@ SUMMARY = "Run the checks listed in a check-all.sh, several at a time."
 CONTROL_VARIABLES = (
     "COLLOID_CHECK_TABLE",
     "COLLOID_CHECK_FAIL_FAST",
+    "COLLOID_CHECK_SINCE",
     "COLLOID_CHECK_JOBS",
     "COLLOID_CHECK_LIMIT",
     "COLLOID_CHECK_LOADAVG",
@@ -210,23 +215,118 @@ def read_quarantine(root: Path, checks: list[str]) -> tuple[dict[str, Any], list
     return covered, notices
 
 
-def read_serial(path: Path, checks: list[str], carrier: bool) -> set[str]:
-    """The checks that run alone, from the schedule file beside the list."""
+def read_schedule(path: Path, checks: list[str], carrier: bool) -> tuple[set[str], dict[str, list[str]]]:
+    """The checks that run alone, and each mapped check's path globs, from the
+    schedule file beside the list. `depends` maps a check line to globs; a glob
+    `@name` stands for the list `groups.name`. A check with no entry always runs."""
     if not path.exists():
-        say(f"no {path.name}: no check runs alone")
-        return set()
+        say(f"no {path.name}: no check runs alone, and every check runs")
+        return set(), {}
     serial: list[str] = []
+    depends: dict[str, list[str]] = {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         serial = data["serial"]
         if not isinstance(serial, list) or not all(isinstance(name, str) for name in serial):
             raise TypeError("serial must be a list of check lines")
+        groups = data.get("groups", {})
+        if not isinstance(groups, dict) or not all(
+                isinstance(globs, list) and all(isinstance(g, str) for g in globs) for globs in groups.values()):
+            raise TypeError("groups must map names to lists of globs")
+        raw = data.get("depends", {})
+        if not isinstance(raw, dict):
+            raise TypeError("depends must map check lines to lists of globs")
+        for line, globs in raw.items():
+            if not isinstance(globs, list) or not globs or not all(isinstance(g, str) for g in globs):
+                raise TypeError(f"depends[{line!r}] must be a non-empty list of globs")
+            expanded: list[str] = []
+            for glob in globs:
+                if glob.startswith("@"):
+                    if glob[1:] not in groups:
+                        raise KeyError(f"depends[{line!r}] names group {glob}, which groups does not define")
+                    expanded += groups[glob[1:]]
+                else:
+                    expanded.append(glob)
+            depends[line] = expanded
     except (ValueError, KeyError, TypeError) as error:
         refuse(f"{path} does not parse as a schedule: {error!r}")
-    unknown = [name for name in serial if name not in checks]
+    unknown = [name for name in serial + list(depends) if name not in checks]
     if unknown and carrier:
         refuse(f"{path} names checks the list does not carry: {', '.join(unknown)}")
-    return {name for name in serial if name in checks}
+    return {name for name in serial if name in checks}, {k: v for k, v in depends.items() if k in checks}
+
+
+# A change to the runner, its list, its schedule or the suite's own setup can
+# change any check's result, so it runs them all.
+RUNS_EVERY_CHECK = (
+    ".agents/check-all.sh",
+    ".agents/check-schedule.json",
+    ".agents/run-checks.py",
+    ".agents/suite.sh",
+    ".agents/check-env.sh",
+    ".agents/policy.json",
+    ".agents/hooks/lib/quarantine.py",
+    ".agents/hooks/lib/tests_policy.py",
+    ".agents/hooks/lib/owed.py",
+    ".agents/hooks/lib/config.py",
+)
+
+
+def changed_paths(root: Path, since: str, work_tree: Callable[[str], str]) -> list[str] | None:
+    """The paths whose content differs between `since` (a commit or tree) and
+    the work tree, tracked and untracked unignored files alike; None when git
+    cannot resolve `since`. `work_tree` hashes the work tree (`owed.tree`)."""
+    resolved = subprocess.run(["git", "-C", str(root), "rev-parse", "-q", "--verify", f"{since}^{{tree}}"],
+                              capture_output=True, text=True)
+    if resolved.returncode:
+        return None
+    current = work_tree(str(root))
+    out = subprocess.run(["git", "-C", str(root), "diff-tree", "-r", "-z", "--name-only", "--no-renames",
+                          resolved.stdout.strip(), current], capture_output=True, text=True, check=True).stdout
+    return [path for path in out.split("\0") if path]
+
+
+def select_checks(checks: list[str], depends: dict[str, list[str]], changed: list[str],
+                  glob_regex: Callable[[str], re.Pattern[str]]) -> list[str]:
+    """The checks a change to `changed` can affect: every one when a path in
+    RUNS_EVERY_CHECK changed, else each unmapped check and each mapped one
+    whose globs match a changed path (`glob_regex` is `owed.glob_regex`)."""
+    if any(path in RUNS_EVERY_CHECK for path in changed):
+        return checks
+    chosen = []
+    for line in checks:
+        globs = depends.get(line)
+        if globs is None:
+            chosen.append(line)
+            continue
+        either = re.compile("|".join(f"(?:{glob_regex(g).pattern})" for g in globs))
+        if any(either.match(path) for path in changed):
+            chosen.append(line)
+    return chosen
+
+
+def selection(root: Path, since: str, checks: list[str], depends: dict[str, list[str]]) -> list[str]:
+    """The checks to run for COLLOID_CHECK_SINCE, with one `selection:` line
+    saying why. Every check runs when the base cannot be read, the selection
+    fails, or it picks none, so a run never records a pass on zero checks."""
+    try:
+        # owed.py is loaded only here, so a run with no selection needs
+        # nothing beyond the quarantine readers.
+        import owed
+        changed = changed_paths(root, since, owed.tree)
+        if changed is None:
+            say(f"selection: git cannot resolve COLLOID_CHECK_SINCE {since!r}; every check runs")
+            return checks
+        chosen = select_checks(checks, depends, changed, owed.glob_regex)
+    except (ImportError, RuntimeError, subprocess.CalledProcessError, re.error) as error:
+        say(f"selection: failed ({error}); every check runs")
+        return checks
+    if not chosen:
+        say(f"selection: no check matches the {len(changed)} changed path(s) since {since[:12]}; every check runs")
+        return checks
+    say(f"selection: {len(chosen)} of {len(checks)} checks for {len(changed)} changed path(s) "
+        f"since {since[:12]}; {len(checks) - len(chosen)} skipped")
+    return chosen
 
 
 def snapshot() -> list[tuple[int, int, int]] | None:
@@ -738,12 +838,16 @@ def main() -> int:
                 refuse(f"{helper} is missing; every check needs its environment")
             say(f"no {helper.name} beside the runner: checks run in the caller's environment")
             helper = None
-        serial = read_serial(script.parent / "check-schedule.json", checks, carrier)
+        serial, depends = read_schedule(script.parent / "check-schedule.json", checks, carrier)
         quarantined, notices = read_quarantine(root, checks)
         fail_fast_text = os.environ.get("COLLOID_CHECK_FAIL_FAST", "")
         if fail_fast_text not in ("", "0", "1"):
             refuse(f"COLLOID_CHECK_FAIL_FAST must be 1 or 0, not {fail_fast_text!r}")
         fail_fast = fail_fast_text == "1"
+        since = os.environ.get("COLLOID_CHECK_SINCE", "")
+        if since:
+            checks = selection(root, since, checks, depends)
+            serial &= set(checks)
     except (Refusal, OSError) as error:
         print(f"run-checks.py: {error}", file=sys.stderr)
         return 2
