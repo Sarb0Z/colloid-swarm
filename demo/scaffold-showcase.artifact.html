@@ -16580,7 +16580,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 129 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 130 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16607,6 +16607,7 @@ python3 .agents/test-push-check.py
 # colloid-only
 .agents/iterm/server/test.sh
 .agents/iterm/server/test-remote.sh
+.agents/iterm/server/test-exchange.sh
 .agents/iterm/server/test-tmux-tools.sh
 .agents/iterm/tests/run.sh
 .agents/iterm/tests/test-shortcuts.sh
@@ -19823,7 +19824,7 @@ task in `breadcrumbs.md`.
           <div class="kicker">Transplant</div>
           <h3>export-scaffold.py</h3>
           <p>Builds a kit of the scaffold for another repository: it subtracts the Colloid-only paths, hook entries, JSON keys and marked regions. It reads the committed Git tree, never the working tree, and refuses a non-empty destination.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 352 lines</span></summary><div class="srcpath">.agents/export-scaffold.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 402 lines</span></summary><div class="srcpath">.agents/export-scaffold.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Export the committed scaffold without Colloid-only subsystems.
 
 Usage: export-scaffold.py &lt;empty-target-dir&gt;. The export subtracts whole paths,
@@ -19841,6 +19842,11 @@ import tarfile
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+
+# The .github paths the export archives, the one place they are named; a satellite&#x27;s own
+# workflows are not the scaffold&#x27;s.
+GITHUB_FILES = (&quot;.github/lsp.json&quot;, &quot;.github/copilot-instructions.md&quot;)
+GITHUB_SHIPPED = (*GITHUB_FILES, &quot;.github/instructions&quot;)
 
 DROPPED_PATHS = (
     &quot;.agents/genome.sh&quot;,
@@ -19923,8 +19929,7 @@ def tracked_export(destination, commit):
                 [
                     &quot;git&quot;, &quot;-C&quot;, str(REPO), &quot;archive&quot;, commit,
                     &quot;.agents&quot;, &quot;.claude&quot;, &quot;.codex&quot;, &quot;.kimi&quot;, &quot;AGENTS.md&quot;, &quot;CLAUDE.md&quot;,
-                    &quot;.github/lsp.json&quot;, &quot;.github/copilot-instructions.md&quot;,
-                    &quot;.github/instructions&quot;, &quot;.worktreeinclude&quot;,
+                    *GITHUB_SHIPPED, &quot;.worktreeinclude&quot;,
                 ],
                 stdout=stream, check=True,
             )
@@ -20060,8 +20065,7 @@ def warn_dirty():
     dirty = subprocess.run(
         [
             &quot;git&quot;, &quot;-C&quot;, str(REPO), &quot;status&quot;, &quot;--porcelain&quot;, &quot;--&quot;,
-            &quot;.agents&quot;, &quot;.claude&quot;, &quot;.codex&quot;, &quot;.kimi&quot;, &quot;.github/lsp.json&quot;,
-            &quot;.github/instructions&quot;, &quot;.github/copilot-instructions.md&quot;, &quot;AGENTS.md&quot;, &quot;CLAUDE.md&quot;,
+            &quot;.agents&quot;, &quot;.claude&quot;, &quot;.codex&quot;, &quot;.kimi&quot;, *GITHUB_SHIPPED, &quot;AGENTS.md&quot;, &quot;CLAUDE.md&quot;,
         ],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
@@ -20140,6 +20144,52 @@ def strip_tree(target):
     return stripped
 
 
+# Files every satellite holds itself, whatever the export ships: a satellite&#x27;s change to
+# one must still select the checks that read it, so the schedule keeps their literal globs.
+SATELLITE_HELD = (&quot;.gitignore&quot;, &quot;package.json&quot;, &quot;.mcp.json&quot;, &quot;.gitattributes&quot;)
+
+
+def prune_schedule(target):
+    &quot;&quot;&quot;Rewrite the exported check-schedule.json to the checks and paths the export ships.
+
+    A `depends` or `serial` entry whose check line is not in the exported
+    check-all.sh goes. A wildcard-free glob goes when it names a carrier-only
+    path: one the export does not hold and no satellite holds itself
+    (SATELLITE_HELD), which covers everything under DROPPED_PATHS. `.github/**`
+    narrows to GITHUB_SHIPPED, and a path under .agents/export is renamed to where
+    `finalize` puts it. A check left with no glob is unmapped, so it always runs;
+    a group left with no glob goes with the `@group` references to it.
+    &quot;&quot;&quot;
+    sys.path.insert(0, str(REPO / &quot;.agents/hooks/lib&quot;))
+    import quarantine
+    path = target / &quot;.agents/check-schedule.json&quot;
+    listed = set(quarantine.check_lines((target / &quot;.agents/check-all.sh&quot;).read_text(encoding=&quot;utf-8&quot;)))
+    schedule = json.loads(path.read_text(encoding=&quot;utf-8&quot;))
+
+    def exported(glob):
+        &quot;&quot;&quot;The globs this one becomes in the kit; none when it names a carrier-only path.&quot;&quot;&quot;
+        if glob == &quot;.github/**&quot;:
+            return [path if path in GITHUB_FILES else f&quot;{path}/**&quot; for path in GITHUB_SHIPPED]
+        if glob.startswith(&quot;.agents/export/&quot;):
+            glob = &quot;export/&quot; + glob.removeprefix(&quot;.agents/export/&quot;)   # `finalize` moves it
+        literal = not glob.startswith(&quot;@&quot;) and not any(mark in glob for mark in &quot;*?[&quot;)
+        return [glob] if not literal or glob in SATELLITE_HELD or (target / glob).exists() else []
+
+    groups = {}
+    for name, globs in schedule.get(&quot;groups&quot;, {}).items():
+        kept = [kept_glob for glob in globs for kept_glob in exported(glob)]
+        if kept:
+            groups[name] = kept
+    depends = {}
+    for line, globs in schedule[&quot;depends&quot;].items():
+        kept = [kept_glob for glob in globs for kept_glob in exported(glob)
+                if not (kept_glob.startswith(&quot;@&quot;) and kept_glob[1:] not in groups)]
+        if line in listed and kept:
+            depends[line] = kept
+    schedule = {&quot;serial&quot;: [line for line in schedule[&quot;serial&quot;] if line in listed], &quot;groups&quot;: groups, &quot;depends&quot;: depends}
+    path.write_text(json.dumps(schedule, indent=2) + &quot;\n&quot;, encoding=&quot;utf-8&quot;)
+
+
 def finalize(target, sections):
     shutil.copytree(target / &quot;.agents/export&quot;, target / &quot;export&quot;, symlinks=True)
     shutil.rmtree(target / &quot;.agents/export&quot;)
@@ -20165,6 +20215,7 @@ def main():
     rewrite_documents(target)
     stripped = strip_tree(target)
     entries = finalize(target, sections)
+    prune_schedule(target)
     write_base_stamp(target, commit)
 
     print(f&quot;exported to {target}&quot;)
