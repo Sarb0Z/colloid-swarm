@@ -118,7 +118,7 @@ def plain(segments, shell):
 def policy_items(old, new):
     """The policy.json items a pair names, once the part of policy.json a
     change must not hide (`protected_view`) differs: its `tests` key, its
-    `owed.suite`."""
+    `owed.suite`, its `check_time` key."""
     if old.protected_view() == new.protected_view():
         return []
     items = []
@@ -127,6 +127,8 @@ def policy_items(old, new):
         items.append("policy.json `tests` key")
     if old.suite != new.suite:
         items.append("policy.json `owed.suite`")
+    if old.check_time != new.check_time:
+        items.append("policy.json `check_time` key")
     return items
 
 

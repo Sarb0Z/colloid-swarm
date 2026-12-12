@@ -361,6 +361,12 @@ got = named(work)
 check("a quarantine entry added with no sanctioned entry names the tests key",
       got == names("policy.json `tests` key"), got)
 
+work, base = fixture(policy={"tests": {"sanctioned": []}})
+commit(work, {".agents/policy.json": json.dumps(
+    {"tests": {"sanctioned": []}, "check_time": {"rebaseline": {"bash .agents/x.sh": "2026-12-12"}}})}, "rebaseline")
+got = named(work)
+check("a check_time change is named in the push line", got == names("policy.json `check_time` key"), got)
+
 work, base = fixture(policy=SANCTIONED)
 commit(work, {".agents/policy.json": json.dumps({"tests": {"sanctioned": "t/a.sh"}})}, "valid JSON, wrong shape")
 try:

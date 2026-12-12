@@ -377,6 +377,21 @@ def schedule_problems(script):
     return errors
 
 
+def rebaseline_problems(script):
+    """A `check_time.rebaseline` entry of the policy.json beside the list names a listed check,
+    so a renamed or removed check does not leave a stale entry."""
+    policy = Path(script).resolve().parent / "policy.json"
+    try:
+        entries = json.loads(policy.read_text(encoding="utf-8")).get("check_time", {}).get("rebaseline", {})
+    except (OSError, ValueError, AttributeError):
+        return []
+    sys.path.insert(0, str(Path(script).resolve().parent / "hooks" / "lib"))
+    import quarantine
+    listed = quarantine.check_lines(Path(script).read_text(encoding="utf-8"))
+    return [f"{policy}: check_time.rebaseline names {line!r}, which is not in {Path(script).name}"
+            for line in entries if line not in listed]
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     default_script = ROOT / ".agents" / "check-all.sh"
@@ -389,6 +404,7 @@ def main(argv):
     root = args.root or (str(ROOT) if uses_default else None)
     errors, count = problems(script, args.ci)
     errors += schedule_problems(script)
+    errors += rebaseline_problems(script)
     tests_reached = None
     if root:
         more, tests_reached = test_problems(root, script)

@@ -44,7 +44,33 @@ check-schedule.json; a check it does not map always runs, and a change to a
 RUNS_EVERY_CHECK file runs them all), and
 COLLOID_CHECK_LOADAVG and
 COLLOID_CHECK_CPUS, which stand in for the host's values in this runner's own
-rows. None of them reaches a check.
+rows, and COLLOID_CHECK_HISTORY (the folder of timing tables, which `suite.sh`
+sets). None of them reaches a check.
+
+The timing tables live in the main checkout's `.agents/.readout/suite-times`:
+the parent of `git rev-parse --git-common-dir` when that is a `.git` folder, so
+a lane worktree reads and writes the same history as the main checkout, and the
+checkout's own folder when git cannot say.
+
+The CPU-time gate compares each passed check's CPU time (user plus system, of
+the check and its waited-for descendants; wall time swings with machine load)
+with the median `cpu_s` of that check's last `baseline_runs` passed rows in
+the earlier tables. The built-in settings are `warn_ratio` 1.5, `fail_ratio`
+2.5, `floor_cpu_s` 30 (a check at or under it is never judged), `baseline_runs`
+10 and `min_rows` 3 (fewer baseline rows than that and the check is not
+judged); the `check_time` key of `.agents/policy.json` overrides any of them.
+Its `rebaseline` object maps a check line to a `YYYY-MM-DD` date, no later than
+today (UTC). Every table row ends with the `rebaselined` column, the date of the
+check's entry when the row was written, or `-`; a row without the column (an
+older table) reads as `-`. A rebaselined check's baseline counts only the passed
+rows whose column equals its current entry's date, and the check is not judged
+until `min_rows` of them exist. The gate has no per-run off switch; a deliberate, lasting
+cost increase is accepted by committing a `rebaseline` entry, which stays until its
+check is renamed or removed: without it the check counts the old-cost rows again. A
+check over `warn_ratio` prints a `slow (warning)` line; one over `fail_ratio`
+prints a `SLOW` line, is recorded as `slow` (which no baseline reads) and
+fails the run. A check that itself failed, timed out or went missing is not
+judged.
 """
 import argparse
 import json
@@ -54,6 +80,7 @@ import re
 import select
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -75,6 +102,7 @@ CONTROL_VARIABLES = (
     "COLLOID_CHECK_LIMIT",
     "COLLOID_CHECK_LOADAVG",
     "COLLOID_CHECK_CPUS",
+    "COLLOID_CHECK_HISTORY",
 )
 DEFAULT_LIMIT = 900.0
 TAIL_LINES = 30
@@ -84,8 +112,12 @@ TERM_GRACE = 2.0
 REAP_GRACE = 0.4
 POLL = 0.05
 LOG_PREFIX = "colloid-checks."
-FAILED_OUTCOMES = ("failed", "timed out", "missing")
+FAILED_OUTCOMES = ("failed", "timed out", "missing", "slow")
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+TIME_GATE_DEFAULTS: dict[str, float] = {"warn_ratio": 1.5, "fail_ratio": 2.5, "floor_cpu_s": 30.0,
+                                        "baseline_runs": 10, "min_rows": 3}
+TIME_GATE_INTEGERS = ("baseline_runs", "min_rows")
 
 INTEGER = re.compile(r"[0-9]+")
 NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?|\.[0-9]+")
@@ -173,6 +205,147 @@ def choose_jobs(flag: str | None) -> tuple[int, str, float]:
     if load <= cpus:
         return cpus, f"load rule: load {load:g} within {cpus} cpus", load
     return max(MINIMUM_JOBS, math.floor(cpus * cpus / load + 0.5)), f"load rule: load {load:g} over {cpus} cpus", load
+
+
+def history_folder(root: Path) -> Path:
+    """The folder of timing tables: COLLOID_CHECK_HISTORY, else the main checkout's, found through
+    git's common directory so a worktree and suite.sh's copy share it, else the checkout's own."""
+    named = os.environ.get("COLLOID_CHECK_HISTORY")
+    if named:
+        return Path(named)
+    try:
+        common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        common = ""
+    main = Path(common).parent if common and Path(common).name == ".git" else root
+    return main / ".agents" / ".readout" / "suite-times"
+
+
+def read_time_gate(root: Path, checks: list[str]) -> tuple[dict[str, float], dict[str, date]]:
+    """The CPU-time settings: the built-in ones with the `check_time` key of the tree's policy.json
+    laid over them, and its `rebaseline` entries as dates by check line."""
+    gate = dict(TIME_GATE_DEFAULTS)
+    rebaseline: dict[str, date] = {}
+    path = root / ".agents" / "policy.json"
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return gate, rebaseline
+    except (OSError, ValueError) as error:
+        refuse(f"{path} is unreadable: {error}")
+    section = policy.get("check_time") if isinstance(policy, dict) else None
+    if section is None:
+        return gate, rebaseline
+    if not isinstance(section, dict) or not set(section) <= {*gate, "rebaseline"}:
+        refuse(f"{path}: check_time may hold only {', '.join([*gate, 'rebaseline'])}")
+    entries = section.get("rebaseline", {})
+    if not isinstance(entries, dict):
+        refuse(f"{path}: check_time.rebaseline must map a check line to a YYYY-MM-DD date")
+    today = datetime.now(timezone.utc).date()
+    for line, text in entries.items():
+        if line not in checks:
+            refuse(f"{path}: check_time.rebaseline names {line!r}, which is not in the check list")
+        try:
+            if not isinstance(text, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+                raise ValueError(text)
+            rebaseline[line] = date.fromisoformat(text)
+        except ValueError:
+            refuse(f"{path}: check_time.rebaseline[{line!r}] must be a YYYY-MM-DD date, not {text!r}")
+        if rebaseline[line] > today:
+            refuse(f"{path}: check_time.rebaseline[{line!r}] is {text}, after today ({today})")
+    for key, value in section.items():
+        if key == "rebaseline":
+            continue
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if not number or value < 0 or (key in TIME_GATE_INTEGERS and not isinstance(value, int)):
+            kind = "a non-negative integer" if key in TIME_GATE_INTEGERS else "a non-negative number"
+            refuse(f"{path}: check_time.{key} must be {kind}, not {value!r}")
+        gate[key] = value
+    if not 1 < gate["warn_ratio"] <= gate["fail_ratio"]:
+        refuse(f"{path}: check_time needs 1 < warn_ratio <= fail_ratio")
+    if gate["baseline_runs"] < 1 or gate["min_rows"] < 1:
+        refuse(f"{path}: check_time.baseline_runs and min_rows must be at least 1")
+    return gate, rebaseline
+
+
+def read_cpu_history(folder: Path, rebaseline: dict[str, date]) -> dict[str, list[float]]:
+    """Each check line's CPU seconds of its passed rows in the tables of the folder, newest first,
+    counting a rebaselined check's passed rows only when their `rebaselined` column (`-` when the
+    table has none) equals the check's entry date.
+    A table another run removed meanwhile is skipped; a folder or table that cannot be read at all
+    ends the reading with one line saying the gate did not run."""
+    history: dict[str, list[float]] = {}
+    try:
+        dated = []
+        try:
+            names = [table for table in folder.iterdir() if table.suffix == ".tsv"]
+        except FileNotFoundError:
+            names = []
+        if not names:
+            say(f"CPU-time gate: no timing tables in {folder}, so no check is judged")
+            return history
+        for table in names:
+            try:
+                dated.append((table.stat().st_mtime, table.name, table))
+            except FileNotFoundError:
+                continue
+        for _, _, table in sorted(dated, reverse=True):
+            try:
+                lines = table.read_text(encoding="utf-8", errors="replace").splitlines()[1:]
+            except FileNotFoundError:
+                continue
+            for line in lines:
+                cells = line.split("\t")
+                if len(cells) < 6 or cells[1] != "passed" or not NUMBER.fullmatch(cells[5]):
+                    continue
+                since = rebaseline.get(cells[0])
+                if since is not None and (cells[7] if len(cells) > 7 else "-") != since.isoformat():
+                    continue
+                history.setdefault(cells[0], []).append(float(cells[5]))
+    except OSError as error:
+        say(f"CPU-time gate did not run: cannot read the timing tables in {folder}: {error}")
+        return {}
+    return history
+
+
+def judge_cpu(cpu: float, earlier: list[float], gate: dict[str, float]) -> tuple[str, float, float] | None:
+    """`("fail" | "warn", baseline, ratio)` for a CPU time over its baseline (the median of the
+    first `baseline_runs` earlier values), or None when it is within limits, at or under the
+    floor, or has fewer than `min_rows` earlier values."""
+    rows = earlier[: int(gate["baseline_runs"])]
+    if cpu <= gate["floor_cpu_s"] or len(rows) < gate["min_rows"]:
+        return None
+    baseline = statistics.median(rows)
+    if baseline <= 0:
+        return None
+    ratio = cpu / baseline
+    if ratio > gate["fail_ratio"]:
+        return "fail", baseline, ratio
+    if ratio > gate["warn_ratio"]:
+        return "warn", baseline, ratio
+    return None
+
+
+def judge_run(run: "Run", gate: dict[str, float], history: dict[str, list[float]]) -> None:
+    """Print a line for each passed check over its CPU-time baseline, and mark each one past
+    `fail_ratio` as `slow`, an outcome no baseline reads."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    for check in run.checks:
+        if check.outcome != "passed" or check.cpu is None:
+            continue
+        verdict = judge_cpu(check.cpu, history.get(check.line, []), gate)
+        if verdict is None:
+            continue
+        kind, baseline, ratio = verdict
+        count = min(len(history[check.line]), int(gate["baseline_runs"]))
+        say(f"{'SLOW' if kind == 'fail' else 'slow (warning)'}: {check.line} used {check.cpu:.1f} CPU-s, "
+            f"{ratio:.1f}x its baseline of {baseline:.1f} CPU-s (median of {count} passed runs)"
+            + (f"; the limit is {gate['fail_ratio']:g}x. If the cost increase is intended, commit "
+               f"check_time.rebaseline: {json.dumps({check.line: today})} in .agents/policy.json"
+               if kind == "fail" else ""))
+        if kind == "fail":
+            check.outcome = "slow"
 
 
 def read_list(script: Path) -> list[str]:
@@ -390,6 +563,7 @@ class Check:
         self.start = 0.0
         self.end = 0.0
         self.cpu: float | None = None
+        self.rebaselined = "-"
         self.process: subprocess.Popen[bytes] | None = None
         self.pid = 0
         self.home: Path | None = None
@@ -522,12 +696,12 @@ def write_table(path: str | Path, rows: list[Check], load: float) -> None:
     def cell(value: float | None) -> str:
         return "" if value is None else f"{value:.2f}"
 
-    lines = ["check\toutcome\tstart_s\tend_s\telapsed_s\tcpu_s\tload"]
+    lines = ["check\toutcome\tstart_s\tend_s\telapsed_s\tcpu_s\tload\trebaselined"]
     for check in rows:
         begin = check.start if check.started else None
         end = check.end if check.started else None
         elapsed = check.end - check.start if check.started else None
-        lines.append("\t".join([check.line, check.outcome, cell(begin), cell(end), cell(elapsed), cell(check.cpu), f"{load:g}"]))
+        lines.append("\t".join([check.line, check.outcome, cell(begin), cell(end), cell(elapsed), cell(check.cpu), f"{load:g}", check.rebaselined]))
     scratch.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(scratch, path)
 
@@ -741,7 +915,7 @@ class Run:
         return [c for c in self.checks if c.outcome in FAILED_OUTCOMES]
 
     def report(self) -> None:
-        counted = [c for c in self.checks if c.outcome in ("passed", "failed", "timed out", "quarantined pass", "quarantined fail")]
+        counted = [c for c in self.checks if c.outcome in ("passed", "slow", "failed", "timed out", "quarantined pass", "quarantined fail")]
         say("ten slowest:")
         for check in sorted(counted, key=lambda c: c.end - c.start, reverse=True)[:10]:
             say(f"  {check.end - check.start:7.1f}s  {check.line}")
@@ -750,7 +924,8 @@ class Run:
     def failed_lines(self) -> None:
         say(f"logs kept in {self.logs}")
         for check in self.failed():
-            reason = {"timed out": " (timed out)", "missing": " (listed but missing)"}.get(check.outcome, "")
+            reason = {"timed out": " (timed out)", "missing": " (listed but missing)",
+                      "slow": " (slower than its baseline)"}.get(check.outcome, "")
             say(f"FAILED: {check.line}{reason}")
 
     def clean(self, keep_logs: bool) -> None:
@@ -759,13 +934,13 @@ class Run:
             shutil.rmtree(self.logs, ignore_errors=True)
 
 
-def store_table(run: Run, root: Path) -> None:
+def store_table(run: Run, history_dir: Path) -> None:
     """Write the run's one table; a table that cannot be written is one line on stderr, not a crash."""
     table = os.environ.get("COLLOID_CHECK_TABLE")
     default_table = table is None
     if table is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        table = str(root / ".agents" / ".readout" / "suite-times" / f"{stamp}-{os.getpid()}.tsv")
+        table = str(history_dir / f"{stamp}-{os.getpid()}.tsv")
     try:
         write_table(table, run.checks, run.load)
     except OSError as error:
@@ -844,6 +1019,7 @@ def main() -> int:
         if fail_fast_text not in ("", "0", "1"):
             refuse(f"COLLOID_CHECK_FAIL_FAST must be 1 or 0, not {fail_fast_text!r}")
         fail_fast = fail_fast_text == "1"
+        time_gate, rebaseline = read_time_gate(root, checks)
         since = os.environ.get("COLLOID_CHECK_SINCE", "")
         if since:
             checks = selection(root, since, checks, depends)
@@ -860,22 +1036,29 @@ def main() -> int:
         run.clean(keep_logs=False)
         print(f"run-checks.py: {error}", file=sys.stderr)
         return 2
+    for check in run.checks:
+        if check.line in rebaseline:
+            check.rebaselined = rebaseline[check.line].isoformat()
     sweep_logs(run.logs.parent)
     # A signal ignored at start (nohup, `&` from a script) stays ignored.
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, run.on_signal)
+    history_dir = history_folder(root)
+    history = read_cpu_history(history_dir, rebaseline)
     say(f"jobs: {jobs} ({source}); {len(serial)} check(s) run alone; limit {limit:g} s"
         + ("; stops at the first failure" if fail_fast else ""))
     try:
         run.execute()
     except BaseException:
         run.abort()
-        store_table(run, root)
+        store_table(run, history_dir)
         run.failed_lines()
         run.clean(keep_logs=True)
         raise
-    store_table(run, root)
+    if stop_signal is None:
+        judge_run(run, time_gate, history)
+    store_table(run, history_dir)
     if stop_signal is not None:
         # An interrupt keeps the logs of checks that had already failed, and names them.
         if run.failed():

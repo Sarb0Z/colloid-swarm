@@ -50,7 +50,7 @@
     ".agents/test-teardown-gate.sh": ["@scaffold"],
     ".agents/test-task-readouts.sh": ["@scaffold"],
     ".agents/test-qa-fingerprint.sh": ["@scaffold"],
-    ".agents/test-suite-runner.sh": [".agents/test-suite-runner.sh", ".agents/hooks/lib/*.py"],
+    ".agents/test-suite-runner.sh": [".agents/test-suite-runner.sh", ".agents/hooks/lib/*.py", ".agents/lib/annotations.py"],
     ".agents/skills/seo-geo-growth-audit/scripts/test-quick-audit.sh": [".agents/skills/seo-geo-growth-audit/scripts/**"],
     ".agents/skills/seo-geo-growth-audit/scripts/test-collect.sh": [".agents/skills/seo-geo-growth-audit/scripts/**", ".agents/skills/seo-geo-growth-audit/engine/**", ".agents/skills/seo-geo-growth-audit/references/**"],
     ".agents/skills/seo-geo-growth-audit/scripts/test-engine.sh": ["@scaffold"],

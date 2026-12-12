@@ -148,6 +148,7 @@ class Policy:
         self._state_paths = string_list(self.qa.get("state_paths", []), "qa.state_paths")
         owed = doc.get("owed")
         self.suite = owed.get("suite") if isinstance(owed, dict) else None
+        self.check_time = doc.get("check_time")
 
     @staticmethod
     def _read_run(raw):
@@ -255,8 +256,10 @@ class Policy:
 
     def protected_view(self):
         """What a change to policy.json must not alter unnoticed: the `tests`
-        key and the suite command."""
-        return json.dumps({"tests": self.tests if self.configured else None, "suite": self.suite}, sort_keys=True)
+        key, the suite command and the `check_time` key, which sets the
+        CPU-time gate's limits and which checks are rebaselined."""
+        return json.dumps({"tests": self.tests if self.configured else None, "suite": self.suite,
+                           "check_time": self.check_time}, sort_keys=True)
 
 
 def load(tree):
@@ -286,8 +289,8 @@ def head_policy(tree):
 
 
 def policy_change(tree):
-    """True when the working tree's policy.json changes the `tests` key or
-    `owed.suite` against HEAD. Raises `Unreadable` when either side does not
+    """True when the working tree's policy.json changes the `tests` key,
+    `owed.suite` or `check_time` against HEAD. Raises `Unreadable` when either side does not
     parse."""
     return load(tree).protected_view() != head_policy(tree).protected_view()
 

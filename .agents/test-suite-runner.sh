@@ -1069,6 +1069,150 @@ runner -j 2
 rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
 ok "a run writes one table, keeps the newest 50, prints its path, each check's start and end, the ten slowest and the total, and ends with all checks passed or one FAILED line"
 
+# row 7b: the CPU-time gate. The fixture's policy.json shrinks the floor to 0.5
+# CPU-s so a 0.8 CPU-s spin stands in for a 30+ CPU-s check; earlier tables
+# hold the baseline. The spin measures about 0.85 CPU-s.
+newfx cpugate
+mkcheck spin 'python3 -c "
+import time
+while time.process_time() < 0.8: pass"'
+setlist .agents/spin.sh
+history() {  # <cpu_s>...: one earlier table per value, each a passed spin row; clears the fixture's old tables
+  rm -rf "$fxr/.agents/.readout"; mkdir -p "$fxr/.agents/.readout/suite-times"
+  local n=0 cpu
+  for cpu in "$@"; do
+    n=$((n + 1))
+    # The first table has the 6 columns of the oldest format, the rest the 7 before `rebaselined`.
+    if ((n == 1)); then
+      printf 'check\toutcome\tstart_s\tend_s\telapsed_s\tcpu_s\n.agents/spin.sh\tpassed\t0\t1\t1\t%s\n' "$cpu"
+    else
+      printf 'check\toutcome\tstart_s\tend_s\telapsed_s\tcpu_s\tload\n.agents/spin.sh\tpassed\t0\t1\t1\t%s\t1\n' "$cpu"
+    fi > "$fxr/.agents/.readout/suite-times/20200101T00000${n}Z-$n.tsv"
+  done
+}
+policy() {  # <floor>: the fixture's check_time key
+  printf '{"check_time": {"warn_ratio": 1.5, "fail_ratio": 2.5, "floor_cpu_s": %s, "baseline_runs": 10, "min_rows": 3}}\n' "$1" \
+    > "$fxr/.agents/policy.json"
+}
+policy 0.5
+history 0.30 0.30 0.30
+runner -j 1
+[[ "$status" == 1 && "$out" == *"SLOW: .agents/spin.sh"*"baseline of 0.3 CPU-s"*"the limit is 2.5x"* \
+  && "$(last_line "$out")" == "FAILED: .agents/spin.sh (slower than its baseline)" && "$out" != *"all checks passed"* ]] \
+  || fail "a check at 2.6x or more of its baseline over the floor must fail the run, naming baseline and new time (exit $status): $out"
+table="$(table_of "$out")"
+[[ "$(sed -n 2p "$table" | cut -f2)" == slow ]] || fail "the table must record the gate's failure as slow: $(cat "$table")"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+runner -j 1
+[[ "$status" == 1 && "$out" == *"SLOW: .agents/spin.sh"* ]] \
+  || fail "a rerun after a slow run must still fail, the slow row staying out of the baseline (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+mkdir -p "$fxr/.agents/lib"; cp "$repo/.agents/lib/annotations.py" "$fxr/.agents/lib/"
+runner -j 1 --annotations
+[[ "$status" == 1 && "$out" == *"::error"*".agents/spin.sh"*"slow"* ]] || fail "a slow check must emit an --annotations error (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+history 0.53 0.53 0.53
+runner -j 1
+[[ "$status" == 0 && "$out" == *"slow (warning): .agents/spin.sh used "* && "$(last_line "$out")" == "all checks passed" ]] \
+  || fail "a check 60% over its baseline must warn and pass (exit $status): $out"
+policy 2
+history 0.28 0.28 0.28
+runner -j 1
+[[ "$status" == 0 && "$out" != *"SLOW"* && "$out" != *"slow ("* && "$(last_line "$out")" == "all checks passed" ]] \
+  || fail "a check 3x over its baseline but under the floor must pass silently (exit $status): $out"
+policy 0.5
+history 0.1 0.1
+runner -j 1
+[[ "$status" == 0 && "$out" != *"SLOW"* && "$out" != *"slow ("* ]] || fail "fewer than 3 baseline rows must pass silently (exit $status): $out"
+history 0.30 0.30 0.30
+printf '{"check_time": {"min_rows": 1.5}}\n' > "$fxr/.agents/policy.json"
+runner -j 1
+[[ "$status" == 2 && "$out" == *"check_time.min_rows must be a non-negative integer"* ]] || fail "a fractional min_rows must be refused (exit $status): $out"
+policy 0.5
+rm -f "$fxr/.agents/policy.json"
+history 0.01 0.01 0.01
+runner -j 1
+[[ "$status" == 0 && "$out" != *"SLOW"* ]] || fail "with no check_time key the built-in 30 CPU-s floor must keep a 0.8 CPU-s check from being judged (exit $status): $out"
+policy 0.5
+history 0.30 0.30 0.30
+runner -j 1
+[[ "$status" == 1 && "$out" == *"If the cost increase is intended, commit check_time.rebaseline: {\".agents/spin.sh\": \"$(date -u +%Y-%m-%d)\"} in .agents/policy.json"* ]] \
+  || fail "a SLOW line must name the rebaseline remedy (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+rebase() {  # <date>: the fixture's policy with a rebaseline entry for the spin check
+  printf '{"check_time": {"floor_cpu_s": 0.5, "rebaseline": {".agents/spin.sh": "%s"}}}\n' "$1" > "$fxr/.agents/policy.json"
+}
+rebase "$(date -u +%Y-%m-%d)"
+runner -j 1
+[[ "$status" == 0 && "$out" != *"SLOW"* ]] || fail "a check rebaselined today with only older rows must not be judged (exit $status): $out"
+rebase_history() {  # <rows>: three rows at 5.00 CPU-s written today with no entry, and that many at 0.30 written under today's entry
+  rm -rf "$fxr/.agents/.readout"; mkdir -p "$fxr/.agents/.readout/suite-times"
+  local n head='check\toutcome\tstart_s\tend_s\telapsed_s\tcpu_s\tload\trebaselined\n' day
+  day="$(date -u +%Y%m%d)"
+  for n in 1 2 3; do
+    printf "${head}.agents/spin.sh\tpassed\t0\t1\t1\t5.00\t1\t-\n" > "$fxr/.agents/.readout/suite-times/${day}T00000${n}Z-$n.tsv"
+  done
+  for ((n = 1; n <= $1; n++)); do
+    printf "${head}.agents/spin.sh\tpassed\t0\t1\t1\t0.30\t1\t$(date -u +%Y-%m-%d)\n" > "$fxr/.agents/.readout/suite-times/${day}T00010${n}Z-1$n.tsv"
+  done
+}
+rebase_history 2
+runner -j 1
+[[ "$status" == 0 && "$out" != *"SLOW"* ]] || fail "a rebaselined check with fewer than min_rows new rows must not be judged (exit $status): $out"
+rebase_history 3
+runner -j 1
+[[ "$status" == 1 && "$out" == *"SLOW: .agents/spin.sh"*"baseline of 0.3 CPU-s (median of 3 passed runs)"* ]] \
+  || fail "a rebaselined check with min_rows rows written under its entry must be judged against them only, not against same-day rows written without it (exit $status): $out"
+[[ "$(sed -n 2p "$(table_of "$out")" | cut -f8)" == "$(date -u +%Y-%m-%d)" ]] || fail "a row must end with the rebaselined column holding the entry's date: $(cat "$(table_of "$out")")"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+rebase 2999-01-01
+runner -j 1
+[[ "$status" == 2 && "$out" == *"after today"* ]] || fail "a rebaseline date in the future must be refused (exit $status): $out"
+rebase 2026-13-45
+runner -j 1
+[[ "$status" == 2 && "$out" == *"must be a YYYY-MM-DD date"* ]] || fail "a bad rebaseline date must be refused (exit $status): $out"
+printf '{"check_time": {"rebaseline": {".agents/nowhere.sh": "2020-01-01"}}}\n' > "$fxr/.agents/policy.json"
+runner -j 1
+[[ "$status" == 2 && "$out" == *"not in the check list"* ]] || fail "a rebaseline for a check not in the list must be refused (exit $status): $out"
+policy 0.5
+mkcheck spin 'python3 -c "
+import time
+while time.process_time() < 0.8: pass
+raise SystemExit(1)"'
+runner -j 1
+[[ "$status" == 1 && "$out" == *"FAILED: .agents/spin.sh"* && "$out" != *"SLOW"* ]] || fail "a check that failed is not judged for time (exit $status): $out"
+rm -rf "$(sed -n 's/^logs kept in //p' <<<"$out")"
+# The gate through suite.sh from a linked worktree: the history is the main
+# checkout's, and suite.sh's copy of the tree has none of its own.
+mkcheck spin 'python3 -c "
+import time
+while time.process_time() < 0.8: pass"'
+cp "$repo"/.agents/hooks/lib/*.py "$fxr/.agents/hooks/lib/"
+cp "$repo/.agents/suite.sh" "$fxr/.agents/"
+printf '{"owed": {"suite": "bash .agents/check-all.sh"}, "check_time": {"warn_ratio": 1.5, "fail_ratio": 2.5, "floor_cpu_s": 0.5, "baseline_runs": 10, "min_rows": 3}}\n' \
+  > "$fxr/.agents/policy.json"
+printf '.agents/.readout/\n__pycache__/\n' > "$fxr/.gitignore"
+git -C "$fxr" init -q -b main && git -C "$fxr" add -A && git -C "$fxr" -c user.name=t -c user.email=t@t commit -qm base
+git -C "$fxr" worktree add -q "$scratch/cpugate-wt"
+history 0.30 0.30 0.30
+status=0
+out="$(cd "$scratch/cpugate-wt" && .agents/suite.sh 2>&1)" || status=$?
+[[ "$status" != 0 && "$out" == *"SLOW: .agents/spin.sh"*"baseline of 0.3 CPU-s"* ]] \
+  || fail "suite.sh run from a worktree must fail a check past 2.5x the main checkout's baseline (exit $status): $out"
+grep -q $'^.agents/spin.sh\tslow' "$fxr"/.agents/.readout/suite-times/*.tsv || fail "suite.sh must keep its table in the main checkout's history"
+[[ ! -e "$scratch/cpugate-wt/.agents/.readout/suite-times" ]] || fail "suite.sh run from a worktree must not write a history of its own"
+empty="$(mktemp -d "$scratch/emptyhistory.XXXXXX")"
+history 0.30 0.30 0.30
+status=0
+out="$(cd "$scratch/cpugate-wt" && COLLOID_CHECK_HISTORY="$empty" .agents/suite.sh --again 2>&1)" || status=$?
+[[ "$status" != 0 && "$out" == *"SLOW: .agents/spin.sh"* ]] \
+  || fail "an inherited COLLOID_CHECK_HISTORY must not give suite.sh an empty history (exit $status): $out"
+[[ -z "$(ls -A "$empty")" ]] || fail "suite.sh must not keep its table in an inherited history folder"
+rm -rf "$fxr/.agents/.readout"
+runner -j 1
+[[ "$out" == *"CPU-time gate: no timing tables in "* && "$status" == 0 ]] || fail "a missing history folder must say the gate had no history (exit $status): $out"
+ok "the CPU-time gate fails a check past 2.5x its baseline over the floor, warns past +50%, and stays silent under the floor, with fewer than 3 baseline rows, when the check failed; a rebaselined check is judged against its new rows only"
+
 # row 8: a check over its limit is stopped with its child
 newfx limit
 mkcheck slow "sleep 20 & echo \$! > '$scratch/limit-child'; wait"

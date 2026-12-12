@@ -160,7 +160,7 @@ verdict = json.loads(subprocess.run(
 check("CLI rel path", verdict["rel"], "t/test-a.sh")
 check("CLI protected", verdict["protected"], True)
 
-# policy.json is protected by content: a change to `tests` or `owed.suite`
+# policy.json is protected by content: a change to `tests`, `owed.suite` or `check_time`
 # against HEAD, never a change elsewhere in the file.
 pol = pathlib.Path(good, ".agents", "policy.json")
 pol.write_text(json.dumps({**POLICY, "systems": [{"name": "x"}]}))
@@ -173,6 +173,10 @@ suite = json.loads(json.dumps(POLICY))
 suite["owed"]["suite"] = "true"
 pol.write_text(json.dumps(suite))
 check("suite change protected", tp.policy_change(good), True)
+gate = json.loads(json.dumps(POLICY))
+gate["check_time"] = {"fail_ratio": 100}
+pol.write_text(json.dumps(gate))
+check("check_time change protected", tp.policy_change(good), True)
 verdict = json.loads(subprocess.run(
     [sys.executable, str(LIB), "check", str(pol)],
     capture_output=True, text=True, check=True).stdout)
