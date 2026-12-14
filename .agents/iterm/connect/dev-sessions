@@ -1,0 +1,1041 @@
+#!/usr/bin/env python3
+"""Cross-machine Claude session reader, interactive picker, and 15 s watch agent."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Callable
+
+ACCOUNTS = ("work", "personal", "family", "guest")
+WINDOW_ID_RE = re.compile(r"^@[0-9]+$")
+PANE_ID_RE = re.compile(r"^%[0-9]+$")
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+TTY_RE = re.compile(r"^/dev/[A-Za-z0-9._/-]+$")
+WATCH_LOG_CAP = 256 * 1024
+SSH_TIMEOUT_S = 5.0
+
+REMOTE_PROBE_CMD = """
+printf '===SESSIONS===\\n'
+seen=""
+pids=""
+for acct in work personal family guest; do
+  dir="$HOME/.claude-$acct/sessions"
+  [ -d "$dir" ] || continue
+  for f in "$dir"/*.json; do
+    [ -f "$f" ] || continue
+    rp=$(readlink -f "$f" 2>/dev/null || realpath "$f" 2>/dev/null || printf '%s' "$f")
+    case "$seen" in
+      *"|$rp|"*) continue ;;
+    esac
+    seen="${seen}|${rp}|"
+    base=${f##*/}
+    pid=${base%.json}
+    case "$pid" in
+      ''|*[!0-9]*) ;;
+      *) pids="$pids $pid" ;;
+    esac
+    printf 'FILE\\t%s\\t%s\\n' "$acct" "$rp"
+    cat "$rp" 2>/dev/null || true
+    printf '\\n===ENDFILE===\\n'
+  done
+done
+printf '===PS===\\n'
+LC_ALL=C TZ=UTC ps -eo pid=,ppid=,lstart=
+printf '===TMUX===\\n'
+tmux list-panes -a -F '#{pane_pid}:#{window_id}:#{pane_id}:#{session_name}' 2>/dev/null || true
+printf '===ENV===\\n'
+for p in $pids; do
+  if [ -r "/proc/$p/environ" ]; then
+    prof=$(tr '\\0' '\\n' < "/proc/$p/environ" 2>/dev/null | grep -E '^CLAUDE_PROFILE=' | head -n 1 || true)
+    [ -n "$prof" ] && printf '%s:%s\\n' "$p" "$prof"
+  fi
+done
+printf '===END===\\n'
+""".strip()
+
+APPLESCRIPT_FOCUS_LOCAL = """
+on run argv
+  set targetTty to item 1 of argv
+  if application "iTerm2" is not running then
+    return "not-running"
+  end if
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if tty of s is targetTty then
+            select s
+            select t
+            select w
+            activate
+            return "focused"
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+  return "not-found"
+end run
+""".strip()
+
+APPLESCRIPT_FOCUS_OR_OPEN_TAB = """
+on run argv
+  set expectedTitle to item 1 of argv
+  set launchCmd to item 2 of argv
+  if application "iTerm2" is running then
+    tell application "iTerm2"
+      repeat with w in windows
+        repeat with t in tabs of w
+          set tabTitle to ""
+          try
+            set tabTitle to title of t
+          end try
+          if tabTitle is not missing value then
+            if tabTitle is expectedTitle or tabTitle starts with (expectedTitle & " (") then
+              select t
+              select w
+              activate
+              return "focused"
+            end if
+          end if
+        end repeat
+      end repeat
+    end tell
+  end if
+  tell application "iTerm2"
+    if (count of windows) = 0 then
+      try
+        create window with profile "Dev server" command launchCmd
+      on error
+        create window with default profile command launchCmd
+      end try
+    else
+      tell current window
+        try
+          create tab with profile "Dev server" command launchCmd
+        on error
+          create tab with default profile command launchCmd
+        end try
+      end tell
+    end if
+    activate
+  end tell
+  return "opened"
+end run
+""".strip()
+
+APPLESCRIPT_OPEN_NEW_TAB = """
+on run argv
+  set launchCmd to item 1 of argv
+  tell application "iTerm2"
+    if (count of windows) = 0 then
+      try
+        create window with profile "Dev server" command launchCmd
+      on error
+        create window with default profile command launchCmd
+      end try
+    else
+      tell current window
+        try
+          create tab with profile "Dev server" command launchCmd
+        on error
+          create tab with default profile command launchCmd
+        end try
+      end tell
+    end if
+    activate
+  end tell
+  return "opened"
+end run
+""".strip()
+
+APPLESCRIPT_ACTIVE_TAB_TITLE = """
+if application "iTerm2" is not running then
+  return ""
+end if
+tell application "iTerm2"
+  if not frontmost then
+    return ""
+  end if
+  if (count of windows) = 0 then
+    return ""
+  end if
+  try
+    set t to current tab of current window
+    set tabTitle to title of t
+    if tabTitle is missing value then
+      return ""
+    end if
+    return tabTitle
+  on error
+    return ""
+  end try
+end tell
+""".strip()
+
+APPLESCRIPT_NOTIFY = """
+on run argv
+  display notification (item 2 of argv) with title (item 1 of argv)
+end run
+""".strip()
+
+
+@dataclass(frozen=True)
+class HostConfig:
+    name: str
+    ssh: str
+    home: str
+
+
+@dataclass(frozen=True)
+class ProcInfo:
+    pid: int
+    ppid: int
+    lstart: str
+    tty: str = ""
+
+
+@dataclass(frozen=True)
+class TmuxPane:
+    session_name: str
+    window_id: str
+    pane_id: str
+
+
+@dataclass(frozen=True)
+class CmdResult:
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+
+
+@dataclass(frozen=True)
+class Deps:
+    ssh: str
+    ps: str
+    osascript: str
+    rem: str
+    fzf: str
+    hosts_path: Path
+    hosts_explicit: bool
+    local_dir: Path
+    state_dir: Path
+    now: Callable[[], float]
+    run_cmd: Callable[[list[str], str | None, dict[str, str] | None, float | None], CmdResult]
+
+
+@dataclass
+class SessionRecord:
+    host: str
+    account: str
+    project: str
+    cwd: str
+    session_id: str
+    name: str
+    kind: str
+    status: str
+    waiting_for: str
+    pid: int
+    started_at: float | int | str | None
+    status_updated_at: float | int | str | None
+    age: str
+    sort_ts: float
+    tty: str | None = None
+    tmux_session: str | None = None
+    window_id: str | None = None
+    pane_id: str | None = None
+
+    def to_json(self) -> dict[str, object]:
+        data: dict[str, object] = {
+            "host": self.host,
+            "account": self.account,
+            "project": self.project,
+            "cwd": self.cwd,
+            "sessionId": self.session_id,
+            "name": self.name,
+            "kind": self.kind,
+            "status": self.status,
+            "waitingFor": self.waiting_for or None,
+            "pid": self.pid,
+            "startedAt": self.started_at,
+            "statusUpdatedAt": self.status_updated_at,
+            "age": self.age,
+        }
+        if self.host == "local":
+            data["tty"] = self.tty
+        else:
+            data["tmux_session"] = self.tmux_session
+            data["window_id"] = self.window_id
+            data["pane_id"] = self.pane_id
+        return data
+
+
+@dataclass
+class HostResult:
+    name: str
+    status: str
+    error: str = ""
+    timed_out: bool = False
+    sessions: list[SessionRecord] = field(default_factory=list)
+
+    def to_json(self) -> dict[str, object]:
+        out: dict[str, object] = {"name": self.name, "status": self.status}
+        if self.error:
+            out["error"] = self.error
+        return out
+
+
+def default_run_cmd(
+    argv: list[str],
+    stdin_text: str | None,
+    extra_env: dict[str, str] | None,
+    timeout: float | None,
+) -> CmdResult:
+    """Execute a subprocess with optional stdin, env additions, and timeout."""
+    env = dict(os.environ)
+    if extra_env:
+        env.update(extra_env)
+    try:
+        proc = subprocess.run(
+            argv,
+            input=stdin_text,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            timeout=timeout,
+        )
+        return CmdResult(proc.returncode, proc.stdout, proc.stderr, timed_out=False)
+    except FileNotFoundError:
+        return CmdResult(127, "", f"{argv[0]}: command not found", timed_out=False)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err = exc.stderr.decode() if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return CmdResult(124, out, err, timed_out=True)
+
+
+def run_fzf_interactive(fzf_bin: str, stdin_text: str) -> CmdResult:
+    """Run fzf keeping stderr/tty inherited so interactive UI renders."""
+    try:
+        proc = subprocess.run(
+            [fzf_bin, "--delimiter", "\t", "--with-nth", "2..", "--header-lines", "1"],
+            input=stdin_text,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        return CmdResult(proc.returncode, proc.stdout, "", timed_out=False)
+    except FileNotFoundError:
+        return CmdResult(127, "", f"{fzf_bin}: command not found", timed_out=False)
+
+
+def build_deps(environ: dict[str, str]) -> Deps:
+    """Resolve binary paths and directories from environment overrides."""
+    rem_default = Path.home() / ".local" / "bin" / "rem"
+    rem_bin = environ.get("DEV_SESSIONS_REM") or (
+        str(rem_default) if rem_default.exists() else (shutil.which("rem") or "rem")
+    )
+    fzf_bin = environ.get("DEV_SESSIONS_FZF") or (
+        shutil.which("fzf") or "/opt/homebrew/bin/fzf"
+    )
+    hosts_override = environ.get("DEV_SESSIONS_HOSTS")
+    hosts_path = Path(hosts_override or Path.home() / ".config" / "dev-hosts.json").expanduser()
+    local_dir = Path(
+        environ.get("DEV_SESSIONS_LOCAL_DIR") or Path.home() / ".claude" / "sessions"
+    ).expanduser()
+    state_dir = Path(
+        environ.get("DEV_SESSIONS_STATE") or Path.home() / ".local" / "state" / "dev-sessions"
+    ).expanduser()
+    return Deps(
+        ssh=environ.get("DEV_SESSIONS_SSH") or "ssh",
+        ps=environ.get("DEV_SESSIONS_PS") or "ps",
+        osascript=environ.get("DEV_SESSIONS_OSASCRIPT") or "osascript",
+        rem=rem_bin,
+        fzf=fzf_bin,
+        hosts_path=hosts_path,
+        hosts_explicit=bool(hosts_override),
+        local_dir=local_dir,
+        state_dir=state_dir,
+        now=time.time,
+        run_cmd=default_run_cmd,
+    )
+
+
+def normalize_lstart(value: str) -> str:
+    return " ".join(value.split())
+
+
+def parse_epoch_s(value: object) -> float | None:
+    """Parse epoch seconds/milliseconds or ISO timestamp to epoch seconds."""
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num / 1000.0 if num > 1e12 else num
+    if isinstance(value, str) and value.strip():
+        text = value.strip()
+        try:
+            num = float(text)
+            return num / 1000.0 if num > 1e12 else num
+        except ValueError:
+            try:
+                return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                return None
+    return None
+
+
+def format_age(updated_ts: float | None, now_ts: float) -> str:
+    if updated_ts is None:
+        return "?"
+    delta = max(0, int(now_ts - updated_ts))
+    if delta < 60:
+        return f"{delta}s"
+    if delta < 3600:
+        return f"{delta // 60}m"
+    if delta < 86400:
+        return f"{delta // 3600}h"
+    return f"{delta // 86400}d"
+
+
+def load_hosts(hosts_path: Path, explicit: bool) -> list[HostConfig]:
+    """Load and validate host entries from dev-hosts.json."""
+    if not hosts_path.exists():
+        if explicit:
+            raise ValueError(f"host registry not found: {hosts_path}")
+        return []
+    try:
+        raw = json.loads(hosts_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read host registry {hosts_path}: {exc}") from exc
+    if not isinstance(raw, list):
+        raise ValueError(f"host registry {hosts_path} must be a JSON array")
+    hosts: list[HostConfig] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError(f"invalid host entry in {hosts_path}")
+        name = item.get("name")
+        ssh_alias = item.get("ssh")
+        home = item.get("home")
+        if not (isinstance(name, str) and name and isinstance(ssh_alias, str) and ssh_alias and isinstance(home, str) and home):
+            raise ValueError(f"host entry in {hosts_path} requires non-empty name, ssh, and home")
+        if name == "local" or name.startswith("-") or ssh_alias.startswith("-"):
+            raise ValueError(f"invalid host name or ssh alias in {hosts_path}: {name!r}")
+        hosts.append(HostConfig(name=name, ssh=ssh_alias, home=home))
+    return hosts
+
+
+def parse_ps_lines(output: str, with_tty: bool) -> dict[int, ProcInfo]:
+    """Parse `ps -eo pid=,ppid=,[tty=,]lstart=` lines into a pid lookup map."""
+    procs: dict[int, ProcInfo] = {}
+    splits = 3 if with_tty else 2
+    for raw_line in output.splitlines():
+        parts = raw_line.split(None, splits)
+        if len(parts) != splits + 1:
+            continue
+        if not (parts[0].isdigit() and parts[1].isdigit()):
+            continue
+        pid = int(parts[0])
+        ppid = int(parts[1])
+        tty = parts[2] if with_tty else ""
+        lstart = normalize_lstart(parts[splits])
+        procs[pid] = ProcInfo(pid=pid, ppid=ppid, lstart=lstart, tty=tty)
+    return procs
+
+
+def resolve_local_tty(pid: int, procs: dict[int, ProcInfo]) -> str | None:
+    """Walk ppid chain to find the controlling /dev/<tty> for a local pid."""
+    cur = pid
+    seen: set[int] = set()
+    while cur in procs and cur not in seen:
+        seen.add(cur)
+        tty = procs[cur].tty
+        if tty and tty not in ("?", "??", "-"):
+            return tty if tty.startswith("/dev/") else f"/dev/{tty}"
+        cur = procs[cur].ppid
+    return None
+
+
+def parse_local_profiles(ps_env_output: str) -> dict[int, str]:
+    """Parse `ps -ww -E -o pid=,command=` output for CLAUDE_PROFILE=<acct>."""
+    profiles: dict[int, str] = {}
+    for line in ps_env_output.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        pid = int(parts[0])
+        for token in parts[1].split():
+            if token.startswith("CLAUDE_PROFILE="):
+                val = token.split("=", 1)[1]
+                if val:
+                    profiles[pid] = val
+    return profiles
+
+
+def build_session_record(
+    host: str,
+    account: str,
+    body: dict[str, object],
+    now_ts: float,
+) -> SessionRecord | None:
+    """Construct a SessionRecord from validated session JSON fields."""
+    pid = body.get("pid")
+    session_id = body.get("sessionId")
+    proc_start = body.get("procStart")
+    if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(session_id, str) or not session_id:
+        return None
+    if not isinstance(proc_start, str) or not proc_start:
+        return None
+    cwd = body.get("cwd") if isinstance(body.get("cwd"), str) else ""
+    project = Path(cwd).name if cwd else ""
+    if cwd == "/":
+        project = "/"
+    started_at = body.get("startedAt")
+    status_updated_at = body.get("statusUpdatedAt")
+    ts = parse_epoch_s(status_updated_at) or parse_epoch_s(started_at)
+    waiting_for = body.get("waitingFor") if isinstance(body.get("waitingFor"), str) else ""
+    return SessionRecord(
+        host=host,
+        account=account,
+        project=project,
+        cwd=cwd,
+        session_id=session_id,
+        name=body.get("name") if isinstance(body.get("name"), str) else "",
+        kind=body.get("kind") if isinstance(body.get("kind"), str) else "",
+        status=body.get("status") if isinstance(body.get("status"), str) else "unknown",
+        waiting_for=waiting_for,
+        pid=pid,
+        started_at=started_at if isinstance(started_at, (int, float, str)) else None,
+        status_updated_at=status_updated_at if isinstance(status_updated_at, (int, float, str)) else None,
+        age=format_age(ts, now_ts),
+        sort_ts=ts or 0.0,
+    )
+
+
+def _read_session_json(path: Path) -> dict[str, object] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def read_local_sessions(deps: Deps) -> HostResult:
+    """Read live local sessions from DEV_SESSIONS_LOCAL_DIR."""
+    if not deps.local_dir.is_dir():
+        return HostResult(name="local", status="ok", sessions=[])
+    ps_res = deps.run_cmd([deps.ps, "-eo", "pid=,ppid=,tty=,lstart="], None, {"LC_ALL": "C", "TZ": "UTC"}, 5.0)
+    if ps_res.returncode != 0:
+        return HostResult(name="local", status="unknown", error=ps_res.stderr.strip() or "ps failed")
+    procs = parse_ps_lines(ps_res.stdout, with_tty=True)
+    seen_paths: set[str] = set()
+    live_items: list[tuple[int, dict[str, object]]] = []
+    for path in sorted(deps.local_dir.glob("*.json")):
+        rp = os.path.realpath(path)
+        if rp in seen_paths:
+            continue
+        seen_paths.add(rp)
+        body = _read_session_json(Path(rp))
+        if not body:
+            continue
+        pid, proc_start = body.get("pid"), body.get("procStart")
+        if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(proc_start, str):
+            continue
+        proc = procs.get(pid)
+        if proc and proc.lstart == normalize_lstart(proc_start):
+            live_items.append((pid, body))
+    profiles: dict[int, str] = {}
+    if live_items:
+        pid_arg = ",".join(str(pid) for pid, _ in live_items)
+        env_res = deps.run_cmd([deps.ps, "-ww", "-E", "-o", "pid=,command=", "-p", pid_arg], None, None, 5.0)
+        if env_res.returncode == 0 or env_res.stdout:
+            profiles = parse_local_profiles(env_res.stdout)
+    now_ts = deps.now()
+    records: list[SessionRecord] = []
+    for pid, body in live_items:
+        rec = build_session_record("local", profiles.get(pid, "default"), body, now_ts)
+        if rec:
+            rec.tty = resolve_local_tty(pid, procs)
+            records.append(rec)
+    return HostResult(name="local", status="ok", sessions=records)
+
+
+def _split_probe_sections(stdout: str) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {"SESSIONS": [], "PS": [], "TMUX": [], "ENV": []}
+    current: str | None = None
+    for line in stdout.splitlines():
+        if line in ("===SESSIONS===", "===PS===", "===TMUX===", "===ENV==="):
+            current = line.strip("=")
+        elif line == "===END===":
+            break
+        elif current is not None:
+            sections[current].append(line)
+    return sections
+
+
+def _decode_json_dict(lines: list[str]) -> dict[str, object] | None:
+    try:
+        parsed = json.loads("\n".join(lines))
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        return None
+
+
+def _parse_remote_sessions(lines: list[str]) -> list[dict[str, object]]:
+    """Parse FILE blocks from the remote ===SESSIONS=== section."""
+    bodies: list[dict[str, object]] = []
+    seen_realpaths: set[str] = set()
+    in_file = False
+    cur_rp = ""
+    buf: list[str] = []
+    for line in lines:
+        if not in_file and line.startswith("FILE\t"):
+            parts = line.split("\t", 2)
+            cur_rp = parts[2] if len(parts) == 3 else ""
+            buf, in_file = [], True
+        elif in_file and line == "===ENDFILE===":
+            in_file = False
+            if cur_rp and cur_rp in seen_realpaths:
+                continue
+            if cur_rp:
+                seen_realpaths.add(cur_rp)
+            parsed = _decode_json_dict(buf)
+            if parsed is not None:
+                bodies.append(parsed)
+        elif in_file:
+            buf.append(line)
+    return bodies
+
+
+def _parse_remote_tmux(lines: list[str]) -> dict[int, TmuxPane]:
+    panes: dict[int, TmuxPane] = {}
+    for line in lines:
+        parts = line.split(":", 3)
+        if len(parts) != 4 or not parts[0].isdigit():
+            continue
+        panes[int(parts[0])] = TmuxPane(session_name=parts[3], window_id=parts[1], pane_id=parts[2])
+    return panes
+
+
+def _parse_remote_env(lines: list[str]) -> dict[int, str]:
+    profiles: dict[int, str] = {}
+    for line in lines:
+        if ":CLAUDE_PROFILE=" not in line:
+            continue
+        pid_str, rest = line.split(":", 1)
+        if pid_str.isdigit():
+            val = rest.split("=", 1)[1].strip()
+            if val:
+                profiles[int(pid_str)] = val
+    return profiles
+
+
+def _resolve_tmux_pane(pid: int, procs: dict[int, ProcInfo], panes: dict[int, TmuxPane]) -> TmuxPane | None:
+    cur = pid
+    seen: set[int] = set()
+    while cur in procs and cur not in seen:
+        if cur in panes:
+            return panes[cur]
+        seen.add(cur)
+        cur = procs[cur].ppid
+    return panes.get(cur)
+
+
+def probe_remote_host(deps: Deps, host: HostConfig) -> HostResult:
+    """Check ssh ControlMaster and probe one remote host in a single ssh command."""
+    check = deps.run_cmd([deps.ssh, "-O", "check", "--", host.ssh], None, None, SSH_TIMEOUT_S)
+    if check.returncode != 0:
+        msg = "ssh -O check timed out" if check.timed_out else "ssh master is not running"
+        return HostResult(name=host.name, status="unknown", error=msg, timed_out=False)
+    probe = deps.run_cmd(
+        [deps.ssh, "-o", "BatchMode=yes", "--", host.ssh, REMOTE_PROBE_CMD],
+        None,
+        None,
+        SSH_TIMEOUT_S,
+    )
+    if probe.timed_out:
+        return HostResult(name=host.name, status="unknown", error="ssh probe timed out", timed_out=True)
+    if probe.returncode != 0:
+        err = probe.stderr.strip() or f"ssh exited {probe.returncode}"
+        return HostResult(name=host.name, status="unknown", error=err, timed_out=False)
+    sections = _split_probe_sections(probe.stdout)
+    procs = parse_ps_lines("\n".join(sections["PS"]), with_tty=False)
+    panes = _parse_remote_tmux(sections["TMUX"])
+    profiles = _parse_remote_env(sections["ENV"])
+    now_ts = deps.now()
+    records: list[SessionRecord] = []
+    for body in _parse_remote_sessions(sections["SESSIONS"]):
+        pid, proc_start = body.get("pid"), body.get("procStart")
+        if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(proc_start, str):
+            continue
+        proc = procs.get(pid)
+        if not proc or proc.lstart != normalize_lstart(proc_start):
+            continue
+        rec = build_session_record(host.name, profiles.get(pid, "default"), body, now_ts)
+        if not rec:
+            continue
+        pane = _resolve_tmux_pane(pid, procs, panes)
+        if pane:
+            rec.tmux_session, rec.window_id, rec.pane_id = pane.session_name, pane.window_id, pane.pane_id
+        records.append(rec)
+    return HostResult(name=host.name, status="ok", sessions=records)
+
+
+def sort_sessions(sessions: list[SessionRecord]) -> list[SessionRecord]:
+    return sorted(
+        sessions,
+        key=lambda r: (
+            0 if r.status == "waiting" else 1,
+            -r.sort_ts,
+            r.host,
+            r.account,
+            r.project,
+            r.session_id,
+            r.pid,
+        ),
+    )
+
+
+def _display_session_name(rec: SessionRecord) -> str:
+    return rec.name or rec.tmux_session or rec.session_id[:12]
+
+
+def _display_state(rec: SessionRecord) -> str:
+    if rec.status == "waiting" and rec.waiting_for:
+        return f"waiting: {rec.waiting_for}"
+    return rec.status
+
+
+def format_table(sessions: list[SessionRecord], host_results: list[HostResult], include_index: bool) -> str:
+    """Format sessions and unknown hosts into an aligned table."""
+    unknowns = [h for h in host_results if h.status == "unknown"]
+    if not sessions and not unknowns and not include_index:
+        return "No live Claude sessions."
+    rows = [
+        [r.host, r.account, r.project or "-", _display_session_name(r), _display_state(r), r.age]
+        for r in sessions
+    ]
+    headers = ["MACHINE", "ACCOUNT", "PROJECT", "SESSION", "STATE", "AGE"]
+    widths = [max([len(headers[i])] + [len(row[i]) for row in rows]) for i in range(6)]
+    lines: list[str] = []
+    hdr_text = "  ".join(headers[i].ljust(widths[i]) for i in range(6)).rstrip()
+    lines.append(f"IDX\t{hdr_text}" if include_index else hdr_text)
+    for idx, row in enumerate(rows):
+        formatted = "  ".join(row[i].ljust(widths[i]) for i in range(6)).rstrip()
+        lines.append(f"{idx}\t{formatted}" if include_index else formatted)
+    if not include_index:
+        for h in unknowns:
+            lines.append(f"{h.name.ljust(widths[0])}  unknown  (offline/unreachable)")
+    return "\n".join(lines)
+
+
+def _run_osascript(deps: Deps, script: str, args: list[str]) -> CmdResult:
+    cmd = [deps.osascript, "-e", script]
+    if args:
+        cmd.append("--")
+        cmd.extend(args)
+    return deps.run_cmd(cmd, None, None, 5.0)
+
+
+def _focus_local(deps: Deps, rec: SessionRecord) -> int:
+    if not rec.tty or not TTY_RE.fullmatch(rec.tty):
+        print(f"dev-sessions: local session {rec.pid} has no controlling tty", file=sys.stderr)
+        return 1
+    res = _run_osascript(deps, APPLESCRIPT_FOCUS_LOCAL, [rec.tty])
+    if res.returncode != 0 or res.stdout.strip() in ("not-running", "not-found"):
+        print(f"dev-sessions: could not focus iTerm2 tab for {rec.tty}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _enter_remote_interactive(deps: Deps, rec: SessionRecord, host: HostConfig) -> int:
+    assert rec.tmux_session and rec.window_id and rec.pane_id
+    if not WINDOW_ID_RE.fullmatch(rec.window_id) or not PANE_ID_RE.fullmatch(rec.pane_id):
+        print("dev-sessions: invalid tmux window or pane id", file=sys.stderr)
+        return 1
+    tmux_cmd = (
+        f"tmux select-window -t {shlex.quote(rec.window_id)} && "
+        f"tmux select-pane -t {shlex.quote(rec.pane_id)}"
+    )
+    ssh_res = deps.run_cmd([deps.ssh, "-o", "BatchMode=yes", "--", host.ssh, tmux_cmd], None, None, SSH_TIMEOUT_S)
+    if ssh_res.returncode != 0:
+        print(f"dev-sessions: failed to select tmux pane on {host.name}: {ssh_res.stderr.strip()}", file=sys.stderr)
+        return 1
+    expected_title = f"{host.name} · {rec.tmux_session}"
+    rem_cmd = " ".join(shlex.quote(a) for a in (deps.rem, "--host", host.name, "--session", rec.tmux_session))
+    res = _run_osascript(deps, APPLESCRIPT_FOCUS_OR_OPEN_TAB, [expected_title, rem_cmd])
+    if res.returncode != 0:
+        print(f"dev-sessions: osascript failed: {res.stderr.strip()}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _enter_remote_bg(deps: Deps, rec: SessionRecord, host: HostConfig) -> int:
+    if rec.account not in ACCOUNTS:
+        print(f"dev-sessions: invalid account {rec.account!r} for background attach", file=sys.stderr)
+        return 1
+    if not SESSION_ID_RE.fullmatch(rec.session_id):
+        print(f"dev-sessions: invalid sessionId {rec.session_id!r}", file=sys.stderr)
+        return 1
+    rem_cmd = " ".join(
+        shlex.quote(a) for a in (deps.rem, "--host", host.name, "--attach-bg", rec.account, rec.session_id)
+    )
+    res = _run_osascript(deps, APPLESCRIPT_OPEN_NEW_TAB, [rem_cmd])
+    if res.returncode != 0:
+        print(f"dev-sessions: osascript failed: {res.stderr.strip()}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def handle_enter(deps: Deps, rec: SessionRecord, host_map: dict[str, HostConfig]) -> int:
+    """Focus or open the selected session via iTerm2 AppleScript / ssh / rem."""
+    if rec.host == "local":
+        return _focus_local(deps, rec)
+    host = host_map.get(rec.host)
+    if not host:
+        print(f"dev-sessions: unknown host {rec.host}", file=sys.stderr)
+        return 1
+    if rec.kind == "interactive" and rec.tmux_session and rec.window_id and rec.pane_id:
+        return _enter_remote_interactive(deps, rec, host)
+    return _enter_remote_bg(deps, rec, host)
+
+
+def _cap_watch_log(state_dir: Path) -> None:
+    log_path = state_dir / "watch.log"
+    try:
+        size = log_path.stat().st_size
+    except OSError:
+        return
+    if size <= WATCH_LOG_CAP:
+        return
+    with open(log_path, "r+b") as stream:
+        data = stream.read()
+        tail = data[-(WATCH_LOG_CAP // 2):]
+        nl = tail.find(b"\n")
+        trimmed = tail[nl + 1:] if nl != -1 else tail
+        stream.seek(0)
+        stream.write(trimmed)
+        stream.truncate()
+
+
+def _load_watch_state(last_path: Path) -> tuple[dict[str, int], dict[str, dict[str, dict[str, str]]]]:
+    if not last_path.exists():
+        return {}, {}
+    try:
+        raw = json.loads(last_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"dev-sessions watch: reset corrupt state {last_path}: {exc}", file=sys.stderr)
+        return {}, {}
+    if not isinstance(raw, dict):
+        return {}, {}
+    timeouts_raw = raw.get("timeouts")
+    sessions_raw = raw.get("sessions")
+    timeouts: dict[str, int] = {}
+    if isinstance(timeouts_raw, dict):
+        for k, v in timeouts_raw.items():
+            if isinstance(k, str) and isinstance(v, int):
+                timeouts[k] = v
+    sessions: dict[str, dict[str, dict[str, str]]] = {}
+    if isinstance(sessions_raw, dict):
+        for host, host_map in sessions_raw.items():
+            if not isinstance(host, str) or not isinstance(host_map, dict):
+                continue
+            sessions[host] = {}
+            for sid, entry in host_map.items():
+                if isinstance(sid, str) and isinstance(entry, dict):
+                    st = entry.get("status")
+                    wf = entry.get("waitingFor")
+                    sessions[host][sid] = {
+                        "status": st if isinstance(st, str) else "",
+                        "waitingFor": wf if isinstance(wf, str) else "",
+                    }
+    return timeouts, sessions
+
+
+def _write_watch_state(
+    last_path: Path,
+    timeouts: dict[str, int],
+    sessions: dict[str, dict[str, dict[str, str]]],
+) -> None:
+    last_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({"timeouts": timeouts, "sessions": sessions}, separators=(",", ":")) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".last.json.", dir=str(last_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+        os.replace(tmp_name, last_path)
+    except OSError:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _title_matches(active_title: str, host_name: str, tmux_session: str | None) -> bool:
+    if not active_title or not tmux_session:
+        return False
+    expected = f"{host_name} · {tmux_session}"
+    return active_title == expected or active_title.startswith(f"{expected} (")
+
+
+def _watch_one_host(
+    deps: Deps,
+    host: HostConfig,
+    prev_timeout: int,
+    host_prev: dict[str, dict[str, str]],
+) -> tuple[int, dict[str, dict[str, str]], list[SessionRecord]]:
+    res = probe_remote_host(deps, host)
+    if res.status == "unknown":
+        if not res.timed_out:
+            return 0, host_prev, []
+        count = prev_timeout + 1
+        if count >= 2:
+            deps.run_cmd([deps.ssh, "-O", "exit", "--", host.ssh], None, None, SSH_TIMEOUT_S)
+            return 0, host_prev, []
+        return count, host_prev, []
+    host_curr: dict[str, dict[str, str]] = {}
+    pending: list[SessionRecord] = []
+    for rec in res.sessions:
+        host_curr[rec.session_id] = {"status": rec.status, "waitingFor": rec.waiting_for}
+        if rec.status != "waiting":
+            continue
+        prev_entry = host_prev.get(rec.session_id)
+        if not prev_entry or prev_entry.get("status") != "waiting" or prev_entry.get("waitingFor", "") != rec.waiting_for:
+            pending.append(rec)
+    return 0, host_curr, pending
+
+
+def _send_notifications(deps: Deps, pending: list[SessionRecord]) -> set[tuple[str, str]]:
+    if not pending:
+        return set()
+    active_title = ""
+    title_res = _run_osascript(deps, APPLESCRIPT_ACTIVE_TAB_TITLE, [])
+    if title_res.returncode == 0:
+        active_title = title_res.stdout.rstrip("\r\n")
+    failed: set[tuple[str, str]] = set()
+    for rec in pending:
+        if _title_matches(active_title, rec.host, rec.tmux_session):
+            continue
+        title = f"{rec.host} · {rec.project}" if rec.project else rec.host
+        body = rec.waiting_for or "Waiting for input"
+        res = _run_osascript(deps, APPLESCRIPT_NOTIFY, [title, body])
+        if res.returncode != 0:
+            detail = " ".join(res.stderr.split())[:500] or ("timed out" if res.timed_out else f"exit {res.returncode}")
+            print(
+                f"dev-sessions watch: notification failed for {rec.host}/{rec.session_id}: {detail}",
+                file=sys.stderr,
+            )
+            failed.add((rec.host, rec.session_id))
+    return failed
+
+
+def run_watch(deps: Deps, all_hosts: list[HostConfig], selected_hosts: list[HostConfig]) -> int:
+    """Poll remote hosts once, update last.json atomically, and post notifications."""
+    deps.state_dir.mkdir(parents=True, exist_ok=True)
+    _cap_watch_log(deps.state_dir)
+    last_path = deps.state_dir / "last.json"
+    prev_timeouts, prev_sessions = _load_watch_state(last_path)
+    new_timeouts = {h.name: prev_timeouts.get(h.name, 0) for h in all_hosts}
+    new_sessions = {h.name: prev_sessions.get(h.name, {}) for h in all_hosts}
+    pending: list[SessionRecord] = []
+    for host in selected_hosts:
+        timeout_cnt, host_curr, host_pending = _watch_one_host(
+            deps, host, prev_timeouts.get(host.name, 0), prev_sessions.get(host.name, {})
+        )
+        new_timeouts[host.name] = timeout_cnt
+        new_sessions[host.name] = host_curr
+        pending.extend(host_pending)
+    for host_name, session_id in _send_notifications(deps, pending):
+        new_sessions[host_name].pop(session_id, None)
+    _write_watch_state(last_path, new_timeouts, new_sessions)
+    sys.stderr.flush()
+    _cap_watch_log(deps.state_dir)
+    return 0
+
+
+def _filter_hosts(hosts: list[HostConfig], target_host: str | None) -> tuple[bool, list[HostConfig]]:
+    if target_host is None:
+        return True, hosts
+    if target_host == "local":
+        return True, []
+    matched = [h for h in hosts if h.name == target_host]
+    if not matched:
+        names = " ".join(["local", *(h.name for h in hosts)])
+        raise ValueError(f"unknown host {target_host!r}; available: {names}")
+    return True, matched
+
+
+def _collect_all(deps: Deps, include_local: bool, selected_hosts: list[HostConfig]) -> tuple[list[HostResult], list[SessionRecord]]:
+    host_results: list[HostResult] = []
+    sessions: list[SessionRecord] = []
+    if include_local:
+        local_res = read_local_sessions(deps)
+        host_results.append(local_res)
+        sessions.extend(local_res.sessions)
+    for host in selected_hosts:
+        rem_res = probe_remote_host(deps, host)
+        host_results.append(rem_res)
+        sessions.extend(rem_res.sessions)
+    return host_results, sort_sessions(sessions)
+
+
+def _run_picker(deps: Deps, ordered: list[SessionRecord], host_results: list[HostResult], all_hosts: list[HostConfig]) -> int:
+    if not ordered:
+        print(format_table(ordered, host_results, include_index=False))
+        return 0
+    table_text = format_table(ordered, host_results, include_index=True) + "\n"
+    fzf_res = run_fzf_interactive(deps.fzf, table_text)
+    if fzf_res.returncode in (1, 130):
+        return 0
+    if fzf_res.returncode != 0:
+        print(f"dev-sessions: fzf exited {fzf_res.returncode}", file=sys.stderr)
+        return fzf_res.returncode
+    chosen = fzf_res.stdout.splitlines()[0] if fzf_res.stdout.splitlines() else ""
+    idx_str = chosen.split("\t", 1)[0]
+    if not idx_str.isdigit() or int(idx_str) >= len(ordered):
+        print(f"dev-sessions: unexpected selection {chosen!r}", file=sys.stderr)
+        return 1
+    return handle_enter(deps, ordered[int(idx_str)], {h.name: h for h in all_hosts})
+
+
+def main(argv: list[str], environ: dict[str, str]) -> int:
+    parser = argparse.ArgumentParser(prog="dev-sessions", description="Cross-machine Claude session list and alerts.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--json", action="store_true", help="emit JSON hosts and sessions")
+    group.add_argument("--list", action="store_true", help="print sessions table")
+    parser.add_argument("--host", help="limit remote checks to one host (or 'local')")
+    parser.add_argument("command", nargs="?", choices=("watch",), help="optional subcommand")
+    args = parser.parse_args(argv[1:])
+    if args.command == "watch" and (args.json or args.list):
+        parser.error("watch cannot be combined with --json or --list")
+
+    deps = build_deps(environ)
+    try:
+        all_hosts = load_hosts(deps.hosts_path, deps.hosts_explicit)
+        include_local, selected_hosts = _filter_hosts(all_hosts, args.host)
+    except ValueError as exc:
+        print(f"dev-sessions: {exc}", file=sys.stderr)
+        return 2
+    if args.command == "watch":
+        return run_watch(deps, all_hosts, selected_hosts)
+    host_results, ordered = _collect_all(deps, include_local, selected_hosts)
+    if args.json:
+        out = {"hosts": [h.to_json() for h in host_results], "sessions": [r.to_json() for r in ordered]}
+        sys.stdout.write(json.dumps(out, indent=2) + "\n")
+        return 0
+    if args.list:
+        print(format_table(ordered, host_results, include_index=False))
+        return 0
+    return _run_picker(deps, ordered, host_results, all_hosts)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, dict(os.environ)))

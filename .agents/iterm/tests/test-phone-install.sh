@@ -98,6 +98,7 @@ has "check: names the settings file and its accounts" "would: the phone link's h
 has "check: names the state folder" "would: state folder made: $H/.local/state/phone-link" "$out"
 has "check: names both agents" "would: started: com.colloid.phone-link-signal" "$out"
 has "check: names both agents (phone-link)" "would: started: com.colloid.phone-link" "$out"
+has "check: names dev-sessions-watch agent" "would: started: com.colloid.dev-sessions-watch" "$out"
 eq "check: every line is a would" "" "$(grep -v -e '^would: ' <<<"$out")"
 
 # --- install -----------------------------------------------------------------
@@ -145,9 +146,12 @@ assert link["ProgramArguments"] == [python, service, "--zone", "Europe/Lisbon", 
 assert (link["StandardOutPath"], link["StandardErrorPath"]) == ("/dev/null", f"{state}/errors.log")
 for agent in (daemon, link):
     assert agent["RunAtLoad"] is True and agent["KeepAlive"] is True
+watch = plistlib.load(open(f"{folder}/com.colloid.dev-sessions-watch.plist", "rb"))
+assert watch["Label"] == "com.colloid.dev-sessions-watch", watch["Label"]
+assert watch["StartInterval"] == 15, watch["StartInterval"]
 PY
-eq "install: signal-cli's agent is started, then phone-link's" \
-  "bootstrap gui/UID $agents/com.colloid.phone-link-signal.plist|bootstrap gui/UID $agents/com.colloid.phone-link.plist|" \
+eq "install: signal-cli's agent is started, then phone-link's, then dev-sessions-watch" \
+  "bootstrap gui/UID $agents/com.colloid.phone-link-signal.plist|bootstrap gui/UID $agents/com.colloid.phone-link.plist|bootstrap gui/UID $agents/com.colloid.dev-sessions-watch.plist|" \
   "$(changing_calls | tr '\n' '|')"
 has "install: says what it did" "the phone link's hook added to $H/.claude/settings.json" "$out"
 has "install: links the pane commands too" "linked: $H/.local/bin/pane-run -> $IT/bin/pane-run" "$out"
@@ -253,7 +257,8 @@ eq "uninstall: the accounts' links stay" "$H/.claude/settings.json" "$(readlink 
 [[ -L $H/.local/bin/pane-run ]] && ok "uninstall: the pane commands stay" || bad "uninstall: a pane command's link was removed"
 eq "uninstall: both agents are stopped, phone-link first" \
   "bootout gui/UID/com.colloid.phone-link|bootout gui/UID/com.colloid.phone-link-signal|" "$(changing_calls | tr '\n' '|')"
-eq "uninstall: no agent file is left" "" "$(ls "$agents")"
+eq "uninstall: dev-sessions-watch plist is preserved" "com.colloid.dev-sessions-watch.plist" "$(ls "$agents")"
+eq "uninstall: dev-sessions-watch stays loaded" "com.colloid.dev-sessions-watch" "$(ls "$FAKE_LAUNCHCTL_STATE/loaded")"
 [[ -d $H/.local/state/phone-link && -f $H/.claude/settings.json.pre-phone-link ]] && ok "uninstall: the state folder and the backup stay" || bad "uninstall: removed more than the install put"
 out=$(HOME=$H "$IT/install.sh" --uninstall 2>&1); rc=$?
 eq "a second uninstall: exits 0 with nothing to change" "0 nothing to change" "$rc $(grep -v '^unchanged: ' <<<"$out")"
@@ -349,10 +354,11 @@ out=$(HOME=$T/r FAKE_LAUNCHCTL_FAIL="bootout com.colloid.phone-link" "$IT/instal
 eq "failed stop: exits 1" 1 "$rc"
 cmp -s "$T/r-original.json" "$T/r/.claude/settings.json" && ok "failed stop: the settings entry is gone" || bad "failed stop: settings.json keeps the entry"
 [[ ! -e $(hook_link "$T/r") && ! -L $(hook_link "$T/r") ]] && ok "failed stop: the hook link is gone" || bad "failed stop: the hook link is left"
-eq "failed stop: signal-cli's agent is stopped, phone-link's is still loaded" "com.colloid.phone-link" "$(ls "$FAKE_LAUNCHCTL_STATE/loaded")"
+eq "failed stop: signal-cli's agent is stopped, phone-link's is still loaded, dev-sessions-watch stays" "com.colloid.dev-sessions-watch
+com.colloid.phone-link" "$(ls "$FAKE_LAUNCHCTL_STATE/loaded" | LC_ALL=C sort)"
 eq "failed stop: signal-cli's agent is still asked to stop after phone-link's failed" \
   "bootout gui/UID/com.colloid.phone-link|bootout gui/UID/com.colloid.phone-link-signal|" "$(changing_calls | tr '\n' '|')"
-eq "failed stop: both agent files are removed" "" "$(ls "$T/r/Library/LaunchAgents")"
+eq "failed stop: both phone-link agent files are removed; dev-sessions-watch stays" "com.colloid.dev-sessions-watch.plist" "$(ls "$T/r/Library/LaunchAgents")"
 has "failed stop: names the failure" "launchctl bootout gui/$(id -u)/com.colloid.phone-link failed" "$out"
 
 # --- another writer changes settings.json while the install runs -----------------
