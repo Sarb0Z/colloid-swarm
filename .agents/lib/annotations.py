@@ -1,8 +1,8 @@
 """GitHub workflow commands and a step summary for one run of run-checks.py.
 
 `run-checks.py --annotations` builds one Note per thing the run page must show
-(a failed, timed-out or missing check, a quarantined failure, a quarantine
-entry that was not applied, a check's own `::notice` or `::warning` line), then
+(a failed, timed-out or missing check, a quarantined failure, a policy.json
+setting not applied as written, a check's own `::notice` or `::warning` line), then
 prints `capped(notes)` and appends `summary(notes)` to `$GITHUB_STEP_SUMMARY`.
 
 GitHub keeps at most PER_KIND annotations of each kind per step and drops the
@@ -30,7 +30,7 @@ _UNESCAPED = {"25": "%", "0D": "\r", "0A": "\n", "3A": ":", "2C": ","}
 @dataclass(frozen=True)
 class Note:
     kind: Kind
-    subject: str  # the check line or quarantine path the note is about, for the summary
+    subject: str  # the check line, quarantine path, or "policy", for the summary
     message: str  # unescaped, for the summary
     line: str  # the workflow command as printed
 
@@ -67,9 +67,10 @@ def quarantined(path: str, until: str) -> Note:
     return _note("warning", path, f"failed; quarantined until {until}", f"quarantined {path}")
 
 
-def quarantine_notice(text: str) -> Note:
-    """A `quarantine is not applied`, `quarantine ignored` or `quarantine expired` line."""
-    return _note("warning", "quarantine", text, None)
+def policy_notice(text: str) -> Note:
+    """A policy.json setting the run could not apply as written: `quarantine is not applied`,
+    `quarantine ignored`, `quarantine expired`, or `CPU-time gate uses its built-in limits`."""
+    return _note("warning", "policy", text, None)
 
 
 def forwarded(check: str, lines: Iterable[str]) -> list[Note]:

@@ -677,6 +677,8 @@ and more than 2.5x the median `cpu_s` of its last 10 passed rows in
 `.agents/.readout/suite-times` fails the run, and one past 1.5x prints a
 warning. A check with fewer than 3 such rows is not judged. The `check_time`
 key of `policy.json` sets these numbers. The gate has no per-run off switch.
+When `policy.json` cannot be read, the gate keeps these built-in numbers, applies
+no rebaseline entry and prints a warning, and the run goes on.
 To accept a deliberate, lasting cost increase, commit
 `check_time.rebaseline: {"<check line>": "<YYYY-MM-DD>"}` in `.agents/policy.json`:
 the check's baseline then counts only the rows written under that entry (each

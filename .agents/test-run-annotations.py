@@ -180,6 +180,22 @@ try:
           all(f"test-f{number:02d}.sh" in text for number in range(1, 13)), text)
     check("an unreadable policy.json prints a not-applied warning",
           any(line.startswith("::warning::quarantine is not applied: ") for line in commands(out)), out)
+    check("an unreadable policy.json leaves the CPU-time gate on its built-in limits, with a warning",
+          any(line.startswith("::warning::CPU-time gate uses its built-in limits: ") for line in commands(out)), out)
+
+    # The run cannot show the limits themselves without a check over 30 CPU-s, so the
+    # settings reader is called directly: a broken policy.json must never loosen the gate.
+    runner_spec = importlib.util.spec_from_file_location("run_checks", HERE / "run-checks.py")
+    assert runner_spec and runner_spec.loader, "cannot load run-checks.py"
+    runner = importlib.util.module_from_spec(runner_spec)
+    runner_spec.loader.exec_module(runner)
+    built_in = {"warn_ratio": 1.5, "fail_ratio": 2.5, "floor_cpu_s": 30, "baseline_runs": 10, "min_rows": 3}
+    for broken in ("not json\n", "[]\n"):
+        (fx / ".agents" / "policy.json").write_text(broken)
+        gate, rebaseline, notice = runner.read_time_gate(fx, [".agents/fx/test-f01.sh"])
+        check(f"a policy.json of {broken.strip()!r} keeps every built-in gate limit, no rebaseline, and a notice",
+              gate == built_in and rebaseline == {} and bool(notice)
+              and notice.startswith("CPU-time gate uses its built-in limits: "), (gate, rebaseline, notice))
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 

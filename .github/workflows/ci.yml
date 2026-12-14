@@ -71,7 +71,8 @@ jobs:
         run: .agents/check-env.sh github
 
       # One step for the whole list. --annotations ends the run with an
-      # annotation per failure, quarantined failure and check notice, and a
+      # annotation per failure, quarantined failure, policy setting not applied
+      # and check notice, and a
       # step summary listing all of them. The runner keeps a failed run's
       # logs under TMPDIR, which the upload below reads.
       - name: Scaffold checks
