@@ -49,7 +49,9 @@ inst="(none)"; [[ -e $STATE/installed-syncthing ]] && inst=$(cat "$STATE/install
 if [[ -e $STATE/cand-1.27 ]]; then cand="1.27.2~ds4-1ubuntu0.24.04.3"
 elif [[ -e $STATE/lists-v2 ]]; then cand="2.2.0"
 else cand="1.27.2~ds4-1ubuntu0.24.04.3"; fi
-printf "syncthing:\n  Installed: %s\n  Candidate: %s\n" "$inst" "$cand"'
+printf "syncthing:\n  Installed: %s\n  Candidate: %s\n  Version table:\n" "$inst" "$cand"
+# Emit >64 KB so an early-exiting downstream pipe triggers SIGPIPE under pipefail.
+python3 -c "print(\"     1.27.2~ds4-1 500\\n        500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages\\n\" * 900)"'
 stub apt-get 'case $1 in
   -s) echo "Inst syncthing (2.2.0 apt.syncthing.net)" ;;
   update) echo "apt-get update" >>"$CALLS"
@@ -276,6 +278,7 @@ has "check lists harden" "would: harden Syncthing options" "$out"
 has "check lists start" "would: enable and start syncthing@openclawops" "$out"
 has "check lists REST config" "would: configure Mac device" "$out"
 has "check skips ufw when ts-input accepts tailscale0" "tailnet traffic already passes; no ufw rule is added" "$out"
+has "check counts every change including write_text_file" "check: 14 change(s) to make; nothing was changed" "$out"
 eq "check leaves root unchanged" "$before" "$(tree "$R")"
 eq "check makes zero mutating calls" "" "$(cat "$CALLS")"
 

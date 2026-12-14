@@ -33,10 +33,8 @@ source "$here/server-lib.sh"
 command -v python3 >/dev/null || die "python3 is needed to configure Syncthing"
 
 write_text_file() {
-  local dst=$1 mode=$2 what=$3 owner=$4 body tmp
+  local dst=$1 mode=$2 what=$3 owner=$4 body=$5 tmp
   [[ ! -L $dst ]] || die "${dst#"$R"} is a symlink; refusing"
-  body=$(cat; printf x)
-  body=${body%x}
   if [[ -f $dst ]] && [[ $(cat "$dst"; printf x) == "${body}x" ]]; then
     return 0
   fi
@@ -71,7 +69,11 @@ parse_exchange_env() {
   [[ $MAC_TAILNET_IP =~ ^100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || die "invalid MAC_TAILNET_IP '${MAC_TAILNET_IP}' in exchange.env"
 }
 
-syncthing_policy_field() { apt-cache policy syncthing 2>/dev/null | awk -v f="$1" '$1 == f { print $2; exit }'; }
+syncthing_policy_field() {
+  local policy
+  policy=$(apt-cache policy syncthing 2>/dev/null || true)
+  awk -v f="$1" '$1 == f { print $2; exit }' <<<"$policy"
+}
 
 install_syncthing_apt() {
   # Syncthing Release Management <release@syncthing.net> (rsa4096 2024-11-24)
@@ -85,9 +87,9 @@ install_syncthing_apt() {
   [[ -f $here/syncthing-archive-keyring.gpg ]] || die "missing $here/syncthing-archive-keyring.gpg"
   put "$here/syncthing-archive-keyring.gpg" "$st_key" 644 "install Syncthing's apt signing key in /etc/apt/keyrings" root:root
   [[ $(cat "$st_list" 2>/dev/null || true) == "$st_source" ]] || apt_changed=1
-  printf '%s\n' "$st_source" | write_text_file "$st_list" 644 "list Syncthing's stable-v2 apt repository" root:root
+  write_text_file "$st_list" 644 "list Syncthing's stable-v2 apt repository" root:root "${st_source}"$'\n'
   [[ -f $st_pref ]] && [[ $(cat "$st_pref"; printf x) == "${st_pref_text}x" ]] || apt_changed=1
-  printf '%s' "$st_pref_text" | write_text_file "$st_pref" 644 "pin apt.syncthing.net at priority 990" root:root
+  write_text_file "$st_pref" 644 "pin apt.syncthing.net at priority 990" root:root "$st_pref_text"
   if installed syncthing; then
     inst_ver=$(syncthing_policy_field "Installed:")
     [[ -z $inst_ver || $inst_ver == "(none)" || $inst_ver == 2.* ]] || die "installed syncthing is $inst_ver, expected 2.*"
@@ -145,8 +147,8 @@ ensure_exchange_files() {
       chown "$user:$user" "$ex_dir"
     fi
   fi
-  printf '(?d).DS_Store\n' | write_text_file "$ex_dir/.stignore" 644 "write ${ex_dir#"$R"}/.stignore" "$user:$user"
-  printf '%s\n' "$EXCHANGE_HOST" | write_text_file "$home/.config/exchange-host" 644 "write $user's ~/.config/exchange-host" "$user:$user"
+  write_text_file "$ex_dir/.stignore" 644 "write ${ex_dir#"$R"}/.stignore" "$user:$user" $'(?d).DS_Store\n'
+  write_text_file "$home/.config/exchange-host" 644 "write $user's ~/.config/exchange-host" "$user:$user" "${EXCHANGE_HOST}"$'\n'
   [[ -f $here/get ]] || die "missing $here/get"
   [[ ! -L $home/.local/bin/get ]] || die "/home/$user/.local/bin/get is a symlink; refusing"
   put "$here/get" "$home/.local/bin/get" 755 "install get in $user's ~/.local/bin"
