@@ -17,6 +17,11 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
+# The .github paths the export archives, the one place they are named; a satellite's own
+# workflows are not the scaffold's.
+GITHUB_FILES = (".github/lsp.json", ".github/copilot-instructions.md")
+GITHUB_SHIPPED = (*GITHUB_FILES, ".github/instructions")
+
 DROPPED_PATHS = (
     ".agents/genome.sh",
     ".agents/mutagen.sh",
@@ -98,8 +103,7 @@ def tracked_export(destination, commit):
                 [
                     "git", "-C", str(REPO), "archive", commit,
                     ".agents", ".claude", ".codex", ".kimi", "AGENTS.md", "CLAUDE.md",
-                    ".github/lsp.json", ".github/copilot-instructions.md",
-                    ".github/instructions", ".worktreeinclude",
+                    *GITHUB_SHIPPED, ".worktreeinclude",
                 ],
                 stdout=stream, check=True,
             )
@@ -235,8 +239,7 @@ def warn_dirty():
     dirty = subprocess.run(
         [
             "git", "-C", str(REPO), "status", "--porcelain", "--",
-            ".agents", ".claude", ".codex", ".kimi", ".github/lsp.json",
-            ".github/instructions", ".github/copilot-instructions.md", "AGENTS.md", "CLAUDE.md",
+            ".agents", ".claude", ".codex", ".kimi", *GITHUB_SHIPPED, "AGENTS.md", "CLAUDE.md",
         ],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
@@ -315,6 +318,52 @@ def strip_tree(target):
     return stripped
 
 
+# Files every satellite holds itself, whatever the export ships: a satellite's change to
+# one must still select the checks that read it, so the schedule keeps their literal globs.
+SATELLITE_HELD = (".gitignore", "package.json", ".mcp.json", ".gitattributes")
+
+
+def prune_schedule(target):
+    """Rewrite the exported check-schedule.json to the checks and paths the export ships.
+
+    A `depends` or `serial` entry whose check line is not in the exported
+    check-all.sh goes. A wildcard-free glob goes when it names a carrier-only
+    path: one the export does not hold and no satellite holds itself
+    (SATELLITE_HELD), which covers everything under DROPPED_PATHS. `.github/**`
+    narrows to GITHUB_SHIPPED, and a path under .agents/export is renamed to where
+    `finalize` puts it. A check left with no glob is unmapped, so it always runs;
+    a group left with no glob goes with the `@group` references to it.
+    """
+    sys.path.insert(0, str(REPO / ".agents/hooks/lib"))
+    import quarantine
+    path = target / ".agents/check-schedule.json"
+    listed = set(quarantine.check_lines((target / ".agents/check-all.sh").read_text(encoding="utf-8")))
+    schedule = json.loads(path.read_text(encoding="utf-8"))
+
+    def exported(glob):
+        """The globs this one becomes in the kit; none when it names a carrier-only path."""
+        if glob == ".github/**":
+            return [path if path in GITHUB_FILES else f"{path}/**" for path in GITHUB_SHIPPED]
+        if glob.startswith(".agents/export/"):
+            glob = "export/" + glob.removeprefix(".agents/export/")   # `finalize` moves it
+        literal = not glob.startswith("@") and not any(mark in glob for mark in "*?[")
+        return [glob] if not literal or glob in SATELLITE_HELD or (target / glob).exists() else []
+
+    groups = {}
+    for name, globs in schedule.get("groups", {}).items():
+        kept = [kept_glob for glob in globs for kept_glob in exported(glob)]
+        if kept:
+            groups[name] = kept
+    depends = {}
+    for line, globs in schedule["depends"].items():
+        kept = [kept_glob for glob in globs for kept_glob in exported(glob)
+                if not (kept_glob.startswith("@") and kept_glob[1:] not in groups)]
+        if line in listed and kept:
+            depends[line] = kept
+    schedule = {"serial": [line for line in schedule["serial"] if line in listed], "groups": groups, "depends": depends}
+    path.write_text(json.dumps(schedule, indent=2) + "\n", encoding="utf-8")
+
+
 def finalize(target, sections):
     shutil.copytree(target / ".agents/export", target / "export", symlinks=True)
     shutil.rmtree(target / ".agents/export")
@@ -340,6 +389,7 @@ def main():
     rewrite_documents(target)
     stripped = strip_tree(target)
     entries = finalize(target, sections)
+    prune_schedule(target)
     write_base_stamp(target, commit)
 
     print(f"exported to {target}")

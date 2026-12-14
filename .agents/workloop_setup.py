@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -28,6 +29,9 @@ from workloop_state import (
 )
 
 # The delegation shapes, one line each; the workloop skill holds the full guide.
+# A verify running one of these scripts runs the repository's whole check list.
+WHOLE_SUITE = re.compile(r"""(?:^|[\s;&|("'])(?:\./)?(?:[^\s"']*/)?\.agents/(?:check-all|suite)\.sh(?=$|[\s;&|)"'])""")
+
 SHAPES = """Delegation shapes (the workloop skill's guide; choose one before dispatching):
   one writer            the default: init <run> ... --lane <name> --worker <type> --path <p>; the lane edits the main tree, read-only cells around it
   read-only fan-out     research, review or QA cells returning text; three by default, about ten for broad research
@@ -100,6 +104,10 @@ def cmd_init(args: argparse.Namespace) -> None:
     source = wg.named_branch(repo, args.base)
     if args.verify:
         wg.guard_command(args.verify, repo, "verify")
+        if WHOLE_SUITE.search(args.verify):
+            print("warning: --verify names a whole suite (.agents/check-all.sh or .agents/suite.sh). A one-writer run verifies at check and reuses it at land; "
+                  "a worktree run verifies at integrate and again at land once main moved, so each of those runs the whole suite; "
+                  f"name the lane's own test files instead ({args.verify})", file=sys.stderr)
     with Store(state_path(args.state)) as data:
         if args.run in data["runs"]:
             if replayed(data["runs"][args.run], args.event_id):

@@ -82,6 +82,50 @@ while IFS= read -r entry; do
   [[ -e "$kit/$entry" ]] || fail "check-all.sh lists $entry, which the kit does not hold"
 done < <(awk "/<<'LIST'/{f=1;next} /^LIST/{f=0} f" "$kit/.agents/check-all.sh" | grep -vE '^[[:space:]]*(#|$)')
 
+# The kit carries the check schedule rewritten to what it ships: every mapped
+# check is a line of its check-all.sh, every literal glob names a shipped path or a file every satellite holds,
+# and a change to product code alone selects none of the scaffold's checks
+# but those the carrier maps to every path.
+python3 - "$kit" "$work/source/.agents/export-scaffold.py" <<'PY' || fail "the exported check schedule maps checks or paths the kit does not ship"
+import importlib.util, json, sys
+from pathlib import Path
+kit = Path(sys.argv[1])
+exporter_spec = importlib.util.spec_from_file_location("export_scaffold", Path(sys.argv[2]))
+exporter = importlib.util.module_from_spec(exporter_spec)
+exporter_spec.loader.exec_module(exporter)
+sys.path.insert(0, str(kit / ".agents/hooks/lib"))
+import owed, quarantine
+schedule = json.loads((kit / ".agents/check-schedule.json").read_text())
+listed = quarantine.check_lines((kit / ".agents/check-all.sh").read_text())
+names = schedule["serial"] + list(schedule["depends"])
+missing = [name for name in names if name not in listed]
+if missing:
+    raise SystemExit(f"test-export: schedule names checks the kit does not list: {missing}")
+literals = [glob for globs in [*schedule["depends"].values(), *schedule["groups"].values()] for glob in globs
+            if not glob.startswith("@") and not any(mark in glob for mark in "*?[") and not (kit / glob).exists()
+            and glob not in exporter.SATELLITE_HELD]
+if literals:
+    raise SystemExit(f"test-export: schedule globs name paths the kit does not ship: {sorted(set(literals))}")
+spec = importlib.util.spec_from_file_location("run_checks", kit / ".agents/run-checks.py")
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+depends = runner.read_schedule(kit / ".agents/check-schedule.json", listed, False)[1]
+chosen = [line for line in runner.select_checks(listed, depends, ["src/product.ts", "README.md"], owed.glob_regex)
+          if "**" not in depends.get(line, [])]
+if chosen:
+    raise SystemExit(f"test-export: a product-only change selects scaffold checks: {chosen}")
+if not runner.select_checks(listed, depends, [".agents/workloop.py"], owed.glob_regex):
+    raise SystemExit("test-export: a scaffold change selects no check")
+# A satellite holds its own .gitignore, which carries the scaffold fragment some checks read;
+# its own workflows are not the scaffold's.
+if not runner.select_checks(listed, depends, [".gitignore"], owed.glob_regex):
+    raise SystemExit("test-export: a change to the satellite's .gitignore selects no check")
+product_ci = [line for line in runner.select_checks(listed, depends, [".github/workflows/product.yml"], owed.glob_regex)
+              if "**" not in depends.get(line, [])]
+if product_ci:
+    raise SystemExit(f"test-export: a change to a satellite workflow selects scaffold checks: {product_ci}")
+PY
+
 retained=(
   .agents/AGENTS.md .agents/check-layout.py .agents/lenses.md .agents/mcp.py .agents/mcp_agy.py .agents/mcp_codex.py \
   .agents/agy/README.md .agents/test-agy.sh \

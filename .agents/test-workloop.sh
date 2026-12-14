@@ -2381,6 +2381,22 @@ out="$("${T[@]}" land sgx 2>&1)" && fail "land passed a failing verify: $out"
 "${T[@]}" abandon sgx --discard-branches >/dev/null
 ok "row 4: a verify failing on the new tip refuses land, leaves main unchanged and the run open"
 
+# init --verify warns, without refusing, when the verify runs a whole suite script
+out="$("${T[@]}" init sgwarn --objective x --acceptance y --repo "$sg" --verify 'bash .agents/check-all.sh' 2>&1)" || fail "init refused a whole-suite verify: $out"
+[[ "$out" == *"names a whole suite"* && "$out" == *"verifies at check and reuses it at land"* && "$out" == *"at integrate and again at land once main moved"* && "$out" == *"the lane's own test files"* ]] || fail "init did not warn about a whole-suite verify: $out"
+"${T[@]}" abandon sgwarn >/dev/null
+for whole in 'cd . && bash .agents/suite.sh' "sh -c '.agents/suite.sh'" 'bash ".agents/check-all.sh"'; do
+  out="$("${T[@]}" init sgwarn --objective x --acceptance y --repo "$sg" --verify "$whole" 2>&1)" || fail "init refused $whole: $out"
+  [[ "$out" == *"names a whole suite"* ]] || fail "init did not warn about $whole: $out"
+  "${T[@]}" abandon sgwarn >/dev/null
+done
+for narrow in 'bash .agents/test-workloop.sh' 'bash .agents/test-suite-runner.sh' 'bash .agents/check-all.sh.bak-reader.sh'; do
+  out="$("${T[@]}" init sgwarn --objective x --acceptance y --repo "$sg" --verify "$narrow" 2>&1)" || fail "init refused a narrow verify: $out"
+  [[ "$out" != *"whole suite"* ]] || fail "init warned about the narrow verify $narrow: $out"
+  "${T[@]}" abandon sgwarn >/dev/null
+done
+ok "init --verify warns on the check-all.sh and suite.sh scripts, not on a lane's own test, and never refuses"
+
 # A lane its source branch already holds lands as merged: main is fast-forwarded
 # to the integration by hand, then moves on, and the lane carries no recorded
 # start, as one accepted before starts were recorded does.
