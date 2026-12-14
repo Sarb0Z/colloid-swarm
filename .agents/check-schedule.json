@@ -38,6 +38,7 @@
     ".agents/test-session-end.sh": [".agents/test-session-end.sh", ".agents/hooks/lib/**", ".agents/hooks/policy/**", ".agents/workloop*.py", ".agents/provision.sh", ".agents/skills/workloop/working-practice.md", ".agents/skills/implement-and-test/SKILL.md", "@claude-adapter", "@host-adapters"],
     ".agents/iterm/server/test.sh": [".agents/iterm/server/**", ".agents/iterm/connect/dev-server.json", ".agents/claude/output-style.md"],
     ".agents/iterm/server/test-remote.sh": [".agents/iterm/server/test-remote.sh", ".agents/iterm/server/setup-remote.sh", ".agents/iterm/server/server-lib.sh", ".agents/iterm/server/tmux.conf"],
+    ".agents/iterm/server/test-exchange.sh": [".agents/iterm/server/test-exchange.sh", ".agents/iterm/server/setup-exchange.sh", ".agents/iterm/server/server-lib.sh", ".agents/iterm/server/get", ".agents/iterm/server/apply", ".agents/iterm/server/syncthing-archive-keyring.gpg", ".agents/iterm/server/CLAUDE.md"],
     ".agents/iterm/server/test-tmux-tools.sh": [".agents/iterm/server/test-tmux-tools.sh", ".agents/iterm/server/tmux-project-picker", ".agents/iterm/server/tmux-claude-status", ".agents/iterm/server/tmux.conf", ".agents/iterm/server/setup-remote.sh"],
     ".agents/iterm/tests/run.sh": [".agents/iterm/**", ".agents/test-phone-hooks.sh", ".agents/hooks/lib/**", ".agents/workloop*.py", ".agents/claude/output-style.md", "AGENTS.md"],
     ".agents/iterm/tests/test-shortcuts.sh": ["@scaffold"],

@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Copy files into ~/Exchange/ atomically and print their Mac paths."""
+
+import errno
+import os
+import re
+import shutil
+import stat
+import sys
+from pathlib import Path
+
+HOST_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+MAX_SUFFIX = 10000
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"get: {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def read_exchange_host(home: Path) -> str:
+    host_file = home / ".config" / "exchange-host"
+    if not host_file.is_file():
+        die(f"missing {host_file} (run apply on the Mac first)")
+    try:
+        host = host_file.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        die(f"cannot read {host_file}: {exc}")
+    if not host or not HOST_RE.match(host):
+        die(f"invalid host name {host!r} in {host_file}")
+    return host
+
+
+def candidate_name(base: str, attempt: int) -> str:
+    if attempt == 1:
+        return base
+    stem, ext = os.path.splitext(base)
+    return f"{stem}-{attempt}{ext}"
+
+
+def validate_exchange_dir(exchange_dir: Path) -> None:
+    try:
+        st = os.lstat(exchange_dir)
+    except FileNotFoundError:
+        die(f"missing {exchange_dir} (run apply on the Mac first)")
+    except OSError as exc:
+        die(f"cannot stat {exchange_dir}: {exc}")
+    if stat.S_ISLNK(st.st_mode):
+        die(f"refusing symlink exchange directory: {exchange_dir}")
+    if not stat.S_ISDIR(st.st_mode):
+        die(f"{exchange_dir} is not a directory")
+
+
+def validate_source(src: Path) -> None:
+    try:
+        st = os.lstat(src)
+    except OSError as exc:
+        die(f"cannot access {src}: {exc}")
+    if stat.S_ISLNK(st.st_mode):
+        die(f"refusing symlink: {src}")
+    if stat.S_ISDIR(st.st_mode):
+        die(f"refusing directory: {src}")
+    if not stat.S_ISREG(st.st_mode):
+        die(f"refusing non-regular file: {src}")
+
+
+def open_unique_dest(exchange_dir: Path, base: str) -> tuple[int, str]:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    for attempt in range(1, MAX_SUFFIX + 1):
+        name = candidate_name(base, attempt)
+        dest = exchange_dir / name
+        if os.path.islink(dest):
+            die(f"refusing symlink target: {dest}")
+        try:
+            fd = os.open(dest, flags, 0o644)
+            return fd, name
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                die(f"refusing symlink target: {dest}")
+            die(f"cannot create {dest}: {exc}")
+    die(f"too many existing copies for {base}")
+    raise AssertionError("unreachable")
+
+
+def copy_to_exchange(src: Path, exchange_dir: Path, host: str) -> str:
+    validate_source(src)
+    base = src.name
+    if not base or base in (".", ".."):
+        die(f"invalid file name: {src}")
+    with open(src, "rb") as fin:
+        fd, chosen = open_unique_dest(exchange_dir, base)
+        dest = exchange_dir / chosen
+        try:
+            with os.fdopen(fd, "wb") as fout:
+                shutil.copyfileobj(fin, fout)
+        except BaseException:
+            try:
+                dest.unlink()
+            except OSError as exc:
+                print(f"get: failed to remove partial {dest}: {exc}", file=sys.stderr)
+            raise
+    return f"~/Exchange/{host}/{chosen}"
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print("usage: get <file>...", file=sys.stderr)
+        return 2
+    home = Path.home()
+    host = read_exchange_host(home)
+    exchange_dir = home / "Exchange"
+    validate_exchange_dir(exchange_dir)
+    for raw in argv:
+        print(copy_to_exchange(Path(raw), exchange_dir, host))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
