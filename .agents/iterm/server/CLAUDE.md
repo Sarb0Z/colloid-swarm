@@ -33,3 +33,5 @@ Prefer these over the POSIX defaults in shell commands.
 - **Prisma:** project-local only: `npx prisma …` (or `bunx prisma …`).
 - **Interactive tools, never run them from a tool call:** `lazygit`, `fzf`,
   `nvim`.
+- **Exchange:** A file the operator names that is not on this machine is looked
+  for in `~/Exchange`; use `get <file>…` to copy a file back to the Mac.

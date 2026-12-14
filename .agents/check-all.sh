@@ -25,6 +25,7 @@ python3 .agents/test-push-check.py
 # colloid-only
 .agents/iterm/server/test.sh
 .agents/iterm/server/test-remote.sh
+.agents/iterm/server/test-exchange.sh
 .agents/iterm/server/test-tmux-tools.sh
 .agents/iterm/tests/run.sh
 .agents/iterm/tests/test-shortcuts.sh

@@ -11,8 +11,9 @@
 # Besides this folder it stages what only the Mac has (never committed): the device
 # policy and account payloads from /Library/Application Support/ClaudeCode, the
 # colloid output style, the git identity registry and ~/.claude/skills.
-# CLAUDE_DEVICE_DIR, GIT_IDENTITIES and CLAUDE_SKILLS_DIR move those sources; only
-# the tests set them.
+# CLAUDE_DEVICE_DIR, GIT_IDENTITIES, CLAUDE_SKILLS_DIR, APPLY_TAILSCALE,
+# APPLY_SYNCTHING, APPLY_SYNCTHING_HOME and APPLY_HOSTS move those sources;
+# only the tests set them.
 #
 # Usage: apply [--check] [--cutover]
 #   --check    print each change a run would make; change nothing
@@ -96,10 +97,50 @@ for skill in "$skills"/*/; do
   cp -RL "${skill%/}" "$stage/skills/$name"
 done
 
+stage_exchange() {
+  local tailscale_cmd=${APPLY_TAILSCALE:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}
+  local syncthing_cmd=${APPLY_SYNCTHING:-syncthing}
+  local syncthing_home=${APPLY_SYNCTHING_HOME:-$HOME/Library/Application Support/Syncthing}
+  local hosts_file=${APPLY_HOSTS:-$HOME/.config/dev-hosts.json}
+  local exchange_host mac_device_id ts_state mac_ts_ip
+  if [[ ! -f $syncthing_home/cert.pem ]] || ! command -v "$syncthing_cmd" >/dev/null 2>&1; then
+    echo "Exchange: skipped, no Syncthing on this Mac (run exchange-setup first)"
+    return 0
+  fi
+  [[ -r $hosts_file ]] || { echo "apply: no host registry at $hosts_file" >&2; exit 1; }
+  exchange_host=$(jq -r '(first(.[] | select(.ssh == "contabo-ts")) // .[0] // empty) | .name // empty' "$hosts_file")
+  [[ $exchange_host =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+    echo "apply: could not resolve Exchange host name from $hosts_file (got '$exchange_host')" >&2
+    exit 1
+  }
+  mac_device_id=$("$syncthing_cmd" device-id --home="$syncthing_home" 2>/dev/null || true)
+  [[ $mac_device_id =~ ^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$ ]] || {
+    echo "apply: could not read Mac Syncthing device ID from $syncthing_home" >&2
+    exit 1
+  }
+  ts_state=$("$tailscale_cmd" status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null || true)
+  if [[ -n $ts_state && $ts_state != Running ]]; then
+    echo "apply: Tailscale is not running (state: $ts_state); start it, then try again" >&2
+    exit 1
+  fi
+  mac_ts_ip=$("$tailscale_cmd" ip -4 2>/dev/null | head -n 1 || true)
+  [[ $mac_ts_ip =~ ^100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || {
+    echo "apply: Tailscale is stopped or has no IPv4 tailnet address (got '${mac_ts_ip:-empty}')" >&2
+    exit 1
+  }
+  printf 'EXCHANGE_HOST=%s\nMAC_DEVICE_ID=%s\nMAC_TAILNET_IP=%s\n' \
+    "$exchange_host" "$mac_device_id" "$mac_ts_ip" >"$stage/exchange.env"
+  cp "$here/setup-exchange.sh" "$here/syncthing-archive-keyring.gpg" "$here/get" "$stage/"
+  exchange_step=' && bash "$d/setup-exchange.sh" '"$mode"
+}
+
+exchange_step=
+stage_exchange
+
 # GNU tar on the server warns on each macOS file tag (com.apple.provenance) it
 # finds; --no-xattrs keeps the tags out, and the other two the AppleDouble copies.
 COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -cf - -C "$stage" . |
-  ssh contabo-hop 'd=$(mktemp -d) && tar -xf - -C "$d" && { '"$first"'bash "$d/setup-server.sh" '"$mode"' "$d/mac.pub" && bash "$d/setup-remote.sh" '"$mode"'; }; s=$?; rm -rf "$d"; exit $s'
+  ssh contabo-hop 'd=$(mktemp -d) && tar -xf - -C "$d" && { '"$first"'bash "$d/setup-server.sh" '"$mode"' "$d/mac.pub" && bash "$d/setup-remote.sh" '"$mode$exchange_step"'; }; s=$?; rm -rf "$d"; exit $s'
 
 # colloid-swarm in openclawops' ~/Projects, cloned over ssh with the Mac's key,
 # which a throwaway agent forwards for this one login; nothing stays on the server.
