@@ -63,6 +63,7 @@
     ".agents/test-export-servers.sh": ["@scaffold"],
     ".agents/test-showcase.sh": ["@scaffold", "demo/**"],
     "python3 .agents/eval/test-cell-time.py": ["@scaffold"],
+    "python3 .agents/eval/test-time-in-tests.py": ["@scaffold"],
     "python3 .agents/lint-suite.py": ["@scaffold", "demo/check-inventory.py", "scripts/paper-fetch/test-papers.py"],
     "python3 demo/check-inventory.py": ["@scaffold", "demo/**"],
     "python3 .agents/test-workflow-guard.py": ["@scaffold"],
