@@ -8,7 +8,8 @@ Usage: python3 .agents/run-checks.py PATH/TO/check-all.sh [-j JOBS] [--annotatio
 
 `--annotations`, which only CI's check step passes, ends the run with GitHub
 workflow commands for each failed, timed-out or missing check, each quarantined
-failure and each quarantine entry not applied, and the `::notice` and
+failure, each policy.json setting not applied as written (a quarantine entry,
+or the CPU-time gate falling back to its built-in limits), and the `::notice` and
 `::warning` lines the checks printed, and appends one table of all of them to
 `$GITHUB_STEP_SUMMARY` (`lib/annotations.py`). Nothing reacts to
 `GITHUB_ACTIONS`, so a nested run inside a check prints none of it.
@@ -59,6 +60,9 @@ the earlier tables. The built-in settings are `warn_ratio` 1.5, `fail_ratio`
 2.5, `floor_cpu_s` 30 (a check at or under it is never judged), `baseline_runs`
 10 and `min_rows` 3 (fewer baseline rows than that and the check is not
 judged); the `check_time` key of `.agents/policy.json` overrides any of them.
+A policy.json that cannot be read, is not JSON or is not a JSON object leaves
+the built-in settings in force with no `rebaseline` entry, prints a warning and
+lets the run go on; a malformed `check_time` key refuses the run.
 Its `rebaseline` object maps a check line to a `YYYY-MM-DD` date, no later than
 today (UTC). Every table row ends with the `rebaselined` column, the date of the
 check's entry when the row was written, or `-`; a row without the column (an
@@ -222,21 +226,28 @@ def history_folder(root: Path) -> Path:
     return main / ".agents" / ".readout" / "suite-times"
 
 
-def read_time_gate(root: Path, checks: list[str]) -> tuple[dict[str, float], dict[str, date]]:
+def read_time_gate(root: Path, checks: list[str]) -> tuple[dict[str, float], dict[str, date], str | None]:
     """The CPU-time settings: the built-in ones with the `check_time` key of the tree's policy.json
-    laid over them, and its `rebaseline` entries as dates by check line."""
+    laid over them, its `rebaseline` entries as dates by check line, and a printed notice when the
+    file cannot be read. An unreadable file leaves the built-in limits in force with no rebaseline
+    entries, so a broken policy.json never switches the gate off; the run goes on, as quarantine's
+    does."""
     gate = dict(TIME_GATE_DEFAULTS)
     rebaseline: dict[str, date] = {}
     path = root / ".agents" / "policy.json"
     try:
         policy = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(policy, dict):
+            raise ValueError("it is not a JSON object")
     except FileNotFoundError:
-        return gate, rebaseline
+        return gate, rebaseline, None
     except (OSError, ValueError) as error:
-        refuse(f"{path} is unreadable: {error}")
-    section = policy.get("check_time") if isinstance(policy, dict) else None
+        notice = f"CPU-time gate uses its built-in limits: {path} is unreadable: {error}"
+        say(notice)
+        return gate, rebaseline, notice
+    section = policy.get("check_time")
     if section is None:
-        return gate, rebaseline
+        return gate, rebaseline, None
     if not isinstance(section, dict) or not set(section) <= {*gate, "rebaseline"}:
         refuse(f"{path}: check_time may hold only {', '.join([*gate, 'rebaseline'])}")
     entries = section.get("rebaseline", {})
@@ -266,7 +277,7 @@ def read_time_gate(root: Path, checks: list[str]) -> tuple[dict[str, float], dic
         refuse(f"{path}: check_time needs 1 < warn_ratio <= fail_ratio")
     if gate["baseline_runs"] < 1 or gate["min_rows"] < 1:
         refuse(f"{path}: check_time.baseline_runs and min_rows must be at least 1")
-    return gate, rebaseline
+    return gate, rebaseline, None
 
 
 def read_cpu_history(folder: Path, rebaseline: dict[str, date]) -> dict[str, list[float]]:
@@ -966,7 +977,7 @@ def annotate(run: Run, notices: list[str]) -> None:
         if check.outcome == "quarantined fail":
             entry = run.quarantined[check.line]
             notes.append(annotations.quarantined(entry.path, entry.expires_text))
-    notes += [annotations.quarantine_notice(notice) for notice in notices]
+    notes += [annotations.policy_notice(notice) for notice in notices]
     for check in run.checks:
         if check.process is not None and check.log.exists():
             with open(check.log, encoding="utf-8", errors="replace") as log:
@@ -1019,7 +1030,9 @@ def main() -> int:
         if fail_fast_text not in ("", "0", "1"):
             refuse(f"COLLOID_CHECK_FAIL_FAST must be 1 or 0, not {fail_fast_text!r}")
         fail_fast = fail_fast_text == "1"
-        time_gate, rebaseline = read_time_gate(root, checks)
+        time_gate, rebaseline, gate_notice = read_time_gate(root, checks)
+        if gate_notice:
+            notices.append(gate_notice)
         since = os.environ.get("COLLOID_CHECK_SINCE", "")
         if since:
             checks = selection(root, since, checks, depends)
