@@ -52,6 +52,7 @@ python3 scripts/paper-fetch/test-papers.py
 .agents/test-export-servers.sh
 .agents/test-showcase.sh
 python3 .agents/eval/test-cell-time.py
+python3 .agents/eval/test-time-in-tests.py
 python3 .agents/lint-suite.py
 python3 demo/check-inventory.py
 # /colloid-only
