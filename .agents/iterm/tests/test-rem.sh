@@ -275,8 +275,8 @@ eq "the profile's command parses to rem under the real home, then --restore" "$H
   "$(python3 -I -c 'import json, shlex, sys; print("|".join(shlex.split(json.load(open(sys.argv[1]))["Profiles"][0]["Command"])))' "$profile")"
 eq "no staging file is left beside the profile" "" \
   "$(ls -A "$H/Library/Application Support/iTerm2" | grep -v '^DynamicProfiles$')"
-eq "the profile keeps its GUID and the D5 and D6 keys" "3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E true true true false false 2 true" \
-  "$(jq -r '.Profiles[0] | [.Guid, .["BM Growl"], .["Send Bell Alert"], .["Silence Bell"], .["Visual Bell"], .["Flashing Bell"], .["Option Key Sends"], .["Mouse Reporting"]] | join(" ")' "$profile")"
+eq "the profile keeps its GUID and the D5 and D6 keys" "3AFFB0DC-D6F9-4461-B7A4-1B7CC0B23C3E true false true true false false 2 true" \
+  "$(jq -r '.Profiles[0] | [.Guid, .["BM Growl"], .["Send Bell Alert"], .["Show Bell Icon"], .["Silence Bell"], .["Visual Bell"], .["Flashing Bell"], .["Option Key Sends"], .["Mouse Reporting"]] | join(" ")' "$profile")"
 # The profile's key map. iTerm2 handles a key the profile maps before any menu
 # shortcut (iTermApplication.m), and a child profile's Keyboard Map replaces
 # Main's, so the map carries Main's entries itself (debt: dev-server-keymap-copy).

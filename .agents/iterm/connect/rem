@@ -15,6 +15,12 @@
 #                                 (0|1) and Claude state, tab separated.
 #   rem [--host NAME] --code PROJECT
 #                                 Open the project's folder in VS Code Remote-SSH.
+#   rem [--host NAME] --session SESSION
+#                                 Attach an existing tmux session directly
+#                                 (including non-project sessions).
+#   rem [--host NAME] --attach-bg ACCOUNT SESSION_ID
+#                                 Attach a background Claude session for ACCOUNT
+#                                 without relying on interactive ~/.bashrc.
 #
 # The hosts are in ~/.config/dev-hosts.json, an array of {"name","ssh","home"};
 # the first entry is the default. Every connection first needs Tailscale
@@ -58,7 +64,7 @@ master_wait_tenths=$(((connect_timeout + 10) * 10))
 tailscale_wait=30
 
 usage() {
-  echo "usage: rem [--host NAME] [PROJECT] | rem --restore | rem [--host NAME] --list | rem [--host NAME] --code PROJECT" >&2
+  echo "usage: rem [--host NAME] [PROJECT] | rem --restore | rem [--host NAME] --list | rem [--host NAME] --code PROJECT | rem [--host NAME] --session SESSION | rem [--host NAME] --attach-bg ACCOUNT SESSION_ID" >&2
   exit 2
 }
 
@@ -73,7 +79,7 @@ fail() { # status, message
   exit "$1"
 }
 
-host="" project="" action=connect restore="" code_project=""
+host="" project="" action=connect restore="" code_project="" tmux_session="" bg_account="" bg_session_id=""
 while (($#)); do
   case $1 in
     --host)
@@ -82,11 +88,24 @@ while (($#)); do
       shift
       ;;
     --restore) restore=1 ;;
-    --list) action=list ;;
+    --list)
+      [[ $action == connect ]] || usage
+      action=list
+      ;;
     --code)
-      [[ $# -ge 2 ]] || usage
+      [[ $# -ge 2 && $action == connect ]] || usage
       action=code code_project=$2
       shift
+      ;;
+    --session)
+      [[ $# -ge 2 && $action == connect && -n $2 ]] || usage
+      action=session tmux_session=$2
+      shift
+      ;;
+    --attach-bg)
+      [[ $# -ge 3 && $action == connect ]] || usage
+      action=attach_bg bg_account=$2 bg_session_id=$3
+      shift 2
       ;;
     -*) usage ;;
     *)
@@ -98,6 +117,13 @@ while (($#)); do
 done
 [[ -z $restore || ( -z $host && -z $project && $action == connect ) ]] || usage
 [[ $action == connect || -z $project ]] || usage
+if [[ $action == attach_bg ]]; then
+  case $bg_account in
+    work|personal|family|guest) ;;
+    *) fail 2 "invalid account '$bg_account' (expected work, personal, family, or guest)" ;;
+  esac
+  [[ $bg_session_id =~ ^[A-Za-z0-9._-]+$ ]] || fail 2 "invalid session id '$bg_session_id'"
+fi
 
 command -v jq >/dev/null || fail 1 "jq is not installed"
 [[ -r $registry ]] || fail 2 "no host registry at $registry"
@@ -236,15 +262,28 @@ case $action in
     [[ -n $path ]] || fail 1 "no path for project '$code_project' on $host"
     exec "$code_cmd" --folder-uri "vscode-remote://ssh-remote+$target$path"
     ;;
+  session)
+    [[ -z $guid ]] || echo "$host" >"$state/tab-$guid"
+    words=(tmux set-option -g @dev_host "$host" \; attach-session -t "=$tmux_session")
+    ;;
+  attach_bg)
+    remote_bg='acct=$1 sid=$2
+export CLAUDE_PROFILE="$acct" CLAUDE_CONFIG_DIR="$HOME/.claude-$acct"
+claude_bin="$HOME/.local/bin/claude"
+[ -x "$claude_bin" ] || claude_bin=$(command -v claude) || { echo "rem: claude not found on remote host" >&2; exit 127; }
+exec "$claude_bin" attach -- "$sid"'
+    words=(sh -c "$remote_bg" _ "$bg_account" "$bg_session_id")
+    ;;
+  connect)
+    # mosh quotes each word after `--` for the remote shell itself (its
+    # shell_quote), so a project with spaces or quotes reaches the picker whole.
+    words=("$picker" --label "$host")
+    if [[ -n $guid ]]; then
+      words+=(--tab "$guid")
+      echo "$host" >"$state/tab-$guid"
+    fi
+    [[ -z $project ]] || words+=(--attach "$project")
+    ;;
 esac
-
-# mosh quotes each word after `--` for the remote shell itself (its
-# shell_quote), so a project with spaces or quotes reaches the picker whole.
-words=("$picker" --label "$host")
-if [[ -n $guid ]]; then
-  words+=(--tab "$guid")
-  echo "$host" >"$state/tab-$guid"
-fi
-[[ -z $project ]] || words+=(--attach "$project")
 MOSH_TITLE_NOPREFIX=1 exec "$mosh_cmd" --experimental-remote-ip=remote --bind-server=ssh \
   --server='MOSH_SERVER_NETWORK_TMOUT=259200 mosh-server' "$target" -- "${words[@]}"

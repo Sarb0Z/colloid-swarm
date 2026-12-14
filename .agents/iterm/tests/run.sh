@@ -197,10 +197,19 @@ for script in "$IT"/bin/*; do
   [[ -x $script ]] && ok "$name is executable" || bad "$script is not executable"
   eq "install links $name to its file here" "$script" "$(readlink "$H/.local/bin/$name")"
 done
-eq "install links the pane commands, dev-server, rem, the phone link's hooks and nothing else" \
-  "$({ ls "$IT/bin"; echo dev-server; echo rem; ls "$IT/phone/hooks"; } | LC_ALL=C sort)" "$(ls "$H/.local/bin" | LC_ALL=C sort)"
+expected_links=$({
+  ls "$IT/bin"
+  printf '%s\n' dev-server rem dev-sessions
+  for extra in put exchange-setup exchange-sweep; do
+    [[ -f $IT/connect/$extra ]] && printf '%s\n' "$extra"
+  done
+  ls "$IT/phone/hooks"
+} | LC_ALL=C sort)
+eq "install links the pane commands, connect tools, the phone link's hooks and nothing else" \
+  "$expected_links" "$(ls "$H/.local/bin" | LC_ALL=C sort)"
 eq "install links dev-server to the connect script" "$IT/connect/dev-server" "$(readlink "$H/.local/bin/dev-server")"
 eq "install links rem to the connect script" "$IT/connect/rem" "$(readlink "$H/.local/bin/rem")"
+eq "install links dev-sessions to the connect script" "$IT/connect/dev-sessions" "$(readlink "$H/.local/bin/dev-sessions")"
 eq "the dynamic profile's Command is the rem link, restoring" "$H/.local/bin/rem --restore" \
   "$(jq -r '.Profiles[0].Command' "$H/Library/Application Support/iTerm2/DynamicProfiles/dev-server.json")"
 eq "the repository's profile file has the stand-in home for the same command" "/Users/alice/.local/bin/rem --restore" \
@@ -223,7 +232,8 @@ eq "install left the foreign file intact" mine "$(cat "$H/.local/bin/pane-diff")
 # --- (d) the prompt pane and the phone link's install: each one's own test file
 # Named, not globbed: lint-suite.py reaches a test only by its file name, and
 # the count check fails a test file added here without a line below.
-suites=(test-dev-server.sh test-pane-run.sh test-pane-run-server.sh test-phone-install.sh test-prompt-catalog.sh test-rem.sh test-review-snapshot.sh test-shortcuts.sh)
+suites=(test-dev-server.sh test-dev-sessions.sh test-pane-run.sh test-pane-run-server.sh test-phone-install.sh test-prompt-catalog.sh test-rem.sh test-review-snapshot.sh test-shortcuts.sh)
+[[ -f $IT/tests/test-exchange-mac.sh ]] && suites+=(test-exchange-mac.sh)
 on_disk=$(cd "$IT/tests" && ls test-*.sh | LC_ALL=C sort | tr '\n' ' ')
 eq "every test file here is run" "$(printf '%s\n' "${suites[@]}" | LC_ALL=C sort | tr '\n' ' ')" "$on_disk"
 # Suites skip, by name, where they cannot run. Off macOS, pane-run's tab path
