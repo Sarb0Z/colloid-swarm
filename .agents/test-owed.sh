@@ -389,6 +389,15 @@ printf '{"serial": [], "depends": {"python3 .agents/a.py": ["**"], ".agents/test
 out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" || fail "a traced entry covering every \$repo path must pass: $out"
 ok "lint-suite fails a traced depends entry that misses a \$repo path its test reads, and names that path alone"
 
+printf '{"check_time": {"rebaseline": {"python3 .agents/a.py": "2026-12-01", "bash .agents/removed.sh": "2026-12-01"}}}\n' > "$carrier/policy.json"
+out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" && fail "a rebaseline entry for a check not in the list must fail the lint: $out"
+[[ "$out" == *"check_time.rebaseline names 'bash .agents/removed.sh'"* && "$out" != *"names 'python3 .agents/a.py'"* ]] \
+  || fail "the lint must name the stale rebaseline entry alone: $out"
+printf '{"check_time": {"rebaseline": {"python3 .agents/a.py": "2026-12-01"}}}\n' > "$carrier/policy.json"
+out="$(lint "$carrier/check-all.sh" "$scratch/ci.yml")" || fail "a rebaseline entry for a listed check must pass: $out"
+rm "$carrier/policy.json"
+ok "lint-suite fails a check_time.rebaseline entry whose check is no longer listed, and names it"
+
 cat > "$scratch/ci-a.yml" <<'YML'
 jobs:
   scaffold:

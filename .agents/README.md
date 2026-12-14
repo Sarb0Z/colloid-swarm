@@ -672,6 +672,19 @@ tree to the runner as `COLLOID_CHECK_SINCE`, and `check-schedule.json`'s
 `groups`). An unmapped check always runs, and a change to the runner, its list,
 its schedule, `suite.sh`, `check-env.sh` or `policy.json` runs every check.
 `lint-suite.py` fails a carrier check with no entry. CI runs every check.
+The runner also gates CPU time: a passed check that uses more than 30 CPU-s
+and more than 2.5x the median `cpu_s` of its last 10 passed rows in
+`.agents/.readout/suite-times` fails the run, and one past 1.5x prints a
+warning. A check with fewer than 3 such rows is not judged. The `check_time`
+key of `policy.json` sets these numbers. The gate has no per-run off switch.
+To accept a deliberate, lasting cost increase, commit
+`check_time.rebaseline: {"<check line>": "<YYYY-MM-DD>"}` in `.agents/policy.json`:
+the check's baseline then counts only the rows written under that entry (each
+table row ends with a `rebaselined` column holding the entry's date, or `-`), and
+the check is not judged until 3 such rows exist. The `SLOW` message names this remedy.
+Keep the entry until its check is renamed or removed (`lint-suite.py` fails an
+entry for a check no longer listed): without it the check counts the old-cost
+rows again.
 `suite.sh` runs the
 command from a copy of the tracked and unignored files under a temporary home,
 so the checks see no gitignored file (`node_modules`, `.venv`, `.env`) and none

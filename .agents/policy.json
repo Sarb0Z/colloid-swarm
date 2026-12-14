@@ -31,6 +31,13 @@
     ],
     "suite": ".agents/check-all.sh"
   },
+  "check_time": {
+    "warn_ratio": 1.5,
+    "fail_ratio": 2.5,
+    "floor_cpu_s": 30,
+    "baseline_runs": 10,
+    "min_rows": 3
+  },
   "tests": {
     "files": [
       "**/test-*.sh",

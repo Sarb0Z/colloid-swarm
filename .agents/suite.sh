@@ -110,9 +110,14 @@ stop_checks() {
 # (run-checks.py does) has it kept in the checkout, newest 50, after a passing,
 # a failing or an interrupted run; the runner writes it after stop_checks' TERM.
 table="$scratch/check-times.tsv"
+# The tables are the main checkout's, so a lane worktree and this script's copy
+# share one history, which the runner's CPU-time gate reads as its baseline.
+# An inherited COLLOID_CHECK_HISTORY is ignored: a folder with no history would
+# switch the gate off for one run.
+common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [[ "${common##*/}" == .git ]]; then folder="${common%/*}/.agents/.readout/suite-times"; else folder="$repo/.agents/.readout/suite-times"; fi
 keep_table() {
   [[ -s "$table" ]] || return 0
-  local folder="$repo/.agents/.readout/suite-times"
   if mkdir -p "$folder" && mv "$table" "$folder/$(date -u +%Y%m%dT%H%M%SZ)-$$.tsv"; then
     # shellcheck disable=SC2012  # the names are timestamps this script and the runner write
     ls -1t "$folder"/*.tsv | tail -n +51 | while IFS= read -r old; do rm -f -- "$old"; done
@@ -220,6 +225,7 @@ SH
     esac
   done <<<"$environment"
   export COLLOID_CHECK_TABLE="$table"
+  export COLLOID_CHECK_HISTORY="$folder"
   # A push needs a fully green run, so the first failure ends this one: the
   # runner stops the rest instead of running them all to report one red check.
   export COLLOID_CHECK_FAIL_FAST=1
