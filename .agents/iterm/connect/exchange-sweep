@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Remove symlinks from ~/Exchange on startup and on Syncthing ItemFinished events.
+
+  exchange-sweep [--once]
+
+Environment overrides (for tests):
+  EXCHANGE_DIR             Exchange root folder (default ~/Exchange)
+  EXCHANGE_SYNCTHING_HOME  Syncthing home dir (default ~/Library/Application Support/Syncthing)
+  EXCHANGE_API             Syncthing REST API URL (default http://127.0.0.1:8384)
+  EXCHANGE_STATE           State directory for sweep.log (default ~/.local/state/exchange)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import errno
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import threading
+from typing import Any, Mapping
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+
+LOG_MAX_BYTES = 256 * 1024
+POLL_TIMEOUT_S = 60
+HTTP_TIMEOUT_S = 75
+BACKOFF_CAP_S = 30
+
+
+class SweepError(Exception):
+    """Unrecoverable error when running --once."""
+
+
+class PollError(Exception):
+    """Recoverable error while polling Syncthing events."""
+
+
+@dataclass(frozen=True)
+class Config:
+    exchange_dir: Path
+    syncthing_home: Path
+    api_url: str
+    state_dir: Path
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> Config:
+        home = Path(environ.get("HOME") or Path.home())
+        default_st = home / "Library" / "Application Support" / "Syncthing"
+        return cls(
+            exchange_dir=Path(environ.get("EXCHANGE_DIR", home / "Exchange")),
+            syncthing_home=Path(environ.get("EXCHANGE_SYNCTHING_HOME", default_st)),
+            api_url=environ.get("EXCHANGE_API", "http://127.0.0.1:8384").rstrip("/"),
+            state_dir=Path(environ.get("EXCHANGE_STATE", home / ".local" / "state" / "exchange")),
+        )
+
+
+def append_log(log_path: Path, line: str) -> None:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    if log_path.exists() and log_path.stat().st_size >= LOG_MAX_BYTES:
+        os.replace(log_path, log_path.with_name(f"{log_path.name}.1"))
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(log_path, "a", encoding="utf-8") as handle:
+        handle.write(f"{stamp} {line}\n")
+
+
+def _unlink_symlink(dir_fd: int, name: str, rel: str, log_path: Path) -> int:
+    try:
+        target = os.readlink(name, dir_fd=dir_fd)
+    except OSError:
+        target = "?"
+    try:
+        os.unlink(name, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return 0
+    append_log(log_path, f"removed symlink {rel} -> {target}")
+    return 1
+
+
+def _sweep_dir_fd(dir_fd: int, rel_prefix: str, log_path: Path) -> int:
+    removed = 0
+    with os.scandir(dir_fd) as entries:
+        snapshot = list(entries)
+    for entry in snapshot:
+        rel = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+        try:
+            if entry.is_symlink():
+                removed += _unlink_symlink(dir_fd, entry.name, rel, log_path)
+            elif entry.is_dir(follow_symlinks=False):
+                removed += _descend_subdir(dir_fd, entry.name, rel, log_path)
+        except FileNotFoundError:
+            continue
+        except OSError as err:
+            append_log(log_path, f"error: skipping {rel}: {err}")
+    return removed
+
+
+def _descend_subdir(parent_fd: int, name: str, rel: str, log_path: Path) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    sub_fd = os.open(name, flags, dir_fd=parent_fd)
+    try:
+        return _sweep_dir_fd(sub_fd, rel, log_path)
+    finally:
+        os.close(sub_fd)
+
+
+def sweep_tree(exchange_dir: Path, log_path: Path) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        root_fd = os.open(exchange_dir, flags)
+    except FileNotFoundError:
+        return 0
+    except OSError as err:
+        if err.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise SweepError(f"exchange root is not a safe directory: {exchange_dir}: {err}") from err
+        raise SweepError(f"cannot open {exchange_dir}: {err}") from err
+    try:
+        return _sweep_dir_fd(root_fd, "", log_path)
+    finally:
+        os.close(root_fd)
+
+
+def read_api_key(config_xml: Path) -> str:
+    try:
+        tree = ET.parse(config_xml)
+    except (OSError, ET.ParseError) as err:
+        raise PollError(f"cannot read {config_xml}: {err}") from err
+    key = tree.getroot().findtext("gui/apikey")
+    if not key or not key.strip():
+        raise PollError(f"missing <gui><apikey> in {config_xml}")
+    return key.strip()
+
+
+def poll_events(api_url: str, api_key: str, since: int) -> list[dict[str, Any]]:
+    url = f"{api_url}/rest/events?events=ItemFinished&since={since}&timeout={POLL_TIMEOUT_S}"
+    req = urllib.request.Request(url, headers={"X-Api-Key": api_key}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
+            if resp.status != 200:
+                raise PollError(f"unexpected HTTP {resp.status} from /rest/events")
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, OSError, TimeoutError, json.JSONDecodeError) as err:
+        raise PollError(str(err)) from err
+    if not isinstance(data, list):
+        raise PollError(f"expected JSON list from /rest/events, got {type(data).__name__}")
+    return [ev for ev in data if isinstance(ev, dict)]
+
+
+def batch_touches_exchange(events: list[dict[str, Any]]) -> bool:
+    for ev in events:
+        if ev.get("type") != "ItemFinished":
+            continue
+        data = ev.get("data")
+        if isinstance(data, dict) and str(data.get("folder", "")).startswith("exchange-"):
+            return True
+    return False
+
+
+def next_since(events: list[dict[str, Any]], current_since: int) -> tuple[int, bool]:
+    ids = [ev["id"] for ev in events if isinstance(ev.get("id"), int) and not isinstance(ev.get("id"), bool)]
+    if not ids:
+        return current_since, False
+    restarted = current_since > 0 and any(eid < current_since for eid in ids)
+    return max(ids), restarted
+
+
+def run_daemon(cfg: Config, stop_event: threading.Event) -> None:
+    log_path = cfg.state_dir / "sweep.log"
+    _safe_sweep(cfg.exchange_dir, log_path)
+    since = 0
+    backoff = 1
+    while not stop_event.is_set():
+        try:
+            api_key = read_api_key(cfg.syncthing_home / "config.xml")
+            events = poll_events(cfg.api_url, api_key, since)
+            backoff = 1
+            if not events:
+                continue
+            since, restarted = next_since(events, since)
+            if restarted or batch_touches_exchange(events):
+                sweep_tree(cfg.exchange_dir, log_path)
+        except (PollError, SweepError) as err:
+            append_log(log_path, f"error: {err}; resetting since=0 and backing off {backoff}s")
+            since = 0
+            _safe_sweep(cfg.exchange_dir, log_path)
+            stop_event.wait(backoff)
+            backoff = min(backoff * 2, BACKOFF_CAP_S)
+
+
+def _safe_sweep(exchange_dir: Path, log_path: Path) -> None:
+    try:
+        sweep_tree(exchange_dir, log_path)
+    except SweepError as err:
+        append_log(log_path, f"error: {err}")
+
+
+def parse_args(argv: list[str]) -> bool:
+    once = False
+    for arg in argv[1:]:
+        if arg == "--once":
+            once = True
+        elif arg in ("-h", "--help"):
+            print("usage: exchange-sweep [--once]")
+            raise SystemExit(0)
+        else:
+            print(f"exchange-sweep: unknown option: {arg}\nusage: exchange-sweep [--once]", file=sys.stderr)
+            raise SystemExit(2)
+    return once
+
+
+def main(argv: list[str], environ: Mapping[str, str]) -> int:
+    once = parse_args(argv)
+    cfg = Config.from_env(environ)
+    if once:
+        try:
+            sweep_tree(cfg.exchange_dir, cfg.state_dir / "sweep.log")
+            return 0
+        except SweepError as err:
+            print(f"exchange-sweep: {err}", file=sys.stderr)
+            return 1
+    stop_event = threading.Event()
+
+    def _handle_stop(_sig: int, _frame: Any) -> None:
+        stop_event.set()
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _handle_stop)
+    signal.signal(signal.SIGINT, _handle_stop)
+    run_daemon(cfg, stop_event)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, os.environ))
