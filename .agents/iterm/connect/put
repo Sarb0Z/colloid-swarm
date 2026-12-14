@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Copy files into ~/Exchange/<host>/ safely and copy their server paths to the clipboard.
+
+  put [--host H] <file>...
+
+Environment overrides (for tests):
+  EXCHANGE_HOSTS           Host registry JSON (default ~/.config/dev-hosts.json)
+  EXCHANGE_DIR             Exchange root folder (default ~/Exchange)
+  EXCHANGE_SYNCTHING_HOME  Syncthing home dir (default ~/Library/Application Support/Syncthing)
+  EXCHANGE_API             Syncthing REST API URL (default http://127.0.0.1:8384)
+  EXCHANGE_PBCOPY          Clipboard binary (default pbcopy)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import errno
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from typing import Any, Mapping
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+
+ONE_GIB = 1024 * 1024 * 1024
+HOST_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+class PutError(Exception):
+    """Expected operational failure."""
+
+
+class UsageError(Exception):
+    """Invalid command-line usage."""
+
+
+class ApiError(Exception):
+    """Syncthing REST API failure or unreachability."""
+
+
+@dataclass(frozen=True)
+class HostEntry:
+    name: str
+    ssh: str
+    home: str
+
+
+@dataclass(frozen=True)
+class Config:
+    hosts_path: Path
+    exchange_dir: Path
+    syncthing_home: Path
+    api_url: str
+    pbcopy: str
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> Config:
+        home = Path(environ.get("HOME") or Path.home())
+        default_st = home / "Library" / "Application Support" / "Syncthing"
+        return cls(
+            hosts_path=Path(environ.get("EXCHANGE_HOSTS", home / ".config" / "dev-hosts.json")),
+            exchange_dir=Path(environ.get("EXCHANGE_DIR", home / "Exchange")),
+            syncthing_home=Path(environ.get("EXCHANGE_SYNCTHING_HOME", default_st)),
+            api_url=environ.get("EXCHANGE_API", "http://127.0.0.1:8384").rstrip("/"),
+            pbcopy=environ.get("EXCHANGE_PBCOPY", "pbcopy"),
+        )
+
+
+def parse_args(argv: list[str]) -> tuple[str | None, list[Path]]:
+    host: str | None = None
+    files: list[str] = []
+    idx = 1
+    while idx < len(argv):
+        arg = argv[idx]
+        if arg == "--":
+            files.extend(argv[idx + 1 :])
+            break
+        if arg in ("-h", "--help"):
+            print("usage: put [--host H] <file>...")
+            raise SystemExit(0)
+        if arg == "--host":
+            if idx + 1 >= len(argv):
+                raise UsageError("--host requires a host name")
+            host = argv[idx + 1]
+            idx += 2
+            continue
+        if arg.startswith("-"):
+            raise UsageError(f"unknown option: {arg}")
+        files.append(arg)
+        idx += 1
+    if not files:
+        raise UsageError("at least one file is required")
+    return host, [Path(item) for item in files]
+
+
+def load_hosts(path: Path) -> list[HostEntry]:
+    if not path.is_file():
+        raise PutError(f"host registry not found: {path}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as err:
+        raise PutError(f"cannot read host registry {path}: {err}") from err
+    if not isinstance(raw, list) or not raw:
+        raise PutError(f"host registry {path} must be a non-empty JSON array")
+    return [_parse_host_entry(item, path) for item in raw]
+
+
+def _parse_host_entry(item: Any, path: Path) -> HostEntry:
+    if not isinstance(item, dict):
+        raise PutError(f"invalid entry in {path}: expected JSON object")
+    name, ssh, home = item.get("name"), item.get("ssh"), item.get("home")
+    if not all(isinstance(v, str) and v for v in (name, ssh, home)):
+        raise PutError(f"host entry in {path} must have non-empty name, ssh, and home")
+    if not HOST_NAME_RE.fullmatch(name):
+        raise PutError(f"invalid host name {name!r} in {path}")
+    return HostEntry(name=name, ssh=ssh, home=home)
+
+
+def select_host(hosts: list[HostEntry], name: str | None) -> HostEntry:
+    if name is None:
+        return hosts[0]
+    for entry in hosts:
+        if entry.name == name:
+            return entry
+    known = " ".join(entry.name for entry in hosts)
+    raise UsageError(f"unknown host {name!r}; known hosts: {known}")
+
+
+def validate_sources(sources: list[Path]) -> None:
+    for src in sources:
+        try:
+            st = os.stat(src)
+        except OSError as err:
+            raise PutError(f"cannot read {src}: {err}") from err
+        if stat.S_ISDIR(st.st_mode):
+            raise PutError(f"cannot put directory: {src}")
+        if not stat.S_ISREG(st.st_mode):
+            raise PutError(f"not a regular file: {src}")
+        if not src.name:
+            raise PutError(f"invalid file name: {src}")
+
+
+def ensure_dest_dir(exchange_dir: Path, host_name: str) -> Path:
+    if exchange_dir.is_symlink():
+        raise PutError(f"exchange root must not be a symlink: {exchange_dir}")
+    dest_dir = exchange_dir / host_name
+    if dest_dir.is_symlink() or (dest_dir.exists() and not dest_dir.is_dir()):
+        raise PutError(f"destination folder is not a safe directory: {dest_dir}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    return dest_dir
+
+
+def copy_unique_file(src: Path, dest_dir: Path) -> Path:
+    stem, ext = os.path.splitext(src.name)
+    counter = 1
+    while True:
+        candidate = src.name if counter == 1 else f"{stem}-{counter}{ext}"
+        dest = dest_dir / candidate
+        if os.path.lexists(dest):
+            counter += 1
+            continue
+        fd = _open_exclusive_dest(dest)
+        if fd is None:
+            counter += 1
+            continue
+        _write_copied_bytes(src, dest, fd)
+        return dest
+
+
+def _open_exclusive_dest(dest: Path) -> int | None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    try:
+        return os.open(dest, flags, 0o644)
+    except OSError as err:
+        if err.errno in (errno.EEXIST, errno.ELOOP):
+            return None
+        raise PutError(f"cannot create {dest}: {err}") from err
+
+
+def _write_copied_bytes(src: Path, dest: Path, dest_fd: int) -> None:
+    try:
+        with os.fdopen(dest_fd, "wb") as dst_handle:
+            with open(src, "rb") as src_handle:
+                shutil.copyfileobj(src_handle, dst_handle)
+    except OSError as err:
+        if os.path.lexists(dest):
+            os.unlink(dest)
+        raise PutError(f"failed copying {src} to {dest}: {err}") from err
+
+
+def copy_to_clipboard(pbcopy_cmd: str, text: str) -> None:
+    resolved = pbcopy_cmd if os.sep in pbcopy_cmd else shutil.which(pbcopy_cmd)
+    if not resolved or not os.access(resolved, os.X_OK):
+        raise PutError(f"clipboard command not found: {pbcopy_cmd}")
+    try:
+        proc = subprocess.run([resolved], input=text, text=True, capture_output=True, timeout=10.0)
+    except (subprocess.TimeoutExpired, OSError) as err:
+        raise PutError(f"pbcopy failed: {err}") from err
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or f"exit {proc.returncode}"
+        raise PutError(f"pbcopy failed: {detail}")
+
+
+def folder_size_bytes(folder: Path) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        fd = os.open(folder, flags)
+    except OSError:
+        return 0
+    try:
+        return _dir_size_fd(fd)
+    finally:
+        os.close(fd)
+
+
+def _dir_size_fd(dir_fd: int) -> int:
+    total = 0
+    with os.scandir(dir_fd) as entries:
+        snapshot = list(entries)
+    for entry in snapshot:
+        try:
+            if entry.is_symlink():
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                sub_fd = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                try:
+                    total += _dir_size_fd(sub_fd)
+                finally:
+                    os.close(sub_fd)
+            elif entry.is_file(follow_symlinks=False):
+                total += entry.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total
+
+
+def read_api_key(config_xml: Path) -> str:
+    try:
+        tree = ET.parse(config_xml)
+    except (OSError, ET.ParseError) as err:
+        raise ApiError(f"cannot read {config_xml}: {err}") from err
+    key = tree.getroot().findtext("gui/apikey")
+    if not key or not key.strip():
+        raise ApiError(f"missing <gui><apikey> in {config_xml}")
+    return key.strip()
+
+
+def api_get(api_url: str, api_key: str, path: str) -> tuple[int, Any]:
+    req = urllib.request.Request(f"{api_url}{path}", headers={"X-Api-Key": api_key}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, (json.loads(raw) if raw.strip() else None)
+    except urllib.error.HTTPError as err:
+        return err.code, None
+    except (urllib.error.URLError, OSError, TimeoutError, json.JSONDecodeError) as err:
+        raise ApiError(str(err)) from err
+
+
+def warn_if_disconnected(cfg: Config, host_name: str) -> None:
+    try:
+        api_key = read_api_key(cfg.syncthing_home / "config.xml")
+        status, folder = api_get(cfg.api_url, api_key, f"/rest/config/folders/exchange-{host_name}")
+    except ApiError as err:
+        print(
+            f"put: warning: Syncthing API at {cfg.api_url} is unreachable ({err}); "
+            f"cannot check connection to '{host_name}'",
+            file=sys.stderr,
+        )
+        return
+    if status == 404:
+        print(f"put: warning: Syncthing folder 'exchange-{host_name}' is not configured", file=sys.stderr)
+        return
+    if status != 200 or not isinstance(folder, dict):
+        print(f"put: warning: Syncthing API returned HTTP {status} for folder 'exchange-{host_name}'", file=sys.stderr)
+        return
+    _check_peer_connections(cfg.api_url, api_key, host_name, folder)
+
+
+def _check_peer_connections(api_url: str, api_key: str, host_name: str, folder: dict[str, Any]) -> None:
+    try:
+        conn_status, conn_data = api_get(api_url, api_key, "/rest/system/connections")
+    except ApiError as err:
+        print(f"put: warning: Syncthing API at {api_url} is unreachable ({err})", file=sys.stderr)
+        return
+    if conn_status != 200 or not isinstance(conn_data, dict):
+        print(f"put: warning: cannot read Syncthing connections (HTTP {conn_status})", file=sys.stderr)
+        return
+    connections = conn_data.get("connections")
+    if not isinstance(connections, dict):
+        connections = {}
+    dev_ids = [d.get("deviceID") for d in folder.get("devices", []) if isinstance(d, dict) and d.get("deviceID")]
+    if not any(isinstance(connections.get(did), dict) and connections[did].get("connected") is True for did in dev_ids):
+        print(f"put: warning: host '{host_name}' is disconnected in Syncthing", file=sys.stderr)
+
+
+def run_put(cfg: Config, host_arg: str | None, sources: list[Path]) -> None:
+    hosts = load_hosts(cfg.hosts_path)
+    host = select_host(hosts, host_arg)
+    validate_sources(sources)
+    dest_dir = ensure_dest_dir(cfg.exchange_dir, host.name)
+    copied = [copy_unique_file(src, dest_dir) for src in sources]
+    remote_paths = [f"{host.home.rstrip('/')}/Exchange/{dest.name}" for dest in copied]
+    copy_to_clipboard(cfg.pbcopy, "\n".join(remote_paths))
+    for path in remote_paths:
+        print(path)
+    total_size = folder_size_bytes(dest_dir)
+    if total_size > ONE_GIB:
+        gib = total_size / ONE_GIB
+        print(f"put: warning: {dest_dir} size ({gib:.2f} GB) exceeds 1 GB", file=sys.stderr)
+    warn_if_disconnected(cfg, host.name)
+
+
+def main(argv: list[str], environ: Mapping[str, str]) -> int:
+    try:
+        host_arg, sources = parse_args(argv)
+        cfg = Config.from_env(environ)
+        run_put(cfg, host_arg, sources)
+    except UsageError as err:
+        print(f"put: {err}\nusage: put [--host H] <file>...", file=sys.stderr)
+        return 2
+    except PutError as err:
+        print(f"put: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, os.environ))

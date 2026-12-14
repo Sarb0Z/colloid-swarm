@@ -1,0 +1,778 @@
+#!/usr/bin/env python3
+"""Configure Syncthing on the Mac, pair registry hosts, and install exchange-sweep.
+
+  exchange-setup [--check]
+
+Environment overrides (for tests):
+  EXCHANGE_HOSTS           Host registry JSON (default ~/.config/dev-hosts.json)
+  EXCHANGE_SYNCTHING       Syncthing binary (default syncthing)
+  EXCHANGE_SYNCTHING_HOME  Syncthing home dir (default ~/Library/Application Support/Syncthing)
+  EXCHANGE_TAILSCALE       Tailscale binary (default /Applications/Tailscale.app/Contents/MacOS/Tailscale)
+  EXCHANGE_BREW            Homebrew binary (default brew)
+  EXCHANGE_SSH             SSH binary (default ssh)
+  EXCHANGE_API             Syncthing REST API URL (default http://127.0.0.1:8384)
+  EXCHANGE_LAUNCHCTL       launchctl binary (default launchctl)
+  EXCHANGE_DIR             Exchange root folder (default ~/Exchange)
+  EXCHANGE_SWEEP_BIN       Path to exchange-sweep (default ~/.local/bin/exchange-sweep)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import ipaddress
+import json
+import os
+from pathlib import Path
+import plistlib
+import pwd
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any, Mapping
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+import xml.parsers.expat
+
+DEFAULT_GUI_ADDR = "127.0.0.1:8384"
+ALLOWED_NETWORKS = ["100.64.0.0/10"]
+TRASHCAN_DAYS = "30"
+TRASHCAN_MAX_BYTES = "2147483648"
+MIN_DISK_FREE = {"value": 10, "unit": "GB"}
+STIGNORE_TEXT = "(?d).DS_Store\n"
+LAUNCH_LABEL = "com.colloid.exchange-sweep"
+AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+DEVICE_ID_RE = re.compile(r"^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$")
+HOST_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+class SetupError(Exception):
+    """Expected operational or configuration failure."""
+
+
+class UsageError(Exception):
+    """Invalid command-line usage."""
+
+
+class ApiUnreachable(Exception):
+    """Syncthing REST API is not reachable."""
+
+
+@dataclass(frozen=True)
+class HostEntry:
+    name: str
+    ssh: str
+    home: str
+
+
+@dataclass(frozen=True)
+class Config:
+    home: Path
+    hosts_path: Path
+    syncthing: str
+    syncthing_home: Path
+    tailscale: str
+    brew: str
+    ssh: str
+    api_url: str
+    launchctl: str
+    exchange_dir: Path
+    sweep_bin: str
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> Config:
+        home = Path(environ.get("HOME") or Path.home())
+        default_st = home / "Library" / "Application Support" / "Syncthing"
+        default_ts = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        return cls(
+            home=home,
+            hosts_path=Path(environ.get("EXCHANGE_HOSTS", home / ".config" / "dev-hosts.json")),
+            syncthing=environ.get("EXCHANGE_SYNCTHING", "syncthing"),
+            syncthing_home=Path(environ.get("EXCHANGE_SYNCTHING_HOME", default_st)),
+            tailscale=environ.get("EXCHANGE_TAILSCALE", default_ts),
+            brew=environ.get("EXCHANGE_BREW", "brew"),
+            ssh=environ.get("EXCHANGE_SSH", "ssh"),
+            api_url=environ.get("EXCHANGE_API", f"http://{DEFAULT_GUI_ADDR}").rstrip("/"),
+            launchctl=environ.get("EXCHANGE_LAUNCHCTL", ""),
+            exchange_dir=Path(environ.get("EXCHANGE_DIR", home / "Exchange")),
+            sweep_bin=environ.get("EXCHANGE_SWEEP_BIN", str(home / ".local" / "bin" / "exchange-sweep")),
+        )
+
+
+class RestClient:
+    """Thin Syncthing REST client."""
+
+    def __init__(self, base_url: str, api_key: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+
+    def request(self, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+        headers = {"X-Api-Key": self.api_key}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw = resp.read().decode("utf-8")
+                return resp.status, (json.loads(raw) if raw.strip() else None)
+        except json.JSONDecodeError as err:
+            raise SetupError(f"invalid JSON from {path}: {err}") from err
+        except urllib.error.HTTPError as err:
+            raw = err.read().decode("utf-8", errors="replace")
+            return err.code, raw
+        except (urllib.error.URLError, OSError, TimeoutError) as err:
+            raise ApiUnreachable(str(err)) from err
+
+
+def resolve_executable(cmd: str) -> str | None:
+    if os.sep in cmd:
+        if os.path.isfile(cmd) and os.access(cmd, os.X_OK):
+            return cmd
+        return None
+    return shutil.which(cmd)
+
+
+def run_cmd(args: list[str], timeout: float = 30.0) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as err:
+        raise SetupError(f"command timed out after {timeout:.0f}s: {' '.join(args)}") from err
+    except OSError as err:
+        raise SetupError(f"failed to run {args[0]}: {err}") from err
+
+
+def load_hosts(path: Path) -> list[HostEntry]:
+    if not path.is_file():
+        raise SetupError(f"host registry not found: {path}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as err:
+        raise SetupError(f"cannot read host registry {path}: {err}") from err
+    if not isinstance(raw, list) or not raw:
+        raise SetupError(f"host registry {path} must be a non-empty JSON array")
+    return [_parse_host_entry(item, path) for item in raw]
+
+
+def _parse_host_entry(item: Any, path: Path) -> HostEntry:
+    if not isinstance(item, dict):
+        raise SetupError(f"invalid entry in {path}: expected JSON object")
+    name, ssh, home = item.get("name"), item.get("ssh"), item.get("home")
+    if not all(isinstance(v, str) and v for v in (name, ssh, home)):
+        raise SetupError(f"host entry in {path} must have non-empty name, ssh, and home")
+    if not HOST_NAME_RE.fullmatch(name):
+        raise SetupError(f"invalid host name {name!r} in {path}")
+    return HostEntry(name=name, ssh=ssh, home=home)
+
+
+def read_tailnet_ip(tailscale_cmd: str) -> str:
+    resolved = resolve_executable(tailscale_cmd)
+    if not resolved:
+        raise SetupError(f"Tailscale CLI not found: {tailscale_cmd}")
+    proc = run_cmd([resolved, "ip", "-4"], timeout=10.0)
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+        raise SetupError(f"Tailscale is not running ({detail}); start Tailscale, then try again")
+    first_line = proc.stdout.strip().splitlines()[0].strip() if proc.stdout.strip() else ""
+    try:
+        ipaddress.IPv4Address(first_line)
+    except ipaddress.AddressValueError as err:
+        raise SetupError(f"unexpected tailnet IPv4 from {tailscale_cmd}: {first_line!r}") from err
+    return first_line
+
+
+def resolve_launchctl(cfg: Config) -> str:
+    if cfg.launchctl:
+        resolved = resolve_executable(cfg.launchctl)
+        if not resolved:
+            raise SetupError(f"EXCHANGE_LAUNCHCTL is not executable: {cfg.launchctl}")
+        return resolved
+    real_home = pwd.getpwuid(os.getuid()).pw_dir
+    if os.path.realpath(cfg.home) != os.path.realpath(real_home):
+        raise SetupError(
+            f"HOME is {cfg.home}, not this user's home {real_home}: refusing real launchctl "
+            "(set EXCHANGE_LAUNCHCTL for tests)"
+        )
+    resolved = resolve_executable("launchctl")
+    if not resolved:
+        raise SetupError("launchctl not found on PATH")
+    return resolved
+
+
+def atomic_write_bytes(path: Path, data: bytes, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        if os.path.lexists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def xml_scalar_options() -> dict[str, str]:
+    return {
+        "globalAnnounceEnabled": "false",
+        "localAnnounceEnabled": "false",
+        "relaysEnabled": "false",
+        "natEnabled": "false",
+        "urAccepted": "-1",
+        "crashReportingEnabled": "false",
+        "autoUpgradeIntervalH": "0",
+        "startBrowser": "false",
+        "stunKeepaliveStartS": "0",
+        "announceLANAddresses": "false",
+    }
+
+
+def desired_rest_options(ts_ip: str) -> dict[str, Any]:
+    return {
+        "listenAddresses": [f"tcp://{ts_ip}:22000"],
+        "globalAnnounceEnabled": False,
+        "localAnnounceEnabled": False,
+        "relaysEnabled": False,
+        "natEnabled": False,
+        "urAccepted": -1,
+        "crashReportingEnabled": False,
+        "autoUpgradeIntervalH": 0,
+        "startBrowser": False,
+        "stunKeepaliveStartS": 0,
+        "announceLANAddresses": False,
+    }
+
+
+def read_api_key(config_xml: Path) -> str:
+    try:
+        tree = ET.parse(config_xml)
+    except (OSError, ET.ParseError) as err:
+        raise SetupError(f"cannot parse {config_xml}: {err}") from err
+    key = tree.getroot().findtext("gui/apikey")
+    if not key or not key.strip():
+        raise SetupError(f"missing <gui><apikey> in {config_xml}")
+    return key.strip()
+
+
+def config_xml_matches(config_xml: Path, ts_ip: str) -> bool:
+    tree = ET.parse(config_xml)
+    root = tree.getroot()
+    gui = root.find("gui")
+    options = root.find("options")
+    if gui is None or options is None:
+        return False
+    if gui.get("enabled") != "true" or gui.get("tls") != "false":
+        return False
+    if (gui.findtext("address") or "").strip() != DEFAULT_GUI_ADDR:
+        return False
+    listens = [(el.text or "").strip() for el in options.findall("listenAddress")]
+    if listens != [f"tcp://{ts_ip}:22000"]:
+        return False
+    return all((options.findtext(k) or "").strip() == v for k, v in xml_scalar_options().items())
+
+
+def patch_config_xml(config_xml: Path, ts_ip: str) -> None:
+    try:
+        tree = ET.parse(config_xml)
+    except (OSError, ET.ParseError) as err:
+        raise SetupError(f"cannot parse {config_xml}: {err}") from err
+    root = tree.getroot()
+    gui = root.find("gui")
+    options = root.find("options")
+    if gui is None or options is None:
+        raise SetupError(f"{config_xml} is missing <gui> or <options>")
+    _apply_xml_patches(gui, options, ts_ip)
+    ET.indent(tree, space="    ")
+    mode = os.stat(config_xml).st_mode & 0o777
+    xml_bytes = ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
+    atomic_write_bytes(config_xml, xml_bytes, mode=mode)
+
+
+def _apply_xml_patches(gui: ET.Element, options: ET.Element, ts_ip: str) -> None:
+    gui.set("enabled", "true")
+    gui.set("tls", "false")
+    addr = gui.find("address")
+    if addr is None:
+        addr = ET.SubElement(gui, "address")
+    addr.text = DEFAULT_GUI_ADDR
+    for old in options.findall("listenAddress"):
+        options.remove(old)
+    listen = ET.Element("listenAddress")
+    listen.text = f"tcp://{ts_ip}:22000"
+    options.insert(0, listen)
+    for key, val in xml_scalar_options().items():
+        node = options.find(key)
+        if node is None:
+            node = ET.SubElement(options, key)
+        node.text = val
+
+
+def ensure_config_xml(cfg: Config, syncthing_cmd: str, check: bool) -> bool:
+    config_xml = cfg.syncthing_home / "config.xml"
+    if config_xml.is_file():
+        return True
+    if check:
+        print(f"would: run {syncthing_cmd} generate --home={cfg.syncthing_home}")
+        return False
+    cfg.syncthing_home.mkdir(parents=True, exist_ok=True)
+    proc = run_cmd([syncthing_cmd, "generate", f"--home={cfg.syncthing_home}"], timeout=30.0)
+    if proc.returncode != 0 or not config_xml.is_file():
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+        raise SetupError(f"syncthing generate failed: {detail}")
+    print(f"generated: {config_xml}")
+    return True
+
+
+def probe_daemon(api: RestClient) -> dict[str, Any] | None:
+    try:
+        status, payload = api.request("GET", "/rest/config/options")
+    except ApiUnreachable:
+        return None
+    if status != 200 or not isinstance(payload, dict):
+        raise SetupError(f"Syncthing API at {api.base_url} returned HTTP {status}: {payload}")
+    return payload
+
+
+def wait_for_daemon(api: RestClient, timeout_s: float = 30.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        result = probe_daemon(api)
+        if result is not None:
+            return result
+        time.sleep(0.2)
+    raise SetupError(f"Syncthing API did not become ready at {api.base_url} within {timeout_s:.0f}s")
+
+
+def brew_service(brew_cmd: str, verb: str) -> None:
+    resolved = resolve_executable(brew_cmd)
+    if not resolved:
+        raise SetupError(f"Homebrew binary not found: {brew_cmd}")
+    proc = run_cmd([resolved, "services", verb, "syncthing"], timeout=60.0)
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+        raise SetupError(f"brew services {verb} syncthing failed: {detail}")
+
+
+def options_mismatches(current: dict[str, Any], desired: dict[str, Any]) -> list[str]:
+    return [key for key, val in desired.items() if current.get(key) != val]
+
+
+def check_and_restart_if_needed(cfg: Config, api: RestClient, check: bool) -> bool:
+    status, payload = api.request("GET", "/rest/config/restart-required")
+    if status != 200 or not isinstance(payload, dict):
+        raise SetupError(f"GET /rest/config/restart-required failed: HTTP {status}")
+    if not payload.get("requiresRestart"):
+        return False
+    if check:
+        print("would: restart syncthing (restart-required is true)")
+        return True
+    brew_service(cfg.brew, "restart")
+    print("restarted: syncthing (restart-required)")
+    wait_for_daemon(api)
+    status2, payload2 = api.request("GET", "/rest/config/restart-required")
+    if status2 != 200 or not isinstance(payload2, dict) or payload2.get("requiresRestart"):
+        raise SetupError("Syncthing still reports requiresRestart after restart")
+    return True
+
+
+def verify_options_and_restart(cfg: Config, api: RestClient, ts_ip: str, check: bool) -> None:
+    desired = desired_rest_options(ts_ip)
+    check_and_restart_if_needed(cfg, api, check)
+    if check:
+        return
+    current = wait_for_daemon(api)
+    bad = options_mismatches(current, desired)
+    if bad:
+        details = ", ".join(f"{k}={current.get(k)!r} (expected {desired[k]!r})" for k in bad)
+        raise SetupError(f"Syncthing options readback mismatch: {details}")
+
+
+def reconcile_daemon(cfg: Config, api: RestClient, ts_ip: str, check: bool) -> bool:
+    current = probe_daemon(api)
+    if current is None:
+        return _start_stopped_daemon(cfg, api, ts_ip, check)
+    desired = desired_rest_options(ts_ip)
+    bad = options_mismatches(current, desired)
+    if bad:
+        if check:
+            print(f"would: patch options via REST API ({', '.join(bad)})")
+        else:
+            status, payload = api.request("PATCH", "/rest/config/options", desired)
+            if status not in (200, 204):
+                raise SetupError(f"PATCH /rest/config/options failed: HTTP {status}: {payload}")
+            print(f"updated: syncthing options ({', '.join(bad)})")
+    else:
+        print("unchanged: syncthing options")
+    verify_options_and_restart(cfg, api, ts_ip, check)
+    return True
+
+
+def _start_stopped_daemon(cfg: Config, api: RestClient, ts_ip: str, check: bool) -> bool:
+    config_xml = cfg.syncthing_home / "config.xml"
+    if not config_xml_matches(config_xml, ts_ip):
+        if check:
+            print(f"would: patch {config_xml} with tailnet-only options")
+        else:
+            patch_config_xml(config_xml, ts_ip)
+            print(f"patched: {config_xml}")
+    else:
+        print(f"unchanged: {config_xml}")
+    if check:
+        print("would: start syncthing via brew services start syncthing")
+        return False
+    brew_service(cfg.brew, "start")
+    print("started: syncthing via brew services")
+    wait_for_daemon(api)
+    verify_options_and_restart(cfg, api, ts_ip, check=False)
+    return True
+
+
+def local_device_id(syncthing_cmd: str, syncthing_home: Path) -> str:
+    proc = run_cmd([syncthing_cmd, "device-id", f"--home={syncthing_home}"], timeout=10.0)
+    dev_id = proc.stdout.strip()
+    if proc.returncode != 0 or not DEVICE_ID_RE.fullmatch(dev_id):
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+        raise SetupError(f"failed to read local Syncthing device ID: {detail}")
+    return dev_id
+
+
+def ensure_exchange_folder(folder: Path, check: bool) -> None:
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        raise SetupError(f"exchange path is not a directory: {folder}")
+    if not folder.exists():
+        if check:
+            print(f"would: create directory {folder}")
+        else:
+            folder.mkdir(parents=True, exist_ok=True)
+            print(f"created: {folder}")
+    stignore = folder / ".stignore"
+    if stignore.is_symlink():
+        raise SetupError(f".stignore must not be a symlink: {stignore}")
+    existing = stignore.read_text(encoding="utf-8") if stignore.is_file() else None
+    if existing == STIGNORE_TEXT:
+        return
+    if check:
+        print(f"would: write {stignore}")
+    else:
+        atomic_write_bytes(stignore, STIGNORE_TEXT.encode("utf-8"), mode=0o644)
+        print(f"wrote: {stignore}")
+
+
+def probe_remote_host(ssh_cmd: str, host: HostEntry) -> tuple[str, str] | None:
+    remote_home = shlex.quote(f"{host.home.rstrip('/')}/.local/state/syncthing")
+    proc_id = run_cmd([ssh_cmd, "--", host.ssh, "syncthing", "--home", remote_home, "device-id"], timeout=10.0)
+    if proc_id.returncode != 0:
+        return None
+    peer_id = proc_id.stdout.strip()
+    if not DEVICE_ID_RE.fullmatch(peer_id):
+        return None
+    proc_ip = run_cmd([ssh_cmd, "--", host.ssh, "tailscale", "ip", "-4"], timeout=10.0)
+    if proc_ip.returncode != 0:
+        detail = proc_ip.stderr.strip() or f"exit {proc_ip.returncode}"
+        raise SetupError(f"{host.name}: tailscale ip -4 over ssh failed: {detail}")
+    peer_ip = proc_ip.stdout.strip().splitlines()[0].strip() if proc_ip.stdout.strip() else ""
+    try:
+        ipaddress.IPv4Address(peer_ip)
+    except ipaddress.AddressValueError as err:
+        raise SetupError(f"{host.name}: unexpected tailnet IP {peer_ip!r}") from err
+    return peer_id, peer_ip
+
+
+def device_matches(existing: dict[str, Any], peer_ip: str, name: str) -> bool:
+    return (
+        existing.get("name") == name
+        and existing.get("addresses") == [f"tcp://{peer_ip}:22000"]
+        and existing.get("allowedNetworks") == ALLOWED_NETWORKS
+        and existing.get("autoAcceptFolders") is False
+    )
+
+
+def upsert_device(api: RestClient, host: HostEntry, peer: tuple[str, str], check: bool) -> None:
+    peer_id, peer_ip = peer
+    status, devices = api.request("GET", "/rest/config/devices")
+    if status != 200 or not isinstance(devices, list):
+        raise SetupError(f"GET /rest/config/devices failed: HTTP {status}")
+    existing = next((d for d in devices if isinstance(d, dict) and d.get("deviceID") == peer_id), None)
+    if existing is not None and device_matches(existing, peer_ip, host.name):
+        print(f"unchanged: device {host.name}")
+        return
+    if check:
+        print(f"would: upsert device {host.name} ({peer_id})")
+        return
+    payload = dict(existing) if existing else {}
+    payload.update({
+        "deviceID": peer_id,
+        "name": host.name,
+        "addresses": [f"tcp://{peer_ip}:22000"],
+        "allowedNetworks": list(ALLOWED_NETWORKS),
+        "autoAcceptFolders": False,
+    })
+    post_status, post_body = api.request("POST", "/rest/config/devices", payload)
+    if post_status not in (200, 204):
+        raise SetupError(f"POST /rest/config/devices failed for {host.name}: HTTP {post_status}: {post_body}")
+    _verify_device_readback(api, host.name, peer_id, peer_ip)
+    print(f"paired: device {host.name}")
+
+
+def _verify_device_readback(api: RestClient, name: str, peer_id: str, peer_ip: str) -> None:
+    status, devices = api.request("GET", "/rest/config/devices")
+    if status != 200 or not isinstance(devices, list):
+        raise SetupError(f"device readback failed: HTTP {status}")
+    got = next((d for d in devices if isinstance(d, dict) and d.get("deviceID") == peer_id), None)
+    if got is None or not device_matches(got, peer_ip, name):
+        raise SetupError(f"device readback mismatch for {name}: {got!r}")
+
+
+def desired_folder(host_name: str, folder_dir: Path, local_id: str, peer_id: str) -> dict[str, Any]:
+    folder_id = f"exchange-{host_name}"
+    return {
+        "id": folder_id,
+        "label": folder_id,
+        "path": str(folder_dir),
+        "type": "sendreceive",
+        "devices": [{"deviceID": local_id}, {"deviceID": peer_id}],
+        "fsWatcherEnabled": True,
+        "fsWatcherDelayS": 1,
+        "ignorePerms": True,
+        "versioning": {
+            "type": "trashcan",
+            "params": {"cleanoutDays": TRASHCAN_DAYS, "maxSize": TRASHCAN_MAX_BYTES},
+        },
+        "minDiskFree": dict(MIN_DISK_FREE),
+    }
+
+
+def folder_matches(existing: dict[str, Any], desired: dict[str, Any]) -> bool:
+    dev_ids = {d.get("deviceID") for d in existing.get("devices", []) if isinstance(d, dict)}
+    want_ids = {d["deviceID"] for d in desired["devices"]}
+    if not want_ids.issubset(dev_ids):
+        return False
+    for key in ("id", "path", "type", "fsWatcherEnabled", "fsWatcherDelayS", "ignorePerms", "minDiskFree"):
+        if existing.get(key) != desired[key]:
+            return False
+    ver = existing.get("versioning")
+    if not isinstance(ver, dict) or ver.get("type") != "trashcan":
+        return False
+    params = ver.get("params")
+    return isinstance(params, dict) and (
+        params.get("cleanoutDays") == TRASHCAN_DAYS and params.get("maxSize") == TRASHCAN_MAX_BYTES
+    )
+
+
+def upsert_folder(api: RestClient, desired: dict[str, Any], check: bool) -> None:
+    folder_id = desired["id"]
+    status, folders = api.request("GET", "/rest/config/folders")
+    if status != 200 or not isinstance(folders, list):
+        raise SetupError(f"GET /rest/config/folders failed: HTTP {status}")
+    existing = next((f for f in folders if isinstance(f, dict) and f.get("id") == folder_id), None)
+    if existing is not None and folder_matches(existing, desired):
+        print(f"unchanged: folder {folder_id}")
+        return
+    if check:
+        print(f"would: upsert folder {folder_id}")
+        return
+    payload = dict(existing) if existing else {}
+    payload.update(desired)
+    post_status, post_body = api.request("POST", "/rest/config/folders", payload)
+    if post_status not in (200, 204):
+        raise SetupError(f"POST /rest/config/folders failed for {folder_id}: HTTP {post_status}: {post_body}")
+    _verify_folder_readback(api, desired)
+    print(f"configured: folder {folder_id}")
+
+
+def _verify_folder_readback(api: RestClient, desired: dict[str, Any]) -> None:
+    folder_id = desired["id"]
+    status, folders = api.request("GET", "/rest/config/folders")
+    if status != 200 or not isinstance(folders, list):
+        raise SetupError(f"folder readback failed: HTTP {status}")
+    got = next((f for f in folders if isinstance(f, dict) and f.get("id") == folder_id), None)
+    if got is None or not folder_matches(got, desired):
+        raise SetupError(f"folder readback mismatch for {folder_id}: {got!r}")
+
+
+def pair_hosts(cfg: Config, hosts: list[HostEntry], syncthing_cmd: str, check: bool) -> None:
+    ssh_cmd = resolve_executable(cfg.ssh)
+    if not ssh_cmd:
+        raise SetupError(f"ssh binary not found: {cfg.ssh}")
+    config_xml = cfg.syncthing_home / "config.xml"
+    api = RestClient(cfg.api_url, read_api_key(config_xml)) if config_xml.is_file() else None
+    daemon_live = api is not None and probe_daemon(api) is not None
+    local_id = local_device_id(syncthing_cmd, cfg.syncthing_home) if config_xml.is_file() else None
+    for host in hosts:
+        folder_dir = cfg.exchange_dir / host.name
+        ensure_exchange_folder(folder_dir, check)
+        probed = probe_remote_host(ssh_cmd, host)
+        if probed is None:
+            print(f"{host.name}: no Syncthing yet; run apply, then exchange-setup again")
+            continue
+        peer_id, peer_ip = probed
+        if not daemon_live or api is None or local_id is None:
+            print(f"would: pair device {host.name} and folder exchange-{host.name}")
+            continue
+        upsert_device(api, host, (peer_id, peer_ip), check)
+        upsert_folder(api, desired_folder(host.name, folder_dir, local_id, peer_id), check)
+    if daemon_live and api is not None:
+        check_and_restart_if_needed(cfg, api, check)
+
+
+def desired_plist(home: Path, sweep_bin: str) -> dict[str, Any]:
+    state_dir = home / ".local" / "state" / "exchange"
+    return {
+        "Label": LAUNCH_LABEL,
+        "ProgramArguments": [sweep_bin],
+        "EnvironmentVariables": {"PATH": AGENT_PATH},
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "StandardOutPath": "/dev/null",
+        "StandardErrorPath": str(state_dir / "sweep-stderr.log"),
+    }
+
+
+def launch_agent_plist_path(home: Path) -> Path:
+    return home / "Library" / "LaunchAgents" / f"{LAUNCH_LABEL}.plist"
+
+
+def _read_plist(path: Path) -> dict[str, Any] | None:
+    if path.is_symlink():
+        raise SetupError(f"refusing LaunchAgent plist symlink: {path}")
+    try:
+        with open(path, "rb") as handle:
+            data = plistlib.load(handle)
+    except FileNotFoundError:
+        return None
+    except (plistlib.InvalidFileException, xml.parsers.expat.ExpatError, ValueError, OSError) as err:
+        raise SetupError(f"cannot read LaunchAgent plist {path}: {err}") from err
+    if not isinstance(data, dict):
+        raise SetupError(f"invalid LaunchAgent plist {path}: expected dictionary")
+    if data.get("Label") != LAUNCH_LABEL:
+        raise SetupError(
+            f"refusing LaunchAgent plist {path}: Label is {data.get('Label')!r}, expected {LAUNCH_LABEL!r}"
+        )
+    return data
+
+
+class Launchctl:
+    """Thin wrapper around launchctl domain commands."""
+
+    def __init__(self, cmd: str) -> None:
+        self.cmd = cmd
+        self.domain = f"gui/{os.getuid()}"
+
+    def is_loaded(self) -> bool:
+        return run_cmd([self.cmd, "print", f"{self.domain}/{LAUNCH_LABEL}"], timeout=10.0).returncode == 0
+
+    def bootout(self) -> None:
+        proc = run_cmd([self.cmd, "bootout", f"{self.domain}/{LAUNCH_LABEL}"], timeout=10.0)
+        if proc.returncode != 0:
+            detail = proc.stderr.strip() or f"exit {proc.returncode}"
+            raise SetupError(f"launchctl bootout {self.domain}/{LAUNCH_LABEL} failed: {detail}")
+        deadline = time.monotonic() + 5.0
+        while self.is_loaded() and time.monotonic() < deadline:
+            time.sleep(0.1)
+
+    def bootstrap(self, plist_path: Path) -> None:
+        proc = run_cmd([self.cmd, "bootstrap", self.domain, str(plist_path)], timeout=10.0)
+        if proc.returncode != 0:
+            detail = proc.stderr.strip() or f"exit {proc.returncode}"
+            raise SetupError(f"launchctl bootstrap {self.domain} {plist_path} failed: {detail}")
+
+
+def install_launch_agent(cfg: Config, launchctl_cmd: str, check: bool) -> None:
+    plist_path = launch_agent_plist_path(cfg.home)
+    existing = _read_plist(plist_path)
+    content = desired_plist(cfg.home, cfg.sweep_bin)
+    differs = existing != content
+    launchd = Launchctl(launchctl_cmd)
+    loaded = launchd.is_loaded()
+    if not check:
+        state_dir = cfg.home / ".local" / "state" / "exchange"
+        try:
+            state_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as err:
+            raise SetupError(f"cannot create state directory {state_dir}: {err}") from err
+    if differs:
+        if check:
+            print(f"would: write {plist_path}")
+        else:
+            atomic_write_bytes(plist_path, plistlib.dumps(content), mode=0o644)
+            print(f"wrote: {plist_path}")
+    _apply_launchctl_state(launchd, plist_path, (differs, loaded), check)
+
+
+def _apply_launchctl_state(
+    launchd: Launchctl, plist_path: Path, state: tuple[bool, bool], check: bool
+) -> None:
+    differs, loaded = state
+    if differs and loaded:
+        if check:
+            print(f"would: restart {LAUNCH_LABEL}")
+        else:
+            launchd.bootout()
+            launchd.bootstrap(plist_path)
+            print(f"restarted: {LAUNCH_LABEL}")
+    elif not loaded:
+        if check:
+            print(f"would: load {LAUNCH_LABEL}")
+        else:
+            launchd.bootstrap(plist_path)
+            print(f"loaded: {LAUNCH_LABEL}")
+    else:
+        print(f"unchanged: {LAUNCH_LABEL}")
+
+
+def parse_args(argv: list[str]) -> bool:
+    check = False
+    for arg in argv[1:]:
+        if arg == "--check":
+            check = True
+        elif arg in ("-h", "--help"):
+            print("usage: exchange-setup [--check]")
+            raise SystemExit(0)
+        else:
+            raise UsageError(f"unknown option: {arg}")
+    return check
+
+
+def run_setup(cfg: Config, check: bool) -> None:
+    hosts = load_hosts(cfg.hosts_path)
+    syncthing_cmd = resolve_executable(cfg.syncthing)
+    if not syncthing_cmd:
+        raise SetupError("syncthing is not installed; run: brew install syncthing")
+    launchctl_cmd = resolve_launchctl(cfg)
+    _read_plist(launch_agent_plist_path(cfg.home))
+    ts_ip = read_tailnet_ip(cfg.tailscale)
+    has_config = ensure_config_xml(cfg, syncthing_cmd, check)
+    if has_config:
+        api = RestClient(cfg.api_url, read_api_key(cfg.syncthing_home / "config.xml"))
+        reconcile_daemon(cfg, api, ts_ip, check)
+    else:
+        print(f"would: patch {cfg.syncthing_home / 'config.xml'} with tailnet-only options")
+        print("would: start syncthing via brew services start syncthing")
+    pair_hosts(cfg, hosts, syncthing_cmd, check)
+    install_launch_agent(cfg, launchctl_cmd, check)
+
+
+def main(argv: list[str], environ: Mapping[str, str]) -> int:
+    try:
+        check = parse_args(argv)
+        cfg = Config.from_env(environ)
+        run_setup(cfg, check)
+    except UsageError as err:
+        print(f"exchange-setup: {err}\nusage: exchange-setup [--check]", file=sys.stderr)
+        return 2
+    except SetupError as err:
+        print(f"exchange-setup: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, os.environ))
