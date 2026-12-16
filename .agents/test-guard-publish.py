@@ -1648,6 +1648,45 @@ with tempfile.TemporaryDirectory() as tmp:
           out["permissionDecision"] == "ask" and "could not be computed" in out["permissionDecisionReason"]
           and "boom" in out["permissionDecisionReason"], result.stdout + result.stderr)
 
+# This repository's own server-write commands, gated by its tracked policy.json:
+# every typed form that reaches the Contabo server asks (or denies where no
+# prompt reaches the user), and only move-conversations' --dry-run passes.
+repo_root = here.parent
+SERVER_WRITES = [
+    ("move-conversations --to", "default", "ask"),
+    ("move-conversations --to", "auto", "deny"),
+    ("~/.local/bin/move-conversations --both", "default", "ask"),
+    (".agents/iterm/connect/move-conversations --to", "default", "ask"),
+    ("python3 .agents/iterm/connect/move-conversations --to", "default", "ask"),
+    ("move-conversations --both --dry-run", "default", None),
+    ("put notes.txt", "default", "ask"),
+    (".agents/iterm/connect/put notes.txt", "default", "ask"),
+    ("merge-claude-history --check", "default", "ask"),
+    (".agents/iterm/server/apply --check", "default", "ask"),
+    (f"{repo_root}/.agents/iterm/server/apply --check", "default", "ask"),
+    ("cd .agents/iterm/server && ./apply --check", "default", "ask"),
+    (f"bash {repo_root}/.agents/iterm/server/apply", "default", "ask"),
+    ("cat .agents/iterm/connect/put", "default", None),
+    # Accepted false positive: an interpreter operand named `put` is gated too.
+    ("bash scripts/x.sh put", "default", "ask"),
+    # Today's known misses, pinned quiet so the guard fix shows up as a deliberate
+    # change: breadcrumb "The publish guard misses a listed script fed to an
+    # interpreter on stdin or through `xargs`".
+    ("python3 - < .agents/iterm/server/merge-claude-history", "default", None),
+    ("cat .agents/iterm/server/merge-claude-history | python3 -", "default", None),
+    ("xargs put < list", "default", None),
+]
+for command, mode, expected in SERVER_WRITES:
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
+                             "permission_mode": mode, "cwd": str(repo_root)}))
+    decision = (json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
+                if result.stdout.strip() else None)
+    reason = result.stdout if decision else ""
+    check(f"server write gate ({mode}): {command} -> {expected or 'quiet'}",
+          result.returncode == 0 and decision == expected
+          and (expected is None or "writing to a hosted system" in reason),
+          result.stdout + result.stderr)
+
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")
 sys.exit(1 if fails else 0)
