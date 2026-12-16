@@ -13,7 +13,7 @@ ok() { printf 'ok    %s\n' "$*"; }
 dir="$scratch/shop-app"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" "$dir/.codex/hooks"
 cp "$repo/.agents/hooks/policy/keychain-notice.sh" "$dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/{config,payload,keychain-readers,write_targets}.py "$dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/{config,payload,keychain-readers,write_targets}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
 cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"

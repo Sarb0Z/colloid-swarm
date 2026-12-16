@@ -33,6 +33,11 @@ set -euo pipefail
 
 policy="$1"; shift || true
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ ! -f "$repo/.agents/hooks/lib/python-floor.sh" || ! -r "$repo/.agents/hooks/lib/python-floor.sh" ]]; then
+  echo "adapter: missing $repo/.agents/hooks/lib/python-floor.sh" >&2
+  exit 2
+fi
+source "$repo/.agents/hooks/lib/python-floor.sh"
 policy_path="$repo/.agents/hooks/policy/$(basename "$policy")"
 [[ -x "$policy_path" ]] || exit 0
 

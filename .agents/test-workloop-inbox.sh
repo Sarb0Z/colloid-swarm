@@ -866,7 +866,7 @@ ok "the config toggle turns the policy off"
 dedupe_dir="$scratch/dedupe"
 mkdir -p "$dedupe_dir/.agents/hooks/policy" "$dedupe_dir/.agents/hooks/lib" "$dedupe_dir/.agents/claude"
 cp "$repo/.agents/hooks/policy/workloop-inbox.sh" "$dedupe_dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/*.py "$dedupe_dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/*.py "$repo/.agents/hooks/lib/python-floor.sh" "$dedupe_dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dedupe_dir/.agents/claude/"
 python3 - "$dedupe_dir/.agents/.workloop-state.json" <<'PY'
 import json, sys, time

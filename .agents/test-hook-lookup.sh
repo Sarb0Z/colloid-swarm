@@ -214,7 +214,7 @@ before=$fails
 adapter_repo="$scratch/adapter-repo"
 mkdir -p "$adapter_repo/.agents/claude" "$adapter_repo/.agents/hooks/policy" "$adapter_repo/.agents/hooks/lib"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$adapter_repo/.agents/claude/"
-cp "$repo/.agents/hooks/lib/write_targets.py" "$adapter_repo/.agents/hooks/lib/"
+cp "$repo/.agents/hooks/lib/write_targets.py" "$repo/.agents/hooks/lib/python-floor.sh" "$adapter_repo/.agents/hooks/lib/"
 printf '#!/usr/bin/env bash\necho "plain ran"\n' > "$adapter_repo/.agents/hooks/policy/plain.sh"
 chmod 644 "$adapter_repo/.agents/hooks/policy/plain.sh"
 pretool='{"hook_event_name":"PreToolUse","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"true"}}'
@@ -243,7 +243,7 @@ done
 # A policy only the launch folder has runs from there.
 launch_repo="$scratch/launch-repo"
 mkdir -p "$launch_repo/.agents/claude" "$launch_repo/.agents/hooks/policy" "$launch_repo/.agents/hooks/lib"
-cp "$adapter_repo/.agents/claude/"*.{sh,py} "$launch_repo/.agents/claude/"; cp "$adapter_repo/.agents/hooks/lib/"*.py "$launch_repo/.agents/hooks/lib/"
+cp "$adapter_repo/.agents/claude/"*.{sh,py} "$launch_repo/.agents/claude/"; cp "$adapter_repo/.agents/hooks/lib/"*.{py,sh} "$launch_repo/.agents/hooks/lib/"
 printf '#!/usr/bin/env bash\necho "lane copy ran"\n' > "$launch_repo/.agents/hooks/policy/new.sh"; chmod +x "$launch_repo/.agents/hooks/policy/new.sh"
 out="$(COLLOID_HOOK_LAUNCH="$launch_repo" adapt new.sh <<<"$pretool")" && rc=0 || rc=$?
 [[ "$rc" -eq 0 && "$out" == "lane copy ran" && "$(<"$scratch/aerr")" == *"running the copy in $launch_repo"* ]] \

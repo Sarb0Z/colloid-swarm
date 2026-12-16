@@ -14,7 +14,7 @@ ok() { printf 'ok    %s\n' "$*"; }
 dir="$scratch/fixture"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.claude/hooks" "$dir/state"
 cp "$repo/.agents/hooks/policy/qa-fingerprint.sh" "$dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/{config,state_fingerprint,tests_policy,write_targets,cell_markers,agent_records,product_folder}.py "$dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/{config,state_fingerprint,tests_policy,write_targets,cell_markers,agent_records,product_folder}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 cp "$repo/.agents/claude/adapter.sh" "$dir/.claude/hooks/adapter.sh"
 git -C "$dir" init -q

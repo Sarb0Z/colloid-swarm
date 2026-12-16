@@ -111,6 +111,7 @@
     "python3 .agents/test-churn-report.py": ["@scaffold"],
     "python3 .agents/test-wait-gate.py": ["@scaffold"],
     ".agents/test-untrusted-content.sh": ["@scaffold"],
+    ".agents/test-python-floor.sh": [".agents/test-python-floor.sh", ".agents/hooks/lib/python-floor.sh", ".agents/hooks/lib/write_targets.py", "@claude-adapter", "@host-adapters"],
     ".agents/test-review-contract.sh": ["@scaffold"],
     "python3 .agents/skills/research-claims/scripts/test-claims.py": ["@scaffold"],
     ".agents/test-lint-skills.sh": ["@scaffold"],

@@ -20,7 +20,7 @@ sentinel="SENTINEL-proxy-password-7c1f"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/lib" "$dir/.agents/claude" "$dir/.agents/codex" \
   "$dir/.claude/hooks" "$dir/.codex/hooks" "$dir/.kimi/hooks" "$home/.config/colloid"
 cp "$repo/.agents/hooks/policy/proxy-file-guard.sh" "$dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/{config,write_targets,proxy-file-guard}.py "$dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/{config,write_targets,proxy-file-guard}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/lib/proxy.py" "$dir/.agents/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"

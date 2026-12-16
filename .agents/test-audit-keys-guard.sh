@@ -18,7 +18,7 @@ sentinel="SENTINEL-psi-key-4b2e"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" \
   "$dir/.codex/hooks" "$dir/seo-audit/runs/2026-12-07" "$dir/scripts"
 cp "$repo/.agents/hooks/policy/audit-keys-guard.sh" "$dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/{config,write_targets,proxy-file-guard,audit-keys-guard}.py "$dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/{config,write_targets,proxy-file-guard,audit-keys-guard}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
 cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"

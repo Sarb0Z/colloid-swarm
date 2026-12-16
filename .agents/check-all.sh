@@ -103,6 +103,7 @@ python3 .agents/test-redden.py
 python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
 .agents/test-untrusted-content.sh
+.agents/test-python-floor.sh
 .agents/test-review-contract.sh
 python3 .agents/skills/research-claims/scripts/test-claims.py
 .agents/test-lint-skills.sh

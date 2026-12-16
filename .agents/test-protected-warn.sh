@@ -18,7 +18,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 dir="$scratch/fixture"
 mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/t"
 cp "$repo/.agents/hooks/policy/protected-warn.sh" "$dir/.agents/hooks/policy/"
-cp "$repo"/.agents/hooks/lib/{config,payload,emit-context,write_targets,tests_policy,guard-destructive}.py "$dir/.agents/hooks/lib/"
+cp "$repo"/.agents/hooks/lib/{config,payload,emit-context,write_targets,tests_policy,guard-destructive}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
 
 policy_with() {  # <path of policy.json> <sanctioned entries JSON array>

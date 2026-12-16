@@ -20,7 +20,7 @@ fx="$scratch/fx"
 mkdir -p "$fx/.agents/claude" "$fx/.agents/hooks/policy" "$fx/.agents/hooks/lib"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$fx/.agents/claude/"
 cp "$repo/.agents/hooks/policy/workloop-authority.sh" "$fx/.agents/hooks/policy/"
-cp "$repo/.agents/hooks/lib/guard-destructive.py" "$repo/.agents/hooks/lib/write_targets.py" "$fx/.agents/hooks/lib/"
+cp "$repo/.agents/hooks/lib/guard-destructive.py" "$repo/.agents/hooks/lib/write_targets.py" "$repo/.agents/hooks/lib/python-floor.sh" "$fx/.agents/hooks/lib/"
 
 # The registration's selector, read from settings.json so the test runs what ships.
 selector="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("workloop-authority.sh"))' \

@@ -16609,7 +16609,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 129 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 130 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16714,6 +16714,7 @@ python3 .agents/test-redden.py
 python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
 .agents/test-untrusted-content.sh
+.agents/test-python-floor.sh
 .agents/test-review-contract.sh
 python3 .agents/skills/research-claims/scripts/test-claims.py
 .agents/test-lint-skills.sh
@@ -19462,7 +19463,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 212 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 218 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -19668,6 +19669,12 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — the Dev server profile (`.agents/iterm/connect/dev-server.json`) carries its own `Keyboard Map`: the server-tab keys plus a copy of 8 entries from the Main profile&#x27;s map (⌥←/→, ⌥⌫, ⌘⌫, ⌘→, fn⌫, ⌥fn⌫, ⌘/), because a child profile&#x27;s map replaces its parent&#x27;s. Main lives only on the Mac, untracked, so a later change to Main&#x27;s keys does not reach server tabs. Acceptable: the map&#x27;s entries have not changed since 2026-11-06, although iTerm2 cut `main.json` to a 4-key stub on 8 Nov and 8 Dec 2026 and it was restored each time (it is now locked `uchg`), and `test-rem.sh` pins the copy.
 - **Trigger** — a key added to or changed in Main&#x27;s map, a rewrite or restore of `main.json`, or a server tab where a Mac key behaves differently from a local tab.
 - **Rework** — track the Main profile in a repository and have `install.sh` render the Dev server map from Main&#x27;s plus the server-tab keys; about 40 lines and one test row.
+
+### session-liveness-copies
+
+- **Condition** — the rule that a Claude `sessions/&lt;pid&gt;.json` is live when its pid runs and `ps -o lstart=` (LC_ALL=C, TZ=UTC) matches its start time exists in three copies: `dev-sessions` `read_local_sessions` and its remote parse, and `.agents/iterm/server/merge-claude-history`. The merge script also repeats the one-step folder swap (`renameat2` / `renamex_np`) from `.agents/hooks/lib/worktree-sessions.py`. Acceptable: the merge script runs standalone on the server through `ssh … &#x27;python3 -&#x27; &lt; file`, so it cannot import the others, and each copy has its own tests (unit6 code review 2026-12-16, finding 3).
+- **Trigger** — Claude Code changes its session-file fields or start-time format, a fourth copy appears, or one copy reports a live session as dead.
+- **Rework** — ship one stdlib module that both the Mac tools import and the merge script inlines at send time (the way `move-conversations` sends `conv_sync.py`); about 60 lines plus a shared test row.
 
 ### git-env-scrub-copies
 
