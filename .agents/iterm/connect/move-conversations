@@ -235,7 +235,10 @@ def place(s: Session, item: cs.Item, action: str, staged: Path) -> None:
         raise cr.SyncError(f"changed on {s.host.name} during the transfer")
     mac_dir, host_dir = s.dirs(item)
     data = cs.carry_bytes(data, item.rel, host_dir, mac_dir)
-    dst = s.cfg.claude / "projects" / item.slugs[0] / item.rel
+    slug_dir = s.cfg.claude / "projects" / item.slugs[0]
+    dst = slug_dir / item.rel
+    if any(p.is_symlink() for p in dst.parents if p != slug_dir and slug_dir in p.parents):
+        raise cr.SyncError("a folder on the way to it is a symlink")
     mtime_ns = os.stat(staged).st_mtime_ns
     if action == "copied":
         dst.parent.mkdir(parents=True, exist_ok=True)

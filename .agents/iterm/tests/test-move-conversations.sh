@@ -161,6 +161,19 @@ eq "a diverged saved file stays on the host" abcdef "$(cat "$APP_S/s2/tool-resul
 out=$("$MC" --both 2>&1)
 has "a second --both moves no saved file" "copied 0, upgraded 0, skipped-live 0, skipped-receiver-ahead 0, diverged 2" "$out"
 
+# A saved file is never written through a symlinked folder between the slug folder and it.
+fresh
+put "$APP_S/h1/tool-results/r.txt" "saved"
+put "$APP_S/h2/tool-results/q.txt" "saved"
+mkdir -p "$T/outside" "$APP_M/h2"
+ln -s "$T/outside" "$APP_M/h1"
+ln -s "$T/outside" "$APP_M/h2/tool-results"
+out=$("$MC" --from 2>&1); rc=$?
+eq "--from through a symlinked session folder exits 1" 1 "$rc"
+has "--from names a file behind a symlinked session folder" "conflict: my_app/h1/tool-results/r.txt <- contabo: a folder on the way to it is a symlink" "$out"
+has "--from names a file behind a symlinked tool-results folder" "conflict: my_app/h2/tool-results/q.txt <- contabo: a folder on the way to it is a symlink" "$out"
+eq "--from writes nothing through a symlink" 0 "$(find "$T/outside" -type f | wc -l | tr -d ' ')"
+
 # --- 2. a non-git parent folder is shared; a host-only folder is not --------
 fresh
 PARENT_M=$MACP/$(slug "$LP/Clients"); PARENT_S=$SRVP/$(slug "$SP/Clients")
