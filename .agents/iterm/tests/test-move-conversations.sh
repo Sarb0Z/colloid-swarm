@@ -392,7 +392,8 @@ fi
 out=$(python3 - "$IT/connect" "$T" <<'PY'
 import hashlib, re, sys
 sys.path.insert(0, sys.argv[1])
-import conv_sync as cs
+import conv_remote as cs
+import conv_sync
 def expect(data, roots):
     ordered = sorted({r.encode() for r in roots}, key=len, reverse=True)
     return hashlib.sha256(re.sub(b"|".join(map(re.escape, ordered)), cs.SENTINEL, data)).hexdigest()
@@ -406,6 +407,13 @@ for roots in (["/Users/alice/Projects", "/home/alice/Projects"], ["/r/Projects",
             got = cs.normalized_digest(path, cs.Roots(roots)).norm_sha
             if got != expect(data, roots):
                 print(f"MISMATCH {roots} {root} in a file of {len(data)} bytes")
+program = conv_sync.remote_program({"op": "confirm"}).decode()
+source = open(f"{sys.argv[1]}/conv_remote.py").read()
+if not program.startswith(source) or program[len(source):] != "\nserve('{\"op\": \"confirm\"}')\n":
+    print("the host program is not exactly conv_remote.py and one serve call")
+for mac_only in ("classify_pair", "ClassifyContext", "carry_bytes", "slug_of", "answer_of"):
+    if mac_only in program:
+        print(f"the host program carries Mac-only code: {mac_only}")
 print("done")
 PY
 )

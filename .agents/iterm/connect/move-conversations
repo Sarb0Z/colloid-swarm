@@ -28,6 +28,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import conv_remote as cr
 import conv_sync as cs
 from dev_hosts import HostEntry, HostRegistryError, load_hosts, select_host
 
@@ -123,7 +124,7 @@ def shared_projects(s: Session, report: list) -> dict:
     answer = s.remote({"op": "discover", "home": s.home, "projects_root": s.projects}, "a projects list",
                       lambda a: isinstance(a, dict) and isinstance(a.get("projects"), list))
     remote, shared = {cs.validate_project_rel(p) for p in answer["projects"]}, {}
-    for project in sorted(remote & set(cs.discover_projects(s.cfg.projects))):
+    for project in sorted(remote & set(cr.discover_projects(s.cfg.projects))):
         try:
             shared[project] = (cs.slug_of(f"{s.cfg.projects}/{project}"), cs.slug_of(f"{s.projects}/{project}"))
         except ValueError:
@@ -135,18 +136,18 @@ def inventory(s: Session, shared: dict) -> list[cs.Item]:
     answer = s.remote({"op": "inventory", "roots": s.roots, "claude": s.claude,
                        "dirs": {p: slugs[1] for p, slugs in shared.items()}}, "files by project",
                       lambda a: isinstance(a, dict) and all(isinstance(v, dict) for v in a.values()))
-    roots, items = cs.Roots(s.roots), []
+    roots, items = cr.Roots(s.roots), []
     for project, slugs in shared.items():
         remote = {cs.validate_conv_rel(rel): cs.file_info(v, s.host.name) for rel, v in answer.get(project, {}).items()}
-        local_files = cs.scan_project_dir(s.cfg.claude / "projects" / slugs[0])
+        local_files = cr.scan_project_dir(s.cfg.claude / "projects" / slugs[0])
         for rel in sorted(set(remote) | set(local_files)):
             other = remote.get(rel)
-            local = cs.file_digest(Path(local_files[rel]), rel, roots, other.norm_size if other else None) \
+            local = cr.file_digest(Path(local_files[rel]), rel, roots, other.norm_size if other else None) \
                 if rel in local_files else None
             items.append(cs.Item(project, slugs, rel, local, other))
     # The host's longer transcripts, hashed up to the Mac's length in one call.
     longer = [i for i in items if i.local and i.remote and i.remote.norm_size > i.local.norm_size
-              and not cs.is_sidecar(i.rel)]
+              and not cr.is_sidecar(i.rel)]
     if not longer:
         return items
     shas = s.remote({"op": "prefix", "roots": s.roots, "claude": s.claude,
@@ -187,16 +188,16 @@ def push(s: Session, moves: list, report: list) -> None:
 
 def stage(s: Session, moves: list, tmp: Path, report: list) -> list:
     """Write each sender file, re-checked against the inventory, under `tmp/<action>/`."""
-    roots, staged = cs.Roots(s.roots), []
+    roots, staged = cr.Roots(s.roots), []
     for item, action in moves:
         data = (s.cfg.claude / "projects" / item.slugs[0] / item.rel).read_bytes()
-        if cs.bytes_sha(data, item.rel, roots) != item.local.norm_sha:
+        if cr.bytes_sha(data, item.rel, roots) != item.local.norm_sha:
             report.append(("conflict", f"{item.project}/{item.rel} -> {s.host.name}: changed on this Mac; left as it is"))
             continue
         out = cs.carry_bytes(data, item.rel, *s.dirs(item))
         path = tmp / action / item.slugs[1] / item.rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        cs.atomic_write_bytes(path, out, item.local.mtime_ns)
+        cr.atomic_write_bytes(path, out, item.local.mtime_ns)
         staged.append((item, action, hashlib.sha256(out).hexdigest(), len(out)))
     return staged
 
@@ -218,7 +219,7 @@ def pull(s: Session, moves: list, report: list) -> None:
             try:
                 place(s, item, action, staged)
                 report.append((action, what))
-            except (FileExistsError, cs.SyncError) as err:
+            except (FileExistsError, cr.SyncError) as err:
                 report.append(("conflict", f"{what}: {err}; left as it is"))
             except OSError as err:
                 report.append(("failed", f"{what}: {err}"))
@@ -227,22 +228,22 @@ def pull(s: Session, moves: list, report: list) -> None:
 
 
 def place(s: Session, item: cs.Item, action: str, staged: Path) -> None:
-    roots = cs.Roots(s.roots)
+    roots = cr.Roots(s.roots)
     data = staged.read_bytes() if staged.is_file() and not staged.is_symlink() else None
-    if data is None or cs.bytes_sha(data, item.rel, roots) != item.remote.norm_sha:
-        raise cs.SyncError(f"changed on {s.host.name} during the transfer")
+    if data is None or cr.bytes_sha(data, item.rel, roots) != item.remote.norm_sha:
+        raise cr.SyncError(f"changed on {s.host.name} during the transfer")
     mac_dir, host_dir = s.dirs(item)
     data = cs.carry_bytes(data, item.rel, host_dir, mac_dir)
     dst = s.cfg.claude / "projects" / item.slugs[0] / item.rel
     mtime_ns = os.stat(staged).st_mtime_ns
     if action == "copied":
         dst.parent.mkdir(parents=True, exist_ok=True)
-        cs.exclusive_write_bytes(dst, data, mtime_ns)
+        cr.exclusive_write_bytes(dst, data, mtime_ns)
         return
-    if dst.is_symlink() or not dst.is_file() or cs.file_digest(dst, item.rel, roots).norm_sha != item.local.norm_sha:
-        raise cs.SyncError("changed on this Mac during the transfer")
-    cs.backup_file(dst, s.cfg.state, f"{item.slugs[0]}/{item.rel}")
-    cs.atomic_write_bytes(dst, data, mtime_ns)
+    if dst.is_symlink() or not dst.is_file() or cr.file_digest(dst, item.rel, roots).norm_sha != item.local.norm_sha:
+        raise cr.SyncError("changed on this Mac during the transfer")
+    cr.backup_file(dst, s.cfg.state, f"{item.slugs[0]}/{item.rel}")
+    cr.atomic_write_bytes(dst, data, mtime_ns)
 
 
 def move(cfg: Config, host_name: str | None, mode: str, dry_run: bool) -> int:
@@ -264,7 +265,7 @@ def move(cfg: Config, host_name: str | None, mode: str, dry_run: bool) -> int:
         for direction, step in (("to", push), ("from", pull)):
             if moves[direction] and not dry_run:
                 step(s, moves[direction], report)
-    except (MoveError, cs.SyncError, OSError) as err:
+    except (MoveError, cr.SyncError, OSError) as err:
         report.append(("failed", str(err)))
     finally:
         for label, what in report:
@@ -284,7 +285,7 @@ def main(argv: list[str], environ: dict) -> int:
     args = parser.parse_args(argv[1:])
     try:
         return move(Config.from_env(environ), args.host, args.mode, args.dry_run)
-    except (MoveError, cs.SyncError, HostRegistryError, OSError) as err:
+    except (MoveError, cr.SyncError, HostRegistryError, OSError) as err:
         print(f"move-conversations: {err}", file=sys.stderr)
         return 1
 
