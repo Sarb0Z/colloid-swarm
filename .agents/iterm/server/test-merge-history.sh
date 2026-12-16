@@ -113,9 +113,42 @@ eq "a symlink inside an account's projects refuses the merge" 1 $?
 has "the refusal names the symlink" "$H/.claude-guest/projects/-p-a/hosts.jsonl is a symlink" "$out"
 eq "the symlink refusal changes nothing" "$before" "$(tree "$H")"
 
+# --- a file written while the merge runs ---------------------------------------------
+# A cp stand-in runs the real cp, then, after the last hard-link copy (guest's
+# sessions), writes a new conversation into personal/projects, as a session
+# starting mid-run would.
+fixture late
+today=$(date +%Y%m%d)
+mkdir -p "$T/shim"
+cat >"$T/shim/cp" <<'SH'
+#!/usr/bin/env bash
+"$REAL_CP" "$@" || exit
+if [[ ${*: -1} == */guest/sessions ]]; then
+  mkdir -p "$(dirname "$LATE")" && printf 'late-marker\n' >"$LATE"
+fi
+SH
+chmod +x "$T/shim/cp"
+LATE=$H/.claude-personal/projects/p1/late-file.jsonl
+real_cp=$(command -v cp)
+out=$(PATH="$T/shim:$PATH" REAL_CP=$real_cp LATE=$LATE merge)
+eq "a file written after the backup refuses the swap" 1 $?
+has "the refusal names the late file" "personal/projects/p1/late-file.jsonl" "$out"
+has "the refusal says nothing was linked" "nothing was linked" "$out"
+for a in personal family guest; do
+  for k in projects sessions; do
+    [[ -d $H/.claude-$a/$k && ! -L $H/.claude-$a/$k ]] && ok "$a/$k is still a real folder" || bad "$a/$k is still a real folder"
+  done
+done
+eq "the late file survives" late-marker "$(cat "$LATE")"
+first=$(tree "$H/backups/claude-history-$today")
+out=$(merge)
+eq "a repeat run once the accounts are quiet exits 0" 0 $?
+eq "the repeat run merges the late file" late-marker "$(cat "$H/.claude-work/projects/p1/late-file.jsonl")"
+has "the repeat run takes a new backup" "backup: $H/backups/claude-history-$today-2" "$out"
+eq "the repeat run leaves the first backup as it was" "$first" "$(tree "$H/backups/claude-history-$today")"
+
 # --- the merge ---------------------------------------------------------------------
 fixture merged
-today=$(date +%Y%m%d)
 mkdir -p "$H/backups/claude-history-$today"
 echo keep >"$H/backups/claude-history-$today/marker"
 up_mtime=$(tree "$H" | awk -v p="$H/.claude-personal/projects/-p-a/up.jsonl" '$1 == p { print $4 }')
@@ -149,8 +182,12 @@ eq "the manifest has one row per projects file" 14 "$(wc -l <"$B/sha256-manifest
 for a in personal family guest; do
   for k in projects sessions; do
     eq "$a/$k links to work's" "$H/.claude-work/$k" "$(readlink "$H/.claude-$a/$k")"
+    [[ -d $B/$a/$k-swapped && ! -L $B/$a/$k-swapped ]] && ok "$a's swapped-out $k folder is kept in the backup" ||
+      bad "$a's swapped-out $k folder is kept in the backup"
   done
 done
+bytes "the swapped-out folder keeps its files" $'{"s2":1}\n' "$B/personal/projects-swapped/-p-a/s2.jsonl"
+eq "no swapped-out folder is left beside the links" "" "$(ls -A "$H"/.claude-{personal,family,guest} | grep merge-)"
 has "the merge verifies the manifest" "verified 14 manifest rows" "$out"
 out=$(merge --verify "$B")
 eq "--verify passes on the merged tree" 0 $?
@@ -167,7 +204,7 @@ size=$(wc -c <"$U/-p-a/up.jsonl")
 printf 'M' | dd of="$U/-p-a/up.jsonl" bs=1 seek=0 conv=notrunc 2>/dev/null
 eq "the tamper kept the upgraded file's length" "$size" "$(wc -c <"$U/-p-a/up.jsonl")"
 out=$(merge --verify "$B")
-eq "--verify fails when a byte inside the backup's length changes" 1 $?
+eq "--verify fails when a byte inside the recorded size changes" 1 $?
 has "the failure names the work row" "FAIL work/projects/-p-a/up.jsonl" "$out"
 has "the failure names the personal row" "FAIL personal/projects/-p-a/up.jsonl" "$out"
 printf 'L' | dd of="$U/-p-a/up.jsonl" bs=1 seek=0 conv=notrunc 2>/dev/null
@@ -184,6 +221,16 @@ printf 'Y\n' >"$D"
 eq "the tampering left the backup as it was" "$backup_before" "$(tree "$B")"
 out=$(merge --verify "$B")
 eq "--verify passes again once every copy is back" 0 $?
+
+# A server session appends to a union file kept from work, whose inode the backup shares.
+printf '{"b":2}\n' >>"$U/-p-a/s1.jsonl"
+out=$(merge --verify "$B")
+eq "--verify passes after a session appends to a union file" 0 $?
+printf 'x' | dd of="$U/-p-a/s1.jsonl" bs=1 seek=1 conv=notrunc 2>/dev/null
+out=$(merge --verify "$B")
+eq "--verify fails when a byte inside the recorded size changes after an append" 1 $?
+has "the failure names the appended file's row" "FAIL work/projects/-p-a/s1.jsonl" "$out"
+printf '"' | dd of="$U/-p-a/s1.jsonl" bs=1 seek=1 conv=notrunc 2>/dev/null
 
 # --- a second run is a no-op -----------------------------------------------------------
 before=$(tree "$H")

@@ -6,7 +6,8 @@ Python 3.9+ stdlib, run on the server: ssh contabo-ts 'python3 - --check' < merg
 Backs up all four accounts to ~/backups/claude-history-<date> with a SHA-256
 manifest, folds the others' projects into work's (a longer copy that starts with
 the shorter's bytes wins; a diverged one goes to ~/.claude-work/projects-diverged/
-<account>/), links their projects and sessions to work's, and checks the manifest.
+<account>/), links their projects and sessions to work's (each old folder moves into the
+backup as <kind>-swapped), and checks the manifest.
 Everything it creates is 0700 or 0600: main sets umask 077.
 """
 import argparse
@@ -40,16 +41,19 @@ def account(home, acct, kind=""):
 def regular(path):
     return path.is_file() and not path.is_symlink()
 
-def digest(path):
-    """Chunked SHA-256 (Python 3.9 has no hashlib.file_digest), cached until the file changes."""
+def digest(path, size=None):
+    """Chunked SHA-256 of the file, or of its first size bytes (None when it holds fewer),
+    cached until the file changes. Python 3.9 has no hashlib.file_digest."""
     st = os.stat(path)
-    key = (str(path), st.st_ino, st.st_size, st.st_mtime_ns)
+    size = st.st_size if size is None else size
+    key = (str(path), st.st_ino, st.st_size, st.st_mtime_ns, size)
     if key not in _digests:
-        h = hashlib.sha256()
+        h, left = hashlib.sha256(), size
         with open(path, "rb") as f:
-            for block in iter(lambda: f.read(CHUNK), b""):
+            while left and (block := f.read(min(CHUNK, left))):
                 h.update(block)
-        _digests[key] = h.hexdigest()
+                left -= len(block)
+        _digests[key] = None if left else h.hexdigest()
     return _digests[key]
 
 def strict_prefix(short, long):
@@ -182,11 +186,25 @@ def snapshot(home, files):
     with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as out:
         for acct in ACCOUNTS:
             for rel in sorted(files[acct]):
-                out.write(f"{digest(files[acct][rel])}  {acct}/projects/{rel}\n")
+                size = os.stat(files[acct][rel]).st_size
+                out.write(f"{digest(files[acct][rel], size)}  {size}  {acct}/projects/{rel}\n")
     return backup
 
+def tree_state(home):
+    """(account, kind, relative path) -> (size, mtime_ns) for every file in all eight trees."""
+    state = {}
+    for acct in ACCOUNTS:
+        for kind in KINDS:
+            root = account(home, acct, kind)
+            for dirpath, _, filenames in os.walk(root):
+                for name in filenames:
+                    st = os.lstat(Path(dirpath, name))
+                    state[(acct, kind, Path(dirpath, name).relative_to(root).as_posix())] = (st.st_size, st.st_mtime_ns)
+    return state
+
 def write_copy(src, dst):
-    """Copy src to dst through a 0600 temporary file beside dst, keeping src's mtime."""
+    """Copy src to dst through a 0600 temporary file beside dst, keeping src's mtime;
+    returns the copy's (size, mtime_ns)."""
     os.makedirs(dst.parent, exist_ok=True)
     tmp = dst.with_name(f".{dst.name}.merge-{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -196,20 +214,36 @@ def write_copy(src, dst):
         os.fsync(out.fileno())
     st = os.stat(src)
     os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    copied = os.stat(tmp)
     os.replace(tmp, dst)
+    return copied.st_size, copied.st_mtime_ns
 
 def merge(home, files, decisions):
-    union = account(home, "work", "projects")
+    """Write the union and the diverged copies; returns tree_state's entries for the files written into work."""
+    union, written = account(home, "work", "projects"), {}
     for rel, (kept, _, diverged) in decisions.items():
         if kept is not files["work"].get(rel):
-            write_copy(kept, union / rel)
+            written[("work", "projects", rel)] = write_copy(kept, union / rel)
         for acct, other in diverged:
             copy = account(home, "work", "projects-diverged") / acct / rel
             write_copy(other, copy)
             print(f"diverged: kept {union / rel}; {acct}'s copy is at {copy}")
+    return written
 
-def link_accounts(home):
-    """Swap each other account's projects and sessions for a link to work's, one step each."""
+def recheck(home, expected, backup):
+    """Refuse before the first swap when a session went live or any file differs from what the merge decided on."""
+    now = tree_state(home)
+    changed = sorted("/".join(key) for key in set(now) | set(expected) if now.get(key) != expected.get(key))
+    if problems := live_sessions(home) + changed:
+        raise Refused(f"the accounts changed during the merge ({', '.join(problems)}); nothing was linked, and "
+                      f"{account(home, 'work', 'projects')} and {backup} are left as they are; "
+                      "run it again once no Claude session is running")
+    if far := [str(account(home, a)) for a in OTHERS if os.stat(account(home, a)).st_dev != os.stat(backup).st_dev]:
+        raise Refused(f"{', '.join(far)} and {backup} are on different filesystems; nothing was linked")
+
+def link_accounts(home, backup):
+    """Swap each other account's projects and sessions for a link to work's, one step each.
+    The swapped-out folder moves into the backup, never deleted, so a write that raced the swap survives."""
     swap = swap_call()
     for acct in OTHERS:
         for kind in KINDS:
@@ -219,31 +253,31 @@ def link_accounts(home):
             if swap(prepared, path) != 0:
                 error = ctypes.get_errno()
                 raise OSError(error, f"cannot swap {prepared} with {path}: {os.strerror(error)}")
-            shutil.rmtree(prepared)  # its files stay hard-linked in the backup
-            print(f"linked {path} -> {target}")
+            os.rename(prepared, backup / acct / f"{kind}-swapped")
+            print(f"linked {path} -> {target}; the old folder is {backup / acct / f'{kind}-swapped'}")
 
-def check_row(line, home, backup):
-    """None when the row's bytes survive in the union, projects-diverged, or as a backed-up strict prefix."""
-    sha, sep, name = line.partition("  ")
+def check_row(line, home):
+    """None when the union's first <size> bytes, or the projects-diverged copy, hash to the row's sha256.
+    A prefix passes because server sessions append to union files after the merge."""
+    sha, _, rest = line.partition("  ")
+    size, sep, name = rest.partition("  ")
     acct, _, rel = name.partition("/projects/")
-    if not sep or len(sha) != 64 or not HEX.issuperset(sha) or acct not in ACCOUNTS or not rel \
-            or any(part in ("", ".", "..") for part in rel.split("/")):
+    if not sep or len(sha) != 64 or not HEX.issuperset(sha) or not size.isdigit() or acct not in ACCOUNTS \
+            or not rel or any(part in ("", ".", "..") for part in rel.split("/")):
         return f"malformed manifest row: {line!r}"
     merged = account(home, "work", "projects") / rel
     if not regular(merged):
         return f"{name}: {merged} is missing or not a regular file"
-    copy, old = account(home, "work", "projects-diverged") / acct / rel, backup / acct / "projects" / rel
-    if digest(merged) == sha or regular(copy) and digest(copy) == sha:
+    copy = account(home, "work", "projects-diverged") / acct / rel
+    if digest(merged, int(size)) == sha or regular(copy) and digest(copy) == sha:
         return None
-    if regular(old) and digest(old) == sha and strict_prefix(old, merged):
-        return None
-    return f"{name}: sha256 {sha} is not in {merged}, in {copy}, or a backed-up prefix of the union"
+    return f"{name}: neither the first {size} bytes of {merged} nor {copy} hash to {sha}"
 
 def verify(home, backup):
     """Check every manifest row; refuse when any fails. newline="" keeps a \\r in a file name whole."""
     with open(backup / MANIFEST, encoding="utf-8", errors="surrogateescape", newline="") as manifest:
         rows = manifest.read().split("\n")[:-1]
-    failures = [failure for failure in (check_row(row, home, backup) for row in rows) if failure]
+    failures = [failure for failure in (check_row(row, home) for row in rows) if failure]
     for failure in failures:
         print(f"verify: FAIL {failure}", file=sys.stderr)
     if failures:
@@ -260,6 +294,7 @@ def run(home, check):
     live = live_sessions(home)
     if live:
         raise Refused(f"live Claude sessions ({', '.join(live)}); exit them and rerun")
+    before = tree_state(home)  # taken before the scan, so any later write shows up in recheck
     files = {acct: scan(account(home, acct, "projects")) for acct in ACCOUNTS}
     for acct in ACCOUNTS:
         scan(account(home, acct, "sessions"))
@@ -273,8 +308,8 @@ def run(home, check):
     print(f"backup: {backup}")
     for kind in KINDS:
         os.makedirs(account(home, "work", kind), exist_ok=True)
-    merge(home, files, decisions)
-    link_accounts(home)
+    recheck(home, {**before, **merge(home, files, decisions)}, backup)
+    link_accounts(home, backup)
     verify(home, backup)
     return 0
 
