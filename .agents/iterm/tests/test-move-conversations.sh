@@ -245,6 +245,12 @@ printf '{"hosts": [{"name": "local", "status": "ok"}, {"name": "contabo", "statu
 out=$("$MC" --to 2>&1); rc=$?
 eq "unknown host status exits 1" 1 "$rc"
 has "unknown host status is named" "contabo as unknown" "$out"
+for field in '"host": "contabo", "sessionId": 7' '"host": null, "sessionId": "x"'; do
+  printf '{"hosts": [{"name": "local", "status": "ok"}, {"name": "contabo", "status": "ok"}], "sessions": [{%s}]}\n' "$field" >"$FAKE/dev-sessions.json"
+  out=$("$MC" --to 2>&1); rc=$?
+  eq "a non-string dev-sessions field ($field) exits 1" 1 "$rc"
+  has "a non-string dev-sessions field ($field) is a malformed answer" "bad answer from dev-sessions: expected hosts and sessions lists of string fields" "$out"
+done
 sessions_json
 rm "$SRV/.claude-personal/projects"; mkdir "$SRV/.claude-personal/projects"
 out=$("$MC" --to 2>&1); rc=$?

@@ -108,15 +108,16 @@ def live_sessions(s: Session) -> frozenset:
     proc = s.run([s.cfg.dev_sessions, "--host", s.host.name, "--json"], 30, env=env)
     if proc.returncode != 0:
         raise MoveError(f"dev-sessions failed: {proc.stderr.decode(errors='replace').strip()}")
-    data = cs.answer_of(proc.stdout, "dev-sessions", "hosts and sessions lists", lambda d: isinstance(d, dict) and all(
-        isinstance(d.get(k), list) and all(isinstance(r, dict) for r in d[k]) for k in ("hosts", "sessions")))
+    data = cs.answer_of(proc.stdout, "dev-sessions", "hosts and sessions lists of string fields", lambda d: isinstance(d, dict) and all(
+        isinstance(d.get(k), list) and all(isinstance(r, dict) and all(isinstance(r.get(f), str) for f in fields) for r in d[k])
+        for k, fields in (("hosts", ("name", "status")), ("sessions", ("host", "sessionId")))))
     status = {h.get("name"): h.get("status") for h in data["hosts"]}
     for name in ("local", s.host.name):
         if status.get(name) != "ok":
             raise MoveError(f"dev-sessions reports {name} as {status.get(name, 'missing')}; "
                             "cannot tell which sessions are live, so nothing moves")
     return frozenset(r["sessionId"] for r in data["sessions"]
-                     if r.get("host") in ("local", s.host.name) and r.get("sessionId"))
+                     if r["host"] in ("local", s.host.name) and r["sessionId"])
 
 
 def shared_projects(s: Session, report: list) -> dict:
