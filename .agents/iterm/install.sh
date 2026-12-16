@@ -61,7 +61,7 @@ watch_label=com.colloid.dev-sessions-watch
 watch_plist="$HOME/Library/LaunchAgents/$watch_label.plist"
 watch_launchctl=${DEV_SESSIONS_LAUNCHCTL:-${PHONE_LINK_LAUNCHCTL:-}}
 sources=("$here"/bin/* "$here/connect/dev-server" "$here/connect/rem" "$here/connect/dev-sessions")
-for extra in put exchange-setup exchange-sweep; do
+for extra in put exchange-setup exchange-sweep move-conversations; do
   [[ -f $here/connect/$extra ]] && sources+=("$here/connect/$extra")
 done
 
@@ -85,6 +85,7 @@ PY
 check_watch_prereqs() {
   python3 -I - "$HOME" "$watch_plist" "$watch_label" "$watch_launchctl" <<'PY'
 import os, plistlib, pwd, shutil, sys
+import xml.parsers.expat
 from pathlib import Path
 
 home, plist_str, label, named_ctl = sys.argv[1:5]
@@ -96,7 +97,7 @@ if plist_path.exists():
     try:
         with open(plist_path, "rb") as stream:
             data = plistlib.load(stream)
-    except (OSError, plistlib.InvalidFileException, ValueError) as exc:
+    except (OSError, plistlib.InvalidFileException, ValueError, xml.parsers.expat.ExpatError) as exc:
         print(f"install.sh: {plist_path} is unreadable or not a valid plist ({exc}); refusing to replace it", file=sys.stderr)
         sys.exit(1)
     if not isinstance(data, dict) or data.get("Label") != label:

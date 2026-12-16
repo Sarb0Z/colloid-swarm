@@ -452,6 +452,14 @@ HOME=$H "$IT/install.sh" >/dev/null 2>&1; rc=$?
 eq "symlinked plist refuses install" 1 "$rc"
 rm "$H/Library/LaunchAgents/com.colloid.dev-sessions-watch.plist"
 
+# Malformed XML (plistlib raises expat's ExpatError) refuses with a message, not a traceback
+printf '<?xml version="1.0"?><plist><dict><key>Label</string></dict></plist>\n' >"$H/Library/LaunchAgents/com.colloid.dev-sessions-watch.plist"
+out=$(HOME=$H "$IT/install.sh" 2>&1); rc=$?
+eq "malformed plist refuses install" 1 "$rc"
+has "malformed plist refusal names the problem" "not a valid plist" "$out"
+lacks "malformed plist refusal prints no traceback" "Traceback" "$out"
+rm "$H/Library/LaunchAgents/com.colloid.dev-sessions-watch.plist"
+
 # Clean install + upgrade via bootout/bootstrap
 HOME=$H "$IT/install.sh" >/dev/null 2>&1; rc=$?
 eq "clean install exits 0" 0 "$rc"

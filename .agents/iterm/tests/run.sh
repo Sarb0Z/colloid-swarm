@@ -200,7 +200,7 @@ done
 expected_links=$({
   ls "$IT/bin"
   printf '%s\n' dev-server rem dev-sessions
-  for extra in put exchange-setup exchange-sweep; do
+  for extra in put exchange-setup exchange-sweep move-conversations; do
     [[ -f $IT/connect/$extra ]] && printf '%s\n' "$extra"
   done
   ls "$IT/phone/hooks"
@@ -210,6 +210,7 @@ eq "install links the pane commands, connect tools, the phone link's hooks and n
 eq "install links dev-server to the connect script" "$IT/connect/dev-server" "$(readlink "$H/.local/bin/dev-server")"
 eq "install links rem to the connect script" "$IT/connect/rem" "$(readlink "$H/.local/bin/rem")"
 eq "install links dev-sessions to the connect script" "$IT/connect/dev-sessions" "$(readlink "$H/.local/bin/dev-sessions")"
+eq "install links move-conversations to the connect script" "$IT/connect/move-conversations" "$(readlink "$H/.local/bin/move-conversations")"
 eq "the dynamic profile's Command is the rem link, restoring" "$H/.local/bin/rem --restore" \
   "$(jq -r '.Profiles[0].Command' "$H/Library/Application Support/iTerm2/DynamicProfiles/dev-server.json")"
 eq "the repository's profile file has the stand-in home for the same command" "/Users/alice/.local/bin/rem --restore" \
