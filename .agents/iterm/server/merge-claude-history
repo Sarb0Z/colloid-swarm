@@ -190,21 +190,32 @@ def snapshot(home, files):
                 out.write(f"{digest(files[acct][rel], size)}  {size}  {acct}/projects/{rel}\n")
     return backup
 
+def stat_of(path):
+    st = os.lstat(path)
+    return st.st_size, st.st_mtime_ns
+
+def walk_state(root):
+    """Relative path -> (size, mtime_ns) for every file under root."""
+    return {Path(d, n).relative_to(root).as_posix(): stat_of(Path(d, n)) for d, _, names in os.walk(root) for n in names}
+
 def tree_state(home):
     """(account, kind, relative path) -> (size, mtime_ns) for every file in all eight trees."""
-    state = {}
-    for acct in ACCOUNTS:
-        for kind in KINDS:
-            root = account(home, acct, kind)
-            for dirpath, _, filenames in os.walk(root):
-                for name in filenames:
-                    st = os.lstat(Path(dirpath, name))
-                    state[(acct, kind, Path(dirpath, name).relative_to(root).as_posix())] = (st.st_size, st.st_mtime_ns)
-    return state
+    return {(acct, kind, rel): st for acct in ACCOUNTS for kind in KINDS
+            for rel, st in walk_state(account(home, acct, kind)).items()}
 
-def write_copy(src, dst):
-    """Copy src to dst through a 0600 temporary file beside dst, keeping src's mtime;
-    returns the copy's (size, mtime_ns)."""
+def device(path):
+    """The filesystem of path, or of its nearest existing parent."""
+    while not os.path.lexists(path):
+        path = path.parent
+    return os.stat(path).st_dev
+
+def exchange(swap, a, b):
+    if swap(a, b) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, f"cannot swap {a} with {b}: {os.strerror(error)}")
+
+def stage(src, dst):
+    """Copy src to a 0600 temporary file beside dst with src's mtime; returns it and its (size, mtime_ns)."""
     os.makedirs(dst.parent, exist_ok=True)
     tmp = dst.with_name(f".{dst.name}.merge-{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -214,32 +225,55 @@ def write_copy(src, dst):
         os.fsync(out.fileno())
     st = os.stat(src)
     os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
-    copied = os.stat(tmp)
-    os.replace(tmp, dst)
-    return copied.st_size, copied.st_mtime_ns
+    return tmp, stat_of(tmp)
 
-def merge(home, files, decisions):
+def place(src, dst, recorded, swap):
+    """Put src's bytes at dst only while dst is as recorded before the run: absent (None), or a file
+    of the recorded (size, mtime_ns). Anything a session wrote there meanwhile stays in place."""
+    tmp, copied = stage(src, dst)
+    if recorded is None:
+        try:
+            os.link(tmp, dst)
+        except FileExistsError:
+            os.unlink(tmp)
+            raise Refused(f"{dst} was created during the run and is left as it was written")
+    else:
+        exchange(swap, tmp, dst)
+        if stat_of(tmp) != recorded:
+            exchange(swap, tmp, dst)
+            if stat_of(tmp) != copied:  # a write reached the merged copy while it was in place
+                raise Refused(f"{dst} changed during the run and is left as it was written; "
+                              f"the merged copy, holding a write made during the swap, is at {tmp}")
+            os.unlink(tmp)
+            raise Refused(f"{dst} changed during the run and is left as it was written")
+    os.unlink(tmp)  # an upgrade's replaced bytes stay hard-linked in the backup
+    return copied
+
+def merge(home, files, decisions, before):
     """Write the union and the diverged copies; returns tree_state's entries for the files written into work."""
-    union, written = account(home, "work", "projects"), {}
-    for rel, (kept, _, diverged) in decisions.items():
-        if kept is not files["work"].get(rel):
-            written[("work", "projects", rel)] = write_copy(kept, union / rel)
-        for acct, other in diverged:
-            copy = account(home, "work", "projects-diverged") / acct / rel
-            write_copy(other, copy)
-            print(f"diverged: kept {union / rel}; {acct}'s copy is at {copy}")
+    union, written, swap = account(home, "work", "projects"), {}, swap_call()
+    try:
+        for rel, (kept, _, diverged) in decisions.items():
+            if kept is not files["work"].get(rel):
+                written[("work", "projects", rel)] = place(kept, union / rel, before.get(("work", "projects", rel)), swap)
+            for acct, other in diverged:
+                copy = account(home, "work", "projects-diverged") / acct / rel
+                os.replace(stage(other, copy)[0], copy)
+                print(f"diverged: kept {union / rel}; {acct}'s copy is at {copy}")
+    except Refused as error:
+        raise Refused(f"{error}. The union was written into {union} up to that file; nothing was linked; "
+                      "run it again once no Claude session is running")
     return written
 
-def recheck(home, expected, backup):
-    """Refuse before the first swap when a session went live or any file differs from what the merge decided on."""
+def recheck(home, expected):
+    """Refuse before the first swap when a session went live or any file differs from what the merge decided on.
+    The state is read before ps runs, so a write during ps reaches the swapped-out folder and audit names it."""
     now = tree_state(home)
     changed = sorted("/".join(key) for key in set(now) | set(expected) if now.get(key) != expected.get(key))
     if problems := live_sessions(home) + changed:
-        raise Refused(f"the accounts changed during the merge ({', '.join(problems)}); nothing was linked, and "
-                      f"{account(home, 'work', 'projects')} and {backup} are left as they are; "
+        raise Refused(f"the accounts changed during the merge ({', '.join(problems)}); the union was written into "
+                      f"{account(home, 'work', 'projects')}; nothing was linked; "
                       "run it again once no Claude session is running")
-    if far := [str(account(home, a)) for a in OTHERS if os.stat(account(home, a)).st_dev != os.stat(backup).st_dev]:
-        raise Refused(f"{', '.join(far)} and {backup} are on different filesystems; nothing was linked")
 
 def link_accounts(home, backup):
     """Swap each other account's projects and sessions for a link to work's, one step each.
@@ -250,11 +284,25 @@ def link_accounts(home, backup):
             path, target = account(home, acct, kind), account(home, "work", kind)
             prepared = path.with_name(f".{kind}.merge-{os.getpid()}")
             os.symlink(str(target), prepared)
-            if swap(prepared, path) != 0:
-                error = ctypes.get_errno()
-                raise OSError(error, f"cannot swap {prepared} with {path}: {os.strerror(error)}")
+            exchange(swap, prepared, path)
             os.rename(prepared, backup / acct / f"{kind}-swapped")
             print(f"linked {path} -> {target}; the old folder is {backup / acct / f'{kind}-swapped'}")
+
+def audit(home, before, backup, written):
+    """After linking, name each file taken out of the live tree that differs from the record: a write that
+    raced the re-check or the swap. Such files are only in the backup, so the run exits 1."""
+    changed = []
+    for acct in OTHERS:
+        for kind in KINDS:
+            moved, recorded = walk_state(backup / acct / f"{kind}-swapped"), {
+                rel: st for (a, k, rel), st in before.items() if (a, k) == (acct, kind)}
+            changed += [backup / acct / f"{kind}-swapped" / rel for rel in sorted(set(moved) | set(recorded))
+                        if moved.get(rel) != recorded.get(rel)]
+    changed += [backup / "work" / "projects" / key[2] for key in written  # the old copy of each upgraded file
+                if key in before and stat_of(backup / "work" / "projects" / key[2]) != before[key]]
+    if changed:
+        raise Refused(f"files changed while the accounts were linked and are not in the union; they are kept at "
+                      f"{', '.join(map(str, changed))}; merge them into {account(home, 'work', 'projects')} by hand")
 
 def check_row(line, home):
     """None when the union's first <size> bytes, or the projects-diverged copy, hash to the row's sha256.
@@ -291,6 +339,9 @@ def run(home, check):
         print("already merged; nothing to change")
         return 0
     swap_call()
+    if far := [str(account(home, a)) for a in ACCOUNTS if device(account(home, a)) != device(home / "backups")]:
+        raise Refused(f"{', '.join(far)} and {home / 'backups'} are on different filesystems, so the backup "
+                      "cannot hard-link them or take their folders; nothing was changed")
     live = live_sessions(home)
     if live:
         raise Refused(f"live Claude sessions ({', '.join(live)}); exit them and rerun")
@@ -308,8 +359,10 @@ def run(home, check):
     print(f"backup: {backup}")
     for kind in KINDS:
         os.makedirs(account(home, "work", kind), exist_ok=True)
-    recheck(home, {**before, **merge(home, files, decisions)}, backup)
+    written = merge(home, files, decisions, before)
+    recheck(home, {**before, **written})
     link_accounts(home, backup)
+    audit(home, before, backup, written)
     verify(home, backup)
     return 0
 

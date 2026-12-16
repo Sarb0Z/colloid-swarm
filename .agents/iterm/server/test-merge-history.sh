@@ -113,32 +113,52 @@ eq "a symlink inside an account's projects refuses the merge" 1 $?
 has "the refusal names the symlink" "$H/.claude-guest/projects/-p-a/hosts.jsonl is a symlink" "$out"
 eq "the symlink refusal changes nothing" "$before" "$(tree "$H")"
 
-# --- a file written while the merge runs ---------------------------------------------
-# A cp stand-in runs the real cp, then, after the last hard-link copy (guest's
-# sessions), writes a new conversation into personal/projects, as a session
-# starting mid-run would.
-fixture late
-today=$(date +%Y%m%d)
+# --- writes racing the run ---------------------------------------------------------------
+# Stand-ins run the real cp or ps, then a command once: cp runs $CP_AFTER after
+# the last hard-link copy (guest's sessions), before the merge writes the
+# union; ps runs $PS_AFTER on its second call, the re-check just before the
+# first swap, after the re-check has read the trees. Each command is what a
+# session starting mid-run would write.
 mkdir -p "$T/shim"
 cat >"$T/shim/cp" <<'SH'
 #!/usr/bin/env bash
 "$REAL_CP" "$@" || exit
-if [[ ${*: -1} == */guest/sessions ]]; then
-  mkdir -p "$(dirname "$LATE")" && printf 'late-marker\n' >"$LATE"
-fi
+if [[ ${*: -1} == */guest/sessions ]]; then bash -c "$CP_AFTER"; fi
 SH
-chmod +x "$T/shim/cp"
-LATE=$H/.claude-personal/projects/p1/late-file.jsonl
-real_cp=$(command -v cp)
-out=$(PATH="$T/shim:$PATH" REAL_CP=$real_cp LATE=$LATE merge)
-eq "a file written after the backup refuses the swap" 1 $?
-has "the refusal names the late file" "personal/projects/p1/late-file.jsonl" "$out"
-has "the refusal says nothing was linked" "nothing was linked" "$out"
-for a in personal family guest; do
-  for k in projects sessions; do
-    [[ -d $H/.claude-$a/$k && ! -L $H/.claude-$a/$k ]] && ok "$a/$k is still a real folder" || bad "$a/$k is still a real folder"
+cat >"$T/shim/ps" <<'SH'
+#!/usr/bin/env bash
+"$REAL_PS" "$@" || exit
+echo >>"$PS_CALLS"
+if [[ $(wc -l <"$PS_CALLS") -eq 2 ]]; then bash -c "$PS_AFTER"; fi
+SH
+chmod +x "$T/shim/cp" "$T/shim/ps"
+real_cp=$(command -v cp) real_ps=$(command -v ps)
+raced() { # cp|ps, the command to run then, merge's arguments
+  local when=$1 after=$2
+  shift 2
+  local cp_after=: ps_after=:
+  if [[ $when == cp ]]; then cp_after=$after; else ps_after=$after; fi
+  PATH="$T/shim:$PATH" REAL_CP=$real_cp REAL_PS=$real_ps PS_CALLS=$H/../ps-calls-${H##*/} \
+    CP_AFTER=$cp_after PS_AFTER=$ps_after merge "$@"
+}
+unlinked() { # label
+  local a k
+  for a in personal family guest; do
+    for k in projects sessions; do
+      [[ -d $H/.claude-$a/$k && ! -L $H/.claude-$a/$k ]] || { bad "$1: $a/$k was linked"; return; }
+    done
   done
-done
+  ok "$1"
+}
+
+today=$(date +%Y%m%d)
+fixture late
+LATE=$H/.claude-personal/projects/p1/late-file.jsonl
+out=$(raced cp "mkdir -p '${LATE%/*}' && printf 'late-marker\n' >'$LATE'")
+eq "a file written into personal after the backup refuses the swap" 1 $?
+has "the refusal names the late file" "personal/projects/p1/late-file.jsonl" "$out"
+has "the refusal says the union was written and nothing linked" "the union was written into $H/.claude-work/projects; nothing was linked" "$out"
+unlinked "no account is linked after the late-file refusal"
 eq "the late file survives" late-marker "$(cat "$LATE")"
 first=$(tree "$H/backups/claude-history-$today")
 out=$(merge)
@@ -146,6 +166,54 @@ eq "a repeat run once the accounts are quiet exits 0" 0 $?
 eq "the repeat run merges the late file" late-marker "$(cat "$H/.claude-work/projects/p1/late-file.jsonl")"
 has "the repeat run takes a new backup" "backup: $H/backups/claude-history-$today-2" "$out"
 eq "the repeat run leaves the first backup as it was" "$first" "$(tree "$H/backups/claude-history-$today")"
+
+# A line appended to work's copy of a file the merge upgrades (probe D2).
+fixture append
+out=$(raced cp "printf 'L3\n' >>'$H/.claude-work/projects/-p-a/up.jsonl'")
+eq "an append to a work file the merge upgrades refuses the run" 1 $?
+has "the refusal names the appended file" "$H/.claude-work/projects/-p-a/up.jsonl changed during the run" "$out"
+unlinked "no account is linked after the append refusal"
+bytes "the appended line stays in work's file" $'L1\nL3\n' "$H/.claude-work/projects/-p-a/up.jsonl"
+eq "no merge temporary file is left beside it" "" "$(ls -A "$H/.claude-work/projects/-p-a" | grep merge-)"
+
+# A file created in work at a path the merge adds from personal (probe D2b).
+fixture created
+out=$(raced cp "printf 'created-marker\n' >'$H/.claude-work/projects/-p-a/s2.jsonl'")
+eq "a file created at a path the merge adds refuses the run" 1 $?
+has "the refusal names the created file" "$H/.claude-work/projects/-p-a/s2.jsonl was created during the run" "$out"
+unlinked "no account is linked after the created-file refusal"
+eq "the created file stays in work" created-marker "$(cat "$H/.claude-work/projects/-p-a/s2.jsonl")"
+
+# A file written into personal after the re-check read the trees, before the swap (review R2).
+fixture swapwindow
+RACE=$H/.claude-personal/projects/p2/race.jsonl
+out=$(raced ps "mkdir -p '${RACE%/*}' && printf 'race-marker\n' >'$RACE'")
+eq "a file written between the re-check and the swap fails the run" 1 $?
+B=$(ls -d "$H"/backups/claude-history-*)
+has "the failure names the file in the swapped-out folder" "$B/personal/projects-swapped/p2/race.jsonl" "$out"
+eq "the raced file is kept in the backup" race-marker "$(cat "$B/personal/projects-swapped/p2/race.jsonl")"
+
+# A backup folder on another filesystem than the accounts (review R3).
+other=
+for d in /dev/shm "${XDG_RUNTIME_DIR:-}"; do
+  if [[ -n $d && -d $d && -w $d && $(stat -c %d "$d" 2>/dev/null) != $(stat -c %d "$T" 2>/dev/null) ]]; then
+    other=$(mktemp -d "$d/merge-test.XXXXXX")
+    break
+  fi
+done
+if [[ -n $other ]]; then
+  fixture farbackup
+  ln -s "$other" "$H/backups"
+  before=$(tree "$H")
+  out=$(merge)
+  eq "a backup folder on another filesystem refuses the run" 1 $?
+  has "the refusal names the filesystems" "are on different filesystems" "$out"
+  eq "the cross-filesystem refusal changes nothing" "$before" "$(tree "$H")"
+  eq "the cross-filesystem refusal writes nothing to the backup folder" "" "$(ls -A "$other")"
+  rm -rf "$other"
+else
+  echo "skip a backup folder on another filesystem: no writable /dev/shm or XDG_RUNTIME_DIR on another filesystem here"
+fi
 
 # --- the merge ---------------------------------------------------------------------
 fixture merged
