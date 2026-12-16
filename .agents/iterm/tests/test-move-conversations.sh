@@ -380,7 +380,7 @@ printf 'mkdir -p %q; printf appeared >%q/t6.jsonl\n' "$APP_S" "$APP_S" >"$FAKE/h
 out=$("$MC" --to 2>&1); rc=$?
 eq "--to copy skipped by rsync exits 1" 1 "$rc"
 eq "--to copy skipped by rsync keeps the host's file" appeared "$(cat "$APP_S/t6.jsonl")"
-has "--to copy skipped by rsync is a conflict" "conflict: my_app/t6.jsonl -> contabo: not written" "$out"
+has "--to copy skipped by rsync is a conflict" "conflict: my_app/t6.jsonl -> contabo: the host's file differs from what was sent" "$out"
 lacks "--to copy skipped by rsync is not reported copied" "copied: my_app/t6.jsonl" "$out"
 
 # rsync failing mid-batch: the summary still prints, with what did arrive, and exit 1.
@@ -393,6 +393,49 @@ eq "an rsync failure exits 1" 1 "$rc"
 has "an rsync failure is listed as failed" "failed: rsync failed (exit 23)" "$out"
 has "an rsync failure still prints the summary" "copied 1, upgraded 0" "$out"
 lacks "an rsync failure prints no traceback" "Traceback" "$out"
+
+# Every exit lists every file. A Mac file that vanishes before staging is failed; the rest still go.
+fresh
+put "$APP_M/g1.jsonl" "{\"mac\":1}\n"
+put "$APP_M/g2.jsonl" "{\"mac\":2}\n"
+printf 'rm %q/g1.jsonl\n' "$APP_M" >"$FAKE/hook-verify_to"
+out=$("$MC" --to 2>&1); rc=$?
+eq "a Mac file vanishing before staging exits 1" 1 "$rc"
+has "a vanished Mac file is failed" "failed: my_app/g1.jsonl -> contabo:" "$out"
+has "the other file still goes" "copied: my_app/g2.jsonl -> contabo" "$out"
+eq "the other file reached the host" "{\"mac\":2}" "$(cat "$APP_S/g2.jsonl" 2>&1)"
+
+# A confirm that fails lists each staged file as not confirmed and keeps the first error.
+fresh
+put "$APP_M/g3.jsonl" "{\"mac\":3}\n"
+printf '[]' >"$FAKE/answer-confirm"
+out=$("$MC" --to 2>&1); rc=$?
+eq "a failed confirm exits 1" 1 "$rc"
+has "a failed confirm lists the file" "failed: my_app/g3.jsonl -> contabo: not confirmed" "$out"
+has "a failed confirm keeps its error" "bad answer from contabo: expected 1 hashes" "$out"
+rm -f "$APP_S/g3.jsonl"
+out=$(MOVE_CONV_RSYNC=$T/bin/rsync-fails "$MC" --to 2>&1)
+has "a failed confirm after an rsync failure keeps the rsync error" "failed: rsync failed (exit 23)" "$out"
+lacks "a failed confirm after an rsync failure drops the later error" "bad answer from contabo" "$out"
+rm -f "$FAKE/answer-confirm"
+
+# --both: a push failure still runs pull, and both directions are listed.
+fresh
+put "$APP_M/g4.jsonl" "{\"mac\":4}\n"
+put "$APP_S/g5.jsonl" "{\"host\":5}\n"
+out=$(MOVE_CONV_RSYNC=$T/bin/rsync-fails "$MC" --both 2>&1); rc=$?
+eq "--both with failing rsync exits 1" 1 "$rc"
+has "--both lists the push file" "copied: my_app/g4.jsonl -> contabo" "$out"
+has "--both still pulls after a push failure" "copied: my_app/g5.jsonl <- contabo" "$out"
+
+# --from: files that never arrived after an rsync failure are listed.
+fresh
+put "$APP_S/g6.jsonl" "{\"host\":6}\n"
+printf '#!/usr/bin/env bash\nexit 23\n' >"$T/bin/rsync-dead"
+chmod +x "$T/bin/rsync-dead"
+out=$(MOVE_CONV_RSYNC=$T/bin/rsync-dead "$MC" --from 2>&1); rc=$?
+eq "--from with a dead rsync exits 1" 1 "$rc"
+has "--from lists a file that never arrived" "failed: my_app/g6.jsonl <- contabo: not fetched" "$out"
 
 # --- 13. macOS /usr/bin/rsync (openrsync) both ways --------------------------
 if [[ -x /usr/bin/rsync && $(uname -s) == Darwin ]]; then

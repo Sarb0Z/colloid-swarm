@@ -178,11 +178,19 @@ def push(s: Session, moves: list, report: list) -> None:
         except MoveError as err:
             failure = err
     if staged:  # report a sent file only when the host now holds exactly the staged bytes
-        shas = s.remote({"op": "confirm", "claude": s.claude, "files": [[i.slugs[1], i.rel] for i, *_ in staged]},
-                        f"{len(staged)} hashes", lambda a: isinstance(a, list) and len(a) == len(staged))
-        for (item, action, sha, _), now in zip(staged, shas):
+        try:
+            shas = s.remote({"op": "confirm", "claude": s.claude, "files": [[i.slugs[1], i.rel] for i, *_ in staged]},
+                            f"{len(staged)} hashes", lambda a: isinstance(a, list) and len(a) == len(staged))
+        except (MoveError, cr.SyncError) as err:
+            failure = failure or err  # the rsync error, if any, is the first one
+            shas = None
+        for n, (item, action, sha, _) in enumerate(staged):
             what = f"{item.project}/{item.rel} -> {s.host.name}"
-            report.append((action, what) if now == sha else ("conflict", f"{what}: not written; the host's file is left as it is"))
+            if shas is None:
+                report.append(("failed", f"{what}: not confirmed"))
+            else:
+                report.append((action, what) if shas[n] == sha else
+                              ("conflict", f"{what}: the host's file differs from what was sent; left as it is"))
     if failure:
         raise failure
 
@@ -191,14 +199,19 @@ def stage(s: Session, moves: list, tmp: Path, report: list) -> list:
     """Write each sender file, re-checked against the inventory, under `tmp/<action>/`."""
     roots, staged = cr.Roots(s.roots), []
     for item, action in moves:
-        data = (s.cfg.claude / "projects" / item.slugs[0] / item.rel).read_bytes()
-        if cr.bytes_sha(data, item.rel, roots) != item.local.norm_sha:
-            report.append(("conflict", f"{item.project}/{item.rel} -> {s.host.name}: changed on this Mac; left as it is"))
+        what = f"{item.project}/{item.rel} -> {s.host.name}"
+        try:
+            data = (s.cfg.claude / "projects" / item.slugs[0] / item.rel).read_bytes()
+            if cr.bytes_sha(data, item.rel, roots) != item.local.norm_sha:
+                report.append(("conflict", f"{what}: changed on this Mac; left as it is"))
+                continue
+            out = cs.carry_bytes(data, item.rel, *s.dirs(item))
+            path = tmp / action / item.slugs[1] / item.rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            cr.atomic_write_bytes(path, out, item.local.mtime_ns)
+        except OSError as err:
+            report.append(("failed", f"{what}: {err}"))
             continue
-        out = cs.carry_bytes(data, item.rel, *s.dirs(item))
-        path = tmp / action / item.slugs[1] / item.rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        cr.atomic_write_bytes(path, out, item.local.mtime_ns)
         staged.append((item, action, hashlib.sha256(out).hexdigest(), len(out)))
     return staged
 
@@ -216,6 +229,7 @@ def pull(s: Session, moves: list, report: list) -> None:
         for item, action in moves:
             what, staged = f"{item.project}/{item.rel} <- {s.host.name}", Path(tmp, item.slugs[1], item.rel)
             if failure is not None and not os.path.lexists(staged):
+                report.append(("failed", f"{what}: not fetched"))
                 continue
             try:
                 place(s, item, action, staged)
@@ -265,12 +279,13 @@ def move(cfg: Config, host_name: str | None, mode: str, dry_run: bool) -> int:
             report.append((action, f"{item.project}/{item.rel}"))
     if dry_run:
         report += [(a, f"{i.project}/{i.rel} {'->' if d == 'to' else '<-'} {s.host.name}") for d in moves for i, a in moves[d]]
-    try:  # once transfers start, every exit prints the full summary
+    try:  # a failed push still lets pull run, and every exit prints the full summary
         for direction, step in (("to", push), ("from", pull)):
             if moves[direction] and not dry_run:
-                step(s, moves[direction], report)
-    except (MoveError, cr.SyncError, OSError) as err:
-        report.append(("failed", str(err)))
+                try:
+                    step(s, moves[direction], report)
+                except (MoveError, cr.SyncError, OSError) as err:
+                    report.append(("failed", str(err)))
     finally:
         for label, what in report:
             print(f"{'would be ' if dry_run and label in ('copied', 'upgraded') else ''}{label}: {what}")
