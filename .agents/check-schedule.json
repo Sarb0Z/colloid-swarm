@@ -77,6 +77,7 @@
     ".agents/test-worktree-provision.sh": ["@scaffold"],
     ".agents/test-product-folder.sh": ["@scaffold"],
     ".agents/test-statusline.sh": ["@scaffold"],
+    ".agents/test-sources-ledger.sh": ["@scaffold", "genomes.md", "panspermia.txt", "colloid-constitution.md"],
     ".agents/test-agent-deaths.sh": ["@scaffold"],
     ".agents/test-mcp.sh": ["@scaffold"],
     ".agents/test-commit-nudge.sh": ["@scaffold"],

@@ -75,6 +75,7 @@ python3 .agents/lint-contract.py
 .agents/test-worktree-provision.sh
 .agents/test-product-folder.sh
 .agents/test-statusline.sh
+.agents/test-sources-ledger.sh
 .agents/test-agent-deaths.sh
 .agents/test-mcp.sh
 .agents/test-commit-nudge.sh

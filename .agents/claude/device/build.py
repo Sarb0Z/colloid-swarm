@@ -4,7 +4,7 @@
 The payload is generated, never checked in, so the device tier cannot drift
 from what the repository tests. The prose is the body of
 `.agents/claude/output-style.md`, the same text the project output style and
-the Codex developer instructions carry, so every tier says one thing.
+`agy`'s generated plugin rules carry, so every tier says one thing.
 `permissions.ask` comes from `.agents/claude/settings.json`, which
 `test-guard-publish.py` already holds to the guard's plain forms in both
 directions, and so does `includeGitInstructions`: the style sets when to

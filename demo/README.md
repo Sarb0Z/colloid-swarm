@@ -21,14 +21,14 @@ cannot stop the run.
 2. **Layout check** (`.agents/check-layout.py`): validates canonical files and
    host fan-out paths against the current tree.
 3. **The membrane** (`.agents/hooks/policy/guard-destructive.sh`): blocks
-   irreversible commands (exit 2 plus a reason) and passes safe ones. The
-   Claude, Codex and Kimi hook configurations all call this one script. The
+   irreversible commands (exit 2 plus a reason) and passes safe ones. Claude's
+   hook configuration calls this script. The
    guard exits 0 when it cannot read its payload, so it acts as a strong filter rather than
    a sandbox.
 4. **Progressive disclosure** (scoped `AGENTS.md` hierarchy): counts the
-   canonical instruction files, verifies that every fan-out symlink under each
-   host folder (`.claude`, `.codex`, `.opencode`, `.kimi`, `.github`) and
-   `.agents` resolves, and shows one rule reached through three tool doors.
+   canonical instruction files, verifies that every fan-out symlink under
+   `.claude`, `.agents`, and `demo` resolves, and shows one rule reached
+   through two doors.
    A host folder that is not in the checkout is skipped.
 5. **Scaffold export** (`.agents/export-scaffold.py`): emits the satellite copy
    into the scratch folder, then proves the subtraction held: every dropped

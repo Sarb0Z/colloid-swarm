@@ -3,8 +3,8 @@
 #
 # Prints the mutagen contract (mutagen.md) + a rolled MUTATION VECTOR + a slot
 # for the base task. The orchestrator appends the purpose-stripped base task and
-# dispatches it. Claude Code and Codex inject the cell's genome at
-# SubagentStart; Kimi dispatches prepend `genome.sh --register none`. The
+# dispatches it. Claude Code injects the cell's genome at
+# SubagentStart; `agy` dispatches prepend `genome.sh --register none`. The
 # mutagen returns only a rewritten task.
 #
 # The eval-cost dial picks the pool: cheap-to-verify -> a BOLD axis (push hard,

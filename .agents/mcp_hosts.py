@@ -25,11 +25,12 @@ def validate(name, server, fail):
     hosts = server["hosts"]
     if not isinstance(hosts, list) or not hosts or not all(isinstance(item, str) for item in hosts):
         fail(f"{name}.hosts must be a non-empty list of host names ({', '.join(HOSTS)})")
+        return
     retired = sorted(set(hosts) & set(RETIRED))
     if retired:
         fail(f"{name}.hosts lists retired host(s): {', '.join(retired)}; "
              f"active hosts are {', '.join(HOSTS)} (see .agents/HOSTS.md)")
-    unknown = sorted(set(hosts) - set(HOSTS))
+    unknown = sorted(set(hosts) - set(HOSTS) - set(RETIRED))
     if unknown:
         fail(f"{name}.hosts has unknown host(s): {', '.join(unknown)}; known hosts are {', '.join(HOSTS)}")
     if len(set(hosts)) != len(hosts):

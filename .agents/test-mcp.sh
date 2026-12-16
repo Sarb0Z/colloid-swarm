@@ -170,6 +170,17 @@ try:
         assert rejected.returncode and message in rejected.stderr, (field, rejected.stderr)
     (agents / "mcp.json").write_bytes(original_registry)
 
+    # A collecting fail callback gets exactly one retired-host error (never a
+    # duplicate unknown-host error) and does not crash on a non-list `hosts`.
+    sys.path.insert(0, str(agents))
+    import mcp_hosts
+    errs = []
+    mcp_hosts.validate("srv", {"hosts": ["codex"]}, errs.append)
+    assert len(errs) == 1 and "retired host(s): codex" in errs[0] and ".agents/HOSTS.md" in errs[0], errs
+    errs = []
+    mcp_hosts.validate("srv", {"hosts": 123}, errs.append)
+    assert len(errs) == 1 and "non-empty list" in errs[0], errs
+
     outputs = [work / ".mcp.json", agy_main / "mcp_config.json", agents / ".playwright-reader.json"]
     before = {path: path.read_bytes() for path in outputs}
     (work / ".claude/settings.local.json").write_text('{"enabledMcpjsonServers": {}}')
