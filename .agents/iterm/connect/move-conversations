@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Move Claude conversations between this Mac and a dev host without losing one.
+
+  move-conversations [--host H] (--to | --from | --both) [--dry-run]
+
+--to sends Mac conversations to the host, --from brings the host's back, --both
+does each. A conversation missing on the receiver is copied; one the sender
+extends is backed up on the receiver and replaced; one live on either side, one
+the receiver extends, or one that diverged is left and listed. Saved files beside
+a conversation (tool-results, subagent .meta.json) are only ever copied. --dry-run
+prints the same list and changes nothing on either side.
+
+Test overrides: MOVE_CONV_HOSTS (registry), MOVE_CONV_DEV_SESSIONS, MOVE_CONV_SSH,
+MOVE_CONV_RSYNC, MOVE_CONV_LOCAL_PROJECTS (~/Projects), MOVE_CONV_LOCAL_CLAUDE
+(~/.claude), MOVE_CONV_LOCAL_STATE (~/.local/state/move-conversations, backups).
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, replace
+import hashlib
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import conv_sync as cs
+from dev_hosts import HostEntry, HostRegistryError, load_hosts, select_host
+
+LABELS = ("copied", "upgraded", "skipped-live", "skipped-receiver-ahead", "diverged", "conflict", "failed")
+MIB = 1 << 20
+
+
+class MoveError(Exception):
+    """A refusal or failure that stops the run before or during a transfer."""
+
+
+@dataclass(frozen=True)
+class Config:
+    hosts: Path
+    dev_sessions: str
+    ssh: str
+    rsync: str
+    projects: str
+    claude: Path
+    state: Path
+
+    @classmethod
+    def from_env(cls, env: dict) -> Config:
+        home = Path.home()
+        return cls(Path(env.get("MOVE_CONV_HOSTS") or home / ".config/dev-hosts.json"),
+                   env.get("MOVE_CONV_DEV_SESSIONS") or str(Path(__file__).resolve().parent / "dev-sessions"),
+                   env.get("MOVE_CONV_SSH") or "ssh", env.get("MOVE_CONV_RSYNC") or "rsync",
+                   env.get("MOVE_CONV_LOCAL_PROJECTS") or str(home / "Projects"),
+                   Path(env.get("MOVE_CONV_LOCAL_CLAUDE") or home / ".claude"),
+                   Path(env.get("MOVE_CONV_LOCAL_STATE") or home / ".local/state/move-conversations"))
+
+
+class Session:
+    """One run against one host: its paths, and the commands that reach it."""
+
+    def __init__(self, cfg: Config, host: HostEntry):
+        self.cfg, self.host = cfg, host
+        home = host.home.rstrip("/")
+        self.home, self.projects, self.claude = home, f"{home}/Projects", f"{home}/.claude-work/projects"
+        self.roots = [cfg.projects, self.projects]
+        self.ssh_e = shlex.join([cfg.ssh, "-o", "BatchMode=yes"])
+
+    def dirs(self, item: cs.Item) -> tuple[str, str]:
+        return f"{self.cfg.projects}/{item.project}", f"{self.projects}/{item.project}"
+
+    def run(self, argv: list[str], timeout: int, stdin: bytes | None = None, env: dict | None = None):
+        try:
+            return subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout, env=env)
+        except (subprocess.TimeoutExpired, OSError) as err:  # a timeout names its limit
+            raise MoveError(f"{Path(argv[0]).name}: {err}") from err
+
+    def remote(self, request: dict, shape: str, fits):
+        """One remote step; its answer must be JSON for which `fits` holds."""
+        argv = [self.cfg.ssh, "-o", "BatchMode=yes", "--", self.host.ssh, "python3", "-"]
+        proc = self.run(argv, 180, cs.remote_program(request))
+        if proc.returncode != 0:
+            raise MoveError(f"{self.host.name}: {proc.stderr.decode(errors='replace').strip() or 'remote step failed'}")
+        return cs.answer_of(proc.stdout, self.host.name, shape, fits)
+
+    def rsync(self, args: list[str], nbytes: int, listing: bytes | None = None) -> None:
+        argv = [self.cfg.rsync, "-rtO", "--timeout=60", "-e", self.ssh_e, *args]
+        proc = self.run(argv, 300 + nbytes // MIB, listing)  # 300 s plus 1 s per MiB sent
+        if proc.returncode != 0:
+            raise MoveError(f"rsync failed (exit {proc.returncode}): {proc.stderr.decode(errors='replace').strip()}")
+
+
+def prime_master(s: Session) -> None:
+    """dev-sessions reads a host only through an open SSH master, so open one."""
+    if s.run([s.cfg.ssh, "-O", "check", "--", s.host.ssh], 15).returncode == 0:
+        return
+    if s.run([s.cfg.ssh, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "--", s.host.ssh, "true"], 30).returncode:
+        raise MoveError(f"cannot reach {s.host.name} over ssh ({s.host.ssh})")
+
+
+def live_sessions(s: Session) -> frozenset:
+    env = dict(os.environ, DEV_SESSIONS_HOSTS=str(s.cfg.hosts))
+    proc = s.run([s.cfg.dev_sessions, "--host", s.host.name, "--json"], 30, env=env)
+    if proc.returncode != 0:
+        raise MoveError(f"dev-sessions failed: {proc.stderr.decode(errors='replace').strip()}")
+    data = cs.answer_of(proc.stdout, "dev-sessions", "hosts and sessions lists", lambda d: isinstance(d, dict) and all(
+        isinstance(d.get(k), list) and all(isinstance(r, dict) for r in d[k]) for k in ("hosts", "sessions")))
+    status = {h.get("name"): h.get("status") for h in data["hosts"]}
+    for name in ("local", s.host.name):
+        if status.get(name) != "ok":
+            raise MoveError(f"dev-sessions reports {name} as {status.get(name, 'missing')}; "
+                            "cannot tell which sessions are live, so nothing moves")
+    return frozenset(r["sessionId"] for r in data["sessions"]
+                     if r.get("host") in ("local", s.host.name) and r.get("sessionId"))
+
+
+def shared_projects(s: Session, report: list) -> dict:
+    """project -> (Mac slug, host slug), for projects under ~/Projects on both sides."""
+    answer = s.remote({"op": "discover", "home": s.home, "projects_root": s.projects}, "a projects list",
+                      lambda a: isinstance(a, dict) and isinstance(a.get("projects"), list))
+    remote, shared = {cs.validate_project_rel(p) for p in answer["projects"]}, {}
+    for project in sorted(remote & set(cs.discover_projects(s.cfg.projects))):
+        try:
+            shared[project] = (cs.slug_of(f"{s.cfg.projects}/{project}"), cs.slug_of(f"{s.projects}/{project}"))
+        except ValueError:
+            report.append(("skipped-long-path", project))
+    return shared
+
+
+def inventory(s: Session, shared: dict) -> list[cs.Item]:
+    answer = s.remote({"op": "inventory", "roots": s.roots, "claude": s.claude,
+                       "dirs": {p: slugs[1] for p, slugs in shared.items()}}, "files by project",
+                      lambda a: isinstance(a, dict) and all(isinstance(v, dict) for v in a.values()))
+    roots, items = cs.Roots(s.roots), []
+    for project, slugs in shared.items():
+        remote = {cs.validate_conv_rel(rel): cs.file_info(v, s.host.name) for rel, v in answer.get(project, {}).items()}
+        local_files = cs.scan_project_dir(s.cfg.claude / "projects" / slugs[0])
+        for rel in sorted(set(remote) | set(local_files)):
+            other = remote.get(rel)
+            local = cs.file_digest(Path(local_files[rel]), rel, roots, other.norm_size if other else None) \
+                if rel in local_files else None
+            items.append(cs.Item(project, slugs, rel, local, other))
+    # The host's longer transcripts, hashed up to the Mac's length in one call.
+    longer = [i for i in items if i.local and i.remote and i.remote.norm_size > i.local.norm_size
+              and not cs.is_sidecar(i.rel)]
+    if not longer:
+        return items
+    shas = s.remote({"op": "prefix", "roots": s.roots, "claude": s.claude,
+                     "items": [[i.slugs[1], i.rel, i.local.norm_size] for i in longer]}, f"{len(longer)} prefix hashes",
+                    lambda a: isinstance(a, list) and len(a) == len(longer) and all(isinstance(x, str) for x in a))
+    patched = {id(i): replace(i, remote=replace(i.remote, prefix_sha=sha)) for i, sha in zip(longer, shas)}
+    return [patched.get(id(i), i) for i in items]
+
+
+def push(s: Session, moves: list, report: list) -> None:
+    """Mac to host: the host re-checks and backs up its targets, rsync sends, the host confirms."""
+    copies = [[i.slugs[1], i.rel] for i, action in moves if action == "copied"]
+    upgrades = [[i.slugs[1], i.rel, i.remote.norm_sha] for i, action in moves if action == "upgraded"]
+    answer = s.remote({"op": "verify_to", "roots": s.roots, "claude": s.claude, "copies": copies, "upgrades": upgrades,
+                       "backup_root": f"{s.home}/backups/move-conversations"}, "the targets still free",
+                      lambda a: isinstance(a, dict) and isinstance(a.get("ok"), list))
+    ok, failure = {tuple(pair) for pair in answer["ok"] if isinstance(pair, list)}, None
+    report += [("conflict", f"{i.project}/{i.rel} -> {s.host.name}: changed on {s.host.name}; left as it is")
+               for i, _ in moves if (i.slugs[1], i.rel) not in ok]
+    with tempfile.TemporaryDirectory() as tmp:
+        staged = stage(s, [m for m in moves if (m[0].slugs[1], m[0].rel) in ok], Path(tmp), report)
+        try:
+            for action, extra in (("copied", ["--ignore-existing"]), ("upgraded", [])):
+                if Path(tmp, action).is_dir():
+                    s.rsync([*extra, f"{tmp}/{action}/", f"{s.host.ssh}:{s.claude}/"],
+                            sum(n for _, a, _, n in staged if a == action))
+        except MoveError as err:
+            failure = err
+    if staged:  # report a sent file only when the host now holds exactly the staged bytes
+        shas = s.remote({"op": "confirm", "claude": s.claude, "files": [[i.slugs[1], i.rel] for i, *_ in staged]},
+                        f"{len(staged)} hashes", lambda a: isinstance(a, list) and len(a) == len(staged))
+        for (item, action, sha, _), now in zip(staged, shas):
+            what = f"{item.project}/{item.rel} -> {s.host.name}"
+            report.append((action, what) if now == sha else ("conflict", f"{what}: not written; the host's file is left as it is"))
+    if failure:
+        raise failure
+
+
+def stage(s: Session, moves: list, tmp: Path, report: list) -> list:
+    """Write each sender file, re-checked against the inventory, under `tmp/<action>/`."""
+    roots, staged = cs.Roots(s.roots), []
+    for item, action in moves:
+        data = (s.cfg.claude / "projects" / item.slugs[0] / item.rel).read_bytes()
+        if cs.bytes_sha(data, item.rel, roots) != item.local.norm_sha:
+            report.append(("conflict", f"{item.project}/{item.rel} -> {s.host.name}: changed on this Mac; left as it is"))
+            continue
+        out = cs.carry_bytes(data, item.rel, *s.dirs(item))
+        path = tmp / action / item.slugs[1] / item.rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cs.atomic_write_bytes(path, out, item.local.mtime_ns)
+        staged.append((item, action, hashlib.sha256(out).hexdigest(), len(out)))
+    return staged
+
+
+def pull(s: Session, moves: list, report: list) -> None:
+    """Host to Mac: rsync fetches into a scratch folder; each file is re-checked, then placed."""
+    failure = None
+    with tempfile.TemporaryDirectory() as tmp:
+        listing = "".join(f"{i.slugs[1]}/{i.rel}\n" for i, _ in moves).encode()
+        try:
+            s.rsync(["-R", "--files-from=-", f"{s.host.ssh}:{s.claude}/", f"{tmp}/"],
+                    sum(i.remote.norm_size for i, _ in moves), listing)
+        except MoveError as err:
+            failure = err
+        for item, action in moves:
+            what, staged = f"{item.project}/{item.rel} <- {s.host.name}", Path(tmp, item.slugs[1], item.rel)
+            if failure is not None and not os.path.lexists(staged):
+                continue
+            try:
+                place(s, item, action, staged)
+                report.append((action, what))
+            except (FileExistsError, cs.SyncError) as err:
+                report.append(("conflict", f"{what}: {err}; left as it is"))
+            except OSError as err:
+                report.append(("failed", f"{what}: {err}"))
+    if failure:
+        raise failure
+
+
+def place(s: Session, item: cs.Item, action: str, staged: Path) -> None:
+    roots = cs.Roots(s.roots)
+    data = staged.read_bytes() if staged.is_file() and not staged.is_symlink() else None
+    if data is None or cs.bytes_sha(data, item.rel, roots) != item.remote.norm_sha:
+        raise cs.SyncError(f"changed on {s.host.name} during the transfer")
+    mac_dir, host_dir = s.dirs(item)
+    data = cs.carry_bytes(data, item.rel, host_dir, mac_dir)
+    dst = s.cfg.claude / "projects" / item.slugs[0] / item.rel
+    mtime_ns = os.stat(staged).st_mtime_ns
+    if action == "copied":
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        cs.exclusive_write_bytes(dst, data, mtime_ns)
+        return
+    if dst.is_symlink() or not dst.is_file() or cs.file_digest(dst, item.rel, roots).norm_sha != item.local.norm_sha:
+        raise cs.SyncError("changed on this Mac during the transfer")
+    cs.backup_file(dst, s.cfg.state, f"{item.slugs[0]}/{item.rel}")
+    cs.atomic_write_bytes(dst, data, mtime_ns)
+
+
+def move(cfg: Config, host_name: str | None, mode: str, dry_run: bool) -> int:
+    s = Session(cfg, select_host(load_hosts(cfg.hosts), host_name))
+    prime_master(s)
+    ctx = cs.ClassifyContext(mode, live_sessions(s))
+    report: list = []
+    items = inventory(s, shared_projects(s, report))
+    moves = {"to": [], "from": []}
+    for item in items:
+        action, direction = cs.classify_pair(item.rel, item.local, item.remote, ctx)
+        if direction:
+            moves[direction].append((item, action))
+        elif action not in ("equal", "absent"):
+            report.append((action, f"{item.project}/{item.rel}"))
+    if dry_run:
+        report += [(a, f"{i.project}/{i.rel} {'->' if d == 'to' else '<-'} {s.host.name}") for d in moves for i, a in moves[d]]
+    try:  # once transfers start, every exit prints the full summary
+        for direction, step in (("to", push), ("from", pull)):
+            if moves[direction] and not dry_run:
+                step(s, moves[direction], report)
+    except (MoveError, cs.SyncError, OSError) as err:
+        report.append(("failed", str(err)))
+    finally:
+        for label, what in report:
+            print(f"{'would be ' if dry_run and label in ('copied', 'upgraded') else ''}{label}: {what}")
+        counts = ", ".join(f"{label} {sum(1 for r in report if r[0] == label)}" for label in (*LABELS, "skipped-long-path"))
+        print(f"{'dry run, nothing changed: ' if dry_run else ''}{counts}")
+    return 1 if any(label in ("conflict", "failed") for label, _ in report) else 0
+
+
+def main(argv: list[str], environ: dict) -> int:
+    parser = argparse.ArgumentParser(prog="move-conversations", description=__doc__.splitlines()[0])
+    parser.add_argument("--host", help="host name from the registry (default: its first entry)")
+    direction = parser.add_mutually_exclusive_group(required=True)
+    for flag in ("--to", "--from", "--both"):
+        direction.add_argument(flag, dest="mode", action="store_const", const=flag[2:])
+    parser.add_argument("--dry-run", action="store_true", help="list what would move; change nothing")
+    args = parser.parse_args(argv[1:])
+    try:
+        return move(Config.from_env(environ), args.host, args.mode, args.dry_run)
+    except (MoveError, cs.SyncError, HostRegistryError, OSError) as err:
+        print(f"move-conversations: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, dict(os.environ)))
