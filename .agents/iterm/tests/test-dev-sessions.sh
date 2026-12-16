@@ -499,4 +499,20 @@ DEV_SESSIONS_HOSTS=$T/hosts-single.json "$DS" watch >/dev/null 2>&1
 has "healthy probe after 1st timeout resets consecutive_timeouts=0" '"contabo":0' "$(cat "$T/state/last.json")"
 eq "healthy probe after 1st timeout never calls ssh -O exit" "" "$(cat "$FAKE/ssh-exit.log" 2>/dev/null || true)"
 
+# The shared registry reader (dev_hosts.py) refuses a host name dev-sessions
+# once accepted, and a ~/.local/bin-style symlink still imports it with the
+# script folder off sys.path.
+cat >"$T/hosts-bad-name.json" <<'JSON'
+[{"name": "con tabo", "ssh": "contabo-ts", "home": "/home/openclawops"}]
+JSON
+out=$(DEV_SESSIONS_HOSTS=$T/hosts-bad-name.json "$DS" --json 2>&1); rc=$?
+eq "registry host name with a space exits 2" 2 "$rc"
+has "registry host name with a space is named" "invalid host name 'con tabo'" "$out"
+mkdir -p "$T/bin"
+ln -sf "$DS" "$T/bin/dev-sessions"
+reset_fake
+out=$(cd "$T" && PYTHONSAFEPATH=1 DEV_SESSIONS_HOSTS=$T/hosts-single.json "$T/bin/dev-sessions" --json 2>&1); rc=$?
+eq "symlinked dev-sessions under PYTHONSAFEPATH=1 exits 0" 0 "$rc"
+has "symlinked dev-sessions under PYTHONSAFEPATH=1 emits JSON" '"hosts"' "$out"
+
 ((fails == 0)) && echo "dev-sessions tests passed" || { echo "$fails dev-sessions tests failed" >&2; exit 1; }

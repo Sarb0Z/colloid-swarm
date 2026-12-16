@@ -38,6 +38,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dev_hosts import HostEntry, HostRegistryError, load_hosts as load_registry
+
 DEFAULT_GUI_ADDR = "127.0.0.1:8384"
 ALLOWED_NETWORKS = ["100.64.0.0/10"]
 TRASHCAN_DAYS = "30"
@@ -47,7 +50,6 @@ STIGNORE_TEXT = "(?d).DS_Store\n"
 LAUNCH_LABEL = "com.colloid.exchange-sweep"
 AGENT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 DEVICE_ID_RE = re.compile(r"^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$")
-HOST_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
 class SetupError(Exception):
@@ -60,13 +62,6 @@ class UsageError(Exception):
 
 class ApiUnreachable(Exception):
     """Syncthing REST API is not reachable."""
-
-
-@dataclass(frozen=True)
-class HostEntry:
-    name: str
-    ssh: str
-    home: str
 
 
 @dataclass(frozen=True)
@@ -148,26 +143,10 @@ def run_cmd(args: list[str], timeout: float = 30.0) -> subprocess.CompletedProce
 
 
 def load_hosts(path: Path) -> list[HostEntry]:
-    if not path.is_file():
-        raise SetupError(f"host registry not found: {path}")
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as err:
-        raise SetupError(f"cannot read host registry {path}: {err}") from err
-    if not isinstance(raw, list) or not raw:
-        raise SetupError(f"host registry {path} must be a non-empty JSON array")
-    return [_parse_host_entry(item, path) for item in raw]
-
-
-def _parse_host_entry(item: Any, path: Path) -> HostEntry:
-    if not isinstance(item, dict):
-        raise SetupError(f"invalid entry in {path}: expected JSON object")
-    name, ssh, home = item.get("name"), item.get("ssh"), item.get("home")
-    if not all(isinstance(v, str) and v for v in (name, ssh, home)):
-        raise SetupError(f"host entry in {path} must have non-empty name, ssh, and home")
-    if not HOST_NAME_RE.fullmatch(name):
-        raise SetupError(f"invalid host name {name!r} in {path}")
-    return HostEntry(name=name, ssh=ssh, home=home)
+        return load_registry(path)
+    except HostRegistryError as err:
+        raise SetupError(str(err)) from err
 
 
 def read_tailnet_ip(tailscale_cmd: str) -> str:

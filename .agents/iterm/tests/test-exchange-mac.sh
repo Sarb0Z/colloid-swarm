@@ -407,6 +407,12 @@ has "missing syncthing prints brew install instruction" "brew install syncthing"
 eq "missing syncthing does not run brew" "0" "$(test -e "$T/work/brew.calls" && echo 1 || echo 0)"
 
 init_env
+printf '[{"name": "contabo", "ssh": "contabo-ts:22", "home": "/home/openclawops"}]\n' >"$T/work/hosts-colon.json"
+out=$(EXCHANGE_HOSTS="$T/work/hosts-colon.json" "$SETUP" 2>&1); rc=$?
+eq "registry ssh alias with a colon exits 1" "1" "$rc"
+has "registry ssh alias with a colon is named" "invalid ssh alias 'contabo-ts:22'" "$out"
+
+init_env
 out=$(FAKE_TS_DOWN=1 "$SETUP" 2>&1); rc=$?
 eq "stopped Tailscale exits 1" "1" "$rc"
 has "stopped Tailscale fails loudly" "Tailscale is not running" "$out"
@@ -759,6 +765,14 @@ out_sym=$("$PUT" "$T/work/src/planted.txt" 2>/dev/null)
 eq "planted symlink causes suffixing to planted-2.txt" "/home/openclawops/Exchange/planted-2.txt" "$out_sym"
 eq "planted symlink target untouched" "precious" "$(cat "$T/work/target.txt")"
 eq "planted symlink itself untouched" "1" "$(test -L "$EXCHANGE_DIR/contabo/planted.txt" && echo 1 || echo 0)"
+
+# Registry home that is not absolute is refused before any copy
+printf '[{"name": "contabo", "ssh": "contabo-ts", "home": "home/openclawops"}]\n' >"$T/work/hosts-relhome.json"
+echo "relhome" >"$T/work/src/relhome.txt"
+out_rel=$(EXCHANGE_HOSTS="$T/work/hosts-relhome.json" "$PUT" "$T/work/src/relhome.txt" 2>&1); rc_rel=$?
+eq "registry relative home exits 1" "1" "$rc_rel"
+has "registry relative home is named" "must be an absolute path" "$out_rel"
+eq "registry relative home copies nothing" "0" "$(test -e "$EXCHANGE_DIR/contabo/relhome.txt" && echo 1 || echo 0)"
 
 # Reject directory argument
 out_dir=$("$PUT" "$T/work/src/adir" 2>&1); rc_dir=$?

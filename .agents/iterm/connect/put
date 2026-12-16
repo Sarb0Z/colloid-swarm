@@ -18,7 +18,6 @@ import errno
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import subprocess
@@ -28,8 +27,10 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dev_hosts import HostEntry, HostRegistryError, load_hosts, select_host
+
 ONE_GIB = 1024 * 1024 * 1024
-HOST_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
 class PutError(Exception):
@@ -42,13 +43,6 @@ class UsageError(Exception):
 
 class ApiError(Exception):
     """Syncthing REST API failure or unreachability."""
-
-
-@dataclass(frozen=True)
-class HostEntry:
-    name: str
-    ssh: str
-    home: str
 
 
 @dataclass(frozen=True)
@@ -99,37 +93,15 @@ def parse_args(argv: list[str]) -> tuple[str | None, list[Path]]:
     return host, [Path(item) for item in files]
 
 
-def load_hosts(path: Path) -> list[HostEntry]:
-    if not path.is_file():
-        raise PutError(f"host registry not found: {path}")
+def resolve_host(hosts_path: Path, host_arg: str | None) -> HostEntry:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as err:
-        raise PutError(f"cannot read host registry {path}: {err}") from err
-    if not isinstance(raw, list) or not raw:
-        raise PutError(f"host registry {path} must be a non-empty JSON array")
-    return [_parse_host_entry(item, path) for item in raw]
-
-
-def _parse_host_entry(item: Any, path: Path) -> HostEntry:
-    if not isinstance(item, dict):
-        raise PutError(f"invalid entry in {path}: expected JSON object")
-    name, ssh, home = item.get("name"), item.get("ssh"), item.get("home")
-    if not all(isinstance(v, str) and v for v in (name, ssh, home)):
-        raise PutError(f"host entry in {path} must have non-empty name, ssh, and home")
-    if not HOST_NAME_RE.fullmatch(name):
-        raise PutError(f"invalid host name {name!r} in {path}")
-    return HostEntry(name=name, ssh=ssh, home=home)
-
-
-def select_host(hosts: list[HostEntry], name: str | None) -> HostEntry:
-    if name is None:
-        return hosts[0]
-    for entry in hosts:
-        if entry.name == name:
-            return entry
-    known = " ".join(entry.name for entry in hosts)
-    raise UsageError(f"unknown host {name!r}; known hosts: {known}")
+        hosts = load_hosts(hosts_path)
+    except HostRegistryError as err:
+        raise PutError(str(err)) from err
+    try:
+        return select_host(hosts, host_arg)
+    except HostRegistryError as err:
+        raise UsageError(str(err)) from err
 
 
 def validate_sources(sources: list[Path]) -> None:
@@ -301,8 +273,7 @@ def _check_peer_connections(api_url: str, api_key: str, host_name: str, folder: 
 
 
 def run_put(cfg: Config, host_arg: str | None, sources: list[Path]) -> None:
-    hosts = load_hosts(cfg.hosts_path)
-    host = select_host(hosts, host_arg)
+    host = resolve_host(cfg.hosts_path, host_arg)
     validate_sources(sources)
     dest_dir = ensure_dest_dir(cfg.exchange_dir, host.name)
     copied = [copy_unique_file(src, dest_dir) for src in sources]

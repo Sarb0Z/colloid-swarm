@@ -18,6 +18,9 @@ import tempfile
 import time
 from typing import Callable
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dev_hosts import HostEntry, HostRegistryError, load_hosts as load_registry
+
 ACCOUNTS = ("work", "personal", "family", "guest")
 WINDOW_ID_RE = re.compile(r"^@[0-9]+$")
 PANE_ID_RE = re.compile(r"^%[0-9]+$")
@@ -190,13 +193,6 @@ on run argv
   display notification (item 2 of argv) with title (item 1 of argv)
 end run
 """.strip()
-
-
-@dataclass(frozen=True)
-class HostConfig:
-    name: str
-    ssh: str
-    home: str
 
 
 @dataclass(frozen=True)
@@ -408,31 +404,12 @@ def format_age(updated_ts: float | None, now_ts: float) -> str:
     return f"{delta // 86400}d"
 
 
-def load_hosts(hosts_path: Path, explicit: bool) -> list[HostConfig]:
-    """Load and validate host entries from dev-hosts.json."""
-    if not hosts_path.exists():
-        if explicit:
-            raise ValueError(f"host registry not found: {hosts_path}")
-        return []
+def load_hosts(hosts_path: Path, explicit: bool) -> list[HostEntry]:
+    """Host entries from dev-hosts.json; a missing default registry means none."""
     try:
-        raw = json.loads(hosts_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"cannot read host registry {hosts_path}: {exc}") from exc
-    if not isinstance(raw, list):
-        raise ValueError(f"host registry {hosts_path} must be a JSON array")
-    hosts: list[HostConfig] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            raise ValueError(f"invalid host entry in {hosts_path}")
-        name = item.get("name")
-        ssh_alias = item.get("ssh")
-        home = item.get("home")
-        if not (isinstance(name, str) and name and isinstance(ssh_alias, str) and ssh_alias and isinstance(home, str) and home):
-            raise ValueError(f"host entry in {hosts_path} requires non-empty name, ssh, and home")
-        if name == "local" or name.startswith("-") or ssh_alias.startswith("-"):
-            raise ValueError(f"invalid host name or ssh alias in {hosts_path}: {name!r}")
-        hosts.append(HostConfig(name=name, ssh=ssh_alias, home=home))
-    return hosts
+        return load_registry(hosts_path, allow_missing=not explicit, allow_empty=True, reject_local=True)
+    except HostRegistryError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def parse_ps_lines(output: str, with_tty: bool) -> dict[int, ProcInfo]:
@@ -651,7 +628,7 @@ def _resolve_tmux_pane(pid: int, procs: dict[int, ProcInfo], panes: dict[int, Tm
     return panes.get(cur)
 
 
-def probe_remote_host(deps: Deps, host: HostConfig) -> HostResult:
+def probe_remote_host(deps: Deps, host: HostEntry) -> HostResult:
     """Check ssh ControlMaster and probe one remote host in a single ssh command."""
     check = deps.run_cmd([deps.ssh, "-O", "check", "--", host.ssh], None, None, SSH_TIMEOUT_S)
     if check.returncode != 0:
@@ -758,7 +735,7 @@ def _focus_local(deps: Deps, rec: SessionRecord) -> int:
     return 0
 
 
-def _enter_remote_interactive(deps: Deps, rec: SessionRecord, host: HostConfig) -> int:
+def _enter_remote_interactive(deps: Deps, rec: SessionRecord, host: HostEntry) -> int:
     assert rec.tmux_session and rec.window_id and rec.pane_id
     if not WINDOW_ID_RE.fullmatch(rec.window_id) or not PANE_ID_RE.fullmatch(rec.pane_id):
         print("dev-sessions: invalid tmux window or pane id", file=sys.stderr)
@@ -780,7 +757,7 @@ def _enter_remote_interactive(deps: Deps, rec: SessionRecord, host: HostConfig) 
     return 0
 
 
-def _enter_remote_bg(deps: Deps, rec: SessionRecord, host: HostConfig) -> int:
+def _enter_remote_bg(deps: Deps, rec: SessionRecord, host: HostEntry) -> int:
     if rec.account not in ACCOUNTS:
         print(f"dev-sessions: invalid account {rec.account!r} for background attach", file=sys.stderr)
         return 1
@@ -797,7 +774,7 @@ def _enter_remote_bg(deps: Deps, rec: SessionRecord, host: HostConfig) -> int:
     return 0
 
 
-def handle_enter(deps: Deps, rec: SessionRecord, host_map: dict[str, HostConfig]) -> int:
+def handle_enter(deps: Deps, rec: SessionRecord, host_map: dict[str, HostEntry]) -> int:
     """Focus or open the selected session via iTerm2 AppleScript / ssh / rem."""
     if rec.host == "local":
         return _focus_local(deps, rec)
@@ -888,7 +865,7 @@ def _title_matches(active_title: str, host_name: str, tmux_session: str | None) 
 
 def _watch_one_host(
     deps: Deps,
-    host: HostConfig,
+    host: HostEntry,
     prev_timeout: int,
     host_prev: dict[str, dict[str, str]],
 ) -> tuple[int, dict[str, dict[str, str]], list[SessionRecord]]:
@@ -937,7 +914,7 @@ def _send_notifications(deps: Deps, pending: list[SessionRecord]) -> set[tuple[s
     return failed
 
 
-def run_watch(deps: Deps, all_hosts: list[HostConfig], selected_hosts: list[HostConfig]) -> int:
+def run_watch(deps: Deps, all_hosts: list[HostEntry], selected_hosts: list[HostEntry]) -> int:
     """Poll remote hosts once, update last.json atomically, and post notifications."""
     deps.state_dir.mkdir(parents=True, exist_ok=True)
     _cap_watch_log(deps.state_dir)
@@ -961,7 +938,7 @@ def run_watch(deps: Deps, all_hosts: list[HostConfig], selected_hosts: list[Host
     return 0
 
 
-def _filter_hosts(hosts: list[HostConfig], target_host: str | None) -> tuple[bool, list[HostConfig]]:
+def _filter_hosts(hosts: list[HostEntry], target_host: str | None) -> tuple[bool, list[HostEntry]]:
     if target_host is None:
         return True, hosts
     if target_host == "local":
@@ -973,7 +950,7 @@ def _filter_hosts(hosts: list[HostConfig], target_host: str | None) -> tuple[boo
     return True, matched
 
 
-def _collect_all(deps: Deps, include_local: bool, selected_hosts: list[HostConfig]) -> tuple[list[HostResult], list[SessionRecord]]:
+def _collect_all(deps: Deps, include_local: bool, selected_hosts: list[HostEntry]) -> tuple[list[HostResult], list[SessionRecord]]:
     host_results: list[HostResult] = []
     sessions: list[SessionRecord] = []
     if include_local:
@@ -987,7 +964,7 @@ def _collect_all(deps: Deps, include_local: bool, selected_hosts: list[HostConfi
     return host_results, sort_sessions(sessions)
 
 
-def _run_picker(deps: Deps, ordered: list[SessionRecord], host_results: list[HostResult], all_hosts: list[HostConfig]) -> int:
+def _run_picker(deps: Deps, ordered: list[SessionRecord], host_results: list[HostResult], all_hosts: list[HostEntry]) -> int:
     if not ordered:
         print(format_table(ordered, host_results, include_index=False))
         return 0
