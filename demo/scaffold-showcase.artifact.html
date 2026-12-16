@@ -389,7 +389,7 @@
 | Ship | Commit, push, sync, merge to a branch, deploy, release | `workflow-ship` |
 | Operate | Infrastructure, credentials, CI, servers, machine setup | `workflow-operate` |
 | Build | Feature work | `workflow-build` |
-| Fix | Debugging, incidents, a UI defect from a screenshot | `workflow-fix` |
+| Fix | Debugging, incidents, a UI defect from a screenshot, or a bounded Critical defect fix/follow-up (no new workflow, schema, or integration — skips `grill-me` and multi-round spec review) | `workflow-fix` |
 | Write | Documents, reports, assets | `workflow-write` |
 | Research | Analyses, experiments, replications and literature syntheses; Critical when the result is meant for publication or for a clinical, financial or safety decision | `workflow-research` |
 | Spec | Specifications, plans, prior-art and market research, meeting intake | `workflow-spec` |
@@ -440,7 +440,7 @@ These hold on every host, whether or not a skill is loaded.
 - **Hours.** If a step is expected to take hours, assume you are probably doing the wrong thing: before starting it, look for the path that makes it short (a narrower check, a cheaper proof, steps run side by side instead of one after another) and still meets Verification and Done, and when none exists, say why in the plan or report. A step still running after an hour gets the same question before any more waiting. The hour is a trigger for you, not an estimate: estimates for the operator stay in tokens.
 - **Done** means the user-facing surface completes the job; a backend path the product cannot reach is not done. In user-visible work the evidence includes the real path, in the agent&#x27;s environment or an approved test boundary, through browser, API, database, and each integration the workflow uses; mocks and intercepted responses supplement it and never replace it, except a simulated destructive or scarce operation, which the report names in the `not obtained:` form, needing approval for the real run.
 - **QA.** `qa-verifier` is briefed with the ask, the acceptance and the run&#x27;s test suite, never the diff; the lead&#x27;s question names how to run the product and the system and environment whose log QA reads; a generic QA cell&#x27;s first prompt line carries the word `QA`. Failures are fixed and the failed scenario rerun. It closes the browsers and stops the processes it started before reporting.
-- **Hostile review.** `.agents/playbooks/hostile-review.md` is the reviewer contract, the disposition rules, and the stop condition. Read it and send its reviewer contract verbatim instead of paraphrasing it, since `.agents/eval/review-harness` grades against it.
+- **Hostile review.** `.agents/playbooks/hostile-review.md` is the reviewer contract, the disposition rules, and the stop condition (plan/spec review caps at 2 rounds before operator escalation; code review caps at 3 recurring rounds). Read it and send its reviewer contract verbatim instead of paraphrasing it, since `.agents/eval/review-harness` grades against it.
 
 ## Delegation
 
@@ -499,7 +499,7 @@ These hold on every host, whether or not a skill is loaded.
 - **The present.** Describe the present, not change history. Repository state and executable tests own completed behavior and reproducible evidence.
 - **Ledgers.** Unresolved work goes to `breadcrumbs.md`; standing trade-offs and evidenced recurring architecture classes to `debt-log.md` (`### &lt;id&gt;`, condition, trigger, rework cost; code says `debt: &lt;id&gt;`); settled decisions and what would reopen them to `decisions.md`; external observations to `knowledge/`.
 - **Operator facts and records.** Standing operator and machine facts that every session needs go to the gitignored `CLAUDE.local.md`, never to a committed file; a record of a write (a deploy, a data change, its backup and undo) and a how-to go to files read on demand, each listed by plain path with the moment to read it in the product folder&#x27;s `CLAUDE.md`, or, where the repository&#x27;s parent folder has no `CLAUDE.md` of its own, kept in an ignored folder of the repository and listed in its `CLAUDE.local.md`. Evidence that fits no store is reported in the current response.
-- **Subprojects.** A newly discovered subproject: checkpoint and re-scope if it blocks, file one line if it does not, fix inline only when trivial and already open.
+- **Subprojects.** A newly discovered subproject: checkpoint and re-scope if it blocks, file one line if it does not, fix inline only when trivial and already open. Before opening a new sub-spec or secondary feature unit while the user&#x27;s original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
 - **Handoffs.** A requested handoff follows `.agents/skills/workflow-write/SKILL.md`.
 
 ## Commits and processes
@@ -11381,7 +11381,7 @@ exit 0
       </div>
       <div class="grid">
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-build</h3><p>Feature work, step by step and weighted by stakes: a findings table, a plan with its <code>Acceptance:</code> and <code>Lenses:</code> blocks, hostile review of the plan, the operator&#x27;s OK at Critical, then implementation, QA beside the code review, and commits along seams. The plan answers the contract&#x27;s Plan lenses; the skill carries the Feedback checkpoint and requires <code>implement-and-test</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 39 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 40 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre><code>---
 name: workflow-build
 description: &quot;Build workflow: feature work. Load before its first step.&quot;
 metadata:
@@ -11392,7 +11392,8 @@ metadata:
 
 ## When
 
-- **Covers.** Feature work.
+- **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator&#x27;s pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
+- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user&#x27;s original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes
@@ -11402,7 +11403,7 @@ metadata:
 | Grill and model the domain (`grill-me`) | — | — | Yes |
 | Research: a findings table (`.agents/playbooks/plan-research.md`) of each claim the plan will act on, with its `path:line` or command output and whether it was `observed` or `inferred` | — | Yes, by the lead | Yes, by a fresh read-only cell |
 | Plan from the findings, stating as fact only claims marked `observed` and turning the rest into a probe or a question: affected modules, constraints, the one or two options to weigh, an `Acceptance:` block of numbered observable behaviours, each with its expected value, in the lane brief or the first message when no plan file is written, a `Lenses:` block giving one line to each of the root&#x27;s Plan lenses the plan can exhibit and `n/a` to the rest, and a `Build vs. adopt:` table or its `none` line by the root&#x27;s Normal first rule | — | Yes | Yes |
-| Hostile review of the plan; settle every blocking and serious finding before code | — | Yes | Yes |
+| Hostile review of the plan (capped at 2 rounds: round 1 full review, round 2 focused fix verification; escalate to the operator if blocking findings remain); settle every blocking and serious finding before code | — | Yes | Yes |
 | Stop and report: no code in the unit before the operator&#x27;s OK on its plan | — | — | Yes |
 | **Delegate** implementation and tests to medium cells, one writer per tree; research to researcher cells | — | When the unit is large | Yes |
 | Implement and test (the `implement-and-test` skill) | Run it once, for real | Yes | Yes |
@@ -11453,7 +11454,7 @@ The root `AGENTS.md` holds the rest of how a change is tested, for every workflo
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-fix</h3><p>Debugging and incidents: one command that goes red on the defect before any edit, both the root and the proximate cause reported, every caller of the changed function grepped, and the root cause fixed once where the callers share it. Then Build&#x27;s rows from implementation onward, so it requires <code>workflow-build</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/skills/workflow-fix/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/workflow-fix/SKILL.md</div><pre><code>---
 name: workflow-fix
 description: &quot;Fix workflow: debugging, incidents, a UI defect from a screenshot. Load before its first step.&quot;
 metadata:
@@ -11464,7 +11465,8 @@ metadata:
 
 ## When
 
-- **Covers.** Debugging, incidents, a UI defect from a screenshot.
+- **Covers.** Debugging, incidents, a UI defect from a screenshot, and bounded defect fixes or narrow follow-up tweaks on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration).
+- **Critical small-fix fast path.** Such a bounded Critical fix runs this workflow — preserving Critical containment, the operator&#x27;s pre-fix OK, red command, caller grep, code review, QA, and deploy approval — and skips `grill-me` and formal multi-round spec review. If scope expands into a new workflow, schema, or external integration, restate as `Build` or `Spec`.
 
 ## Steps by stakes
 
@@ -11639,7 +11641,7 @@ description: &quot;Research workflow: analyses, experiments, replications and li
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-spec</h3><p>Specifications, plans and meeting intake: grounded claims, a findings table, an <code>Acceptance:</code> block QA can reproduce, the Plan lenses, a hostile review, and each open decision walked with the operator and written under it as a dated ruling.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/skills/workflow-spec/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/skills/workflow-spec/SKILL.md</div><pre><code>---
 name: workflow-spec
 description: &quot;Spec workflow: specifications, plans, prior-art and market research, meeting intake. Load before its first step.&quot;
 ---
@@ -11649,6 +11651,7 @@ description: &quot;Spec workflow: specifications, plans, prior-art and market re
 ## When
 
 - **Covers.** Specifications, plans, research, and meeting intake.
+- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user&#x27;s original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
 - **Where it ends.** The deliverable may be the spec itself; Spec ends there unless the operator asks for the build.
 
 ## Steps by stakes
@@ -11660,7 +11663,7 @@ description: &quot;Spec workflow: specifications, plans, prior-art and market re
 | Ground every claim about the existing code and systems in a findings table (`.agents/playbooks/plan-research.md`), and state as fact only rows marked `observed` | — | Yes, by the lead | Yes, by a fresh read-only cell |
 | **Delegate** independent research questions to researcher cells in parallel; keep the synthesis | — | When there are two or more questions | Yes |
 | Write the spec: scope, the decisions with their alternatives, the open questions, an `Acceptance:` block of numbered observable behaviours with expected values that QA reproduces when it is built; at Standard and Critical, a `Lenses:` block gives one line to each of the root&#x27;s Plan lenses that the spec can exhibit and `n/a` to the rest, and a `Build vs. adopt:` table or its `none` line follows the root&#x27;s Normal first rule, both before the decisions settle | Yes | Yes | Yes |
-| AI hostile review of the spec (`.agents/playbooks/hostile-review.md`) | — | Yes | Yes |
+| AI hostile review of the spec (`.agents/playbooks/hostile-review.md`; capped at 2 rounds, escalating to the operator if blocking findings remain) | — | Yes | Yes |
 | Walk the spec&#x27;s open decisions with the operator (root `AGENTS.md`, Verify with user): write each ruling under its decision as it arrives, dated, with any condition attached; carry it through the spec&#x27;s scope, size, high-stakes classification, and status; then report each ruling with what it changed | — | Yes | Yes |
 | Stop and report: the operator reviews the spec before its build starts | — | — | Yes |
 | Record settled decisions in `decisions.md` and unresolved work in `breadcrumbs.md` | — | Yes | Yes |
@@ -19090,7 +19093,7 @@ number of decisions covered; delegate nothing.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>hostile-review.md</h3><p>The reviewer contract, sent verbatim with the artifact: review it against the repository, not its own claims, with <b>no praise, filler, or invented findings</b>. A theoretical finding cannot exceed minor, so a speculative note cannot block the round. At Critical stakes a disprove pass sends each inspection-only blocking or serious finding to a QA cell that tries to reproduce it; each round ends in a review record carrying a <code>Covers:</code> line for the commit range it read. Run at the plan and at each delivered scope.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 121 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 124 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
 
 Dispatch an independent `reviewer` cell for the plan before implementation and
 for the diff after it, supplying the verbatim ask, the plan, and one immutable
@@ -19187,10 +19190,13 @@ see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
 Do not re-review an unchanged ask, plan, and artifact once all findings are
 dispositioned; changed artifacts or new evidence reopen review. Review each
 slice once. Re-enter review only when a fix resolves a blocking finding or
-touches an unreviewed subsystem (minor fixes do not reopen a round). When a
-defect class recurs, weigh subsystem redesign against cumulative patches and
-separate short-term containment from long-term structure; after three rounds
-with the same recurring shape, stop patching and escalate to the user.
+touches an unreviewed subsystem (minor fixes do not reopen a round). Plan and
+spec hostile review is capped at two rounds: round 1 is the full review, and
+round 2 verifies fixes; if blocking findings remain after round 2, stop
+revising and escalate to the operator. In code review, when a defect class
+recurs, weigh subsystem redesign against cumulative patches and separate
+short-term containment from long-term structure; after three rounds with the
+same recurring shape, stop patching and escalate to the user.
 
 Run code review once per delivered scope across all its chunks. Multi-lane
 waves run one combined round over every lane&#x27;s diff from its brief&#x27;s start

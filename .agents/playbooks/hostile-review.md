@@ -95,10 +95,13 @@ see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
 Do not re-review an unchanged ask, plan, and artifact once all findings are
 dispositioned; changed artifacts or new evidence reopen review. Review each
 slice once. Re-enter review only when a fix resolves a blocking finding or
-touches an unreviewed subsystem (minor fixes do not reopen a round). When a
-defect class recurs, weigh subsystem redesign against cumulative patches and
-separate short-term containment from long-term structure; after three rounds
-with the same recurring shape, stop patching and escalate to the user.
+touches an unreviewed subsystem (minor fixes do not reopen a round). Plan and
+spec hostile review is capped at two rounds: round 1 is the full review, and
+round 2 verifies fixes; if blocking findings remain after round 2, stop
+revising and escalate to the operator. In code review, when a defect class
+recurs, weigh subsystem redesign against cumulative patches and separate
+short-term containment from long-term structure; after three rounds with the
+same recurring shape, stop patching and escalate to the user.
 
 Run code review once per delivered scope across all its chunks. Multi-lane
 waves run one combined round over every lane's diff from its brief's start

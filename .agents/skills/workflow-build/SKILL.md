@@ -9,7 +9,8 @@ metadata:
 
 ## When
 
-- **Covers.** Feature work.
+- **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator's pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
+- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user's original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes
@@ -19,7 +20,7 @@ metadata:
 | Grill and model the domain (`grill-me`) | — | — | Yes |
 | Research: a findings table (`.agents/playbooks/plan-research.md`) of each claim the plan will act on, with its `path:line` or command output and whether it was `observed` or `inferred` | — | Yes, by the lead | Yes, by a fresh read-only cell |
 | Plan from the findings, stating as fact only claims marked `observed` and turning the rest into a probe or a question: affected modules, constraints, the one or two options to weigh, an `Acceptance:` block of numbered observable behaviours, each with its expected value, in the lane brief or the first message when no plan file is written, a `Lenses:` block giving one line to each of the root's Plan lenses the plan can exhibit and `n/a` to the rest, and a `Build vs. adopt:` table or its `none` line by the root's Normal first rule | — | Yes | Yes |
-| Hostile review of the plan; settle every blocking and serious finding before code | — | Yes | Yes |
+| Hostile review of the plan (capped at 2 rounds: round 1 full review, round 2 focused fix verification; escalate to the operator if blocking findings remain); settle every blocking and serious finding before code | — | Yes | Yes |
 | Stop and report: no code in the unit before the operator's OK on its plan | — | — | Yes |
 | **Delegate** implementation and tests to medium cells, one writer per tree; research to researcher cells | — | When the unit is large | Yes |
 | Implement and test (the `implement-and-test` skill) | Run it once, for real | Yes | Yes |

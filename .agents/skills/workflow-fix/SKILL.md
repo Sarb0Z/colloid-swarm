@@ -9,7 +9,8 @@ metadata:
 
 ## When
 
-- **Covers.** Debugging, incidents, a UI defect from a screenshot.
+- **Covers.** Debugging, incidents, a UI defect from a screenshot, and bounded defect fixes or narrow follow-up tweaks on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration).
+- **Critical small-fix fast path.** Such a bounded Critical fix runs this workflow — preserving Critical containment, the operator's pre-fix OK, red command, caller grep, code review, QA, and deploy approval — and skips `grill-me` and formal multi-round spec review. If scope expands into a new workflow, schema, or external integration, restate as `Build` or `Spec`.
 
 ## Steps by stakes
 

@@ -26,7 +26,7 @@
 | Ship | Commit, push, sync, merge to a branch, deploy, release | `workflow-ship` |
 | Operate | Infrastructure, credentials, CI, servers, machine setup | `workflow-operate` |
 | Build | Feature work | `workflow-build` |
-| Fix | Debugging, incidents, a UI defect from a screenshot | `workflow-fix` |
+| Fix | Debugging, incidents, a UI defect from a screenshot, or a bounded Critical defect fix/follow-up (no new workflow, schema, or integration — skips `grill-me` and multi-round spec review) | `workflow-fix` |
 | Write | Documents, reports, assets | `workflow-write` |
 | Research | Analyses, experiments, replications and literature syntheses; Critical when the result is meant for publication or for a clinical, financial or safety decision | `workflow-research` |
 | Spec | Specifications, plans, prior-art and market research, meeting intake | `workflow-spec` |
@@ -77,7 +77,7 @@ These hold on every host, whether or not a skill is loaded.
 - **Hours.** If a step is expected to take hours, assume you are probably doing the wrong thing: before starting it, look for the path that makes it short (a narrower check, a cheaper proof, steps run side by side instead of one after another) and still meets Verification and Done, and when none exists, say why in the plan or report. A step still running after an hour gets the same question before any more waiting. The hour is a trigger for you, not an estimate: estimates for the operator stay in tokens.
 - **Done** means the user-facing surface completes the job; a backend path the product cannot reach is not done. In user-visible work the evidence includes the real path, in the agent's environment or an approved test boundary, through browser, API, database, and each integration the workflow uses; mocks and intercepted responses supplement it and never replace it, except a simulated destructive or scarce operation, which the report names in the `not obtained:` form, needing approval for the real run.
 - **QA.** `qa-verifier` is briefed with the ask, the acceptance and the run's test suite, never the diff; the lead's question names how to run the product and the system and environment whose log QA reads; a generic QA cell's first prompt line carries the word `QA`. Failures are fixed and the failed scenario rerun. It closes the browsers and stops the processes it started before reporting.
-- **Hostile review.** `.agents/playbooks/hostile-review.md` is the reviewer contract, the disposition rules, and the stop condition. Read it and send its reviewer contract verbatim instead of paraphrasing it, since `.agents/eval/review-harness` grades against it.
+- **Hostile review.** `.agents/playbooks/hostile-review.md` is the reviewer contract, the disposition rules, and the stop condition (plan/spec review caps at 2 rounds before operator escalation; code review caps at 3 recurring rounds). Read it and send its reviewer contract verbatim instead of paraphrasing it, since `.agents/eval/review-harness` grades against it.
 
 ## Delegation
 
@@ -136,7 +136,7 @@ These hold on every host, whether or not a skill is loaded.
 - **The present.** Describe the present, not change history. Repository state and executable tests own completed behavior and reproducible evidence.
 - **Ledgers.** Unresolved work goes to `breadcrumbs.md`; standing trade-offs and evidenced recurring architecture classes to `debt-log.md` (`### <id>`, condition, trigger, rework cost; code says `debt: <id>`); settled decisions and what would reopen them to `decisions.md`; external observations to `knowledge/`.
 - **Operator facts and records.** Standing operator and machine facts that every session needs go to the gitignored `CLAUDE.local.md`, never to a committed file; a record of a write (a deploy, a data change, its backup and undo) and a how-to go to files read on demand, each listed by plain path with the moment to read it in the product folder's `CLAUDE.md`, or, where the repository's parent folder has no `CLAUDE.md` of its own, kept in an ignored folder of the repository and listed in its `CLAUDE.local.md`. Evidence that fits no store is reported in the current response.
-- **Subprojects.** A newly discovered subproject: checkpoint and re-scope if it blocks, file one line if it does not, fix inline only when trivial and already open.
+- **Subprojects.** A newly discovered subproject: checkpoint and re-scope if it blocks, file one line if it does not, fix inline only when trivial and already open. Before opening a new sub-spec or secondary feature unit while the user's original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
 - **Handoffs.** A requested handoff follows `.agents/skills/workflow-write/SKILL.md`.
 
 ## Commits and processes
