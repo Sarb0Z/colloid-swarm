@@ -323,7 +323,6 @@ EOF
     if [[ -n "$worklog_grant" ]]; then
       echo "Writing there needs write access to $worklog_grant alone. Ask the operator to add it; never edit these settings yourself:"
       echo "  - Claude Code: \"permissions\": {\"additionalDirectories\": [\"$worklog_grant\"]} in .claude/settings.local.json"
-      echo "  - Codex: sandbox_workspace_write.writable_roots = [\"$worklog_grant\"] in ~/.codex/config.toml (.agents/mcp.py regenerates the project's .codex/config.toml)"
     fi
   elif [[ "$worklog_status" == "refused" ]]; then
     section

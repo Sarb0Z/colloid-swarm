@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Firing tests for the Python 3.14+ floor across host adapters.
+# Firing tests for the Python 3.14+ floor in the Claude Code hook adapter.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
@@ -64,16 +64,10 @@ chmod +x "$old_probe_bin/python3"
 make_fixture() {
   local dir="$1"
   local include_floor="${2:-yes}"
-  mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" "$dir/.codex/hooks"
+  mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude"
   cp "$repo/.agents/hooks/lib/write_targets.py" "$dir/.agents/hooks/lib/"
   [[ "$include_floor" == yes ]] && cp "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
   cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-  cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
-  cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
-  if [[ -f "$repo/.kimi/hooks/adapter.sh" ]]; then
-    mkdir -p "$dir/.kimi/hooks"
-    cp "$repo/.kimi/hooks/adapter.sh" "$repo/.kimi/hooks/normalize-hook.py" "$dir/.kimi/hooks/"
-  fi
   cat >"$dir/.agents/hooks/policy/dummy.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -87,14 +81,11 @@ SH
 dir="$scratch/fx"
 make_fixture "$dir" yes
 
-hosts=(claude codex)
-[[ -f "$repo/.kimi/hooks/adapter.sh" ]] && hosts+=(kimi)
+hosts=(claude)
 
 adapter_for() {
   case "$1" in
     claude) printf '%s' "$2/.agents/claude/adapter.sh" ;;
-    codex) printf '%s' "$2/.codex/hooks/adapter.sh" ;;
-    kimi) printf '%s' "$2/.kimi/hooks/adapter.sh" ;;
   esac
 }
 

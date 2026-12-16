@@ -1,1 +1,0 @@
-../../.agents/skills/qa-verifier/AGENTS.md

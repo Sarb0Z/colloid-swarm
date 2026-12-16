@@ -254,14 +254,12 @@ out="$(COLLOID_HOOK_LAUNCH="$launch_repo" adapt new.sh <<<"$pretool")" && rc=0 |
 # registration goes live the moment it is saved, and the adapter denies every
 # call a gate it cannot run covers. HOOK_LOOKUP_POLICY_DIR names another policy
 # folder to test (default: the committed one).
-# Seam: the three host files and the policy folder; it catches a registered name
+# Seam: Claude's settings file and the policy folder; it catches a registered name
 # with no file or no executable bit and misses a policy that is executable and wrong.
 before=$fails
 policy_dir="${HOOK_LOOKUP_POLICY_DIR:-$repo/.agents/hooks/policy}"
 named_count=0
-host_files=("$repo/.agents/claude/settings.json" "$repo/.agents/codex/hooks.json")
-# A kit exported without Kimi has no Kimi host file.
-[[ -d "$repo/.kimi" ]] && host_files+=("$repo/.kimi/config.toml.example")
+host_files=("$repo/.agents/claude/settings.json")
 for host_file in "${host_files[@]}"; do
   names="$(grep -v '^ *#' "$host_file" | grep -oE '[A-Za-z0-9_-]+\.sh' | sort -u | grep -vxE 'adapter\.sh|statusline\.sh' || true)"
   [[ -n "$names" ]] || fail "policy names: found none in $host_file"

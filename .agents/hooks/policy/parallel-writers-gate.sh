@@ -128,8 +128,7 @@
 # Limits: the marker link and the sweep read Claude Code's cell metadata and
 # transcript (debt: gate-reads-cell-metadata). Every marker binds the file tools only: a
 # marked cell can still write through its shell
-# (colloid-shell-writes-skip-post-edit) or through a cell it dispatches. Codex
-# and Kimi do not run this gate.
+# (colloid-shell-writes-skip-post-edit) or through a cell it dispatches.
 #
 # The decision is deny, not ask. guard-publish asks because only the user can
 # approve an outward mutation; here the remedy is the agent's own — make the

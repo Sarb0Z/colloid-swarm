@@ -75,7 +75,6 @@ python3 .agents/lint-contract.py
 .agents/test-worktree-provision.sh
 .agents/test-product-folder.sh
 .agents/test-statusline.sh
-.agents/test-codex.sh
 .agents/test-agent-deaths.sh
 .agents/test-mcp.sh
 .agents/test-commit-nudge.sh
@@ -109,7 +108,6 @@ python3 .agents/test-wait-gate.py
 python3 .agents/skills/research-claims/scripts/test-claims.py
 .agents/test-lint-skills.sh
 .agents/lint-skills.sh
-.agents/test-opencode.sh
 .agents/test-agy.sh
 python3 .agents/test-sources-matcher.py
 python3 .agents/test-relink-sessions.py

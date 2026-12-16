@@ -16,7 +16,7 @@ set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 - "$repo" <<'PY'
-import json, os, shutil, stat, subprocess, sys, tempfile, tomllib
+import json, os, shutil, stat, subprocess, sys, tempfile
 from pathlib import Path
 
 source = Path(sys.argv[1])
@@ -24,12 +24,12 @@ work = Path(tempfile.mkdtemp(prefix="mcp-test-"))
 
 # One server per shape mcp.py has to render or refuse.
 FIXTURE = {"mcpServers": {
-    # stdio, on, with a Codex startup timeout and a provenance declaration.
+    # stdio, on, with a provenance declaration.
     "fx-docs": {
         "description": "Fixture docs server.", "sources": ["query-docs"],
-        "enabled": True, "codex_startup_timeout_sec": 30,
+        "enabled": True,
         "type": "stdio", "command": "npx", "args": ["-y", "fx-docs"]},
-    # stdio, on, no timeout — so an absent timeout is distinguishable.
+    # stdio, on, plain.
     "fx-plain": {
         "description": "Fixture plain server.", "enabled": True,
         "type": "stdio", "command": "npx", "args": ["-y", "fx-plain"]},
@@ -39,39 +39,27 @@ FIXTURE = {"mcpServers": {
         "type": "stdio", "command": "node",
         "args": ["${REPO_ROOT}/.agents/mcp-servers/fx-owned/dist/server.js"],
         "cwd": "${REPO_ROOT}/.agents/mcp-servers/fx-owned"},
-    # http with a bearer token env var: Codex renders bearer_token_env_var.
+    # http with a bearer token env var: agy routes keyed servers to agy-keyed.
     "fx-token": {
         "description": "Fixture token server.", "enabled": False, "type": "http",
         "url": "https://fixture.invalid/mcp",
         "headers": {"Authorization": "Bearer ${FX_TOKEN}"}},
-    # http, outward, no headers — the shape the Codex-incompatibility cases mutate.
+    # http, outward, no headers — the shape the validation cases mutate.
     "fx-outward": {
         "description": "Fixture outward server.", "enabled": False, "outward": True,
         "type": "http", "url": "https://fixture.invalid/outward"},
-    # sse and a `hosts` list without codex are the two ways to stay out of Codex entirely.
+    # sse server (Claude supports SSE; agy omits SSE by type).
     "fx-sse": {
-        "description": "Fixture sse server.", "enabled": False, "hosts": ["claude", "kimi"],
+        "description": "Fixture sse server.", "enabled": False, "hosts": ["claude"],
         "type": "sse", "url": "https://fixture.invalid/sse"},
-    "fx-nocodex": {
-        "description": "Fixture Codex-excluded server.", "sources": ["*"],
-        "enabled": False, "hosts": ["claude", "kimi", "opencode", "agy"], "type": "http",
-        "url": "https://fixture.invalid/mcp?key=${FX_KEY}"},
-    # Each host a `hosts` list can leave out, on and listed everywhere else.
-    "fx-nokimi": {
-        "description": "Fixture Kimi-excluded server.", "enabled": True,
-        "hosts": ["claude", "codex", "opencode", "agy"],
-        "type": "stdio", "command": "npx", "args": ["-y", "fx-nokimi"]},
+    # Each active host a `hosts` list can leave out, on and listed on the other.
     "fx-noclaude": {
         "description": "Fixture Claude-excluded server.", "enabled": True,
-        "hosts": ["codex", "kimi", "opencode", "agy"],
+        "hosts": ["agy"],
         "type": "stdio", "command": "npx", "args": ["-y", "fx-noclaude"]},
-    "fx-noopencode": {
-        "description": "Fixture OpenCode-excluded server.", "enabled": True,
-        "hosts": ["claude", "codex", "kimi", "agy"],
-        "type": "stdio", "command": "npx", "args": ["-y", "fx-noopencode"]},
     "fx-noagy": {
         "description": "Fixture agy-excluded server.", "enabled": True,
-        "hosts": ["claude", "codex", "kimi", "opencode"],
+        "hosts": ["claude"],
         "type": "stdio", "command": "npx", "args": ["-y", "fx-noagy"]},
     # The one name mcp.py resolves by hand, for the browser-extension gate.
     "playwright-reader": {
@@ -83,24 +71,18 @@ FIXTURE = {"mcpServers": {
         "description": "Fixture browser.", "enabled": False, "type": "stdio", "command": "npx",
         "args": ["-y", "fx-browser", "--config", "${REPO_ROOT}/.agents/.browser/playwright.json"]},
 }}
-ON = {"fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noopencode", "fx-noagy"}
+ON = {"fx-docs", "fx-plain", "fx-noclaude", "fx-noagy"}
 
 try:
     agents = work / ".agents"
-    (agents / "codex").mkdir(parents=True)
-    (agents / "lib").mkdir()
+    (agents / "lib").mkdir(parents=True)
     shutil.copy2(source / ".agents/lib/proxy.py", agents / "lib/proxy.py")
-    for relative in ("mcp.py", "mcp_agy.py", "mcp_codex.py", "mcp_hosts.py", "mcp_opencode.py", "mcp_playwright.py"):
+    for relative in ("mcp.py", "mcp_agy.py", "mcp_hosts.py", "mcp_playwright.py"):
         shutil.copy2(source / ".agents" / relative, agents / relative)
     (agents / "mcp.py").chmod(0o755)
-    # A minimal Codex base, so the rendered mcp_servers tables are all that is
-    # asserted and the carrier's own Codex configuration is not read.
-    (agents / "codex/config.toml").write_text('model = "fixture"\n')
     (agents / "mcp.json").write_text(json.dumps(FIXTURE, indent=2) + "\n")
-    # Minimal sources for OpenCode's rendered permissions, agents, and style.
+    # Minimal sources for agy's rendered rules and personas.
     (agents / "claude").mkdir()
-    (agents / "claude/settings.json").write_text(json.dumps(
-        {"permissions": {"ask": ["Bash(git push:*)"], "deny": []}}))
     (agents / "claude/output-style.md").write_text("---\nname: fixture\n---\n\nFixture style.\n")
     (agents / "personas").mkdir()
     (agents / "personas/fixture.md").write_text(
@@ -108,7 +90,6 @@ try:
     for name in ("fx-owned",):
         (agents / "mcp-servers" / name / "dist").mkdir(parents=True)
         (agents / "mcp-servers" / name / "dist/server.js").write_text("// fixture\n")
-    (work / ".kimi").mkdir()
     (work / ".claude").mkdir()
     (work / ".claude/settings.local.json").write_text(
         json.dumps({"keep": True, "enabledMcpjsonServers": ["outside"]}))
@@ -136,51 +117,21 @@ try:
     # Metadata is registry-only and must never reach a host's configuration.
     for item in claude.values():
         assert item["type"] in {"stdio", "http"}
-        assert not ({"description", "sources", "outward", "hosts", "codex_startup_timeout_sec"} & set(item)), item
-    # OpenCode renders the enabled set its `hosts` lists allow, in its own shapes.
-    opencode = json.loads((work / ".opencode/opencode.json").read_text())
-    assert set(opencode["mcp"]["servers"]) == {
-        "fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noagy"}, opencode["mcp"]["servers"]
+        assert not ({"description", "sources", "outward", "hosts"} & set(item)), item
+    # Retired host directories are never generated.
+    for retired in (".codex", ".kimi-code", ".opencode"):
+        assert not (work / retired).exists(), f"{retired} must not be created"
     # Antigravity renders a workspace plugin; keyed companion stays absent while none enabled.
     agy_main = work / ".agents/plugins/agy"
     agy_keyed = work / ".agents/plugins/agy-keyed"
     assert set(json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]) == {
-        "fx-docs", "fx-plain", "fx-nokimi", "fx-noclaude", "fx-noopencode"}
+        "fx-docs", "fx-plain", "fx-noclaude"}
     assert (agy_main / "agents/fixture.md").is_file()
     assert (agy_main / "rules/AGENTS.md").read_text().strip() == "Fixture style."
     assert not agy_keyed.exists()
-    assert opencode["mcp"]["servers"]["fx-docs"]["command"] == ["npx", "-y", "fx-docs"]
-    fixture = opencode["agents"]["fixture"]
-    assert fixture["description"] == "Fixture persona."
-    assert fixture["mode"] == "subagent" and fixture["system"] == "Fixture body."
-    # The persona's tool grant is an allowlist over OpenCode's allow-all base.
-    assert fixture["permissions"][0] == {"action": "*", "resource": "*", "effect": "deny"}
-    assert {"action": "read", "resource": "*", "effect": "allow"} in fixture["permissions"]
-    assert opencode["permissions"] == [
-        {"action": "shell", "resource": "git push *", "effect": "ask"}], opencode["permissions"]
     assert json.loads((work / ".claude/settings.local.json").read_text())["enabledMcpjsonServers"] \
         == sorted((defaults - {"fx-noclaude"}) | {"outside"})
     assert (agents / ".playwright-reader.json").is_file()
-
-    kimi = work / ".kimi-code/mcp.json"
-    assert stat.S_IMODE(kimi.stat().st_mode) == 0o600
-    kimi_records = json.loads(kimi.read_text())["mcpServers"]
-    assert kimi_records["fx-owned"]["enabled"] is False
-    # Off its list Kimi keeps a disabled record, as it does for a disabled server.
-    assert kimi_records["fx-nokimi"]["enabled"] is False
-    assert "enabled" not in kimi_records["fx-noclaude"] and "hosts" not in kimi_records["fx-noclaude"]
-    assert "enabled" not in kimi_records["fx-noopencode"]
-    assert all("hosts" not in item for item in kimi_records.values())
-    assert all("codex_startup_timeout_sec" not in item for item in kimi_records.values())
-    assert all("sources" not in item for item in kimi_records.values())
-
-    codex = tomllib.loads((work / ".codex/config.toml").read_text())["mcp_servers"]
-    assert codex["fx-docs"]["enabled"] is True and codex["fx-owned"]["enabled"] is False
-    assert codex["fx-docs"]["startup_timeout_sec"] == 30
-    assert "startup_timeout_sec" not in codex["fx-plain"]
-    assert "fx-sse" not in codex and "fx-nocodex" not in codex
-    assert "fx-nokimi" in codex and "fx-noclaude" in codex and "fx-noopencode" in codex
-    assert codex["fx-token"]["bearer_token_env_var"] == "FX_TOKEN"
 
     original_registry = (agents / "mcp.json").read_bytes()
 
@@ -189,47 +140,28 @@ try:
         document["mcpServers"][server][field] = value
         (agents / "mcp.json").write_text(json.dumps(document))
 
-    mutate("fx-docs", "env", {"FIXTURE_ENV": "value"})
-    run()
-    with (work / ".codex/config.toml").open("rb") as stream:
-        assert tomllib.load(stream)["mcp_servers"]["fx-docs"]["env"] == {"FIXTURE_ENV": "value"}
-    (agents / "mcp.json").write_bytes(original_registry)
-    run()
-
-    # A remote URL's ${NAME} reaches OpenCode as {env:NAME}, which OpenCode
-    # substitutes inside any string of its config.
-    mutate("fx-nocodex", "enabled", True)
-    run()
-    remote = json.loads((work / ".opencode/opencode.json").read_text())["mcp"]["servers"]["fx-nocodex"]
-    assert remote == {"type": "remote", "url": "https://fixture.invalid/mcp?key={env:FX_KEY}"}, remote
-    (agents / "mcp.json").write_bytes(original_registry)
-    run()
-
-    # An enabled SSE server with no `hosts` reaches Claude and Kimi only: Codex
-    # and OpenCode leave it out by type, not by list.
+    # An enabled SSE server with no `hosts` reaches Claude only: agy leaves it out by type.
     document = json.loads(original_registry)
     document["mcpServers"]["fx-sse"]["enabled"] = True
     del document["mcpServers"]["fx-sse"]["hosts"]
     (agents / "mcp.json").write_text(json.dumps(document))
     run()
     assert "fx-sse" in json.loads((work / ".mcp.json").read_text())["mcpServers"]
-    assert "enabled" not in json.loads(kimi.read_text())["mcpServers"]["fx-sse"]
-    assert "fx-sse" not in tomllib.loads((work / ".codex/config.toml").read_text())["mcp_servers"]
-    assert "fx-sse" not in json.loads((work / ".opencode/opencode.json").read_text())["mcp"]["servers"]
     assert "fx-sse" not in json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]
     (agents / "mcp.json").write_bytes(original_registry)
     run()
 
     for field, value, message in (
         ("command", "curl", "incompatible field"),
-        ("headers", {"X-Fixture": "value"}, "cannot be represented by Codex"),
-        ("codex_startup_timeout_sec", 0, "must be a positive integer"),
         ("sources", [], "must be a non-empty list"),
         ("sources", ["*", "fetch"], "cannot mix"),
         ("hosts", [], "hosts must be a non-empty list"),
         ("hosts", "claude", "hosts must be a non-empty list"),
         ("hosts", ["claude", "claude"], "must list each host once"),
         ("hosts", ["claude", "vim"], "unknown host(s): vim"),
+        ("hosts", ["claude", "codex"], "retired host(s): codex"),
+        ("hosts", ["kimi"], ".agents/HOSTS.md"),
+        ("hosts", ["opencode"], "retired host(s): opencode"),
         ("codex_enabled", False, "replaced by `hosts`"),
         ("kimi_enabled", False, "replaced by `hosts`"),
     ):
@@ -238,8 +170,7 @@ try:
         assert rejected.returncode and message in rejected.stderr, (field, rejected.stderr)
     (agents / "mcp.json").write_bytes(original_registry)
 
-    outputs = [work / ".mcp.json", work / ".codex/config.toml", kimi,
-               agy_main / "mcp_config.json", agents / ".playwright-reader.json"]
+    outputs = [work / ".mcp.json", agy_main / "mcp_config.json", agents / ".playwright-reader.json"]
     before = {path: path.read_bytes() for path in outputs}
     (work / ".claude/settings.local.json").write_text('{"enabledMcpjsonServers": {}}')
     malformed = refuse()
@@ -258,18 +189,11 @@ try:
     assert generated["args"][0] == str((agents / "mcp-servers/fx-owned/dist/server.js").resolve())
     assert "${REPO_ROOT}" not in repr(generated), generated
 
-    # An unset env var leaves the record disabled rather than shipping a literal
-    # `${...}` to a host that would send it as a credential.
-    run("enable", "fx-token")
-    assert json.loads(kimi.read_text())["mcpServers"]["fx-token"]["enabled"] is False
     # Keyed HTTP server lands in the companion agy-keyed plugin with native variables.
+    run("enable", "fx-token")
     keyed_doc = json.loads((agy_keyed / "mcp_config.json").read_text())["mcpServers"]
     assert "fx-token" in keyed_doc and keyed_doc["fx-token"]["variables"][0]["name"] == "FX_TOKEN"
     assert "fx-token" not in json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]
-    run(FX_TOKEN="fixture-key")
-    token = json.loads(kimi.read_text())["mcpServers"]["fx-token"]
-    assert token["headers"]["Authorization"] == "Bearer fixture-key"
-    assert "enabled" not in token
     run("disable", "fx-token")
     assert not agy_keyed.exists()
     run("enable", "fx-token")
@@ -283,17 +207,8 @@ try:
     run()
     assert json.loads((work / ".mcp.json").read_text())["mcpServers"]["fx-plain"]["env"] \
         == {"FX_CONTACT": "operator@fixture.test"}
-    assert json.loads(kimi.read_text())["mcpServers"]["fx-plain"]["env"] \
+    assert json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]["fx-plain"]["env"] \
         == {"FX_CONTACT": "operator@fixture.test"}
-    assert tomllib.loads((work / ".codex/config.toml").read_text())["mcp_servers"]["fx-plain"]["env"] \
-        == {"FX_CONTACT": "operator@fixture.test"}
-    # A value with quotes and a newline must still leave Codex's TOML parseable.
-    server_env({"mcp_env": {"fx-plain": {"FX_CONTACT": 'a"b\\c\nd'}}})
-    run()
-    assert tomllib.loads((work / ".codex/config.toml").read_text())["mcp_servers"]["fx-plain"]["env"] \
-        == {"FX_CONTACT": 'a"b\\c\nd'}
-    server_env({"mcp_env": {"fx-plain": {"FX_CONTACT": "operator@fixture.test"}}})
-    run()
     assert "mcp_env" not in (agents / "mcp.json").read_text()
     server_env({"mcp_env": {"fx-plain": {"FX_CONTACT": ""}}})
     run()
@@ -465,7 +380,7 @@ try:
     run()
 
     # colloid-only
-    # The carrier's own registry, every entry enabled, through the four real
+    # The carrier's own registry, every entry enabled, through the active
     # renderers: which hosts each generated file gives each server. Catches a
     # renderer or a `hosts` edit that moves a server to a host nobody chose for
     # it. The entries' repository-owned files and the reader's extension are
@@ -484,24 +399,15 @@ try:
     reach = {name: set() for name in real["mcpServers"]}
     for name in json.loads((work / ".mcp.json").read_text())["mcpServers"]:
         reach[name].add("claude")
-    for name, item in tomllib.loads((work / ".codex/config.toml").read_text())["mcp_servers"].items():
-        if item.get("enabled", True):
-            reach[name].add("codex")
-    for name, item in json.loads(kimi.read_text())["mcpServers"].items():
-        if item.get("enabled", True):
-            reach[name].add("kimi")
-    for name in json.loads((work / ".opencode/opencode.json").read_text())["mcp"]["servers"]:
-        reach[name].add("opencode")
     for agy_cfg in (agy_main / "mcp_config.json", agy_keyed / "mcp_config.json"):
         if agy_cfg.is_file():
             for name in json.loads(agy_cfg.read_text())["mcpServers"]:
                 reach[name].add("agy")
-    every = {"claude", "codex", "kimi", "opencode", "agy"}
+    every = {"claude", "agy"}
     expected = {name: every for name in (
         "context7", "playwright", "playwright-reader", "appium-mcp", "security-mcp",
-        "research-mcp", "linear", "greptile")}
-    expected["atlassian"] = {"claude", "kimi"}
-    expected["exa"] = {"claude", "kimi", "opencode", "agy"}
+        "research-mcp", "linear", "greptile", "exa")}
+    expected["atlassian"] = {"claude"}
     expected["scrapling"] = {"claude"}
     assert reach == expected, reach
     # /colloid-only

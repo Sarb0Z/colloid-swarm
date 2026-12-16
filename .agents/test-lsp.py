@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate the code-intelligence plugin: its registry agreement, its TypeScript
+"""Gate the code-intelligence plugin: its manifest, its TypeScript
 launcher's choice of server, and the session-start check that names a server
 that cannot start.
 
@@ -54,14 +54,16 @@ def launch(project, path, *args):
     return subprocess.run([str(LAUNCHER), *args], capture_output=True, text=True, env=env, timeout=60)
 
 
-def registry_agrees():
-    claude = json.loads(MANIFEST.read_text())["lspServers"]
-    copilot = json.loads((ROOT / ".agents/lsp.json").read_text())["lspServers"]
-    check(sorted(claude) == sorted(copilot), "the plugin and lsp.json declare the same servers")
-    for name in sorted(set(claude) & set(copilot)):
+def manifest_valid():
+    servers = json.loads(MANIFEST.read_text()).get("lspServers")
+    check(isinstance(servers, dict) and bool(servers), "the plugin manifest declares at least one LSP server")
+    for name, entry in sorted((servers or {}).items()):
+        ext_map = entry.get("extensionToLanguage")
         check(
-            claude[name]["extensionToLanguage"] == copilot[name]["fileExtensions"],
-            f"server `{name}` maps the same extensions to the same language IDs in both files",
+            isinstance(entry.get("command"), str) and bool(entry["command"])
+            and isinstance(ext_map, dict) and bool(ext_map)
+            and all(isinstance(k, str) and k.startswith(".") and isinstance(v, str) and v for k, v in ext_map.items()),
+            f"server `{name}` declares a command and valid extensionToLanguage mappings",
         )
 
 
@@ -205,7 +207,7 @@ def failure_rows(scratch):
 
 
 def main():
-    registry_agrees()
+    manifest_valid()
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory).resolve()
         launcher_rows(scratch)

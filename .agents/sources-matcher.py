@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build every host's sources-capture hook matcher from the MCP registry.
+"""Build Claude's sources-capture and untrusted-content hook matchers from the MCP registry.
 
-The matcher decides which tool calls reach the provenance ledger, and it has to
-say the same thing in three host files. Hand-writing it lets one server's two
-reachable forms disagree — `mcp__exa__x` and `mcp__plugin_exa_exa__x` are one
-tool needing two alternations — and a research tool the matcher misses produces
-sources the ledger never records, silently.
+The matcher decides which tool calls reach the provenance ledger. Hand-writing
+it lets one server's two reachable forms disagree — `mcp__exa__x` and
+`mcp__plugin_exa_exa__x` are one tool needing two alternations — and a research
+tool the matcher misses produces sources the ledger never records, silently.
 
 Two rules make that disagreement impossible:
 
@@ -21,12 +20,10 @@ service results, has a second matcher kind. It scopes each server with a
 non-empty `sources` to its own declared tools in both registry and plugin forms
 (or whole-server when `"sources": ["*"]`), so non-fetching tools on a server
 (such as Playwright clicks or snapshots) stay quiet. Host-native web tools are
-added in front. Claude registers it for PostToolUse and PostToolUseFailure,
-Codex for PostToolUse, and Kimi not at all: it has no post-tool context
-channel.
+added in front. Claude registers it for PostToolUse and PostToolUseFailure.
 
-Host-native web tools are not in the registry and differ per host, so they are
-listed here against the file that consumes them.
+Host-native web tools are not in the registry, so they are listed here against
+the file that consumes them.
 
 Usage: sources-matcher.py [--check]
   (none)   rewrite the matcher in each host file
@@ -34,27 +31,16 @@ Usage: sources-matcher.py [--check]
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
-# JSON hosts are rewritten through the parsed structure, which dumps back to the
-# files' exact bytes. Kimi's TOML has no parser in the standard library of every
-# supported Python, so its matcher is replaced as text; the pattern spans the
-# hook's own event, matcher and command lines, so it cannot reach another hook.
-TOML_HOOK = re.compile(r'event = "([^"]*)"\nmatcher = "([^"]*)"(\ncommand = "[^"]*sources-capture\.sh")')
-
 # Each host file, the policy whose groups carry the matcher, the host's native
-# web tools, how the file is parsed, the events the policy registers on there
-# (one group each), and which matcher kind it takes.
+# web tools, and the events the policy registers on there (one group each).
 CAPTURE, UNTRUSTED = "sources-capture.sh", "untrusted-content.sh"
 HOSTS = (
-    (".agents/claude/settings.json", CAPTURE, ("WebSearch", "WebFetch"), "json", ("PostToolUse",)),
-    (".agents/codex/hooks.json", CAPTURE, (), "json", ("PostToolUse",)),
-    (".kimi/config.toml.example", CAPTURE, ("WebSearch", "FetchURL"), "toml", ("PostToolUse",)),
-    (".agents/claude/settings.json", UNTRUSTED, ("WebFetch", "WebSearch"), "json",
+    (".agents/claude/settings.json", CAPTURE, ("WebSearch", "WebFetch"), ("PostToolUse",)),
+    (".agents/claude/settings.json", UNTRUSTED, ("WebFetch", "WebSearch"),
      ("PostToolUse", "PostToolUseFailure")),
-    (".agents/codex/hooks.json", UNTRUSTED, (), "json", ("PostToolUse",)),
 )
 
 SERVER = "[A-Za-z0-9_-]+"
@@ -144,23 +130,18 @@ def main():
         return 1
 
     stale = broken = 0
-    for rel, policy, native, kind, events in HOSTS:
+    for rel, policy, native, events in HOSTS:
         path = repo / rel
         if not path.exists():
             continue                     # a satellite may not carry every host
-        text = path.read_text()
-        data = None                      # the parsed file, for JSON hosts only
         try:
-            if kind == "json":
-                data = json.loads(text)
-                entries = [(event, group.get("matcher")) for event, group in json_groups(data, policy)]
-            else:
-                entries = [(m.group(1), m.group(2)) for m in TOML_HOOK.finditer(text)]
+            data = json.loads(path.read_text())
+            entries = [(event, group.get("matcher")) for event, group in json_groups(data, policy)]
         except ValueError as error:
             print(f"sources-matcher: {rel} does not parse: {error}", file=sys.stderr)
             broken += 1
             continue
-        # Keep going after a host fails: one host losing its registration must
+        # Keep going after a failure: one matcher losing its registration must
         # not hide the state of the others, which is why all are checked.
         problems = registration_errors([event for event, _ in entries], events)
         if problems:
@@ -177,12 +158,9 @@ def main():
                   f"  have: {' ; '.join(str(current) for _, current in entries)}\n  want: {want}",
                   file=sys.stderr)
             continue
-        if data is not None:
-            for _, group in json_groups(data, policy):
-                group["matcher"] = want
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-        else:
-            path.write_text(TOML_HOOK.sub(lambda m: f'event = "{m.group(1)}"\nmatcher = "{want}"{m.group(3)}', text))
+        for _, group in json_groups(data, policy):
+            group["matcher"] = want
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         print(f"{rel}: {policy} matcher updated")
 
     if broken:

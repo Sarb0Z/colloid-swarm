@@ -12,12 +12,10 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 
 dir="$scratch/fixture"
-mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" "$dir/.codex/hooks"
+mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude"
 cp "$repo/.agents/hooks/policy/teardown-gate.sh" "$dir/.agents/hooks/policy/"
 cp "$repo"/.agents/hooks/lib/{config,emit-context,write_targets,worktree_records,process_start,guard-destructive}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
-cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
 gate="$dir/.agents/hooks/policy/teardown-gate.sh"
 pending="$dir/.agents/.teardown-pending-s1"
 
@@ -448,21 +446,20 @@ ok "browser_fetch_once is not an open"
 
 # The hosts call this hook only for tool names their hand-written matcher lets
 # through, so a class the gate knows but a matcher omits never fires.
-# Catches: a host (Claude, Codex, and Kimi where its example file exists) that stops
-# running the gate on Stop, or on SubagentStop for Claude; a PreToolUse/PostToolUse
-# matcher that drops a native tool name listed below; a PostToolUse matcher that
-# rejects any name a gate regex accepts (each regex is enumerated, the server segment
-# standing in as a name with an underscore, hyphen, digit and both cases); a gate
-# expression that reads `tool` as a literal, regex, equality or membership test and
-# names a tool no host table lists; a form of reading `tool` the reader cannot parse
-# (alias, concatenated pattern, startswith/endswith) that is not allowlisted below.
+# Catches: Claude stopping running the gate on Stop or SubagentStop;
+# a PreToolUse/PostToolUse matcher that drops a native tool name listed below;
+# a PostToolUse matcher that rejects any name a gate regex accepts (each regex is
+# enumerated, the server segment standing in as a name with an underscore, hyphen,
+# digit and both cases); a gate expression that reads `tool` as a literal, regex,
+# equality or membership test and names a tool no host table lists; a form of
+# reading `tool` the reader cannot parse (alias, concatenated pattern,
+# startswith/endswith) that is not allowlisted below.
 # Misses: a host that renames a tool, a gate regex outside the grammar the expander
 # reads (it raises, so that is loud), a gate pattern looser than its `$` anchor,
 # tool names reaching the gate through a variable other than `tool`, and whether the
-# host really fires on a matching name. Kimi's missing TaskStop is a known gap kept
-# in breadcrumbs.md.
+# host really fires on a matching name.
 python3 - "$repo" <<'PY' || fail "a host trigger misses a tool name the gate classifies"
-import ast, json, os, re, sys, tomllib
+import ast, json, os, re, sys
 repo = sys.argv[1]
 bad = []
 
@@ -472,17 +469,10 @@ def claude_like(path):
     return [(event, g.get("matcher")) for event, groups in hooks.items()
             for g in groups if "teardown-gate" in json.dumps(g)]
 
-found = {"claude": claude_like(f"{repo}/.agents/claude/settings.json"),
-         "codex": claude_like(f"{repo}/.agents/codex/hooks.json")}
-kimi_path = f"{repo}/.kimi/config.toml.example"
-if os.path.isfile(kimi_path):
-    with open(kimi_path, "rb") as stream:
-        kimi = tomllib.load(stream)
-    found["kimi"] = [(h["event"], h.get("matcher")) for h in kimi["hooks"]
-                     if "teardown-gate" in h.get("command", "")]
+found = {"claude": claude_like(f"{repo}/.agents/claude/settings.json")}
 
 # The gate must run when a turn ends, or it records and never blocks.
-stop_events = {"claude": {"Stop", "SubagentStop"}, "codex": {"Stop"}, "kimi": {"Stop"}}
+stop_events = {"claude": {"Stop", "SubagentStop"}}
 for host, groups in found.items():
     for event in sorted(stop_events[host] - {e for e, _ in groups}):
         bad.append(f"{host}: no {event} group runs teardown-gate")
@@ -495,8 +485,6 @@ def accepts(matcher, name):
 native = {
     "claude": {"PostToolUse": ["Bash", "PowerShell", "Monitor", "TaskStop", "KillShell", "KillBash", "EnterWorktree"],
                "PreToolUse": ["Bash", "EnterWorktree"]},
-    "codex": {"PostToolUse": ["Bash"], "PreToolUse": ["Bash"]},
-    "kimi": {"PostToolUse": ["Bash"], "PreToolUse": ["Bash"]},
 }
 known_native = {name for events in native.values() for names in events.values() for name in names}
 
@@ -914,12 +902,5 @@ done
 grep -q 'two \[scrapling\]' "$pending" && ! grep -q 'one \[scrapling\]' "$pending" \
   || fail "a Claude-shaped close_session must clear only the session it names: $(cat "$pending" 2>/dev/null)"
 ok "the Claude adapter delivers session_id to the close"
-
-# ── Codex adapter end to end ─────────────────────────────────────────────────
-rm -f "$dir/.agents/.teardown-pending-"*
-x() { bash "$dir/.codex/hooks/adapter.sh" teardown-gate.sh; }
-printf '{"hook_event_name":"PostToolUse","cwd":"%s","session_id":"x1","tool_name":"Bash","tool_input":{"command":"docker compose up -d"}}' "$dir" | x >/dev/null
-grep -q '^docker' "$dir/.agents/.teardown-pending-x1" || fail "codex adapter must record"
-ok "the Codex adapter records through the shared contract"
 
 printf '\nall teardown-gate tests passed\n'

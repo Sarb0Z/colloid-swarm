@@ -26,8 +26,7 @@
 #                        Claude Code's own records (agent_deaths.py).
 #
 # A hook cannot start a turn for an idle agent, so this reaches a cell only
-# while it is working and a lead only when they next speak. Codex and Kimi
-# expose no equivalent events; there the brief's manual `inbox` stands.
+# while it is working and a lead only when they next speak.
 #
 # Input (stdin JSON): {"project_dir", "event", "session_id", "agent_id", "transcript_path",
 #                      "tool_name", "tool_input", "prompt"}; the last three are a tool batch's last call or the submitted prompt.

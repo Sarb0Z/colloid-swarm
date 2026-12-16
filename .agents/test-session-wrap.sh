@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Firing tests for session-wrap. The no-diff branch: a session is long by the
 # agent's tool calls, not by transcript lines, which also carry titles, mode
-# changes and attachments; both transcript schemas it reads are covered.
+# changes and attachments.
 # Attribution: with edit-record.sh's per-session record, each wrap measures its
 # own session's edits and commits in a tree several sessions share. The work
-# log's advisory line rides inside a wrap that fires.
+# log flag rides beside report in Claude's owed status strip.
 set -euo pipefail
 # A caller such as `git rebase -x` exports these; the git calls below must
 # reach only their own temporary repositories.
@@ -40,21 +40,6 @@ with open(path, "w") as out:
 EOF
 }
 
-codex_transcript() {  # <path> <tool calls> [session source]
-  python3 - "$@" <<'EOF'
-import json, sys
-path, calls = sys.argv[1], int(sys.argv[2])
-source = sys.argv[3] if len(sys.argv) > 3 else None
-with open(path, "w") as out:
-    if source:
-        out.write(json.dumps({"type": "session_meta", "payload": {"source": source}}) + "\n")
-    for i in range(calls):
-        kind = "function_call" if i % 2 else "custom_tool_call"
-        out.write(json.dumps({"type": "response_item", "payload": {"type": kind}}) + "\n")
-        out.write(json.dumps({"type": "event_msg", "payload": {"type": "token_count"}}) + "\n")
-EOF
-}
-
 stop() {  # <session> <transcript> -> combined output
   printf '{"project_dir":"%s","session_id":"%s","transcript_path":"%s","stop_hook_active":false}' "$proj" "$1" "$2" \
     | bash "$policy" 2>&1 || true
@@ -82,24 +67,6 @@ out="$(stop long "$scratch/long.jsonl")"
 [[ "$out" != *"A long session"* ]] || fail "the prompt repeated in the same session"
 ok "the prompt fires once per session"
 
-codex_transcript "$scratch/codex.jsonl" 61
-out="$(judged codex "$scratch/codex.jsonl")"
-[[ "$out" == *"A long session (61 tool calls)"* ]] || fail "61 Codex tool calls did not fire: $out"
-ok "Codex function_call and custom_tool_call items count as tool calls"
-
-# `codex exec` has no one to answer the full-wrap/skip question; the prompt would
-# end in a failed request_user_input. Codex records the launch mode as
-# session_meta.payload.source, which the Stop payload does not carry.
-codex_transcript "$scratch/codex-exec.jsonl" 61 exec
-out="$(judged codex-exec "$scratch/codex-exec.jsonl")"
-[[ -z "$out" ]] || fail "a codex exec session was prompted: $out"
-ok "a codex exec session is never prompted"
-
-codex_transcript "$scratch/codex-cli.jsonl" 61 cli
-out="$(judged codex-cli "$scratch/codex-cli.jsonl")"
-[[ "$out" == *"A long session (61 tool calls)"* ]] || fail "an interactive Codex session did not fire: $out"
-ok "an interactive Codex session still fires"
-
 printf 'not json\n{"type":"assistant","message":{"content":"plain"}}\n' > "$scratch/odd.jsonl"
 out="$(judged odd "$scratch/odd.jsonl")"
 [[ "$out" != *"A long session"* ]] || fail "an unreadable transcript fired"
@@ -111,22 +78,16 @@ ok "unreadable lines and string content are skipped"
 fixture() {  # <name> -> path of a fresh repository carrying the policies
   local dir="$scratch/$1"
   mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/playbooks" \
-    "$dir/.agents/claude" "$dir/.agents/codex" "$dir/.codex/hooks" "$dir/.kimi/hooks"
+    "$dir/.agents/claude"
   cp "$repo/.agents/hooks/policy/session-wrap.sh" "$repo/.agents/hooks/policy/edit-record.sh" \
      "$repo/.agents/hooks/policy/session-start.sh" "$dir/.agents/hooks/policy/"
   cp "$repo"/.agents/hooks/lib/*.py "$repo"/.agents/hooks/lib/*.sh "$dir/.agents/hooks/lib/"
   cp "$repo/.agents/playbooks/worklog.md" "$dir/.agents/playbooks/"
   cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-  cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
-  cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
-  # A repository that dropped Kimi has no Kimi adapter to copy or drive.
-  if [[ -d "$repo/.kimi" ]]; then
-    cp "$repo/.kimi/hooks/adapter.sh" "$repo/.kimi/hooks/normalize-hook.py" "$dir/.kimi/hooks/"
-  fi
   # trivial_files=0: one changed file already crosses into `diff`, so each
   # scenario can stay at one or two files.
   printf '{"hooks":{"session_wrap":{"enabled":true,"trivial_files":0}%s}}\n' "${2:-}" > "$dir/.agents/config.json"
-  printf '.agents/\n.codex/\n.kimi/\n' > "$dir/.gitignore"
+  printf '.agents/\n' > "$dir/.gitignore"
   git -C "$dir" init -q
   git -C "$dir" add .gitignore
   git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m init
@@ -320,8 +281,7 @@ shell "$picked" alpha "git checkout -q elsewhere"
 [[ "$(commits_of "$picked" alpha | wc -l | tr -d ' ')" == 3 ]] || fail "a branch switch recorded the other branch's commits"
 ok "a branch switch records nothing"
 
-# The host adapters reach the same record: a Claude Write, a Codex apply_patch,
-# a Codex shell commit, and Kimi's Write and shell commit.
+# The Claude adapter feeds edit-record.sh for both Write and shell commits.
 hosts="$(fixture hosts)"
 start "$hosts" claude-s
 claims() { cut -f 2 "$1/.agents/.wrap-edits-$(printf '%s' "$2" | cksum | tr -d ' ')" 2>/dev/null || true; }
@@ -329,9 +289,6 @@ printf 'x\n' > "$hosts/claude.txt"
 printf '{"hook_event_name":"PostToolUse","session_id":"claude-s","tool_name":"Write","tool_input":{"file_path":"%s/claude.txt"}}' "$hosts" \
   | CLAUDE_PROJECT_DIR="$hosts" bash "$hosts/.agents/claude/adapter.sh" edit-record.sh
 claims "$hosts" claude-s | grep -qx claude.txt || fail "the Claude adapter did not record the Write"
-printf '{"cwd":"%s","session_id":"codex-s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Add File: codex.txt\\n+x\\n*** End Patch"}}' "$hosts" \
-  | (cd "$hosts" && bash .codex/hooks/adapter.sh edit-record.sh)
-claims "$hosts" codex-s | grep -qx codex.txt || fail "the Codex adapter did not record the apply_patch"
 host_commit() {  # <file> <adapter command> <session> <extra payload fields>
   local event
   for event in PreToolUse PostToolUse; do
@@ -341,19 +298,8 @@ host_commit() {  # <file> <adapter command> <session> <extra payload fields>
   done
   commits_of "$hosts" "$3" | grep -qx "$(git -C "$hosts" rev-parse HEAD)"
 }
-host_commit k.txt .codex/hooks/adapter.sh codex-s ',"tool_use_id":"call_1"' || fail "the Codex adapter did not record the shell commit"
-if [[ -d "$repo/.kimi" ]]; then
-  printf '{"hook_event_name":"PostToolUse","cwd":"%s","session_id":"kimi-s","tool_name":"Write","tool_input":{"file_path":"%s/claude.txt"}}' "$hosts" "$hosts" \
-    | bash "$hosts/.kimi/hooks/adapter.sh" edit-record.sh
-  claims "$hosts" kimi-s | grep -qx claude.txt || fail "the Kimi adapter did not record the Write"
-  host_commit m.txt .kimi/hooks/adapter.sh kimi-s '' || fail "the Kimi adapter did not record the shell commit"
-fi
 host_commit n.txt .agents/claude/adapter.sh claude-s ',"tool_use_id":"toolu_1"' || fail "the Claude adapter did not record the shell commit"
-if [[ -d "$repo/.kimi" ]]; then
-  ok "the Claude, Codex and Kimi adapters feed the same record"
-else
-  ok "the Claude and Codex adapters feed the same record (no Kimi here)"
-fi
+ok "the Claude adapter feeds edit-record.sh for Write and shell commits"
 
 # The record belongs to one sitting: a fresh start clears it, a resume or a
 # compaction continues it.
@@ -372,37 +318,45 @@ start "$cycle" alpha startup
   || fail "a fresh start kept the previous record"
 ok "startup clears the record; resume and compact keep it"
 
-# ───────────────────────────── work log ─────────────────────────────
-log_on="$(fixture worklog-on ',"worklog":{"enabled":true,"dir":""}')"
-start "$log_on" alpha
-commit "$log_on" alpha a.txt
-out="$(wrap "$log_on" alpha)"
-day="$(cd "$log_on" && pwd -P)/.agents/worklog/$(date +%Y-%m-%d).md"
-[[ "$out" == *"Work log: $day is older than this session's last commit"* ]] \
-  || fail "a commit after the day's log did not raise the work-log line: $out"
-mkdir -p "$log_on/.agents/worklog"
-touch -t 202001010000 "$day"
-commit "$log_on" alpha b.txt
-touch "$day"
-out="$(wrap "$log_on" alpha)"
-[[ "$out" == *"Committed and unwrapped"* && "$out" != *"Work log:"* ]] \
-  || fail "a current day's log still raised the work-log line: $out"
-ok "the work-log line appears inside a wrap when the day's file predates the last commit"
-
-log_off="$(fixture worklog-off)"
-start "$log_off" alpha
-commit "$log_off" alpha a.txt
-out="$(wrap "$log_off" alpha)"
-[[ "$out" == *"Committed and unwrapped"* && "$out" != *"Work log"* ]] || fail "the work log is off and still spoke: $out"
-ok "the work log is silent when off"
-
 # ─────────────────────── Claude Code: flags, no question ───────────────────────
 # A real Claude Stop payload goes through the adapter and normalize-hook.py, which
-# marks the host; every other host keeps the question (the rows above).
+# marks the host and computes owed flags through owed.py.
 claude_stop() {  # <repo> <session>: stdout to $scratch/stop.out, stderr to $scratch/stop.err
   printf '{"hook_event_name":"Stop","session_id":"%s","transcript_path":"","cwd":"%s","stop_hook_active":false}' "$2" "$1" \
     | bash "$1/.agents/claude/adapter.sh" session-wrap.sh >"$scratch/stop.out" 2>"$scratch/stop.err"
 }
+
+# ───────────────────────────── work log (Claude owed.py) ─────────────────────────────
+log_on="$(fixture worklog-on ',"worklog":{"enabled":true,"dir":""}')"
+start "$log_on" wl1
+commit "$log_on" wl1 a.txt
+claude_stop "$log_on" wl1 || fail "worklog-on Claude stop must exit 0: $(cat "$scratch/stop.err")"
+[[ ! -s "$scratch/stop.err" ]] || fail "worklog-on Claude stop must say nothing on stderr: $(cat "$scratch/stop.err")"
+python3 - "$scratch/stop.out" <<'PY' || fail "a commit after the day's log did not raise worklog beside report: $(cat "$scratch/stop.out")"
+import json, sys
+assert json.loads(open(sys.argv[1]).read()) == {"systemMessage": "owed: report · worklog"}
+PY
+day="$(cd "$log_on" && pwd -P)/.agents/worklog/$(date +%Y-%m-%d).md"
+mkdir -p "$log_on/.agents/worklog"
+touch -t 202001010000 "$day"
+commit "$log_on" wl1 b.txt
+touch "$day"
+claude_stop "$log_on" wl1 || fail "worklog-current Claude stop must exit 0: $(cat "$scratch/stop.err")"
+python3 - "$scratch/stop.out" <<'PY' || fail "a current day's log still raised worklog: $(cat "$scratch/stop.out")"
+import json, sys
+assert json.loads(open(sys.argv[1]).read()) == {"systemMessage": "owed: report"}
+PY
+ok "the worklog flag appears beside report when the day's file predates the last commit and clears when updated"
+
+log_off="$(fixture worklog-off)"
+start "$log_off" wl2
+commit "$log_off" wl2 a.txt
+claude_stop "$log_off" wl2 || fail "worklog-off Claude stop must exit 0: $(cat "$scratch/stop.err")"
+python3 - "$scratch/stop.out" <<'PY' || fail "the work log is off and still raised worklog: $(cat "$scratch/stop.out")"
+import json, sys
+assert json.loads(open(sys.argv[1]).read()) == {"systemMessage": "owed: report"}
+PY
+ok "the worklog flag stays silent when worklog is off"
 
 cl="$(fixture claude-flags)"
 start "$cl" cl1
@@ -438,19 +392,11 @@ assert json.loads(open(sys.argv[1]).read()) == {"systemMessage": "owed: report �
 PY
 ok "with pairing on, a commit raises learning and report and asks nothing"
 
-cx="$(fixture codex-question)"
-start "$cx" cx1
-commit "$cx" cx1 a.txt
-out="$(wrap "$cx" cx1)"
-[[ "$out" == *"Committed and unwrapped"* && "$out" == *"Ask the user: full session wrap, or skip?"* ]] \
-  || fail "a payload with no Claude host must keep today's question: $out"
-ok "a Codex-shaped payload still gets the question"
-
 # Untracked transient runtime state (.agents/.readout/.activity-* and .agents/.inbox-lead-*)
 # must not count as uncommitted work even when absent from .gitignore, while a real file
 # under .agents/ still counts.
 rt="$(fixture runtime-state)"
-printf '.agents/hooks/\n.agents/playbooks/\n.agents/claude/\n.agents/codex/\n.codex/\n.kimi/\n' > "$rt/.gitignore"
+printf '.agents/hooks/\n.agents/playbooks/\n.agents/claude/\n' > "$rt/.gitignore"
 git -C "$rt" add .gitignore && git -C "$rt" -c user.name=t -c user.email=t@t commit -q -m 'unignore .agents runtime'
 start "$rt" rt1
 mkdir -p "$rt/.agents/.readout"

@@ -17,13 +17,6 @@ def expected_links() -> dict[Path, str]:
         Path(".claude/output-styles/colloid.md"): "../../.agents/claude/output-style.md",
         Path(".claude/hooks/adapter.sh"): "../../.agents/claude/adapter.sh",
         Path(".claude/hooks/README.md"): "../../.agents/claude/README.md",
-        Path(".codex/hooks.json"): "../.agents/codex/hooks.json",
-        Path(".codex/hooks/adapter.sh"): "../../.agents/codex/adapter.sh",
-        Path(".codex/hooks/README.md"): "../../.agents/codex/README.md",
-        Path(".github/copilot-instructions.md"): "../AGENTS.md",
-        Path(".github/instructions/agents.instructions.md"): "../../.agents/AGENTS.md",
-        Path(".github/instructions/claude.instructions.md"): "../../.claude/AGENTS.md",
-        Path(".github/lsp.json"): "../.agents/lsp.json",
         # Claude-only: binds the contract's capability tiers to models.
         Path(".claude/rules/delegation.md"): "../../.agents/claude/delegation.md",
     }
@@ -46,14 +39,8 @@ def expected_links() -> dict[Path, str]:
             links[Path(".claude/rules") / f"{skill.name}.md"] = (
                 f"../../.agents/skills/{skill.name}/AGENTS.md"
             )
-            links[Path(".github/instructions") / f"00-{skill.name}.instructions.md"] = (
-                f"../../.agents/skills/{skill.name}/AGENTS.md"
-            )
     for rule in rules:
         links[Path(".claude/rules") / rule.name] = f"../../.agents/rules/{rule.name}"
-        links[Path(".github/instructions") / f"01-{rule.stem}.instructions.md"] = (
-            f"../../.agents/rules/{rule.name}"
-        )
     # Claude Code loads a plugin folder found under the project's .claude/skills:
     # a mod, whose hooks are a module, or a plugin that only declares components.
     # Both kinds link to the same colloid-<name>, so a shared name is refused.
@@ -67,8 +54,6 @@ def expected_links() -> dict[Path, str]:
                 raise SystemExit(f"layout: mod/plugin name collision: {plugin.name}")
             plugin_kinds[plugin.name] = kind
             links[Path(".claude/skills") / f"colloid-{plugin.name}"] = f"../../.agents/claude/{kind}/{plugin.name}"
-    if (ROOT / "demo/AGENTS.md").is_file():
-        links[Path(".github/instructions/demo.instructions.md")] = "../../demo/AGENTS.md"
     return links
 
 
@@ -98,7 +83,6 @@ def main() -> int:
 
     owned_roots = (
         Path(".claude/agents"), Path(".claude/skills"), Path(".claude/rules"),
-        Path(".github/instructions"),
     )
     for directory in owned_roots:
         root = ROOT / directory

@@ -118,7 +118,7 @@ try:
         "fx-sse": {"enabled": True, "type": "sse", "url": "https://fixture.invalid/sse"},
         "fx-off": {"enabled": False, "type": "stdio", "command": "npx", "args": ["-y", "off"]},
         "fx-noagy": {
-            "enabled": True, "hosts": ["claude", "codex"], "type": "stdio",
+            "enabled": True, "hosts": ["claude"], "type": "stdio",
             "command": "npx", "args": ["-y", "noagy"],
         },
     }

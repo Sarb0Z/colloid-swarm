@@ -21,8 +21,7 @@
 # still holds the turn if it did none of those. The ledger is one line per claim under
 # .agents/.provenance-<session hash>, ignored runtime state.
 #
-# Scope: wired for Claude Code only, main agent. Codex and Kimi do not carry a
-# transcript path into their PreToolUse payloads.
+# Scope: wired for Claude Code, main agent.
 
 set -euo pipefail
 

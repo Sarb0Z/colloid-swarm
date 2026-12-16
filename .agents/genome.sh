@@ -16,9 +16,8 @@
 #   genome.sh --seed 42 phage         reproducible; bypasses the ledger
 #   genome.sh --check                 validate genomes.md, emit nothing
 #
-# Selection name/number are mutually exclusive with --count. Engine-neutral:
-# Claude and Codex call it from SubagentStart; Kimi calls it in the dispatch
-# protocol because its start hook cannot add context (see genomes.md).
+# Selection name/number are mutually exclusive with --count. Claude calls it
+# from SubagentStart (see genomes.md).
 # Diagnostics (which genome was issued, parse errors) go to STDERR so STDOUT
 # stays a clean, paste-ready stamp. Fails closed (non-zero) on a malformed
 # genomes.md rather than emitting a half-formed personality.

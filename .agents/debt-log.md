@@ -27,7 +27,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### colloid-wrap-concurrent-attribution
 
-- **Condition** — `session-wrap.sh` measures the files this session's editor tools wrote and the commits HEAD gained during its shell calls (`edit-record.sh`); a change or commit no session recorded counts for the session that stops. Residual: a peer's commit landing during this session's shell call is credited here; a peer's shell-made edit to an unclaimed file lands in whichever wrap fires; a commit made by a shell call that exits non-zero, or by `rebase --continue` after a conflict, is unrecorded and falls to the stopping session; Kimi shares one HEAD snapshot across concurrent shell calls. Each gap adds review rather than hiding work.
+- **Condition** — `session-wrap.sh` measures the files this session's editor tools wrote and the commits HEAD gained during its shell calls (`edit-record.sh`); a change or commit no session recorded counts for the session that stops. Residual: a peer's commit landing during this session's shell call is credited here; a peer's shell-made edit to an unclaimed file lands in whichever wrap fires; a commit made by a shell call that exits non-zero, or by `rebase --continue` after a conflict, is unrecorded and falls to the stopping session. Each gap adds review rather than hiding work.
 - **Trigger** — a wrap that sends a review over a peer's work often enough to be skipped by habit.
 - **Rework** — record shell writes by diffing the tree around each shell call, and record commits on the host's failure event once one is confirmed. ~60 lines.
 
@@ -36,18 +36,6 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Condition** — `.githooks/commit-msg` strips attribution-variant lines anywhere in the message, not only in the trailer block; body prose that starts a line with "Authored by:" is eaten. Acceptable: such prose is rare and the strip is what delivers variant normalization.
 - **Trigger** — a real commit loses a legitimate body line to the strip.
 - **Rework** — locate the trailer block (e.g. via `git interpret-trailers --parse`) and confine the strip to it; ~40 lines plus tests.
-
-### codex-mcp-transport-collision
-
-- **Condition** — Codex merges user and project MCP records per key. If the same name uses stdio in one layer and HTTP in another, the merged record carries both transports and Codex rejects the workspace configuration. Project output cannot safely predict every user or plugin layer. Acceptable: every project record carries an explicit transport, `test-codex.sh` loads the effective configuration with a timeout, and the transplant guide makes that loader check mandatory.
-- **Trigger** — `codex mcp list` rejects a workspace because another layer declares one of the project registry names with a different transport.
-- **Rework** — add a read-only preflight over the effective user/plugin configuration when Codex exposes a stable enumeration API, or adopt a managed machine-wide allowlist.
-
-### codex-network-proxy-fd-leak
-
-- **Condition** — Codex 0.147.0 retains managed HTTP/SOCKS loopback listeners and MCP children across completed work in a long-lived process. One observed process held 170 listeners and reached numeric descriptor 255 under macOS's inherited soft limit of 256; hooks, child-process startup, and transcript persistence then failed with `Too many open files`. Acceptable only with containment: `repo-autonomous` is network-off by default, while `repo-localhost` enables exact loopback access for a short, explicitly selected QA session.
-- **Trigger** — qualify each candidate Codex release once before adoption: run 200 sequential local-QA commands at the measured current cost of one HTTP/SOCKS listener pair per command and require the descriptor count to return to baseline after every command. This is one qualification run per candidate release, not a daily gate (runs/day: 0 normally; 1 on a qualification day).
-- **Rework** — remove the profile split only after that regression passes on the supported Codex version; until then, exit the entire opt-in QA thread when its local-network work completes. Raising `ulimit` is headroom, not rework.
 
 ### research-01-duplicate-ssrf-tables
 
@@ -67,18 +55,6 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Trigger** — a measured session where concurrent typecheckers exhaust memory or descriptors.
 - **Rework** — a per-session cap keyed on a lock directory, ~30 lines. Held deliberately: the diff cannot state how many processes are concurrent, and a cap that fires wrongly is a gate that stops gating. Measure a real 200-edit session first.
 
-### colloid-ui-gate-subagent-session-id
-
-- **Condition** — `ui-gate.sh` and the session-wrap edit recorder key state on `session_id`. Claude Code passes a subagent's edits under the parent's id (observed 2026-10-11 on 2.1.296: a delegated `.tsx` write landed in the parent's `.ui-pending-` file); Codex and Kimi subagents are unobserved, so there a delegated edit may never reach the main Stop. Acceptable: the gate is a reminder, and the wrap falls back to unclaimed files.
-- **Trigger** — routine delegated edits under Codex or Kimi, or a delegated UI change there shipping without its screenshot step.
-- **Rework** — run one delegated edit on that host and read the state filename; if the id differs, key the PostToolUse half on `project_dir`.
-
-### codex-trust-hooks-lost-update
-
-- **Condition** — `trust-hooks.py` read-modify-writes `~/.codex/config.toml`, which Codex itself writes when the operator toggles a setting. `os.replace` prevents a torn file but not a lost update, and nothing serialises the two writers. Acceptable: the window is narrow, no loss has been observed, and Codex writes that file on operator action rather than on a schedule.
-- **Trigger** — Codex writing the file on a timer or in the background, or an observed lost toggle.
-- **Rework** — take an advisory lock around the read-modify-write, ~15 lines; it only helps if Codex takes the same lock.
-
 ### provision-pip-no-closure
 
 - **Condition** — `provision.sh` treats a `requirements.txt` whose every requirement is `==`-pinned as a lockfile and installs it into a `.venv`. Such a file pins direct dependencies only; transitive ones resolve from the index at install time, so two lanes provisioned days apart can differ in a package neither branch names. Accepted because the alternative was no environment at all for a repository that ships this way, and lanes of one run provision minutes apart from the same index.
@@ -93,7 +69,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### gate-reads-cell-metadata
 
-- **Condition** — `parallel-writers-gate.sh` links a started cell to its `READ-ONLY`, `NOTES-ONLY` or `OUTSIDE` marker (`OUTSIDE`: a workloop lane, or a cell with a `WORKSPACE` line) through Claude Code's own `<session>/subagents/agent-<agent_id>.meta.json`, whose `toolUseId` equals the dispatching Agent call's `tool_use_id` (observed on 2.1.286, 2.1.294 and 2.1.296). The file is not a documented interface. Acceptable: the gate fails closed where it matters, since a cell that is not a registered writer and has unreadable metadata is denied, and a registered writer keeps today's behavior with a stderr notice. Lanes and `WORKSPACE` cells are not registered writers, so they are among the denied. Codex and Kimi do not run this gate. The gate's sweep also reads each live writer's own transcript, `<session>/subagents/agent-<agent_id>.jsonl` beside the metadata (observed on 2.1.299): a writer whose last user or assistant record is a user text starting `[Request interrupted by user` leaves the live writers, since the user's Esc on a foreground cell fires no hook at all, and a writer that left after `StopFailure` or that sweep comes back when the transcript grows past its size at leaving with a user or assistant record that is neither an API error nor an interruption. An unreadable transcript or one ending in a partial line keeps the writer live.
+- **Condition** — `parallel-writers-gate.sh` links a started cell to its `READ-ONLY`, `NOTES-ONLY` or `OUTSIDE` marker (`OUTSIDE`: a workloop lane, or a cell with a `WORKSPACE` line) through Claude Code's own `<session>/subagents/agent-<agent_id>.meta.json`, whose `toolUseId` equals the dispatching Agent call's `tool_use_id` (observed on 2.1.286, 2.1.294 and 2.1.296). The file is not a documented interface. Acceptable: the gate fails closed where it matters, since a cell that is not a registered writer and has unreadable metadata is denied, and a registered writer keeps today's behavior with a stderr notice. Lanes and `WORKSPACE` cells are not registered writers, so they are among the denied. The gate's sweep also reads each live writer's own transcript, `<session>/subagents/agent-<agent_id>.jsonl` beside the metadata (observed on 2.1.299): a writer whose last user or assistant record is a user text starting `[Request interrupted by user` leaves the live writers, since the user's Esc on a foreground cell fires no hook at all, and a writer that left after `StopFailure` or that sweep comes back when the transcript grows past its size at leaving with a user or assistant record that is neither an API error nor an interruption. An unreadable transcript or one ending in a partial line keeps the writer live.
 - **Trigger** — a Claude Code release moves or renames that file or field, so marked cells, every workloop lane included, are denied every write, even in their own worktrees, or cease to be recognized; or it moves the cell transcript or rewords the interruption text, so an interrupted foreground writer keeps blocking until its session restarts; or a hook payload gains the dispatch id, or a hook fires for an interrupted cell.
 - **Rework** — read the dispatch id from the payload and drop `cell_markers.py`'s metadata read; ~30 lines and a test row. A hook for an interrupted cell replaces the transcript sweep and the restore-on-growth rule; ~120 lines and five test rows.
 
@@ -111,9 +87,9 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### owed-shared-helpers
 
-- **Condition** — `owed.py` (652 lines, an 80-line `main`) repeats three pieces other scaffold code carries: the glob translation (`owed.glob_regex`, `workloop_git._glob_regex`, `check-stack-packs.py`), the session key, which is the session id's `cksum` (`owed.cksum_key`, `edit-record.sh`, `session-start.sh`, `session-wrap.sh`), and the work-log check (`owed.worklog_flag`, and `session-wrap.sh` for Codex and Kimi). Acceptable: each copy is short with its own test rows, and `test-owed.sh` checks the shell's `cksum` key against `owed.py`'s (review harness-u4, finding 17).
-- **Trigger** — a change to the glob syntax `critical_paths` or lanes accept, to how a session is keyed, or to the work-log rule; or `owed.py` passing 500 lines.
-- **Rework** — a `hooks/lib/globs.py` the Python callers import, the key computed once by `edit-record.sh` and passed on, and the Codex and Kimi wrap reading `owed.py`'s work-log answer; ~60 lines.
+- **Condition** — `owed.py` (670 lines, an 80-line `main`) repeats two pieces other scaffold code carries: the glob translation (`owed.glob_regex`, `workloop_git._glob_regex`, `check-stack-packs.py`) and the session key, which is the session id's `cksum` (`owed.cksum_key`, `edit-record.sh`, `session-start.sh`, `session-wrap.sh`). Acceptable: each copy is short with its own test rows, and `test-owed.sh` checks the shell's `cksum` key against `owed.py`'s (review harness-u4, finding 17).
+- **Trigger** — a change to the glob syntax `critical_paths` or lanes accept, or to how a session is keyed; or `owed.py` passing 500 lines.
+- **Rework** — a `hooks/lib/globs.py` the Python callers import and the key computed once by `edit-record.sh` and passed on; ~45 lines.
 
 ### scrapling-pin-frozen
 
@@ -125,7 +101,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 - **Condition** — the ledger's Scrapling session rows (`page_of` in `hooks/lib/sources-ledger.py`) accept four limits. The page is the address of the session's last `browser_fetch`, so a click or an evaluate that navigates leaves it stale. An address keeps its query string, credentials in it included (userinfo is dropped). A call that fails (PostToolUseFailure) leaves no row, so a `browser_actions` that fails part-way with its effects kept is unrecorded. The matcher also runs the hook on every server's `browser_evaluate`, Playwright's included, which costs about 70 ms a call and writes nothing. Acceptable: the row's job is a trail of addresses read, the transcript holds the full call, and none of the four writes a wrong address.
 - **Trigger** — an audit that needs the page after a navigating click, a credential seen in a ledger query string, a failed action sequence that must be traced, or Scrapling gaining a navigating action.
-- **Rework** — record the page from the call's result in `source_row`, strip known credential parameters in `clean_url`, add a PostToolUseFailure trigger to the three hosts' hook files and the matcher, and key the matcher on the Scrapling server alone; about 40 lines and a test row each.
+- **Rework** — record the page from the call's result in `source_row`, strip known credential parameters in `clean_url`, add a PostToolUseFailure trigger to `.agents/claude/settings.json` and the matcher, and key the matcher on the Scrapling server alone; about 40 lines and a test row each.
 
 ### showcase-prose-unchecked
 
@@ -171,9 +147,9 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### workflow-guard-claude-only
 
-- **Condition** — the workflow guard (`hooks/policy/workflow-guard.sh`, deciding in `hooks/lib/workflow_guard.py`) is registered for Claude Code only. It reads Claude Code's transcript rows: `Workflow:` lines, `Skill` and `Read` calls and their results, `compact_boundary`. Codex, agy and Kimi write other transcripts, and opencode has plugins, not hooks. On those hosts the root's load rule and its Critical stops are the floor, so a session there can write a file or push with no workflow skill loaded. Acceptable: Claude Code carries most sessions, and each port first needs that host's transcript shape and a pre-write hook that can deny confirmed (spec `2026-12-06-contract-restructure`, §3.10).
-- **Trigger** — a Codex, agy or Kimi session that wrote or pushed without loading its workflow's skill, seen in a transcript or a review; or one of those hosts becoming a daily driver.
-- **Rework** — per host, a reader for its transcript rows beside `apply()` in `workflow_guard.py`, a registration in its hook file (`.agents/codex/hooks.json`, agy's plugin hooks, `.kimi/config.toml.example`), and firing tests from transcript fixtures of that host; about 150 lines and a test file each.
+- **Condition** — the workflow guard (`hooks/policy/workflow-guard.sh`, deciding in `hooks/lib/workflow_guard.py`) is registered for Claude Code only. It reads Claude Code's transcript rows: `Workflow:` lines, `Skill` and `Read` calls and their results, `compact_boundary`. `agy` writes another transcript format. On `agy` the root's load rule and its Critical stops are the floor, so a session there can write a file or push with no workflow skill loaded. Acceptable: Claude Code carries most sessions, and an `agy` port first needs its transcript shape and a pre-write hook that can deny confirmed (spec `2026-12-06-contract-restructure`, §3.10).
+- **Trigger** — an `agy` session that wrote or pushed without loading its workflow's skill, seen in a transcript or a review.
+- **Rework** — a reader for `agy` transcript rows beside `apply()` in `workflow_guard.py`, a registration in `agy`'s plugin hooks, and firing tests from `agy` transcript fixtures; about 150 lines and a test file.
 
 ### vendored-site-engine-size
 

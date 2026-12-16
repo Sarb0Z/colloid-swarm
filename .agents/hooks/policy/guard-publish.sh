@@ -11,9 +11,7 @@
 # so the correct enforcement is the dialog, not exit 2. guard-destructive
 # stays the deny path for irreversible commands.
 #
-# Scope: wired for Claude Code only. Kimi and Codex do not register this
-# policy; their sessions rely on the instruction until either host exposes an
-# ask-equivalent decision.
+# Scope: wired for Claude Code.
 #
 # The decision lives in ../lib/guard-publish.py. This half owns the engine
 # contract: locate the repository, hand the payload over on stdin, and emit a

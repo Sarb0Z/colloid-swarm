@@ -1417,7 +1417,7 @@ ok "each check's log and printed tail hold only its own 200 lines, and no log la
 # row 12: each check's own home, outside and inside suite.sh
 newfx homes
 for name in one two; do
-  mkcheck "$name" "{ printf '%s\n' \"\$HOME\" \"\$CLAUDE_CONFIG_DIR\" \"\$CODEX_HOME\"; env | grep -c '^COLLOID_CHECK_' || true; } > '$scratch/home-$name'; sleep 0.3"
+  mkcheck "$name" "{ printf '%s\n' \"\$HOME\" \"\$CLAUDE_CONFIG_DIR\"; env | grep -c '^COLLOID_CHECK_' || true; } > '$scratch/home-$name'; sleep 0.3"
 done
 setlist .agents/one.sh .agents/two.sh
 homes_hold() {  # <starter's HOME> <what ran>
@@ -1426,9 +1426,9 @@ import os, sys
 one, two = (open(p).read().split("\n") for p in sys.argv[1:3])
 starter = sys.argv[3]
 for lines in (one, two):
-    home, claude, codex, control = lines[:4]
+    home, claude, control = lines[:3]
     assert home != starter and claude != starter + "/.claude" and claude.startswith(home), lines
-    assert codex.startswith(home) and control == "0", lines
+    assert control == "0", lines
     assert not os.path.exists(home), ("the folder outlived the run", home)
 assert one[0] != two[0] and one[1] != two[1], (one, two)
 PY
@@ -1450,7 +1450,7 @@ out="$(suite)" || fail "the homes fixture inside suite.sh: $out"
 homes_hold "$(cat "$scratch/home-starter")" "inside suite.sh"
 rm -f "$fx/.agents/run-checks.py" "$fx/.agents/check-all.sh" "$fx/.agents/one.sh" "$fx/.agents/two.sh"
 passing_suite
-ok "each check gets its own HOME, CLAUDE_CONFIG_DIR and CODEX_HOME, never the starter's, removed after the run, with none of the runner's control variables, outside suite.sh and inside it"
+ok "each check gets its own HOME and CLAUDE_CONFIG_DIR, never the starter's, removed after the run, with none of the runner's control variables, outside suite.sh and inside it"
 
 # row 13: a check that traps TERM and exits at once is reaped
 newfx trap

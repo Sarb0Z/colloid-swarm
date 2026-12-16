@@ -4,7 +4,6 @@
       "description": "Current library and framework documentation.",
       "sources": ["resolve-library-id", "query-docs"],
       "enabled": true,
-      "codex_startup_timeout_sec": 30,
       "type": "stdio",
       "command": "npx",
       "args": [
@@ -16,7 +15,6 @@
       "description": "Browser automation and UI verification.",
       "sources": ["browser_navigate"],
       "enabled": true,
-      "codex_startup_timeout_sec": 30,
       "type": "stdio",
       "command": "python3",
       "args": [
@@ -103,7 +101,7 @@
     "atlassian": {
       "description": "Jira, Confluence, and Bitbucket via Atlassian Rovo.",
       "enabled": false,
-      "hosts": ["claude", "kimi"],
+      "hosts": ["claude"],
       "type": "sse",
       "url": "https://mcp.atlassian.com/v1/sse",
       "outward": true
@@ -122,7 +120,6 @@
       "description": "Web search and fetch.",
       "sources": ["*"],
       "enabled": false,
-      "hosts": ["claude", "kimi", "opencode", "agy"],
       "type": "http",
       "url": "https://mcp.exa.ai/mcp?exaApiKey=${EXA_API_KEY}"
     }

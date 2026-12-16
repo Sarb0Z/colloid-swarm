@@ -51,6 +51,7 @@ import shutil
 import subprocess
 import sys
 
+# Retired host paths (.codex, .kimi, .github/*) stay here so --find-base matches unstamped pre-removal satellites.
 SCAFFOLD_ROOTS = (".agents", ".claude", ".codex", ".kimi", ".github/instructions",
                   ".github/lsp.json", ".github/copilot-instructions.md", ".worktreeinclude")
 ROOT_CONTRACT = "AGENTS.md"

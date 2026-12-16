@@ -17,11 +17,6 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
-# The .github paths the export archives, the one place they are named; a satellite's own
-# workflows are not the scaffold's.
-GITHUB_FILES = (".github/lsp.json", ".github/copilot-instructions.md")
-GITHUB_SHIPPED = (*GITHUB_FILES, ".github/instructions")
-
 DROPPED_PATHS = (
     ".agents/genome.sh",
     ".agents/mutagen.sh",
@@ -102,8 +97,8 @@ def tracked_export(destination, commit):
             subprocess.run(
                 [
                     "git", "-C", str(REPO), "archive", commit,
-                    ".agents", ".claude", ".codex", ".kimi", "AGENTS.md", "CLAUDE.md",
-                    *GITHUB_SHIPPED, ".worktreeinclude",
+                    ".agents", ".claude", "AGENTS.md", "CLAUDE.md",
+                    ".worktreeinclude",
                 ],
                 stdout=stream, check=True,
             )
@@ -239,7 +234,7 @@ def warn_dirty():
     dirty = subprocess.run(
         [
             "git", "-C", str(REPO), "status", "--porcelain", "--",
-            ".agents", ".claude", ".codex", ".kimi", *GITHUB_SHIPPED, "AGENTS.md", "CLAUDE.md",
+            ".agents", ".claude", "AGENTS.md", "CLAUDE.md",
         ],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
@@ -274,7 +269,7 @@ def prune_servers(target):
 
 
 def rewrite_documents(target):
-    for relative in (".agents/claude/settings.json", ".agents/codex/hooks.json"):
+    for relative in (".agents/claude/settings.json",):
         path = target / relative
         document = json.loads(path.read_text(encoding="utf-8"))
         prune_hook_entries(document)
@@ -330,9 +325,10 @@ def prune_schedule(target):
     check-all.sh goes. A wildcard-free glob goes when it names a carrier-only
     path: one the export does not hold and no satellite holds itself
     (SATELLITE_HELD), which covers everything under DROPPED_PATHS. `.github/**`
-    narrows to GITHUB_SHIPPED, and a path under .agents/export is renamed to where
-    `finalize` puts it. A check left with no glob is unmapped, so it always runs;
-    a group left with no glob goes with the `@group` references to it.
+    drops because a satellite's own workflows are not the scaffold's, and a path
+    under .agents/export is renamed to where `finalize` puts it. A check left
+    with no glob is unmapped, so it always runs; a group left with no glob goes
+    with the `@group` references to it.
     """
     sys.path.insert(0, str(REPO / ".agents/hooks/lib"))
     import quarantine
@@ -343,7 +339,7 @@ def prune_schedule(target):
     def exported(glob):
         """The globs this one becomes in the kit; none when it names a carrier-only path."""
         if glob == ".github/**":
-            return [path if path in GITHUB_FILES else f"{path}/**" for path in GITHUB_SHIPPED]
+            return []
         if glob.startswith(".agents/export/"):
             glob = "export/" + glob.removeprefix(".agents/export/")   # `finalize` moves it
         literal = not glob.startswith("@") and not any(mark in glob for mark in "*?[")

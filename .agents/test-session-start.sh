@@ -31,9 +31,7 @@ build_template() {
     "$dir/.agents/hooks/policy" \
     "$dir/.agents/hooks/lib" \
     "$dir/.agents/playbooks" \
-    "$dir/.agents/claude" \
-    "$dir/.agents/codex" \
-    "$dir/.codex/hooks"
+    "$dir/.agents/claude"
   cp "$repo/.agents/hooks/policy/session-start.sh" "$dir/.agents/hooks/policy/"
   # The policy shells out to these, so the fixture is not a fixture without them.
   cp "$repo/.agents/hooks/lib/config.py" \
@@ -53,13 +51,6 @@ build_template() {
   cp "$repo/.agents/workloop_docker.py" "$dir/.agents/"
   cp "$repo/.agents/playbooks/worklog.md" "$dir/.agents/playbooks/"
   cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-  cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
-  cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
-  # Kimi is optional: only repositories that wire the engine carry .kimi/.
-  if [[ -f "$repo/.kimi/hooks/adapter.sh" ]]; then
-    mkdir -p "$dir/.kimi/hooks"
-    cp "$repo/.kimi/hooks/adapter.sh" "$repo/.kimi/hooks/normalize-hook.py" "$dir/.kimi/hooks/"
-  fi
   printf '%s\n' '- fixture breadcrumb' > "$dir/.agents/breadcrumbs.md"
   printf '%s\n' '# Decisions' '' '### fixture-decision' '' '- **Decision** — fixture decision body' \
     > "$dir/.agents/decisions.md"
@@ -100,24 +91,6 @@ run_claude_adapter() {
   printf '{"hook_event_name":"SessionStart","cwd":"%s","source":"%s","session_id":"claude-fixture"}\n' \
     "$dir" "$source" |
     CLAUDE_PROJECT_DIR="$dir" bash "$dir/.agents/claude/adapter.sh" --agent main session-start.sh
-}
-
-run_codex_adapter() {
-  local dir="$1"
-  local source="${2:-startup}"
-  printf '{"cwd":"%s","source":"%s","session_id":"codex-fixture"}\n' \
-    "$dir" "$source" |
-    bash "$dir/.codex/hooks/adapter.sh" session-start.sh
-}
-
-run_kimi_adapter() {
-  local dir="$1"
-  local source="${2:-startup}"
-  local event="SessionStart"
-  [[ "$source" == "compact" ]] && event="PostCompact"
-  printf '{"hook_event_name":"%s","cwd":"%s","source":"%s","session_id":"kimi-fixture"}\n' \
-    "$event" "$dir" "$source" |
-    bash "$dir/.kimi/hooks/adapter.sh" session-start.sh
 }
 
 context_of() {
@@ -276,8 +249,7 @@ printf 'ok: stale .inbox-lead-* files (>7 days) are reaped at session start\n'
 
 # In a Claude Code session, a tracked file whose language server is not on PATH
 # names the language and its install command; once the server is on PATH the
-# section is gone. A Codex session is never told, and a check that crashes
-# leaves the other sections in place.
+# section is gone, and a check that crashes leaves the other sections in place.
 lsp="$(make_fixture lsp-missing)"
 write_config "$lsp" true
 mkdir -p "$lsp/.agents/claude/plugins/code-intelligence/.claude-plugin" "$scratch/lsp-bin"
@@ -294,7 +266,6 @@ git -C "$lsp" add app.py
 lsp_context="$(context_of "$(run_claude_adapter "$lsp")")"
 assert_contains "$lsp_context" 'Code intelligence is off'
 assert_contains "$lsp_context" '- Python: no language server can start. Install it with `brew install pyright`.'
-assert_not_contains "$(context_of "$(run_codex_adapter "$lsp")")" 'Code intelligence is off'
 printf '#!/bin/sh\n' > "$scratch/lsp-bin/colloid-fixture-pyright"
 chmod +x "$scratch/lsp-bin/colloid-fixture-pyright"
 assert_not_contains "$(PATH="$scratch/lsp-bin:$PATH" context_of "$(PATH="$scratch/lsp-bin:$PATH" run_claude_adapter "$lsp")")" 'Code intelligence is off'
@@ -617,18 +588,11 @@ compact_context="$(context_of "$(run_policy "$compact" compact)")"
 assert_contains "$compact_context" 'Context was just compacted (trigger: manual).'
 [[ ! -e "$compact/.agents/.compaction-pending" ]] || fail 'compact start did not consume marker'
 
-# Each engine adapter must carry the operational context on startup and compact.
+# The Claude adapter must carry the operational context on startup and compact.
 adapters="$(make_fixture adapters)"
 write_config "$adapters" true
-for engine in claude codex; do
-  adapter="run_${engine}_adapter"
-  assert_contains "$(context_of "$("$adapter" "$adapters")")" 'fixture breadcrumb'
-  assert_contains "$(context_of "$("$adapter" "$adapters" compact)")" 'fixture breadcrumb'
-done
-if [[ -f "$adapters/.kimi/hooks/adapter.sh" ]]; then
-  assert_contains "$(run_kimi_adapter "$adapters")" 'fixture breadcrumb'
-  assert_contains "$(run_kimi_adapter "$adapters" compact)" 'fixture breadcrumb'
-fi
+assert_contains "$(context_of "$(run_claude_adapter "$adapters")")" 'fixture breadcrumb'
+assert_contains "$(context_of "$(run_claude_adapter "$adapters" compact)")" 'fixture breadcrumb'
 
 # The --agent gate keys on agent_id, the one field a spawned subagent carries
 # and a `claude --agent <name>` main session does not. Keying on agent_type
@@ -720,7 +684,6 @@ wl_context="$(context_of "$(run_policy "$wl")")"
 assert_contains "$wl_context" '# Work log'
 assert_contains "$wl_context" "Today's work log: $parent/worklog/$(date +%Y-%m-%d).md"
 assert_contains "$wl_context" "\"permissions\": {\"additionalDirectories\": [\"$parent/worklog\"]} in .claude/settings.local.json"
-assert_contains "$wl_context" "sandbox_workspace_write.writable_roots = [\"$parent/worklog\"]"
 assert_not_contains "$wl_context" 'Work log refused'
 # Compaction restates it.
 assert_contains "$(context_of "$(run_policy "$wl" compact)")" "Today's work log: $parent/worklog/"

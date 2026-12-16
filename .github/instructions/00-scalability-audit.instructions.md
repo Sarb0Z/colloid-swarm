@@ -1,1 +1,0 @@
-../../.agents/skills/scalability-audit/AGENTS.md

@@ -234,7 +234,7 @@ ok    "declared systems add the access commands to the hedge message"
 
 # Seam: last-message.py's turn boundary. A turn ending on a tool call returns
 # that turn's earlier text; a turn with no assistant text returns an empty
-# line, never the previous turn's reply. Misses: a Codex transcript.
+# line, never the previous turn's reply.
 tool_use_row() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}'; }
 last_reply() { python3 "$repo/.agents/hooks/lib/last-message.py" "$scratch/transcript.jsonl"; }
 transcript "$(user_row 'run the suite')" \

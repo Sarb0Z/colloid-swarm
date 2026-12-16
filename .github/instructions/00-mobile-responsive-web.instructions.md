@@ -1,1 +1,0 @@
-../../.agents/skills/mobile-responsive-web/AGENTS.md

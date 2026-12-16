@@ -88,21 +88,18 @@ def rows_of(path):
 
 def fixture(root):
     agents = root / ".agents"
-    (agents / "codex").mkdir(parents=True)
-    (agents / "lib").mkdir()
+    (agents / "lib").mkdir(parents=True)
     shutil.copy2(here / "lib/proxy.py", agents / "lib/proxy.py")
-    for name in ("mcp.py", "mcp_agy.py", "mcp_codex.py", "mcp_hosts.py", "mcp_opencode.py", "mcp_playwright.py",
+    for name in ("mcp.py", "mcp_agy.py", "mcp_hosts.py", "mcp_playwright.py",
                  "browser-sync.py", "playwright-session.py"):
         shutil.copy2(here / name, agents / name)
-    (agents / "codex/config.toml").write_text('model = "fixture"\n')
     (agents / "mcp.json").write_text(json.dumps({"mcpServers": {"playwright": {
         "description": "Fixture browser.", "enabled": True, "type": "stdio", "command": "npx",
         "args": ["-y", "fixture-playwright", "--config",
                  "${REPO_ROOT}/.agents/.browser/playwright.json"]}}}))
     (agents / "config.json").write_text(json.dumps({"browser": {"sync_sites": SITES}}))
-    # Minimal sources for the OpenCode config that mcp.py sync also renders.
+    # Minimal sources for the agy plugin that mcp.py sync also renders.
     (agents / "claude").mkdir()
-    (agents / "claude/settings.json").write_text(json.dumps({"permissions": {"ask": [], "deny": []}}))
     (agents / "claude/output-style.md").write_text("---\nname: fixture\n---\n\nFixture style.\n")
     (agents / "personas").mkdir()
     (agents / "personas/fixture.md").write_text(

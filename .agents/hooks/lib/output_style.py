@@ -6,8 +6,8 @@ Usage:
   output_style.py drift <style-path> <device-policy-json> <account-style-path>...
 
 `body` prints the style's prose without its YAML frontmatter: the text the
-device policy appends to the system prompt, Codex carries as developer
-instructions, and `style-inject.sh` hands each subagent, which the host never
+device policy appends to the system prompt, `mcp_agy.py` writes to the `agy`
+plugin rules, and `style-inject.sh` hands each subagent, which the host never
 sends the output style.
 
 `drift` prints one line per installed copy that says something other than this

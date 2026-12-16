@@ -14,8 +14,7 @@ Claude Code transcript. It returns the text of the last assistant row of the
 current turn that has text, so a turn ending on a tool call still yields what
 the session said before it. It never crosses the last row the user typed: a
 turn with no assistant text prints an empty line, not the previous turn's
-reply. Codex transcripts keep replies under `payload` in `response_item` rows,
-which this does not read, so they print nothing.
+reply.
 
 The file is read from the end through turn-text.py's reader, which also defines
 what a turn is (user rows, sidechain and api-request-blob rows skipped), so the

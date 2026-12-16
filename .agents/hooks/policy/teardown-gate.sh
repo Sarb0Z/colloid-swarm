@@ -20,8 +20,7 @@
 #                  cell must close its browser before it can hand results back;
 #                  each entry carries the agent_id that started it ("-" for
 #                  the lead), and a stop judges only its own agent's entries;
-#                  a cell writes no marker. Codex and Kimi expose no subagent-stop event, so
-#                  there a cell's browser is caught by the parent's Stop.
+#                  a cell writes no marker.
 #
 # The Claude PostToolUse matcher holds characters outside letters and `|`, so
 # the host reads it as an unanchored regex rather than a tool-name list, and
@@ -490,8 +489,7 @@ if session_id and (
     spec.loader.exec_module(records)
     from pathlib import Path
     project = s("project_dir") or os.path.dirname(os.path.dirname(os.path.dirname(sys.argv[1])))
-    # Kimi sends no call id; its snapshot is keyed by session and command, which
-    # its PreToolUse and PostToolUse of one call share.
+    # Fall back to a session+command key when a caller omits tool_use_id.
     import hashlib
     call = s("tool_use_id") or session_id + "-" + hashlib.sha1(raw_command.encode()).hexdigest()[:16]
     if event == "PreToolUse":

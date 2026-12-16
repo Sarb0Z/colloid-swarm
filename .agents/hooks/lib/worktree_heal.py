@@ -40,7 +40,7 @@ ANYWHERE = frozenset({".DS_Store", "next-env.d.ts"})
 CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 LEDGERS = (".wrap-*", ".teardown-pending-*", ".ui-pending-*", ".provenance-*", ".writers-*", ".cells-*",
            ".cell-markers-*", ".outside-runs-*", ".inbox-seen-*", ".inbox-lead-*", ".publish-approved-*", ".compaction-pending",
-           ".kimi-pending-findings-*", ".workloop-state.json.lock")
+           ".workloop-state.json.lock")
 # colloid-only
 LEDGERS += (".genome-ledger", ".mutagen-ledger")
 # /colloid-only

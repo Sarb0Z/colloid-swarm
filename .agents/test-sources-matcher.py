@@ -82,11 +82,8 @@ check("the same server without sources does not",
       re.search(sm.matcher({**registry, "newsearch": {"description": "x", "enabled": False}}, ()),
                    "mcp__newsearch__fetch_page") is None)
 
-# Host-native web tools stay in, and differ per host.
+# Host-native web tools stay in.
 check("Claude's native web tools are in its matcher", re.search(built, "WebFetch") is not None)
-check("Kimi's native fetch is in Kimi's matcher",
-      re.search(sm.matcher(registry, ("WebSearch", "FetchURL")), "FetchURL") is not None)
-check("Kimi's fetch is not in Claude's matcher", re.search(built, "FetchURL") is None)
 check("a native tool name is not matched inside a longer one",
       re.search(built, "mcp__foo__WebFetchLike") is None and re.search(built, "xWebFetch") is None)
 
@@ -124,16 +121,15 @@ check("the same server without sources does not",
                    "mcp__newsearch__fetch_page") is None)
 
 # The checker is run against a copy of the files it reads, so no tracked file
-# changes. `edit` receives the copied settings.json and hooks.json as parsed data.
+# changes. `edit` receives the copied settings.json as parsed data.
 def fixture_run(edit, *args):
     with tempfile.TemporaryDirectory() as scratch:
         fixture = Path(scratch)
-        for rel in (".agents/sources-matcher.py", ".agents/mcp.json", ".agents/claude/settings.json",
-                    ".agents/codex/hooks.json"):
+        for rel in (".agents/sources-matcher.py", ".agents/mcp.json", ".agents/claude/settings.json"):
             (fixture / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(repo / rel, fixture / rel)
         files = {rel: json.loads((fixture / rel).read_text())
-                 for rel in (".agents/claude/settings.json", ".agents/codex/hooks.json")}
+                 for rel in (".agents/claude/settings.json",)}
         edit(files)
         for rel, data in files.items():
             (fixture / rel).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")

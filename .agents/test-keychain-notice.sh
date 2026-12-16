@@ -11,12 +11,10 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 
 dir="$scratch/shop-app"
-mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" "$dir/.codex/hooks"
+mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude"
 cp "$repo/.agents/hooks/policy/keychain-notice.sh" "$dir/.agents/hooks/policy/"
 cp "$repo"/.agents/hooks/lib/{config,payload,keychain-readers,write_targets}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
-cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
 log="$dir/.agents/.keychain-notices.log"
 
 # Stand-ins for the programs the policy calls, so no test posts a real
@@ -167,14 +165,7 @@ KEYCHAIN_NOTICE_TRIES=x claude 'supabase status'
 [[ -e "$scratch/osascript.args" ]] || fail "a bad KEYCHAIN_NOTICE_TRIES must not stop the notice"
 ok "a bad KEYCHAIN_NOTICE_TRIES is named on stderr and the notice still posts"
 
-reset
-run "$dir/.codex/hooks/adapter.sh" "$(python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "supabase link"}, "cwd": sys.argv[1]}))' "$dir")"
-[[ $rc -eq 0 ]] || fail "the Codex adapter must run the notice (rc=$rc): $err"
-[[ "$(notified | tail -n 1)" == 'supabase link' ]] || fail "a Codex shell command must be named: $(notified)"
-ok "a Codex shell command is named too"
-
-for settings in "$repo/.agents/claude/settings.json" "$repo/.agents/codex/hooks.json"; do
-  python3 - "$settings" <<'PY' || fail "$settings must run keychain-notice.sh before Bash"
+python3 - "$repo/.agents/claude/settings.json" <<'PY' || fail "$repo/.agents/claude/settings.json must run keychain-notice.sh before Bash"
 import json, sys
 entries = json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
 assert any(
@@ -183,5 +174,4 @@ assert any(
     for entry in entries
 )
 PY
-done
-ok "Claude and Codex both run the notice before a shell command"
+ok "Claude runs the notice before a shell command"

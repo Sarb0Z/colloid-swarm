@@ -9,24 +9,18 @@ Usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | 
 
 import json
 import os
-import re
 import stat
 import sys
 import tempfile
 from pathlib import Path
 
-from mcp_codex import META_FIELDS as CODEX_META_FIELDS
-from mcp_codex import render as render_codex
-from mcp_codex import validate_metadata as validate_codex_metadata
 import mcp_agy
 import mcp_hosts
-import mcp_opencode
 import mcp_playwright as playwright
 
 ROOT_TOKEN = "${REPO_ROOT}"
-META = {"description", "enabled", "hosts", "outward", "sources"} | CODEX_META_FIELDS
+META = {"description", "enabled", "hosts", "outward", "sources"}
 FIELDS = META | {"type", "command", "args", "cwd", "env", "url", "headers"}
-ENV = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 def _fail(message):
@@ -80,12 +74,6 @@ def _validate_remote(name, server):
     headers = server.get("headers", {})
     if not isinstance(headers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in headers.items()):
         _fail(f"{name}.headers must be a string map")
-    bearer = headers.get("Authorization", "")
-    if server_type == "http" and mcp_hosts.renders(server, "codex") and headers and (
-        set(headers) != {"Authorization"}
-        or re.fullmatch(r"Bearer \$\{[A-Za-z_][A-Za-z0-9_]*\}", bearer) is None
-    ):
-        _fail(f"{name}.headers cannot be represented by Codex")
 
 
 def _validate_server(name, server):
@@ -109,7 +97,6 @@ def _validate_server(name, server):
             _fail(f"{name}.sources must be a non-empty list of tool names, or [\"*\"]")
         if "*" in tools and len(tools) != 1:
             _fail(f"{name}.sources cannot mix \"*\" with named tools")
-    validate_codex_metadata(name, server, _fail)
     if server.get("type") == "stdio":
         _validate_stdio(name, server)
     elif server.get("type") in {"http", "sse"}:
@@ -188,14 +175,6 @@ def _public(server):
     return {key: value for key, value in server.items() if key not in META}
 
 
-def _kimi_record(server):
-    item = _public(server)
-    server_type = item.pop("type", None)
-    if server_type == "sse":
-        item["transport"] = "sse"
-    return item
-
-
 def _reader_config(repo, enabled):
     extensions = repo / ".agents/browser-extensions"
     installed = sorted(str(path) for path in extensions.glob("*/manifest.json")) if extensions.is_dir() else []
@@ -205,39 +184,6 @@ def _reader_config(repo, enabled):
     if enabled and not installed:
         _fail("playwright-reader is enabled but no extension is installed; run .agents/fetch-extension.sh ublock-lite")
     return {"browser": {"browserName": "chromium", "launchOptions": launch}, "webmcp": False}
-
-
-def _expand_env(value, missing):
-    if isinstance(value, str):
-        def replace(match):
-            name = match.group(1)
-            if name not in os.environ:
-                missing.add(name)
-                return match.group(0)
-            return os.environ[name]
-        return ENV.sub(replace, value)
-    if isinstance(value, list):
-        return [_expand_env(item, missing) for item in value]
-    if isinstance(value, dict):
-        return {key: _expand_env(item, missing) for key, item in value.items()}
-    return value
-
-
-def _kimi_config(repo, servers):
-    if not ((repo / ".kimi").is_dir() or (repo / ".kimi-code").is_dir()):
-        return None
-    records = {}
-    for name, server in servers.items():
-        item = _kimi_record(server)
-        if server["enabled"] and mcp_hosts.renders(server, "kimi"):
-            missing = set()
-            item = _expand_env(item, missing)
-            if missing:
-                item["enabled"] = False
-        else:
-            item["enabled"] = False
-        records[name] = item
-    return {"mcpServers": records}
 
 
 def _claude_settings(repo, servers, enabled):
@@ -273,10 +219,7 @@ def _build(repo, doc=None, settings_path=None, rotate=False):
     return doc, {
         "browser": browser, "token": token, "rotate": rotate,
         "reader": reader, "claude_mcp": {"mcpServers": enabled},
-        "kimi": _kimi_config(repo, servers),
         "settings": _claude_settings(repo, servers, enabled),
-        "codex": render_codex(repo, servers),
-        "opencode": mcp_opencode.payload(repo, servers),
         "agy": mcp_agy.payload(repo, servers),
     }
 
@@ -289,12 +232,7 @@ def _commit(repo, outputs):
     _write_json(repo / playwright.CONFIG, outputs["browser"], 0o600)
     _write_json(repo / ".agents/.playwright-reader.json", outputs["reader"])
     _write_json(repo / ".mcp.json", outputs["claude_mcp"])
-    if outputs["kimi"] is not None:
-        _write_json(repo / ".kimi-code/mcp.json", outputs["kimi"], 0o600)
     _write_json(repo / ".claude/settings.local.json", outputs["settings"])
-    _write_text(repo / ".codex/config.toml", outputs["codex"])
-    _write_json(repo / mcp_opencode.CONFIG, outputs["opencode"]["config"])
-    _write_text(repo / mcp_opencode.INSTRUCTIONS, outputs["opencode"]["instructions"] + "\n")
     mcp_agy.write_plugins(repo, outputs["agy"])
 
 

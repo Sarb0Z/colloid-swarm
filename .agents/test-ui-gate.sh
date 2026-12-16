@@ -9,12 +9,10 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 
 dir="$scratch/fixture"
-mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude" "$dir/.agents/codex" "$dir/.codex/hooks"
+mkdir -p "$dir/.agents/hooks/policy" "$dir/.agents/hooks/lib" "$dir/.agents/claude"
 cp "$repo/.agents/hooks/policy/ui-gate.sh" "$dir/.agents/hooks/policy/"
 cp "$repo"/.agents/hooks/lib/{config,payload,emit-context,write_targets}.py "$repo/.agents/hooks/lib/python-floor.sh" "$dir/.agents/hooks/lib/"
 cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-cp "$repo/.agents/codex/normalize-hook.py" "$dir/.agents/codex/"
-cp "$repo/.codex/hooks/adapter.sh" "$dir/.codex/hooks/"
 pending="$dir/.agents/.ui-pending-s1"
 
 edit() {  # <path> -> stdout
@@ -84,21 +82,6 @@ set -e
 printf '{"hook_event_name":"PostToolUse","cwd":"%s","session_id":"c9","tool_name":"mcp__playwright__browser_take_screenshot","tool_input":{"type":"png"}}' "$dir" | CLAUDE_PROJECT_DIR="$dir" bash "$dir/.agents/claude/adapter.sh" ui-gate.sh
 [[ ! -e "$dir/.agents/.ui-pending-c9" ]] || fail "claude adapter screenshot path"
 ok "records, blocks and clears through the Claude adapter"
-
-# Codex adapter: apply_patch carries the paths inside the patch text.
-patch='*** Begin Patch\n*** Update File: src/Nav.tsx\n@@\n-a\n+b\n*** End Patch'
-printf '{"cwd":"%s","session_id":"x7","hook_event_name":"PostToolUse","tool_name":"apply_patch","tool_input":{"command":"%s"}}' "$dir" "$patch" | bash "$dir/.codex/hooks/adapter.sh" ui-gate.sh >/dev/null
-grep -q 'src/Nav.tsx' "$dir/.agents/.ui-pending-x7" || fail "codex apply_patch path must record"
-set +e
-err="$(printf '{"cwd":"%s","session_id":"x7","hook_event_name":"Stop","stop_hook_active":false}' "$dir" | bash "$dir/.codex/hooks/adapter.sh" ui-gate.sh 2>&1 >/dev/null)"; rc=$?
-set -e
-[[ $rc -eq 2 && "$err" == *"Nav.tsx"* ]] || fail "codex adapter stop path (rc=$rc)"
-ok "records and blocks through the Codex adapter"
-set +e
-printf '{"cwd":"%s","session_id":"x7","tool_name":"apply_patch","tool_input":{"command":"%s"}}' "$dir" "$patch" | bash "$dir/.codex/hooks/adapter.sh" ui-gate.sh >/dev/null 2>&1; rc=$?
-set -e
-[[ $rc -eq 0 ]] || fail "an unlabeled tool payload must not be judged a Stop (rc=$rc)"
-ok "an unlabeled Codex tool payload never blocks"
 
 # Temp-hosted fixture repo still blocks on in-repo src/App.tsx, while out-of-repo temp
 # paths and in-repo scratch/merge-scratch/.playwright-mcp files record nothing.

@@ -26,8 +26,7 @@
 # commit the integration branch adds over HEAD.
 #
 # Claude Code passes a spawned subagent's edits under the parent's session_id
-# (observed on 2.1.296), so a cell's work lands in the lead's record. Codex and
-# Kimi are unverified — debt: colloid-ui-gate-subagent-session-id
+# (observed on 2.1.296), so a cell's work lands in the lead's record.
 # session-start.sh clears these files on a fresh start; session-wrap.sh reaps
 # them after a week.
 

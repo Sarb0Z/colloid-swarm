@@ -1,1 +1,0 @@
-../../.agents/skills/panspermia-mutation/AGENTS.md

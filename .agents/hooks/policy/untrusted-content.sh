@@ -5,8 +5,7 @@
 # error text can carry page content too), one fixed note is attached beside the
 # result so a line in the page that reads like an instruction is not taken for
 # one. The matcher that selects the tools is generated from the MCP registry by
-# sources-matcher.py. The policy never blocks. Kimi is not wired: it has no
-# post-tool context channel.
+# sources-matcher.py. The policy never blocks.
 #
 # Input (stdin JSON): {"project_dir", "event": "PostToolUse"|"PostToolUseFailure", "url": "..."}
 # Output: one additionalContext object and exit 0 (silent for loopback http/https

@@ -1,1 +1,0 @@
-../../.agents/skills/search-and-cite/AGENTS.md

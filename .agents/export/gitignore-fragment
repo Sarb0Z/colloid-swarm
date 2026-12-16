@@ -2,10 +2,6 @@
 # Generated from .agents/ by the sync scripts, or machine-local. Regenerate
 # with python3 .agents/mcp.py. Everything else under .agents/ is tracked source.
 /.mcp.json
-/.kimi-code/mcp.json
-/.codex/config.toml
-/.opencode/opencode.json
-/.opencode/instructions/colloid.md
 .agents/plugins/agy/
 .agents/plugins/agy-keyed/
 .agents/config.json
@@ -45,7 +41,6 @@
 .workloop/
 .agents/claude/mods/*/.claude-plugin/types/
 .agents/claude/mods/*/tsconfig.json
-.agents/.kimi-pending-findings-*
 .agents/browser-extensions/
 # Session artefacts a playwright MCP server drops beside the project.
 /.playwright-mcp/

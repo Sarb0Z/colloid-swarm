@@ -6,10 +6,10 @@
 # A cell may not touch the stash, which every worktree of the repository shares.
 # Output: exit 2 + stderr reason on block; exit 0 otherwise.
 #
-# Claude Code, Kimi CLI, and Codex all treat exit 2 + stderr as "block, feed
-# reason to the model", so no per-engine output adapter is needed. Every other
-# non-zero exit is a hook failure on all three, and the action proceeds — so a
-# policy that cannot run must exit 0 deliberately rather than error.
+# Claude Code treats exit 2 + stderr as "block, feed reason to the model", so no
+# per-engine output adapter is needed. Every other non-zero exit is a hook
+# failure, and the action proceeds — so a policy that cannot run must exit 0
+# deliberately rather than error.
 #
 # The decision itself needs a shell-aware parse, which lives in
 # ../lib/guard-destructive.py. This half owns the engine contract: locate the

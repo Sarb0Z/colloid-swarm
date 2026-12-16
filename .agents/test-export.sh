@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 path = Path(sys.argv[1])
 text = path.read_text()
-needle = "### codex-mcp-transport-collision\n"
+needle = "### colloid-wrap-concurrent-attribution\n"
 if needle not in text:
     raise SystemExit("test-export: referenced debt fixture is absent")
 path.write_text(text.replace(needle, needle + "\nDIRTY_EXPORT_CANARY\n", 1))
@@ -127,12 +127,12 @@ if product_ci:
 PY
 
 retained=(
-  .agents/AGENTS.md .agents/check-layout.py .agents/lenses.md .agents/mcp.py .agents/mcp_agy.py .agents/mcp_codex.py \
+  .agents/AGENTS.md .agents/HOSTS.md .agents/check-layout.py .agents/lenses.md .agents/mcp.py .agents/mcp_agy.py \
   .agents/agy/README.md .agents/test-agy.sh \
   .agents/skills/diagnosing-bugs/SKILL.md .agents/licenses/mattpocock-skills-MIT.md \
   .agents/workloop.py .agents/skills/workloop/SKILL.md \
-  .claude/agents/implementer.md .codex/agents/implementer.toml \
-  .codex/hooks.json .github/lsp.json CLAUDE.md export/README.md export/drop-server.py \
+  .claude/agents/implementer.md \
+  CLAUDE.md export/README.md export/drop-server.py \
   .worktreeinclude .claude/skills/colloid-publish-approval/hooks/register.ts \
   .claude/skills/colloid-code-intelligence/.claude-plugin/plugin.json \
   .claude/skills/colloid-code-intelligence/scripts/typescript-server \
@@ -182,7 +182,7 @@ COLLOID_ONLY = {
     ".agents/eval/review-harness/sources.tsv",
 }
 # Host configuration `mcp.py` generates at the root, with absolute paths in it.
-GENERATED_HOST_CONFIG = ("/.mcp.json", "/.codex/", "/.kimi-code/", "/.opencode/")
+GENERATED_HOST_CONFIG = ("/.mcp.json",)
 
 
 def transient(path):
@@ -250,7 +250,7 @@ for real_file in (".agents/policy.json", ".agents/hooks/policy/session-wrap.sh",
         raise SystemExit(f"session-wrap markers falsely matched tracked path {real_file!r}")
 PY
 
-python3 - "$kit/.claude/settings.json" "$kit/.codex/hooks.json" <<'PY'
+python3 - "$kit/.claude/settings.json" <<'PY'
 import json, sys
 for path in sys.argv[1:]:
     hooks = json.load(open(path, encoding="utf-8")).get("hooks", {})
@@ -297,7 +297,6 @@ python3 "$kit/.agents/check-layout.py" >/dev/null
 mkdir -p "$kit/apps/example"
 touch "$kit/apps/example/AGENTS.md"
 ln -s ../../apps/example/AGENTS.md "$kit/.claude/rules/example.md"
-ln -s ../../apps/example/AGENTS.md "$kit/.github/instructions/example.instructions.md"
 python3 "$kit/.agents/check-layout.py" >/dev/null
 ln -s ../../.agents/rules/removed.md "$kit/.claude/rules/removed.md"
 if python3 "$kit/.agents/check-layout.py" >/dev/null 2>&1; then
@@ -335,7 +334,10 @@ printf 'old line\n' >"$base/.agents/README.md"
 printf 'one\ntwo\nthree\nfour\nfive\n' >"$base/.agents/playbooks/hostile-review.md"
 printf 'skill base\n' >"$base/.agents/skills/qa-verifier/AGENTS.md"
 printf 'persona base\n' >"$base/.agents/personas/mechanic.md"
-rm "$base/.agents/test-codex.sh"
+rm "$base/.agents/test-agy.sh"
+mkdir -p "$base/.codex" "$base/.github/instructions"
+printf '{"hooks":{}}\n' >"$base/.codex/hooks.json"
+ln -s ../../.agents/rules/code.md "$base/.github/instructions/01-code.instructions.md"
 mkdir -p "$base/.agents/hooks/lib/__pycache__"
 printf 'bytecode\n' >"$base/.agents/hooks/lib/__pycache__/config.pyc"
 cp -R "$base" "$sat"
@@ -377,7 +379,10 @@ cmp -s "$sat/.agents/README.md" "$kit/.agents/README.md" || fail "merge-kit skip
 [[ "$(cat "$sat/.agents/playbooks/hostile-review.md")" == $'ONE\ntwo\nthree\nfour\nFIVE' ]] \
   || fail "merge-kit lost one side of a clean merge"
 [[ ! -e "$sat/.agents/skills/qa-verifier/AGENTS.md" ]] || fail "merge-kit restored a satellite deletion"
-[[ -e "$sat/.agents/test-codex.sh" ]] || fail "merge-kit skipped a carrier addition"
+[[ -e "$sat/.agents/test-agy.sh" ]] || fail "merge-kit skipped a carrier addition"
+[[ ! -e "$sat/.codex/hooks.json" ]] || fail "merge-kit did not unlink retired .codex/hooks.json"
+[[ ! -L "$sat/.github/instructions/01-code.instructions.md" && ! -e "$sat/.github/instructions/01-code.instructions.md" ]] \
+  || fail "merge-kit did not unlink retired .github/instructions symlink"
 grep -q '^<<<<<<< satellite' "$sat/.agents/personas/mechanic.md" || fail "merge-kit hid a same-line conflict"
 grep -q 'conflict: 2' <<<"$out" || fail "merge-kit miscounted conflicts: $out"
 ! grep -q 'hand-merge' <<<"$out" || fail "merge-kit asked a hand merge of CLAUDE.md though the kit's root is unchanged: $out"

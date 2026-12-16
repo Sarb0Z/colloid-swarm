@@ -117,7 +117,7 @@ ledgers='sources-ledger|compaction-pending|playwright-reader\.json|writers-forei
 # colloid-only
 ledgers="genome-ledger|mutagen-ledger|$ledgers"
 # /colloid-only
-prefixes='(wrap-(state|edits|commits|head)|provenance|ui-pending|handback-refused|teardown-pending|writers-(turn|kinds|told)|inbox-(seen|lead)|cells|cell-markers|outside-runs|publish-approved|kimi-pending-findings)-|writers-(live|lock)'
+prefixes='(wrap-(state|edits|commits|head)|provenance|ui-pending|handback-refused|teardown-pending|writers-(turn|kinds|told)|inbox-(seen|lead)|cells|cell-markers|outside-runs|publish-approved)-|writers-(live|lock)'
 dirs='plugins/agy(-keyed)?|worklog|\.browser|\.readout|\.workflow-guard|worktrees|browser-extensions'
 mods='claude/mods/[^/]+/(\.claude-plugin/types/|tsconfig\.json$)'
 markers='^(\.agents/(\.('"$ledgers"')$|\.('"$prefixes"')|config\.json$|('"$dirs"')/|'"$mods"')|docs/learning/)'
@@ -566,9 +566,8 @@ else
   # ──────────── no diff (or trivial): capture a long investigation ────────────
   # Length is the agent's tool calls, not transcript lines: a transcript also
   # carries titles, mode changes and attachments, which roughly doubles a line
-  # count. Claude records a call as a `tool_use` content block, Codex as a
-  # `function_call` or `custom_tool_call` item. Throttled by the `investigated`
-  # flag: once per session, not once per turn.
+  # count. Claude records a call as a `tool_use` content block. Throttled by the
+  # `investigated` flag: once per session, not once per turn.
   #
   # `implemented` is the load-bearing guard: without it this branch reads a clean
   # tree as "nothing was built" and calls a heavily-committed implementation
@@ -590,9 +589,6 @@ for line in open(sys.argv[1], errors="replace"):
     content = (event.get("message") or {}).get("content") if event.get("type") == "assistant" else None
     if isinstance(content, list):
         calls += sum(1 for block in content if isinstance(block, dict) and block.get("type") == "tool_use")
-    payload = event.get("payload") if event.get("type") == "response_item" else None
-    if isinstance(payload, dict) and payload.get("type") in ("function_call", "custom_tool_call"):
-        calls += 1
 print(calls)
 EOF
 )"
@@ -610,26 +606,9 @@ EOF
 fi
 
 # On Claude Code the report questions above become the `report` flag, and the
-# work-log reminder below the `worklog` flag, both read from owed.py.
+# work-log check becomes the `worklog` flag, both computed by owed.py.
 report_owed=""
 [[ -n "$sections" ]] && report_owed="yes"
-
-# The work log (hooks.worklog), when on: one line inside a wrap that already
-# fires, never a block of its own, when today's file predates this session's
-# newest recorded commit. session-start.sh owns the folder rules.
-if [[ "$host" != "claude" && -n "$sections" && -n "$own_commits" ]]; then
-  newest="$(tail -n 1 "$own_commits" 2>/dev/null || true)"
-  committed_at="$(git log -1 --format=%ct "$newest" 2>/dev/null || true)"
-  if [[ "$committed_at" =~ ^[0-9]+$ ]]; then
-    worklog="$(python3 "$repo/.agents/hooks/lib/worklog.py" "$repo" || true)"
-    day_file="$(printf '%s\n' "$worklog" | sed -n '2p')"
-    if [[ "$(printf '%s\n' "$worklog" | sed -n '1p')" == "ok" ]] \
-       && ! python3 -c 'import os, sys; sys.exit(0 if os.path.getmtime(sys.argv[1]) >= int(sys.argv[2]) else 1)' \
-            "$day_file" "$committed_at" 2>/dev/null; then
-      add "Work log: $day_file is older than this session's last commit; add its outcome entry (.agents/playbooks/worklog.md)."
-    fi
-  fi
-fi
 
 if ! record_state "$next_fired" "$next_investigated" "$next_implemented"; then
   sections=""
@@ -654,23 +633,6 @@ if [[ "$host" == "claude" ]]; then
     [[ -n "$strip" ]] && python3 -c 'import json, sys; print(json.dumps({"systemMessage": sys.argv[1]}))' "$strip"
   fi
   exit 0
-fi
-
-# Both prompts end in a question to the user. `codex exec` has no one to answer
-# it, so the turn would fail on a refused request_user_input after the work is
-# done. The Stop payload carries no run mode; Codex records it on the
-# transcript's first line as session_meta.payload.source. State was already
-# recorded above, so a skipped wrap does not re-arm itself.
-if [[ -n "$sections" && -n "$transcript" && -f "$transcript" ]]; then
-  launch_source="$(head -n 1 "$transcript" | python3 -c '
-import json, sys
-try:
-    meta = json.loads(sys.stdin.readline())
-    print(meta["payload"]["source"] if meta.get("type") == "session_meta" else "")
-except (ValueError, KeyError, TypeError):
-    print("")
-')"
-  [[ "$launch_source" == "exec" ]] && sections=""
 fi
 
 [[ -z "$sections" ]] && exit 0

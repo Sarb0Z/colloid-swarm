@@ -1,1 +1,0 @@
-../../.agents/skills/acquisition-audit/AGENTS.md

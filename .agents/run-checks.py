@@ -761,8 +761,7 @@ class Run:
         base = self.base_home
         home = self.logs / "env" / f"{check.index:03d}"
         check.home = home
-        for folder in (".claude", ".codex"):
-            (home / folder).mkdir(parents=True)
+        (home / ".claude").mkdir(parents=True)
         shutil.copy(Path(base) / ".gitconfig", home / ".gitconfig")
         environment = {}
         for name, value in self.environment.items():

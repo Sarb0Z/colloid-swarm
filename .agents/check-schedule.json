@@ -6,9 +6,6 @@
     "scaffold": [
       ".agents/**",
       ".claude/**",
-      ".codex/**",
-      ".kimi/**",
-      ".opencode/**",
       ".github/**",
       ".cursor/**",
       ".githooks/**",
@@ -24,18 +21,13 @@
       ".agents/claude/adapter.sh",
       ".agents/claude/normalize-hook.py",
       ".agents/claude/settings.json"
-    ],
-    "host-adapters": [
-      ".agents/codex/**",
-      ".codex/**",
-      ".kimi/**"
     ]
   },
   "depends": {
     "python3 .agents/test-guard-publish.py": [".agents/test-guard-publish.py", ".agents/hooks/lib/**", ".agents/hooks/policy/guard-publish.sh", "@claude-adapter", "package.json"],
     "python3 .agents/test-push-check.py": [".agents/test-push-check.py", ".agents/hooks/lib/**"],
     ".agents/test-workloop.sh": [".agents/test-workloop.sh", ".agents/workloop*.py", ".agents/provision.sh", ".agents/hooks/lib/**", ".agents/skills/workloop/**", ".agents/skills/implement-and-test/**", ".agents/export/gitignore-fragment", ".gitignore", "AGENTS.md"],
-    ".agents/test-session-end.sh": [".agents/test-session-end.sh", ".agents/hooks/lib/**", ".agents/hooks/policy/**", ".agents/workloop*.py", ".agents/provision.sh", ".agents/skills/workloop/working-practice.md", ".agents/skills/implement-and-test/SKILL.md", "@claude-adapter", "@host-adapters"],
+    ".agents/test-session-end.sh": [".agents/test-session-end.sh", ".agents/hooks/lib/**", ".agents/hooks/policy/**", ".agents/workloop*.py", ".agents/provision.sh", ".agents/skills/workloop/working-practice.md", ".agents/skills/implement-and-test/SKILL.md", "@claude-adapter"],
     ".agents/iterm/server/test.sh": [".agents/iterm/server/**", ".agents/iterm/connect/dev-server.json", ".agents/claude/output-style.md"],
     ".agents/iterm/server/test-remote.sh": [".agents/iterm/server/test-remote.sh", ".agents/iterm/server/setup-remote.sh", ".agents/iterm/server/server-lib.sh", ".agents/iterm/server/tmux.conf"],
     ".agents/iterm/server/test-exchange.sh": [".agents/iterm/server/test-exchange.sh", ".agents/iterm/server/setup-exchange.sh", ".agents/iterm/server/server-lib.sh", ".agents/iterm/server/get", ".agents/iterm/server/apply", ".agents/iterm/server/syncthing-archive-keyring.gpg", ".agents/iterm/server/CLAUDE.md"],
@@ -43,10 +35,10 @@
     ".agents/iterm/server/test-merge-history.sh": [".agents/iterm/server/test-merge-history.sh", ".agents/iterm/server/merge-claude-history"],
     ".agents/iterm/tests/run.sh": [".agents/iterm/**", ".agents/test-phone-hooks.sh", ".agents/hooks/lib/**", ".agents/workloop*.py", ".agents/claude/output-style.md", "AGENTS.md"],
     ".agents/iterm/tests/test-shortcuts.sh": ["@scaffold"],
-    ".agents/test-session-start.sh": [".agents/test-session-start.sh", ".agents/hooks/policy/**", ".agents/hooks/lib/**", ".agents/workloop*.py", ".agents/provision.sh", ".agents/playbooks/worklog.md", "@claude-adapter", "@host-adapters", ".agents/claude/plugins/code-intelligence/.claude-plugin/plugin.json", ".agents/export/gitignore-fragment", ".gitignore", ".agents/mcp.json"],
+    ".agents/test-session-start.sh": [".agents/test-session-start.sh", ".agents/hooks/policy/**", ".agents/hooks/lib/**", ".agents/workloop*.py", ".agents/provision.sh", ".agents/playbooks/worklog.md", "@claude-adapter", ".agents/claude/plugins/code-intelligence/.claude-plugin/plugin.json", ".agents/export/gitignore-fragment", ".gitignore", ".agents/mcp.json"],
     ".agents/test-scrapling-launcher.sh": [".agents/test-scrapling-launcher.sh", ".agents/scrapling-mcp.py", ".agents/lib/**", ".agents/mcp.py", ".agents/mcp_*.py", ".agents/mcp.json", ".agents/config.json.example"],
     ".agents/test-parallel-writers.sh": [".agents/test-parallel-writers.sh", ".agents/hooks/policy/parallel-writers-gate.sh", ".agents/hooks/lib/**"],
-    ".agents/test-session-wrap.sh": [".agents/test-session-wrap.sh", ".agents/hooks/policy/**", ".agents/hooks/lib/**", ".agents/playbooks/worklog.md", "@claude-adapter", "@host-adapters"],
+    ".agents/test-session-wrap.sh": [".agents/test-session-wrap.sh", ".agents/hooks/policy/**", ".agents/hooks/lib/**", ".agents/playbooks/worklog.md", "@claude-adapter"],
     ".agents/test-post-edit-check.sh": [".agents/test-post-edit-check.sh", ".agents/hooks/policy/post-edit-check.sh", ".agents/hooks/lib/**", ".agents/claude/normalize-hook.py", ".agents/lint-skills.sh"],
     ".agents/test-provision.sh": [".agents/test-provision.sh", ".agents/provision.sh"],
     ".agents/test-teardown-gate.sh": ["@scaffold"],
@@ -85,7 +77,6 @@
     ".agents/test-worktree-provision.sh": ["@scaffold"],
     ".agents/test-product-folder.sh": ["@scaffold"],
     ".agents/test-statusline.sh": ["@scaffold"],
-    ".agents/test-codex.sh": ["@scaffold", "genomes.md", "panspermia.txt", "colloid-constitution.md"],
     ".agents/test-agent-deaths.sh": ["@scaffold"],
     ".agents/test-mcp.sh": ["@scaffold"],
     ".agents/test-commit-nudge.sh": ["@scaffold"],
@@ -112,12 +103,11 @@
     "python3 .agents/test-churn-report.py": ["@scaffold"],
     "python3 .agents/test-wait-gate.py": ["@scaffold"],
     ".agents/test-untrusted-content.sh": ["@scaffold"],
-    ".agents/test-python-floor.sh": [".agents/test-python-floor.sh", ".agents/hooks/lib/python-floor.sh", ".agents/hooks/lib/write_targets.py", "@claude-adapter", "@host-adapters"],
+    ".agents/test-python-floor.sh": [".agents/test-python-floor.sh", ".agents/hooks/lib/python-floor.sh", ".agents/hooks/lib/write_targets.py", "@claude-adapter"],
     ".agents/test-review-contract.sh": ["@scaffold"],
     "python3 .agents/skills/research-claims/scripts/test-claims.py": ["@scaffold"],
     ".agents/test-lint-skills.sh": ["@scaffold"],
     ".agents/lint-skills.sh": ["@scaffold"],
-    ".agents/test-opencode.sh": ["@scaffold"],
     ".agents/test-agy.sh": ["@scaffold"],
     "python3 .agents/test-sources-matcher.py": ["@scaffold"],
     "python3 .agents/test-relink-sessions.py": ["@scaffold"],
@@ -130,7 +120,7 @@
     ".agents/skills/acquisition-audit/scripts/test-surfaces.sh": ["@scaffold"],
     ".agents/skills/acquisition-audit/scripts/test-segments.sh": ["@scaffold"],
     "python3 .agents/check-test-isolation.py": ["@scaffold"],
-    "python3 .agents/check-layout.py": ["@scaffold", "demo/AGENTS.md"],
+    "python3 .agents/check-layout.py": ["@scaffold"],
     "python3 .agents/lint-breadcrumbs.py": ["**"],
     "python3 .agents/lint-decisions.py": ["**"]
   }

@@ -1,13 +1,13 @@
 """Which hosts render a registry entry.
 
 An entry's optional `hosts` list names the hosts that render it; an entry
-without one renders on every host. Each renderer asks `renders` and keeps its
-own rendering of an excluded server: Claude, Codex, OpenCode and `agy` omit it, Kimi
-writes a disabled record. Type limits (an SSE server Codex, OpenCode and `agy` cannot
-run) stay in those renderers.
+without one renders on every active host. Each renderer asks `renders` and
+omits an excluded server. Type limits (an SSE server `agy` cannot run) stay in
+that renderer.
 """
 
-HOSTS = ("claude", "codex", "kimi", "opencode", "agy")
+HOSTS = ("claude", "agy")
+RETIRED = ("codex", "kimi", "opencode")
 REMOVED = ("codex_enabled", "kimi_enabled")
 
 
@@ -25,6 +25,10 @@ def validate(name, server, fail):
     hosts = server["hosts"]
     if not isinstance(hosts, list) or not hosts or not all(isinstance(item, str) for item in hosts):
         fail(f"{name}.hosts must be a non-empty list of host names ({', '.join(HOSTS)})")
+    retired = sorted(set(hosts) & set(RETIRED))
+    if retired:
+        fail(f"{name}.hosts lists retired host(s): {', '.join(retired)}; "
+             f"active hosts are {', '.join(HOSTS)} (see .agents/HOSTS.md)")
     unknown = sorted(set(hosts) - set(HOSTS))
     if unknown:
         fail(f"{name}.hosts has unknown host(s): {', '.join(unknown)}; known hosts are {', '.join(HOSTS)}")

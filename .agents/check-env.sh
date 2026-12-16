@@ -23,14 +23,14 @@ fail() { printf 'check-env.sh: %s\n' "$*" >&2; exit 1; }
 
 settings() {  # <home>
   local home="$1" dir browsers_default real_default browsers clone
-  mkdir -p "$home/.claude" "$home/.codex" || fail "cannot make the temporary home $home"
+  mkdir -p "$home/.claude" || fail "cannot make the temporary home $home"
   home="$(cd "$home" && pwd -P)"
   printf '[user]\n\tname = colloid suite\n\temail = suite@colloid.invalid\n' > "$home/.gitconfig"
   printf 'unset %s\n' GH_TOKEN GITHUB_TOKEN GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_PARAMETERS \
     GIT_CONFIG_COUNT CLAUDE_PROJECT_DIR
   # The XDG folders follow HOME, as they would unset; a runner that sets them
   # cannot unset them for a step.
-  printf '%s\n' "HOME=$home" "CLAUDE_CONFIG_DIR=$home/.claude" "CODEX_HOME=$home/.codex" \
+  printf '%s\n' "HOME=$home" "CLAUDE_CONFIG_DIR=$home/.claude" \
     "XDG_CONFIG_HOME=$home/.config" "XDG_CACHE_HOME=$home/.cache" "XDG_DATA_HOME=$home/.local/share" \
     "XDG_STATE_HOME=$home/.local/state" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
   if command -v uv >/dev/null; then

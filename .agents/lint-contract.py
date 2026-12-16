@@ -4,9 +4,8 @@
 Usage: python3 .agents/lint-contract.py
 
 Size. Every session of every host loads the root AGENTS.md verbatim, so each
-byte is paid on every turn. Codex reads instruction files only up to 32 KiB,
-counted from the root down to its working folder, and agy cuts each file at
-24,000 bytes; both drop the rest without a word. The size is printed on every
+byte is paid on every turn. `agy` cuts each instruction file at 24,000 bytes
+and drops the rest without a word. The size is printed on every
 run against the budget, `contract.budget` in `.agents/policy.json` (default
 24,000). The budget is read from `policy.json` only, as `owed.py` reads
 `owed.critical_paths`: it is the repository's decision, beyond one operator's
@@ -38,7 +37,6 @@ sys.path.insert(0, str(REPO / ".agents" / "hooks" / "lib"))
 import config  # noqa: E402
 
 DEFAULT_BUDGET = 24_000
-CODEX_LIMIT = 32 * 1024
 ROOT = "AGENTS.md"
 PINS = ".agents/contract-pins.txt"
 OVERRIDES = ".agents/overrides.txt"
@@ -71,8 +69,7 @@ def report_size(text_bytes):
     if size > limit:
         message = (
             f"{ROOT} is {size} bytes, over the {limit}-byte budget. "
-            f"Codex stops reading instruction files at {CODEX_LIMIT} bytes, counted from the root "
-            "down to its working folder, and agy cuts each file at 24,000 bytes; both drop the "
+            "agy cuts each instruction file at 24,000 bytes and drops the "
             "rest silently. Move situational detail into a skill the root routes to."
         )
         if os.environ.get("GITHUB_ACTIONS") == "true":

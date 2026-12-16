@@ -6,9 +6,8 @@ Usage: edited-files.py <project-dir>    # payload on stdin
 One place decides what counts, so the groupers downstream never re-answer the
 question and never disagree about it.
 
-Engines send different shapes: Claude Code sends absolute paths, the Codex
-adapter sends paths relative to the project. Both become absolute here, or the
-walk upward starts nowhere and every checker resolves from the root.
+Callers may send absolute or project-relative paths; all become absolute here,
+or the walk upward starts nowhere and every checker resolves from the root.
 
 In scope means inside the repository either literally or after following
 symlinks — a workspace symlinked out of the tree is still this repository's to
