@@ -219,61 +219,80 @@ def stage(src, dst):
     os.makedirs(dst.parent, exist_ok=True)
     tmp = dst.with_name(f".{dst.name}.merge-{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as out, open(src, "rb") as data:
-        shutil.copyfileobj(data, out, CHUNK)
-        out.flush()
-        os.fsync(out.fileno())
-    st = os.stat(src)
-    os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    try:
+        with os.fdopen(fd, "wb") as out, open(src, "rb") as data:
+            shutil.copyfileobj(data, out, CHUNK)
+            out.flush()
+            os.fsync(out.fileno())
+        st = os.stat(src)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    except OSError:
+        os.unlink(tmp)  # a staged file left in work/projects would count as work-only on the next run
+        raise
     return tmp, stat_of(tmp)
 
-def place(src, dst, recorded, swap):
+def place(src, dst, recorded, swap, refused):
     """Put src's bytes at dst only while dst is as recorded before the run: absent (None), or a file
-    of the recorded (size, mtime_ns). Anything a session wrote there meanwhile stays in place."""
+    of the recorded (size, mtime_ns). Anything a session wrote there meanwhile stays in place, and the
+    merged copy swapped back out moves to refused, never deleted, in case a write reached it."""
     tmp, copied = stage(src, dst)
-    if recorded is None:
-        try:
+    try:
+        if recorded is None:
             os.link(tmp, dst)
-        except FileExistsError:
-            os.unlink(tmp)
-            raise Refused(f"{dst} was created during the run and is left as it was written")
-    else:
-        exchange(swap, tmp, dst)
-        if stat_of(tmp) != recorded:
+        else:
             exchange(swap, tmp, dst)
-            if stat_of(tmp) != copied:  # a write reached the merged copy while it was in place
-                raise Refused(f"{dst} changed during the run and is left as it was written; "
-                              f"the merged copy, holding a write made during the swap, is at {tmp}")
-            os.unlink(tmp)
-            raise Refused(f"{dst} changed during the run and is left as it was written")
+    except OSError as error:
+        os.unlink(tmp)
+        if isinstance(error, FileExistsError):
+            raise Refused(f"{dst} was created during the run and is left as it was written")
+        raise
+    if recorded is not None and stat_of(tmp) != recorded:
+        exchange(swap, tmp, dst)
+        held = " (holding a write made during the swap)" if stat_of(tmp) != copied else ""
+        os.makedirs(refused.parent, exist_ok=True)
+        os.rename(tmp, refused)
+        raise Refused(f"{dst} changed during the run and is left as it was written; the merged copy{held} is at {refused}")
     os.unlink(tmp)  # an upgrade's replaced bytes stay hard-linked in the backup
     return copied
 
-def merge(home, files, decisions, before):
+def merge(home, files, decisions, before, backup):
     """Write the union and the diverged copies; returns tree_state's entries for the files written into work."""
     union, written, swap = account(home, "work", "projects"), {}, swap_call()
     try:
         for rel, (kept, _, diverged) in decisions.items():
             if kept is not files["work"].get(rel):
-                written[("work", "projects", rel)] = place(kept, union / rel, before.get(("work", "projects", rel)), swap)
+                written[("work", "projects", rel)] = place(kept, union / rel, before.get(("work", "projects", rel)),
+                                                           swap, backup / "refused" / rel)
             for acct, other in diverged:
                 copy = account(home, "work", "projects-diverged") / acct / rel
                 os.replace(stage(other, copy)[0], copy)
                 print(f"diverged: kept {union / rel}; {acct}'s copy is at {copy}")
-    except Refused as error:
-        raise Refused(f"{error}. The union was written into {union} up to that file; nothing was linked; "
-                      "run it again once no Claude session is running")
+    except (Refused, OSError) as error:
+        raise stopped(home, backup, before, written, str(error), " up to that file")
     return written
 
-def recheck(home, expected):
+def old_copies(backup, before, written):
+    """The backup's old copy of each upgraded work file that no longer matches the record: a write through
+    a handle held across place's compare, which only the backup keeps."""
+    olds = [(backup / "work" / "projects" / key[2], before[key]) for key in written if key in before]
+    return [path for path, st in olds if not os.path.lexists(path) or stat_of(path) != st]
+
+def stopped(home, backup, before, written, reason, upto=""):
+    """The refusal for a run that wrote the union and linked nothing; it names changed old copies too."""
+    old = old_copies(backup, before, written)
+    held = f"; old copies of upgraded files changed after the merge and are kept only at {', '.join(map(str, old))}, " \
+           f"so merge them into {account(home, 'work', 'projects')} by hand" if old else ""
+    return Refused(f"{reason}; the union was written into {account(home, 'work', 'projects')}{upto}; nothing was linked"
+                   f"{held}; run it again once no Claude session is running")
+
+def recheck(home, before, written, backup):
     """Refuse before the first swap when a session went live or any file differs from what the merge decided on.
-    The state is read before ps runs, so a write during ps reaches the swapped-out folder and audit names it."""
-    now = tree_state(home)
+    The trees are read before ps runs, so a write to another account's tree during ps reaches that account's
+    swapped-out folder and audit names it."""
+    expected, now = {**before, **written}, tree_state(home)
     changed = sorted("/".join(key) for key in set(now) | set(expected) if now.get(key) != expected.get(key))
     if problems := live_sessions(home) + changed:
-        raise Refused(f"the accounts changed during the merge ({', '.join(problems)}); the union was written into "
-                      f"{account(home, 'work', 'projects')}; nothing was linked; "
-                      "run it again once no Claude session is running")
+        raise stopped(home, backup, before, written, f"the accounts changed during the merge ({', '.join(problems)})")
 
 def link_accounts(home, backup):
     """Swap each other account's projects and sessions for a link to work's, one step each.
@@ -289,8 +308,8 @@ def link_accounts(home, backup):
             print(f"linked {path} -> {target}; the old folder is {backup / acct / f'{kind}-swapped'}")
 
 def audit(home, before, backup, written):
-    """After linking, name each file taken out of the live tree that differs from the record: a write that
-    raced the re-check or the swap. Such files are only in the backup, so the run exits 1."""
+    """After linking, print each file taken out of the live tree that differs from the record: a write that
+    raced the re-check or the swap, kept only in the backup. True when any did, so the run exits 1 after verify."""
     changed = []
     for acct in OTHERS:
         for kind in KINDS:
@@ -298,11 +317,13 @@ def audit(home, before, backup, written):
                 rel: st for (a, k, rel), st in before.items() if (a, k) == (acct, kind)}
             changed += [backup / acct / f"{kind}-swapped" / rel for rel in sorted(set(moved) | set(recorded))
                         if moved.get(rel) != recorded.get(rel)]
-    changed += [backup / "work" / "projects" / key[2] for key in written  # the old copy of each upgraded file
-                if key in before and stat_of(backup / "work" / "projects" / key[2]) != before[key]]
+    changed += old_copies(backup, before, written)
     if changed:
-        raise Refused(f"files changed while the accounts were linked and are not in the union; they are kept at "
-                      f"{', '.join(map(str, changed))}; merge them into {account(home, 'work', 'projects')} by hand")
+        print(f"merge-claude-history: files changed or removed while the accounts were linked, so the union lacks "
+              f"those changes: {', '.join(map(str, changed))}; merge what is there into "
+              f"{account(home, 'work', 'projects')} by hand, then run merge-claude-history --verify {backup}",
+              file=sys.stderr)
+    return bool(changed)
 
 def check_row(line, home):
     """None when the union's first <size> bytes, or the projects-diverged copy, hash to the row's sha256.
@@ -359,12 +380,12 @@ def run(home, check):
     print(f"backup: {backup}")
     for kind in KINDS:
         os.makedirs(account(home, "work", kind), exist_ok=True)
-    written = merge(home, files, decisions, before)
-    recheck(home, {**before, **written})
+    written = merge(home, files, decisions, before, backup)
+    recheck(home, before, written, backup)
     link_accounts(home, backup)
-    audit(home, before, backup, written)
+    raced = audit(home, before, backup, written)
     verify(home, backup)
-    return 0
+    return 1 if raced else 0
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="merge-claude-history", description=__doc__.splitlines()[0])

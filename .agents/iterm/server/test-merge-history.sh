@@ -175,6 +175,19 @@ has "the refusal names the appended file" "$H/.claude-work/projects/-p-a/up.json
 unlinked "no account is linked after the append refusal"
 bytes "the appended line stays in work's file" $'L1\nL3\n' "$H/.claude-work/projects/-p-a/up.jsonl"
 eq "no merge temporary file is left beside it" "" "$(ls -A "$H/.claude-work/projects/-p-a" | grep merge-)"
+B=$(ls -d "$H"/backups/claude-history-*)
+has "the refusal names the kept merged copy" "the merged copy is at $B/refused/-p-a/up.jsonl" "$out"
+bytes "the merged copy swapped back out is kept in the backup" $'L1\nL2\n' "$B/refused/-p-a/up.jsonl"
+
+# The source of an upgrade turning unreadable after the backup, so stage fails partway (round 3, finding 5).
+fixture unreadable
+out=$(raced cp "chmod 000 '$H/.claude-personal/projects/-p-a/up.jsonl'")
+eq "an OSError inside the merge fails the run" 1 $?
+has "the failure says the union was written up to that file" "projects up to that file; nothing was linked" "$out"
+eq "the failure prints no traceback" "" "$(grep Traceback <<<"$out")"
+eq "no merge temporary file is left after the failed stage" "" "$(ls -A "$H/.claude-work/projects/-p-a" | grep merge-)"
+unlinked "no account is linked after the failed stage"
+chmod 600 "$H/.claude-personal/projects/-p-a/up.jsonl"
 
 # A file created in work at a path the merge adds from personal (probe D2b).
 fixture created
@@ -192,6 +205,25 @@ eq "a file written between the re-check and the swap fails the run" 1 $?
 B=$(ls -d "$H"/backups/claude-history-*)
 has "the failure names the file in the swapped-out folder" "$B/personal/projects-swapped/p2/race.jsonl" "$out"
 eq "the raced file is kept in the backup" race-marker "$(cat "$B/personal/projects-swapped/p2/race.jsonl")"
+has "the failed audit still verifies the manifest" "verified 14 manifest rows" "$out"
+
+# A write through a handle held on an upgraded file's old copy, which only the backup keeps (round 3, finding 6).
+fixture oldcopy
+out=$(raced ps "printf 'L3\n' >>$H/backups/claude-history-*/work/projects/-p-a/up.jsonl")
+eq "a write to an upgraded file's old copy fails the run" 1 $?
+B=$(ls -d "$H"/backups/claude-history-*)
+has "the failure names the old copy" "$B/work/projects/-p-a/up.jsonl" "$out"
+has "the failure names the verify command" "merge-claude-history --verify $B" "$out"
+
+# The same write while ps reports the stale session as running, so the re-check refuses (round 3, finding 3).
+fixture oldrefused
+S=$(ls "$H/.claude-personal/sessions")
+start=$(sed 's/.*"procStart":"\([^"]*\)".*/\1/' "$H/.claude-personal/sessions/$S")
+out=$(raced ps "printf 'L3\n' >>$H/backups/claude-history-*/work/projects/-p-a/up.jsonl; echo '${S%.json} $start'")
+eq "a session going live during the re-check refuses the run" 1 $?
+B=$(ls -d "$H"/backups/claude-history-*)
+has "the refusal names the changed old copy" "kept only at $B/work/projects/-p-a/up.jsonl" "$out"
+unlinked "no account is linked after the re-check refusal"
 
 # A backup folder on another filesystem than the accounts (review R3).
 other=
