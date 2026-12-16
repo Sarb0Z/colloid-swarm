@@ -209,7 +209,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 - **Condition** — the rule that a Claude `sessions/<pid>.json` is live when its pid runs and `ps -o lstart=` (LC_ALL=C, TZ=UTC) matches its start time exists in three copies: `dev-sessions` `read_local_sessions` and its remote parse, and `.agents/iterm/server/merge-claude-history`. The merge script also repeats the one-step folder swap (`renameat2` / `renamex_np`) from `.agents/hooks/lib/worktree-sessions.py`. Acceptable: the merge script runs standalone on the server through `ssh … 'python3 -' < file`, so it cannot import the others, and each copy has its own tests (unit6 code review 2026-12-16, finding 3).
 - **Trigger** — Claude Code changes its session-file fields or start-time format, a fourth copy appears, or one copy reports a live session as dead.
-- **Rework** — ship one stdlib module that both the Mac tools import and the merge script inlines at send time (the way `move-conversations` sends `conv_sync.py`); about 60 lines plus a shared test row.
+- **Rework** — ship one stdlib module that both the Mac tools import and the merge script inlines at send time (the way `move-conversations` sends `conv_remote.py`); about 60 lines plus a shared test row.
 
 ### git-env-scrub-copies
 
