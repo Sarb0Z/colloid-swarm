@@ -27,6 +27,7 @@ python3 .agents/test-push-check.py
 .agents/iterm/server/test-remote.sh
 .agents/iterm/server/test-exchange.sh
 .agents/iterm/server/test-tmux-tools.sh
+.agents/iterm/server/test-merge-history.sh
 .agents/iterm/tests/run.sh
 .agents/iterm/tests/test-shortcuts.sh
 # /colloid-only
