@@ -1648,6 +1648,7 @@ with tempfile.TemporaryDirectory() as tmp:
           out["permissionDecision"] == "ask" and "could not be computed" in out["permissionDecisionReason"]
           and "boom" in out["permissionDecisionReason"], result.stdout + result.stderr)
 
+# colloid-only
 # This repository's own server-write commands, gated by its tracked policy.json:
 # every typed form that reaches the Contabo server asks (or denies where no
 # prompt reaches the user), and only move-conversations' --dry-run passes.
@@ -1686,6 +1687,7 @@ for command, mode, expected in SERVER_WRITES:
           result.returncode == 0 and decision == expected
           and (expected is None or "writing to a hosted system" in reason),
           result.stdout + result.stderr)
+# /colloid-only
 
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")
