@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Merge the server's four Claude account histories into ~/.claude-work, once.
+
+Usage: merge-claude-history [--home DIR] [--check | --verify BACKUP]
+Python 3.9+ stdlib, run on the server: ssh contabo-ts 'python3 - --check' < merge-claude-history
+Backs up all four accounts to ~/backups/claude-history-<date> with a SHA-256
+manifest, folds the others' projects into work's (a longer copy that starts with
+the shorter's bytes wins; a diverged one goes to ~/.claude-work/projects-diverged/
+<account>/), links their projects and sessions to work's (each old folder moves into the
+backup as <kind>-swapped), and checks the manifest.
+Everything it creates is 0700 or 0600: main sets umask 077.
+"""
+import argparse
+import ctypes
+import ctypes.util
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ACCOUNTS = ("work", "personal", "family", "guest")
+OTHERS = ACCOUNTS[1:]
+KINDS = ("projects", "sessions")
+CHUNK = 64 * 1024
+SWAP_FLAG = 2  # RENAME_SWAP in macOS <stdio.h>, RENAME_EXCHANGE in Linux <linux/fs.h>
+AT_FDCWD = -100
+MANIFEST = "sha256-manifest.txt"
+HEX = frozenset("0123456789abcdef")
+_digests = {}
+
+class Refused(Exception):
+    """A state the merge must not touch; main prints it and exits 1."""
+
+def account(home, acct, kind=""):
+    return home / f".claude-{acct}" / kind
+
+def regular(path):
+    return path.is_file() and not path.is_symlink()
+
+def digest(path, size=None):
+    """Chunked SHA-256 of the file, or of its first size bytes (None when it holds fewer),
+    cached until the file changes. Python 3.9 has no hashlib.file_digest."""
+    st = os.stat(path)
+    size = st.st_size if size is None else size
+    key = (str(path), st.st_ino, st.st_size, st.st_mtime_ns, size)
+    if key not in _digests:
+        h, left = hashlib.sha256(), size
+        with open(path, "rb") as f:
+            while left and (block := f.read(min(CHUNK, left))):
+                h.update(block)
+                left -= len(block)
+        _digests[key] = None if left else h.hexdigest()
+    return _digests[key]
+
+def strict_prefix(short, long):
+    """True when long starts with every byte of short and runs past it."""
+    if os.path.getsize(short) >= os.path.getsize(long):
+        return False
+    with open(short, "rb") as a, open(long, "rb") as b:
+        for block in iter(lambda: a.read(CHUNK), b""):
+            if b.read(len(block)) != block:
+                return False
+    return True
+
+def swap_call():
+    """The libc call that swaps two names in one step (as worktree-sessions.py's exchange)."""
+    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    name = "renamex_np" if sys.platform == "darwin" else "renameat2"
+    if not hasattr(libc, name):
+        raise Refused(f"this system's libc has no {name}, so the links cannot be swapped in one step")
+    if sys.platform == "darwin":
+        return lambda a, b: libc.renamex_np(os.fsencode(a), os.fsencode(b), SWAP_FLAG)
+    return lambda a, b: libc.renameat2(AT_FDCWD, os.fsencode(a), AT_FDCWD, os.fsencode(b), SWAP_FLAG)
+
+def link_state(home):
+    """'merged' when all six links point at work's folders, 'unmerged' when none do."""
+    if missing := [str(account(home, acct)) for acct in ACCOUNTS if not account(home, acct).is_dir()]:
+        raise Refused(f"no account folder at {', '.join(missing)}")
+    for path in [account(home, "work", kind) for kind in KINDS]:
+        if path.is_symlink() or os.path.lexists(path) and not path.is_dir():
+            raise Refused(f"{path} must be a real directory")
+    linked, real = [], []
+    for acct in OTHERS:
+        for kind in KINDS:
+            path, target = account(home, acct, kind), account(home, "work", kind)
+            if path.is_symlink():
+                if os.path.realpath(path) != os.path.realpath(target):
+                    raise Refused(f"{path} links to {os.readlink(path)}, not {target}; inspect it")
+                linked.append(str(path))
+            elif path.is_dir():
+                real.append(str(path))
+            else:
+                raise Refused(f"{path} is missing or not a directory")
+    if linked and real:
+        raise Refused(f"partial merge state detected; inspect {', '.join(linked + real)} "
+                      f"and complete or restore from {home}/backups/claude-history-*")
+    return "merged" if linked else "unmerged"
+
+def live_sessions(home):
+    """Session files whose pid is running with the start time the file records."""
+    recorded = []
+    for acct in ACCOUNTS:
+        for path in sorted(account(home, acct, "sessions").glob("*.json")):
+            try:
+                body = json.loads(path.read_bytes())
+            except (OSError, ValueError) as error:
+                raise Refused(f"cannot read session file {path} ({error}); remove it if no session uses it")
+            if isinstance(body, dict) and isinstance(body.get("pid"), int) and isinstance(body.get("procStart"), str):
+                recorded.append((str(path), body["pid"], " ".join(body["procStart"].split())))
+    try:
+        out = subprocess.run(["ps", "-eo", "pid=,lstart="], capture_output=True, text=True, check=True,
+                             env=dict(os.environ, LC_ALL="C", TZ="UTC"), timeout=15).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Refused(f"cannot list processes to rule out a live Claude session: {error}")
+    rows = (line.strip().partition(" ") for line in out.splitlines())
+    started = {int(pid): " ".join(start.split()) for pid, _, start in rows if pid.isdigit()}
+    return [path for path, pid, start in recorded if started.get(pid) == start]
+
+def scan(root):
+    """Map each relative path under root to its regular file; refuse links, special files and odd names."""
+    files = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            path = Path(dirpath, name)
+            if path.is_symlink() or "\n" in name or (name in filenames and not path.is_file()):
+                raise Refused(f"{path} is a symlink, a special file or has a newline in its name; move it out and rerun")
+        files.update({Path(dirpath, name).relative_to(root).as_posix(): Path(dirpath, name) for name in filenames})
+    return files
+
+def decide(rel, files):
+    """Fold the others' copies of rel into work's, in order: (kept file, upgraded?, [(account, diverged file)])."""
+    kept, upgraded, diverged = files["work"].get(rel), False, []
+    for acct in OTHERS:
+        other = files[acct].get(rel)
+        if other is None or (kept is not None and (digest(kept) == digest(other) or strict_prefix(other, kept))):
+            continue
+        if kept is None:
+            kept = other
+        elif strict_prefix(kept, other):
+            kept, upgraded = other, True
+        else:
+            diverged.append((acct, other))
+    return kept, upgraded, diverged
+
+def report(files, decisions):
+    """Print one count per label the runbook quotes, with the upgraded and diverged paths."""
+    holders = {rel: [acct for acct in ACCOUNTS if rel in files[acct]] for rel in decisions}
+    added = [rel for rel, accts in holders.items() if "work" not in accts]
+    sources = ", ".join(f"{acct} {n}" for acct in OTHERS for n in [sum(acct in holders[r] for r in added)] if n)
+    identical = sum(len(accts) == len(ACCOUNTS) and len({digest(files[a][rel]) for a in ACCOUNTS}) == 1
+                    for rel, accts in holders.items())
+    upgrades = [f"  {rel}" for rel, (_, upgraded, _) in decisions.items() if upgraded]
+    diverged = [f"  {acct}/{rel}" for rel, (_, _, div) in decisions.items() for acct, _ in div]
+    print("\n".join([f"union {len(decisions)}", f"identical-in-all {identical}",
+                     f"added-from-other-accounts {len(added)}" + (f" ({sources})" if sources else ""),
+                     f"work-only {sum(accts == ['work'] for accts in holders.values())}",
+                     f"prefix-upgrade {len(upgrades)}", *upgrades, f"diverged {len(diverged)}", *diverged]))
+
+def next_backup(home):
+    """~/backups/claude-history-<date>, or the first free -2, -3, ... so no backup is overwritten."""
+    stamp, n = datetime.date.today().strftime("%Y%m%d"), 1
+    while os.path.lexists(home / "backups" / (f"claude-history-{stamp}" + (f"-{n}" if n > 1 else ""))):
+        n += 1
+    return home / "backups" / (f"claude-history-{stamp}" + (f"-{n}" if n > 1 else ""))
+
+def snapshot(home, files):
+    """Hard-link all four accounts' projects and sessions into a new backup with a manifest."""
+    backup = next_backup(home)
+    os.makedirs(backup.parent, exist_ok=True)
+    os.mkdir(backup)
+    for acct in ACCOUNTS:
+        os.mkdir(backup / acct)
+        for kind in KINDS:
+            src, dst = account(home, acct, kind), backup / acct / kind
+            if src.exists():  # GNU and macOS cp both hard-link with -al
+                subprocess.run(["cp", "-al", "--", str(src), str(dst)], check=True, timeout=600)
+            else:
+                os.mkdir(dst)
+    for dirpath, _, _ in os.walk(backup):  # cp -a kept the sources' 0755 folder modes
+        os.chmod(dirpath, 0o700)
+    fd = os.open(backup / MANIFEST, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as out:
+        for acct in ACCOUNTS:
+            for rel in sorted(files[acct]):
+                size = os.stat(files[acct][rel]).st_size
+                out.write(f"{digest(files[acct][rel], size)}  {size}  {acct}/projects/{rel}\n")
+    return backup
+
+def stat_of(path):
+    st = os.lstat(path)
+    return st.st_size, st.st_mtime_ns
+
+def walk_state(root):
+    """Relative path -> (size, mtime_ns) for every file under root."""
+    return {Path(d, n).relative_to(root).as_posix(): stat_of(Path(d, n)) for d, _, names in os.walk(root) for n in names}
+
+def tree_state(home):
+    """(account, kind, relative path) -> (size, mtime_ns) for every file in all eight trees."""
+    return {(acct, kind, rel): st for acct in ACCOUNTS for kind in KINDS
+            for rel, st in walk_state(account(home, acct, kind)).items()}
+
+def device(path):
+    """The filesystem of path, or of its nearest existing parent."""
+    while not os.path.lexists(path):
+        path = path.parent
+    return os.stat(path).st_dev
+
+def exchange(swap, a, b):
+    if swap(a, b) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, f"cannot swap {a} with {b}: {os.strerror(error)}")
+
+def stage(src, dst):
+    """Copy src to a 0600 temporary file beside dst with src's mtime; returns it and its (size, mtime_ns)."""
+    os.makedirs(dst.parent, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.merge-{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as out, open(src, "rb") as data:
+        shutil.copyfileobj(data, out, CHUNK)
+        out.flush()
+        os.fsync(out.fileno())
+    st = os.stat(src)
+    os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    return tmp, stat_of(tmp)
+
+def place(src, dst, recorded, swap):
+    """Put src's bytes at dst only while dst is as recorded before the run: absent (None), or a file
+    of the recorded (size, mtime_ns). Anything a session wrote there meanwhile stays in place."""
+    tmp, copied = stage(src, dst)
+    if recorded is None:
+        try:
+            os.link(tmp, dst)
+        except FileExistsError:
+            os.unlink(tmp)
+            raise Refused(f"{dst} was created during the run and is left as it was written")
+    else:
+        exchange(swap, tmp, dst)
+        if stat_of(tmp) != recorded:
+            exchange(swap, tmp, dst)
+            if stat_of(tmp) != copied:  # a write reached the merged copy while it was in place
+                raise Refused(f"{dst} changed during the run and is left as it was written; "
+                              f"the merged copy, holding a write made during the swap, is at {tmp}")
+            os.unlink(tmp)
+            raise Refused(f"{dst} changed during the run and is left as it was written")
+    os.unlink(tmp)  # an upgrade's replaced bytes stay hard-linked in the backup
+    return copied
+
+def merge(home, files, decisions, before):
+    """Write the union and the diverged copies; returns tree_state's entries for the files written into work."""
+    union, written, swap = account(home, "work", "projects"), {}, swap_call()
+    try:
+        for rel, (kept, _, diverged) in decisions.items():
+            if kept is not files["work"].get(rel):
+                written[("work", "projects", rel)] = place(kept, union / rel, before.get(("work", "projects", rel)), swap)
+            for acct, other in diverged:
+                copy = account(home, "work", "projects-diverged") / acct / rel
+                os.replace(stage(other, copy)[0], copy)
+                print(f"diverged: kept {union / rel}; {acct}'s copy is at {copy}")
+    except Refused as error:
+        raise Refused(f"{error}. The union was written into {union} up to that file; nothing was linked; "
+                      "run it again once no Claude session is running")
+    return written
+
+def recheck(home, expected):
+    """Refuse before the first swap when a session went live or any file differs from what the merge decided on.
+    The state is read before ps runs, so a write during ps reaches the swapped-out folder and audit names it."""
+    now = tree_state(home)
+    changed = sorted("/".join(key) for key in set(now) | set(expected) if now.get(key) != expected.get(key))
+    if problems := live_sessions(home) + changed:
+        raise Refused(f"the accounts changed during the merge ({', '.join(problems)}); the union was written into "
+                      f"{account(home, 'work', 'projects')}; nothing was linked; "
+                      "run it again once no Claude session is running")
+
+def link_accounts(home, backup):
+    """Swap each other account's projects and sessions for a link to work's, one step each.
+    The swapped-out folder moves into the backup, never deleted, so a write that raced the swap survives."""
+    swap = swap_call()
+    for acct in OTHERS:
+        for kind in KINDS:
+            path, target = account(home, acct, kind), account(home, "work", kind)
+            prepared = path.with_name(f".{kind}.merge-{os.getpid()}")
+            os.symlink(str(target), prepared)
+            exchange(swap, prepared, path)
+            os.rename(prepared, backup / acct / f"{kind}-swapped")
+            print(f"linked {path} -> {target}; the old folder is {backup / acct / f'{kind}-swapped'}")
+
+def audit(home, before, backup, written):
+    """After linking, name each file taken out of the live tree that differs from the record: a write that
+    raced the re-check or the swap. Such files are only in the backup, so the run exits 1."""
+    changed = []
+    for acct in OTHERS:
+        for kind in KINDS:
+            moved, recorded = walk_state(backup / acct / f"{kind}-swapped"), {
+                rel: st for (a, k, rel), st in before.items() if (a, k) == (acct, kind)}
+            changed += [backup / acct / f"{kind}-swapped" / rel for rel in sorted(set(moved) | set(recorded))
+                        if moved.get(rel) != recorded.get(rel)]
+    changed += [backup / "work" / "projects" / key[2] for key in written  # the old copy of each upgraded file
+                if key in before and stat_of(backup / "work" / "projects" / key[2]) != before[key]]
+    if changed:
+        raise Refused(f"files changed while the accounts were linked and are not in the union; they are kept at "
+                      f"{', '.join(map(str, changed))}; merge them into {account(home, 'work', 'projects')} by hand")
+
+def check_row(line, home):
+    """None when the union's first <size> bytes, or the projects-diverged copy, hash to the row's sha256.
+    A prefix passes because server sessions append to union files after the merge."""
+    sha, _, rest = line.partition("  ")
+    size, sep, name = rest.partition("  ")
+    acct, _, rel = name.partition("/projects/")
+    if not sep or len(sha) != 64 or not HEX.issuperset(sha) or not size.isdigit() or acct not in ACCOUNTS \
+            or not rel or any(part in ("", ".", "..") for part in rel.split("/")):
+        return f"malformed manifest row: {line!r}"
+    merged = account(home, "work", "projects") / rel
+    if not regular(merged):
+        return f"{name}: {merged} is missing or not a regular file"
+    copy = account(home, "work", "projects-diverged") / acct / rel
+    if digest(merged, int(size)) == sha or regular(copy) and digest(copy) == sha:
+        return None
+    return f"{name}: neither the first {size} bytes of {merged} nor {copy} hash to {sha}"
+
+def verify(home, backup):
+    """Check every manifest row; refuse when any fails. newline="" keeps a \\r in a file name whole."""
+    with open(backup / MANIFEST, encoding="utf-8", errors="surrogateescape", newline="") as manifest:
+        rows = manifest.read().split("\n")[:-1]
+    failures = [failure for failure in (check_row(row, home) for row in rows) if failure]
+    for failure in failures:
+        print(f"verify: FAIL {failure}", file=sys.stderr)
+    if failures:
+        raise Refused(f"{len(failures)} of {len(rows)} manifest rows failed verification against {backup}")
+    print(f"verified {len(rows)} manifest rows of {backup / MANIFEST}")
+
+def run(home, check):
+    cp = subprocess.run(["cp", "--version"], capture_output=True, text=True, timeout=15).stdout.splitlines()
+    print(f"python3 {sys.version.split()[0]}\ncp --version: {cp[0] if cp else 'not GNU cp (no --version)'}")
+    if link_state(home) == "merged":
+        print("already merged; nothing to change")
+        return 0
+    swap_call()
+    if far := [str(account(home, a)) for a in ACCOUNTS if device(account(home, a)) != device(home / "backups")]:
+        raise Refused(f"{', '.join(far)} and {home / 'backups'} are on different filesystems, so the backup "
+                      "cannot hard-link them or take their folders; nothing was changed")
+    live = live_sessions(home)
+    if live:
+        raise Refused(f"live Claude sessions ({', '.join(live)}); exit them and rerun")
+    before = tree_state(home)  # taken before the scan, so any later write shows up in recheck
+    files = {acct: scan(account(home, acct, "projects")) for acct in ACCOUNTS}
+    for acct in ACCOUNTS:
+        scan(account(home, acct, "sessions"))
+    decisions = {rel: decide(rel, files) for rel in sorted(set().union(*files.values()))}
+    print("preconditions: no live sessions, four accounts, none linked yet")
+    report(files, decisions)
+    if check:
+        print(f"backup would go to {next_backup(home)}\ncheck only; nothing changed")
+        return 0
+    backup = snapshot(home, files)
+    print(f"backup: {backup}")
+    for kind in KINDS:
+        os.makedirs(account(home, "work", kind), exist_ok=True)
+    written = merge(home, files, decisions, before)
+    recheck(home, {**before, **written})
+    link_accounts(home, backup)
+    audit(home, before, backup, written)
+    verify(home, backup)
+    return 0
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="merge-claude-history", description=__doc__.splitlines()[0])
+    parser.add_argument("--home", help="the folder holding the .claude-* accounts (default: your home)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="print what a run would do; change nothing")
+    mode.add_argument("--verify", metavar="BACKUP", help="check BACKUP's manifest against the merged tree")
+    args = parser.parse_args(argv)
+    os.umask(0o077)
+    home = Path(os.path.abspath(args.home)) if args.home else Path.home()
+    try:
+        if args.verify:
+            verify(home, Path(os.path.abspath(args.verify)))
+            return 0
+        return run(home, args.check)
+    except (Refused, OSError, subprocess.SubprocessError) as error:
+        print(f"merge-claude-history: {error}", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
