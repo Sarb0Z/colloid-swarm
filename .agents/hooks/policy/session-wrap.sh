@@ -109,13 +109,18 @@ REVIEW_LINES="${WRAP_REVIEW_LINES:-$cfg_review_lines}"
 HEAVY="${WRAP_HEAVY_TOOL_CALLS:-$cfg_heavy_calls}"
 
 # The kit's own transient state is not session work — exclude by name (precise,
-# so a real file that merely sits in .agents/ is never hidden). Generated
-# learning reports are tooling output, not the user's diff.
-ledgers='sources-ledger|compaction-pending'
+# so a real file that merely sits in .agents/ is never hidden). Aligned with
+# every transient .agents/ entry in .agents/export/gitignore-fragment using
+# syntax compatible with Python re, grep -E, and BSD awk. Generated learning
+# reports are tooling output, not the user's diff.
+ledgers='sources-ledger|compaction-pending|playwright-reader\.json|writers-foreign-cache|agents-dismissed(\.lock)?|workloop-state\.json(\.lock)?|keychain-notices\.log'
 # colloid-only
 ledgers="genome-ledger|mutagen-ledger|$ledgers"
 # /colloid-only
-markers='(\.agents/\.('"$ledgers"')$|\.agents/\.wrap-(state|edits|commits|head)-|^docs/learning/)'
+prefixes='(wrap-(state|edits|commits|head)|provenance|ui-pending|handback-refused|teardown-pending|writers-(turn|kinds|told)|inbox-(seen|lead)|cells|cell-markers|outside-runs|publish-approved|kimi-pending-findings)-|writers-(live|lock)'
+dirs='plugins/agy(-keyed)?|worklog|\.browser|\.readout|\.workflow-guard|worktrees|browser-extensions'
+mods='claude/mods/[^/]+/(\.claude-plugin/types/|tsconfig\.json$)'
+markers='^(\.agents/(\.('"$ledgers"')$|\.('"$prefixes"')|config\.json$|('"$dirs"')/|'"$mods"')|docs/learning/)'
 
 # Session identity: session_id, falling back to the transcript path (the state
 # file's comment below says why an absent identity writes nothing).

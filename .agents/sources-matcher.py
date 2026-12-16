@@ -17,11 +17,13 @@ Two rules make that disagreement impossible:
     it is named directly, in both its registry and plugin forms.
 
 The `untrusted-content.sh` hook, which adds a note beside web-page and outside
-service results, has a second matcher kind. It names every server with a
-non-empty `sources`, whole-server in both forms, because any tool of such a
-server can return page text. Host-native web tools are added in front. Claude
-registers it for PostToolUse and PostToolUseFailure, Codex for PostToolUse, and
-Kimi not at all: it has no post-tool context channel.
+service results, has a second matcher kind. It scopes each server with a
+non-empty `sources` to its own declared tools in both registry and plugin forms
+(or whole-server when `"sources": ["*"]`), so non-fetching tools on a server
+(such as Playwright clicks or snapshots) stay quiet. Host-native web tools are
+added in front. Claude registers it for PostToolUse and PostToolUseFailure,
+Codex for PostToolUse, and Kimi not at all: it has no post-tool context
+channel.
 
 Host-native web tools are not in the registry and differ per host, so they are
 listed here against the file that consumes them.
@@ -107,10 +109,22 @@ def anchored(parts):
     return f"^({'|'.join(parts)})$"
 
 
+def server_tools(name, declared):
+    prefix = f"mcp__({name}|plugin_{name}_{name})__"
+    if declared == ["*"]:
+        return f"{prefix}.*"
+    return f"{prefix}({'|'.join(sorted(declared))})"
+
+
 def untrusted_matcher(registry, native):
-    """The untrusted-content alternation: every `sources` server, whole."""
-    names = sorted(name for name, server in registry.items() if server.get("sources"))
-    return anchored([*native, *(whole_server(name) for name in names)])
+    """The untrusted-content alternation: each `sources` server scoped to its declared tools."""
+    parts = list(native)
+    for name in sorted(registry):
+        declared = registry[name].get("sources")
+        if not declared:
+            continue
+        parts.append(server_tools(name, declared))
+    return anchored(parts)
 
 
 BUILDERS = {CAPTURE: matcher, UNTRUSTED: untrusted_matcher}

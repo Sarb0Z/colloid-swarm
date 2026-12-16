@@ -213,4 +213,15 @@ out="$(claude_payload ',"agent_id":"a1","agent_type":"implementer"' | CLAUDE_PRO
 [[ -z "$out" ]] || fail "a subagent must not be gated by the main-agent hook: $out"
 ok    "the wired Claude adapter path denies for the main agent only"
 
+# Chronological "predates" statements beside a defect word pass; genuine provenance punts still deny.
+rm -f "$scratch"/.agents/.provenance-*
+{ user "explain the failure"; assistant "The failure occurs when the ledger predates the audit."; } > "$transcript"
+quiet "chronological predates statement"
+{ user "check lint"; assistant "I left it alone because I didn't write it."; } > "$transcript"
+denies "left it alone because I didn't write it"
+rm -f "$scratch"/.agents/.provenance-*
+{ user "check lint"; assistant "The pre-existing lint failures are out of scope."; } > "$transcript"
+denies "pre-existing lint failures are out of scope"
+ok    "chronological predates passes while genuine provenance punts still deny"
+
 printf '\nALL PASS\n'

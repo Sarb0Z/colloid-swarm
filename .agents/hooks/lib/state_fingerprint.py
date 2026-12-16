@@ -16,7 +16,7 @@ The hook (qa-fingerprint.sh) keeps one record per QA cell under
 
   PreToolUse Agent        a QA cell (subagent_type qa-verifier, or `QA` as a whole
                           word on the prompt's first line) is fingerprinted: state
-                          `dispatched`. No `qa.state_paths` says so, at once.
+                          `dispatched`. No `qa.state_paths` is silent.
   PostToolUse Agent       `completed` compares and closes; `async_launched` moves
   PostToolUseFailure      the record to `open` and keeps the cell's `agentId`; a
                           `denied` or `failed` status, or a failure, compares and
@@ -62,7 +62,6 @@ MAX_BYTES = 2 * 1024 ** 3
 LISTED = 20
 STALE_SECONDS = 3 * 24 * 3600
 STORE = os.path.join(".agents", ".readout", "fingerprints")
-UNCONFIGURED = "no qa.state_paths configured; state not fingerprinted"
 QA_WORD = re.compile(r"(?<![A-Za-z0-9_])QA(?![A-Za-z0-9_])")
 ID = re.compile(r"[^A-Za-z0-9_-]")
 TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
@@ -304,7 +303,7 @@ def snapshot(project, payload, tool_input):
     except tests_policy.Unreadable as error:
         return f"QA state not fingerprinted: {error}; qa.state_paths unknown."
     if not globs:
-        return UNCONFIGURED
+        return ""
     record = {
         "session": payload.get("session_id") or "", "tree": tree, "globs": globs, "state": "dispatched",
         "label": str(tool_input.get("description") or "").strip() or "QA cell", "created": time.time(),

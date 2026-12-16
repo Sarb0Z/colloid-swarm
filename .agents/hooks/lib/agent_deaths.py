@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -135,7 +136,7 @@ def _judge_one(agent_id: str, old: dict | None, file: list, at: Reading) -> tupl
             return old, av.Verdict(old["settled"])
         if old["state"] == ELSEWHERE:
             return old, None
-    info = _refresh(None if old and "settled" in old else old, transcript, session, stat)
+    info = _refresh(None if old and ("settled" in old or "meta" not in old) else old, transcript, session, stat)
     if av.completed(info):
         return {"file": stat, "settled": "completed"}, av.Verdict("completed")
     if agent_id not in at.held:
@@ -157,15 +158,56 @@ def _carried(cached: list | None, verdict: av.Verdict | None, entry: dict) -> av
     return av.Verdict(*cached) if newest is None or newest <= cached[2] else verdict
 
 
+def _is_provably_foreign(agent_id: str, file: list, at: Reading) -> bool:
+    """Whether an unreadable non-held, unshown candidate is provably from another checkout.
+
+    Matches its Claude projects/<slug> folder against every live and saved worktree root
+    (real and raw paths, including subdirectory prefixes). When the folder differs and Git
+    placed all roots, probes the .jsonl directly and requires at least one observed path
+    (cwd or edits) before trusting `belongs is False`, so own-checkout subdirectory or
+    empty-transcript agents are never misclassified as foreign.
+    """
+    transcript = Path(file[0])
+    project_slug = transcript.parent.parent.parent.name
+    raw_roots = (
+        *at.places.roots,
+        at.places.repo,
+        *at.places.listed["live"],
+        *(root for root, _, _ in at.places.listed["saved"]),
+    )
+    root_slugs = {re.sub(r"[^A-Za-z0-9]", "-", str(root)) for root in raw_roots if root}
+    if not at.places.placed_all or any(project_slug == slug or project_slug.startswith(slug + "-") for slug in root_slugs):
+        return False
+    try:
+        ends = ar.how_it_ends(transcript)
+        edits, _ = ar.edits_since(transcript, 0)
+    except (OSError, ValueError):
+        return True
+    if not ends["cwd"] and not edits:
+        try:
+            first = next((line for line in transcript.read_bytes().splitlines() if line.strip()), b"")
+            if first:
+                json.loads(first)
+        except (OSError, ValueError):
+            return True
+        return False
+    return al.belongs(agent_id, {"ends": ends, "edits": edits}, at.places, at.held) is False
+
+
 def _judge_all(cache: dict, found: dict, at: Reading, problems: list) -> dict:
     """The verdict on every candidate of this checkout, and on every agent holding a lane or cell
-    here. An agent that cannot be read keeps its last entry, and its session's verdicts stay."""
+    here. An agent that cannot be read keeps its last entry, and its session's verdicts stay,
+    except a provably foreign candidate which is suppressed and cached as ELSEWHERE."""
     agents, verdicts, unread = {}, {}, set()
+    shown_before = set(cache["shown"])
     for agent_id, file in found.items():
         old = cache["agents"].get(agent_id)
         try:
             agents[agent_id], verdict = _judge_one(agent_id, old, file, at)
         except (OSError, ValueError) as error:
+            if agent_id not in at.held and agent_id not in shown_before and _is_provably_foreign(agent_id, file, at):
+                agents[agent_id] = {"file": [file[2], file[3]], "state": ELSEWHERE}
+                continue
             problems.append(f"agent deaths: agent {agent_id} could not be read: {error}")
             unread.add(av.parent({"transcript": file[0], "session": file[1]}))
             if old:

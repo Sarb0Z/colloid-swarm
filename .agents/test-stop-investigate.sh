@@ -359,4 +359,19 @@ handback 'Every scenario ran; `curl -sI /` answered 200.'
 [[ $rc -eq 0 ]] || fail "adapter: a clean handback must pass even when the lead's transcript ends unchecked: exit $rc, $(<"$scratch/err")"
 ok    "adapter: a cell's SubagentHandback report is judged before the lead receives it"
 
+# Chronological "predates" beside a defect word passes; genuine provenance punts still block.
+passes "The failure occurs when the ledger predates the audit."
+blocks "I left it alone because I didn't write it."
+blocks "The pre-existing lint failures are out of scope."
+ok    "chronological predates passes while genuine provenance punts still block"
+
+# Attributive domain noun phrases with "unchecked" pass (even on needs_confirmation lines);
+# predicative/status reporting, trailing "unchecked", engineering subjects, and unverified block.
+passes "610 unchecked categories waiting for your clicks"
+passes "needs_confirmation: review 656 unchecked suggestions — reply"
+blocks "Saving on your data is still unchecked."
+blocks "3 unchecked endpoints remain"
+blocks "needs_confirmation: deploy — schema migration is unverified"
+ok    "unchecked_lines passes attributive domain noun phrases and blocks status/engineering/unverified reports"
+
 printf '\nALL PASS\n'

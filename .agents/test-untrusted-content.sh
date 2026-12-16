@@ -41,9 +41,23 @@ assert special["additionalContext"] == note, (label, special["additionalContext"
 }
 
 assert_note "Claude PostToolUse WebFetch" PostToolUse "$(claude '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"s1","tool_name":"WebFetch","tool_input":{"url":"https://example.com","prompt":"x"},"tool_response":"page"}')"
-assert_note "Claude PostToolUse playwright snapshot" PostToolUse "$(claude '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"s1","tool_name":"mcp__playwright__browser_snapshot","tool_input":{},"tool_response":"page"}')"
+assert_note "Claude PostToolUse WebSearch (no url)" PostToolUse "$(claude '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"s1","tool_name":"WebSearch","tool_input":{"query":"foo"},"tool_response":"results"}')"
 assert_note "Claude PostToolUseFailure scrapling fetch" PostToolUseFailure "$(claude '{"hook_event_name":"PostToolUseFailure","cwd":"'"$dir"'","session_id":"s1","tool_name":"mcp__scrapling__browser_fetch","tool_input":{"url":"https://example.com"},"error":"blocked by page text"}')"
 assert_note "Codex PostToolUse playwright navigate" PostToolUse "$(codex '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"x1","tool_name":"mcp__playwright__browser_navigate","tool_input":{"url":"https://example.com"},"tool_response":"page"}')"
+
+# Loopback http/https URLs are skipped silently (both Claude and Codex adapters).
+for url in "http://localhost:2718/" "http://127.0.0.1:3000/app" "http://127.0.1.5:8000/" "http://[::1]:5173/" "http://sub.localhost:3000/"; do
+  out="$(claude '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"s1","tool_name":"mcp__playwright__browser_navigate","tool_input":{"url":"'"$url"'"},"tool_response":"page"}')"
+  [[ -z "$out" ]] || fail "Claude loopback $url must be silent: $out"
+  out="$(codex '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"x1","tool_name":"mcp__playwright__browser_navigate","tool_input":{"url":"'"$url"'"},"tool_response":"page"}')"
+  [[ -z "$out" ]] || fail "Codex loopback $url must be silent: $out"
+done
+ok "loopback URLs are skipped silently through Claude and Codex adapters"
+
+# Spoofed loopback lookalikes, backslash/userinfo tricks, bad ports, 0.0.0.0, and non-http schemes still emit the warning.
+for url in "http://localhost@evil.com/" "http://localhost.evil.com/" "http://127.0.0.1.nip.io/" "https://evil.com/?next=http://localhost" "http://0.0.0.0:8080/" "file:///localhost/etc/passwd" 'http://evil.com\\@localhost/' 'http://evil.com\\@127.0.0.1/' "http://user:pass@localhost:3000/" "http://localhost:badport/"; do
+  assert_note "non-loopback $url warns" PostToolUse "$(claude '{"hook_event_name":"PostToolUse","cwd":"'"$dir"'","session_id":"s1","tool_name":"mcp__playwright__browser_navigate","tool_input":{"url":"'"$url"'"},"tool_response":"page"}')"
+done
 
 # An event the policy is not for: nothing on stdout, one line on stderr, exit 0.
 set +e

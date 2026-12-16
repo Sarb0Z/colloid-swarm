@@ -238,11 +238,11 @@ ok "a change before a failure, or with no closing hook, is reported, then the re
 reset
 printf '{"qa":{"state_paths":[]}}\n' >"$dir/.agents/policy.json"
 out="$(dispatch t12 qa-verifier 'check the page')"
-[[ "$out" == *"no qa.state_paths configured; state not fingerprinted"* && "$(snapshots)" == 0 ]] || fail "an empty state_paths was not said at the dispatch: $out"
+[[ -z "$out" && "$(snapshots)" == 0 ]] || fail "an empty state_paths must be silent at the dispatch: $out"
 printf '{"qa": ' >"$dir/.agents/policy.json"
 out="$(dispatch t13 qa-verifier 'check the page')"
 [[ "$out" == *"not fingerprinted"* && "$out" == *"not valid JSON"* ]] || fail "an unreadable policy.json was not said: $out"
-ok "empty or unreadable state_paths is said at the dispatch"
+ok "empty state_paths is silent; unreadable policy.json is still reported at dispatch"
 
 # absolute and ~ globs
 reset

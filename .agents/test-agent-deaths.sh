@@ -669,6 +669,57 @@ r = store.read(repo)
 expect(r.verdicts["abad"].state == "failed" and r.verdicts["abad"].cause == "stalled",
        "an agent that could not be read lost its session's verdict", r)
 print("ok    an agent that could not be read keeps its session's verdict for the next read")
+
+# Foreign corrupt/vanished candidates in another project folder are suppressed and cached ELSEWHERE,
+# while an own-checkout-slug corrupt .jsonl or a held foreign-folder corrupt agent is still reported.
+foreign_proj = store.home / ".claude/projects/-private-var-folders-xx-T-site-audit-a10/s-for/subagents"
+foreign_proj.mkdir(parents=True)
+(foreign_proj / "agent-fcorrupt.jsonl").write_text("{not-json\n")
+(foreign_proj / "agent-fcorrupt.meta.json").write_text("{bad")
+other_repo = d / "other-repo"; other_repo.mkdir()
+(foreign_proj / "agent-fmeta.jsonl").write_text(
+    json.dumps({"type": "user", "timestamp": iso(NOW - 1000), "cwd": str(other_repo), "message": {"role": "user", "content": "hi"}}, separators=(",", ":")) + "\n")
+(foreign_proj / "agent-fmeta.meta.json").write_text("{}")
+r = store.read(repo)
+expect(not any("fcorrupt" in p or "fmeta" in p for p in r.problems),
+       "provably foreign corrupt agents must not emit could-not-be-read problems", r)
+cache_data = json.loads((repo / ".agents/.readout/.agent-deaths-cache").read_text())
+expect(cache_data["agents"].get("fcorrupt", {}).get("state") == "elsewhere"
+       and cache_data["agents"].get("fmeta", {}).get("state") == "elsewhere",
+       "provably foreign corrupt agents must be cached as elsewhere", cache_data["agents"])
+# Held foreign-folder corrupt agent must STILL be reported.
+held_runs = {"r1": {"lanes": {"l1": {"state": "active", "claimed_by": "fcorrupt"}}}}
+r_held = store.read(repo, runs=held_runs)
+expect(any("agent fcorrupt could not be read" in p for p in r_held.problems),
+       "a held unreadable agent must still be reported", r_held)
+# Own-checkout slug corrupt .jsonl must STILL be reported.
+import re as _re
+own_slug = _re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve()))
+own_proj = store.home / f".claude/projects/{own_slug}/s-own/subagents"
+own_proj.mkdir(parents=True)
+(own_proj / "agent-ownbad.jsonl").write_text("{not-json\n")
+(own_proj / "agent-ownbad.meta.json").write_text("{bad")
+r_own = store.read(repo)
+expect(any("agent ownbad could not be read" in p for p in r_own.problems),
+       "an own-checkout unreadable agent must still be reported", r_own)
+# Subdirectory-slug corrupt .jsonl and empty-.jsonl corrupt-meta must STILL be reported (not ELSEWHERE).
+sub_proj = store.home / f".claude/projects/{own_slug}-apps-web/s-sub/subagents"
+sub_proj.mkdir(parents=True)
+(sub_proj / "agent-subbad.jsonl").write_text("{not-json\n")
+(sub_proj / "agent-subbad.meta.json").write_text("{bad")
+emp_proj = store.home / ".claude/projects/-other-slug/s-emp/subagents"
+emp_proj.mkdir(parents=True)
+(emp_proj / "agent-empbad.jsonl").write_text("")
+(emp_proj / "agent-empbad.meta.json").write_text("{}")
+r_edge = store.read(repo)
+expect(any("agent subbad could not be read" in p for p in r_edge.problems),
+       "a subdirectory-slug unreadable agent must still be reported", r_edge)
+expect(any("agent empbad could not be read" in p for p in r_edge.problems),
+       "an empty-jsonl corrupt-meta agent must still be reported", r_edge)
+cache_edge = json.loads((repo / ".agents/.readout/.agent-deaths-cache").read_text())
+expect("subbad" not in cache_edge["agents"] and "empbad" not in cache_edge["agents"],
+       "unproven subdirectory/empty-jsonl agents must not be cached as elsewhere", cache_edge["agents"])
+print("ok    provably foreign corrupt agents are suppressed and cached ELSEWHERE while own, subdirectory, empty-jsonl, and held agents still report")
 PY
 
 # The cache: a second read reuses it and still sees what was added since;

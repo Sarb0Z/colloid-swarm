@@ -16,11 +16,14 @@ receives, tells it to: a SubagentStart hook cannot see the prompt, probe P6);
 and, once it has claimed, every unread message addressed to its lane. The main
 agent hears a digest of every run not torn down: lanes awaiting review, lanes
 carrying attention, lanes whose heartbeat is stale, lanes and cells whose agent
-died. Run or no run, at every Claude Code start and prompt it hears the agents
-of this checkout waiting on the operator (agent_waits.py) and its dead agents
-(agent_deaths.py). At a prompt it also runs the hourly dead-session check
-(worktree_sweep.hourly) and lists what it removed and each `dead session` line
-the operator must answer.
+died. Run or no run, at a Claude Code start and on human prompts it hears the
+agents of this checkout waiting on the operator (agent_waits.py) and its dead
+agents (agent_deaths.py); `<task-notification>` prompts are skipped in
+`workloop-inbox.sh`, and unchanged lead digests are suppressed per session via
+`<seen-dir>/.inbox-lead-<session>` (seeded at SessionStart from the
+prompt-equivalent hash with volatile age tokens stripped). At a human prompt it
+also runs the hourly dead-session check (worktree_sweep.hourly) and lists what
+it removed and each `dead session` line the operator must answer.
 
 The digest judges a composed result from state on every prompt, comparing the
 integration record to each lane's accepted tip; `check` judges from Git, also
@@ -31,10 +34,13 @@ and stall notes live in workloop_size.py.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -233,21 +239,39 @@ def lane_notes(run_name: str, run: dict, verdicts: dict, now: float) -> list[str
     return notes
 
 
-def main_block(runs: dict, verdicts: dict, ended: frozenset, git: GitBudget) -> str:
+def _main_blocks(runs: dict, verdicts: dict, ended: frozenset, git: GitBudget) -> tuple[str, str]:
+    """Build (emitted_digest, prompt_equivalent_digest) in one Git/Docker pass.
+
+    Only `cell_notes` differs between `ended` (SessionStart startup/resume) and
+    `frozenset()` (UserPromptSubmit); lane notes, size checks, and Docker orphan
+    queries run once.
+    """
     now = time.time()
-    lines: list[str] = []
+    emit_lines: list[str] = []
+    prompt_lines: list[str] = []
     for run_name, run in sorted(runs.items()):
-        notes = lane_notes(run_name, run, verdicts, now)
+        head = lane_notes(run_name, run, verdicts, now)
         pending = [m["id"] for m in run.get("messages", []) if m["requires_ack"] and not m.get("acknowledged_at")]
         if pending:
-            notes.append(f"{len(pending)} message(s) await acknowledgement")
-        notes += cell_notes(run_name, run, run_name in ended, verdicts) + closing_notes(run_name, run) + size_notes(git, run, now)
-        if notes:
-            lines.append(f"WORKLOOP {run_name}: " + "; ".join(notes) + f". Status: .agents/workloop.py status {run_name}")
+            head.append(f"{len(pending)} message(s) await acknowledgement")
+        tail = closing_notes(run_name, run) + size_notes(git, run, now)
+        cells_emit = cell_notes(run_name, run, run_name in ended, verdicts)
+        cells_prompt = cell_notes(run_name, run, False, verdicts) if run_name in ended else cells_emit
+        if notes := head + cells_emit + tail:
+            emit_lines.append(f"WORKLOOP {run_name}: " + "; ".join(notes) + f". Status: .agents/workloop.py status {run_name}")
+        if pnotes := head + cells_prompt + tail:
+            prompt_lines.append(f"WORKLOOP {run_name}: " + "; ".join(pnotes) + f". Status: .agents/workloop.py status {run_name}")
     orphans = wd.foreign_orphans() if (runs and wd is not None) else []
     if orphans:
-        lines.append("Not ours, still running with no reaper: " + "; ".join(orphans[:5]) + (f"; and {len(orphans) - 5} more" if len(orphans) > 5 else ""))
-    return "\n".join(lines)
+        orphan_line = "Not ours, still running with no reaper: " + "; ".join(orphans[:5]) + (
+            f"; and {len(orphans) - 5} more" if len(orphans) > 5 else "")
+        emit_lines.append(orphan_line)
+        prompt_lines.append(orphan_line)
+    return "\n".join(emit_lines), "\n".join(prompt_lines)
+
+
+def main_block(runs: dict, verdicts: dict, ended: frozenset, git: GitBudget) -> str:
+    return _main_blocks(runs, verdicts, ended, git)[0]
 
 
 def deliver(runs: dict, seen_dir: Path, safe: str, agent_id: str, event: str) -> str:
@@ -287,6 +311,74 @@ def dead_sessions(seen_dir: Path, session: str) -> str:
     return "\n".join([DEAD_SESSIONS_NOTE, *lines]) if lines else ""
 
 
+# Volatile counters inside lead digests that tick without any real state change:
+# lane active/stale minutes (`active 16m`), stall hours (`2h05m`), and Docker
+# container ages (`About an hour ago`, `Less than a second ago`, `2 hours ago`).
+VOLATILE_AGES = re.compile(
+    r"\b\d+h(?:\s*\d+m)?\b"
+    r"|\b\d+m\b"
+    r"|\b(?:(?:About|Less than) )?(?:an?|\d+) (?:second|minute|hour|day|week|month|year)s? ago\b",
+    re.IGNORECASE,
+)
+
+
+def lead_digest_hash(text: str) -> str:
+    """Canonical SHA-256 of a prompt-equivalent lead block, stripped of ticking ages."""
+    return hashlib.sha256(VOLATILE_AGES.sub("", text).encode("utf-8")).hexdigest()
+
+
+def _write_marker(marker: Path, digest_hash: str) -> None:
+    tmp: str | None = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=marker.parent, prefix=".inbox-lead-tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(digest_hash + "\n")
+        os.replace(tmp, marker)
+    except OSError as error:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        print(f"workloop-inbox: could not update {marker}: {error}", file=sys.stderr)
+
+
+def _clear_marker(marker: Path) -> None:
+    try:
+        marker.unlink(missing_ok=True)
+    except OSError as error:
+        print(f"workloop-inbox: could not clear {marker}: {error}", file=sys.stderr)
+
+
+def _dedupe_lead(seen_dir: Path, session: str, event: str, emit_text: str, prompt_text: str) -> str:
+    """Seed or check `.inbox-lead-<safe>` over persistent sections only (excluding hourly worktrees)."""
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", session)
+    marker = seen_dir / f".inbox-lead-{safe}" if safe and seen_dir.is_dir() else None
+    if event == "SessionStart":
+        if marker is not None:
+            if prompt_text:
+                _write_marker(marker, lead_digest_hash(prompt_text))
+            else:
+                _clear_marker(marker)
+        return emit_text
+    if event != "UserPromptSubmit":
+        return emit_text
+    if not prompt_text:
+        if marker is not None:
+            _clear_marker(marker)
+        return ""
+    if marker is not None:
+        current = lead_digest_hash(prompt_text)
+        try:
+            previous = marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            previous = ""
+        if previous == current:
+            return ""
+        _write_marker(marker, current)
+    return emit_text
+
+
 def lead_block(runs: dict, seen_dir: Path, session: str, event: str, source: str, host: str) -> str:
     git = GitBudget()
     # Claude Code's records are read at a prompt (a Claude Code hook) and at a Claude Code start.
@@ -294,11 +386,15 @@ def lead_block(runs: dict, seen_dir: Path, session: str, event: str, source: str
     report = agent_effects.read_in_hook(seen_dir.parent, session, runs, git.out) if claude else agent_deaths.Report()
     waiting = agent_effects.waiting_in_hook(seen_dir) if claude else ""
     ended = frozenset(ended_runs(runs, seen_dir, session, source)) if runs else frozenset()
-    digest = main_block(runs, report.verdicts, ended, git) if runs else ""
-    deaths = report.block(agent_deaths.SHOWN_MAX, event == "SessionStart")
-    # A start runs the check in session-start.sh's sweep; a prompt runs it here.
+    digest, digest_prompt = _main_blocks(runs, report.verdicts, ended, git) if runs else ("", "")
+    deaths_prompt = report.block(agent_deaths.SHOWN_MAX, False)
+    deaths = report.block(agent_deaths.SHOWN_MAX, True) if event == "SessionStart" else deaths_prompt
+    persistent_emit = "\n".join(part for part in (digest, waiting, deaths) if part)
+    persistent_prompt = "\n".join(part for part in (digest_prompt, waiting, deaths_prompt) if part)
+    shown = _dedupe_lead(seen_dir, session, event, persistent_emit, persistent_prompt)
+    # Hourly dead-session worktree notices carry their own 1-hour throttle and stay outside lead dedupe.
     worktrees = dead_sessions(seen_dir, session) if event == "UserPromptSubmit" else ""
-    return "\n".join(part for part in (digest, waiting, deaths, worktrees) if part)
+    return "\n".join(part for part in (shown, worktrees) if part)
 
 
 def main() -> None:

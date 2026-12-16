@@ -14,11 +14,9 @@
 #     waits on the user), then the other bullets capped at the 5 most recent.
 #   - Settled decisions: the `### <id>` headings of .agents/decisions.md, so a
 #     declined idea is not re-proposed without opening the entry.
-#   - The knowledge index, reduced to `date · kind · subject` per line; the
-#     summary after the em dash stays in the file.
-#   - Registry MCP servers that are toggled off (name + description), with the
-#     mcp.py enable/disable incantation — the model learns they exist and
-#     how to switch them on without paying their tool-schema cost upfront.
+#   - Registry MCP servers that are toggled off (compact name + short purpose),
+#     with the mcp.py enable command — progressive disclosure without upfront
+#     tool-schema cost.
 #   - On Claude Code only: each language with a tracked file whose
 #     code-intelligence server cannot start, with its install command
 #     (hooks/lib/lsp-missing.py).
@@ -169,16 +167,14 @@ if [[ "$session_start_enabled" == "yes" && -f "$crumbs" ]]; then
   items="$(awk '/^## Open decisions/{f=1; next} /^## /{f=0} !f && /^[[:space:]]*-[[:space:]]/' "$crumbs" 2>/dev/null || true)"
 fi
 
+if [[ "$session_start_enabled" == "yes" && -d "$proj/.agents" ]]; then
+  find "$proj/.agents" -maxdepth 1 -name '.inbox-lead-*' -mtime +7 -delete 2>/dev/null || true
+fi
+
 decisions=""
 decisions_file="$proj/.agents/decisions.md"
 if [[ "$session_start_enabled" == "yes" && -f "$decisions_file" ]]; then
   decisions="$(grep -E '^### ' "$decisions_file" 2>/dev/null | sed 's/^### /- /' || true)"
-fi
-
-knowledge=""
-knowledge_index="$proj/.agents/knowledge/index.md"
-if [[ "$session_start_enabled" == "yes" && -f "$knowledge_index" ]]; then
-  knowledge="$(grep -E '^- [0-9]{4}-[0-9]{2}-[0-9]{2} ' "$knowledge_index" 2>/dev/null | sed 's/ — .*$//' || true)"
 fi
 
 # Surface disabled registry servers so the model can request only what it needs.
@@ -276,7 +272,7 @@ if [[ "$session_start_enabled" == "yes" && -f "$lib/readout.py" && -d "$proj/.ag
 fi
 
 # Nothing to surface.
-[[ -z "$open" && -z "$items" && -z "$decisions" && -z "$knowledge" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
+[[ -z "$open" && -z "$items" && -z "$decisions" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
 
 body="$(
   # One blank line between sections, none before the first.
@@ -413,24 +409,10 @@ EOF
     printf '%s\n' "$decisions"
   fi
 
-  if [[ -n "$knowledge" ]]; then
-    section
-    echo "Knowledge index, .agents/knowledge/index.md (dated observations from outside the repository; read the index line before opening an entry):"
-    kcount="$(printf '%s\n' "$knowledge" | wc -l | tr -d ' ')"
-    if (( kcount > 12 )); then
-      # Newest last in the index, so the tail is the most recent research.
-      echo "  (12 most recent of $kcount — read the index)"
-      printf '%s\n' "$knowledge" | tail -n 12
-    else
-      printf '%s\n' "$knowledge"
-    fi
-  fi
-
   if [[ -n "$mcp_off" ]]; then
     section
-    echo "Registry MCP servers switched off (not connected; the description says why):"
+    echo 'Off MCP servers (`python3 .agents/mcp.py enable <name>` + restart):'
     printf '%s\n' "$mcp_off"
-    echo 'If the task needs one: run `python3 .agents/mcp.py enable <name>`, then restart the session. Turn it off with `python3 .agents/mcp.py disable <name>`.'
   fi
 
   if [[ -n "$memory_big" ]]; then

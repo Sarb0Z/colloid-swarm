@@ -90,22 +90,38 @@ check("Kimi's fetch is not in Claude's matcher", re.search(built, "FetchURL") is
 check("a native tool name is not matched inside a longer one",
       re.search(built, "mcp__foo__WebFetchLike") is None and re.search(built, "xWebFetch") is None)
 
-# The untrusted-content matcher names every `sources` server whole, in both forms.
+# The untrusted-content matcher scopes each `sources` server to its declared tools, in both forms.
 untrusted = sm.untrusted_matcher(registry, ("WebFetch", "WebSearch"))
+for call in ("mcp__playwright__browser_navigate",
+             "mcp__plugin_playwright_playwright__browser_navigate",
+             "mcp__scrapling__browser_fetch",
+             "mcp__scrapling__browser_evaluate",
+             "mcp__research-mcp__fetch_readable",
+             "mcp__plugin_research-mcp_research-mcp__resolve_open_access",
+             "WebFetch",
+             "WebSearch"):
+    check(f"{call} gets the untrusted note", re.search(untrusted, call) is not None, untrusted)
 for call in ("mcp__playwright__browser_click",
+             "mcp__playwright__browser_evaluate",
+             "mcp__playwright__browser_snapshot",
              "mcp__plugin_playwright_playwright__browser_snapshot",
              "mcp__scrapling__browser_open",
-             "mcp__research-mcp__fetch_readable",
-             "mcp__plugin_research-mcp_research-mcp__x",
-             "WebFetch"):
-    check(f"{call} gets the untrusted note", re.search(untrusted, call) is not None, untrusted)
-for call in ("mcp__linear__list_issues", "mcp__appium-mcp__appium_tap", "Bash", "mcp__foo__WebFetchLike"):
+             "mcp__research-mcp__other_tool",
+             "mcp__linear__list_issues",
+             "mcp__appium-mcp__appium_tap",
+             "Bash",
+             "mcp__foo__WebFetchLike"):
     check(f"{call} gets no untrusted note", re.search(untrusted, call) is None, untrusted)
-check("a new sources server appears in the untrusted matcher",
-      re.search(sm.untrusted_matcher(grown, ()), "mcp__newsearch__anything") is not None)
+check("a new sources server appears in the untrusted matcher for its declared tool",
+      re.search(sm.untrusted_matcher(grown, ()), "mcp__newsearch__fetch_page") is not None)
+check("a new sources server does not match undeclared tools in the untrusted matcher",
+      re.search(sm.untrusted_matcher(grown, ()), "mcp__newsearch__anything") is None)
+check("a wildcard sources server matches any tool in the untrusted matcher",
+      re.search(sm.untrusted_matcher({**registry, "wild": {"description": "x", "sources": ["*"]}}, ()),
+                "mcp__wild__anything") is not None)
 check("the same server without sources does not",
       re.search(sm.untrusted_matcher({"newsearch": {"description": "x"}}, ()),
-                   "mcp__newsearch__anything") is None)
+                   "mcp__newsearch__fetch_page") is None)
 
 # The checker is run against a copy of the files it reads, so no tracked file
 # changes. `edit` receives the copied settings.json and hooks.json as parsed data.

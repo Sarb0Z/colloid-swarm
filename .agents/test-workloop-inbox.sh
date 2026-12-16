@@ -611,6 +611,7 @@ digest >/dev/null
 [[ "$(cksum < "$fx/.git/index")" == "$before" ]] || fail "the digest rewrote the checkout's index"
 ok "measuring changed lines leaves the checkout's index alone"
 : > "$git_log"
+rm -f "$dir/.agents"/.inbox-lead-*
 PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" digest >/dev/null
 grep -q ' diff-index --numstat ' "$git_log" || fail "no diff-index call: $(cat "$git_log")"
 ! grep -q ' diff ' "$git_log" || fail "the digest ran git diff"
@@ -621,6 +622,7 @@ grep -q ' diff-index --numstat ' "$git_log" || fail "no diff-index call: $(cat "
 # (1 s each) would let all three finish. The bound is 3 s: 2 s of slack over the
 # 1 s deadline.
 started=$SECONDS
+rm -f "$dir/.agents"/.inbox-lead-*
 ctx="$(PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" WORKLOOP_GIT_BUDGET=1 WRAP_SLEEP=0.6 digest)"
 elapsed=$((SECONDS - started))
 [[ "$elapsed" -le 3 ]] || fail "three 0.6 s Git calls took ${elapsed}s; the deadline is 1 s in total"
@@ -630,6 +632,7 @@ ok "the digest's Git calls share one deadline"
 # the production deadline, with the seam unset: three 3 s calls end at 5 s, with
 # 3 s of slack on the bound
 started=$SECONDS
+rm -f "$dir/.agents"/.inbox-lead-*
 ctx="$(unset WORKLOOP_GIT_BUDGET; PATH="$scratch/gitbin:$PATH" WRAP_LOG="$git_log" WRAP_SLEEP=3 digest)"
 elapsed=$((SECONDS - started))
 [[ "$elapsed" -le 8 ]] || fail "three 3 s Git calls took ${elapsed}s; the deadline is 5 s in total"
@@ -637,6 +640,7 @@ has "$ctx" "size unknown for l3" "a lane measured after the production deadline"
 ok "the digest's Git calls share one 5 s deadline when WORKLOOP_GIT_BUDGET is unset"
 
 # a budget that is not a positive number is named on stderr and the default applies
+rm -f "$dir/.agents"/.inbox-lead-*
 ctx="$(WORKLOOP_GIT_BUDGET=x digest 2>"$scratch/badbudget.err")"
 has "$ctx" "l1 has 801 changed lines (over 800)" "a digest with a bad WORKLOOP_GIT_BUDGET"
 grep -qF "WORKLOOP_GIT_BUDGET must be a positive number of seconds, got 'x'; using 5" "$scratch/badbudget.err" \
@@ -854,6 +858,124 @@ ok "the lead's prompt runs the dead-session check once an hour: a merged worktre
 # disabled
 printf '{"hooks":{"workloop_inbox":{"enabled":false}}}\n' > "$dir/.agents/config.json"
 [[ -z "$(fire UserPromptSubmit '')" ]] || fail "toggle did not disable"
+rm -f "$dir/.agents/config.json"
 ok "the config toggle turns the policy off"
+
+# UserPromptSubmit with <task-notification> still updates agent_activity.py readout
+# but outputs 0 bytes of context (and skips dead_sessions sweep).
+dedupe_dir="$scratch/dedupe"
+mkdir -p "$dedupe_dir/.agents/hooks/policy" "$dedupe_dir/.agents/hooks/lib" "$dedupe_dir/.agents/claude"
+cp "$repo/.agents/hooks/policy/workloop-inbox.sh" "$dedupe_dir/.agents/hooks/policy/"
+cp "$repo"/.agents/hooks/lib/*.py "$dedupe_dir/.agents/hooks/lib/"
+cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dedupe_dir/.agents/claude/"
+python3 - "$dedupe_dir/.agents/.workloop-state.json" <<'PY'
+import json, sys, time
+now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 1200))
+state = {
+    "version": 1,
+    "runs": {
+        "r1": {
+            "objective": "o", "verify": "v", "repo": "/nonexistent", "base": "HEAD",
+            "shared": [], "messages": [], "qa": None, "integration": None, "events": [],
+            "lanes": {
+                "api": {"state": "active", "place": "main", "workspace": "/nonexistent", "branch": "b",
+                        "paths": [], "claimed_by": "a1", "claimed_at": now, "heartbeat_at": now,
+                        "attention": None, "env": "ready"}
+            },
+            "cells": {"scout": {"role": "research", "model": "haiku", "state": "out", "out_since": now}}
+        }
+    }
+}
+json.dump(state, open(sys.argv[1], "w"))
+PY
+notif_out="$(printf '{"hook_event_name":"UserPromptSubmit","cwd":"%s","session_id":"d1","prompt":"<task-notification>\\n<task-id>a1</task-id><status>completed</status>\\n</task-notification>"}' "$dedupe_dir" \
+  | CLAUDE_PROJECT_DIR="$dedupe_dir" bash "$dedupe_dir/.agents/claude/adapter.sh" --agent main workloop-inbox.sh)"
+[[ -z "$notif_out" ]] || fail "task-notification prompt must emit 0 bytes: $notif_out"
+[[ -f "$dedupe_dir/.agents/.readout/workloop.json" ]] || fail "task-notification prompt did not refresh agent_activity readout"
+grep -q '2 agents out' "$dedupe_dir/.agents/.readout/workloop.json" || fail "task-notification readout wrong: $(cat "$dedupe_dir/.agents/.readout/workloop.json")"
+ok "UserPromptSubmit <task-notification> refreshes activity readout and outputs 0 bytes"
+
+# SessionStart emits full block and seeds .inbox-lead-<safe>; immediate UserPromptSubmit
+# with unchanged state outputs 0 bytes; path-traversal session id is sanitized.
+start_block="$(python3 "$dedupe_dir/.agents/hooks/lib/workloop-inbox.py" "$dedupe_dir/.agents/.workloop-state.json" "$dedupe_dir/.agents" "../d-seed" SessionStart "" startup claude)"
+has "$start_block" "WORKLOOP r1:" "SessionStart must emit digest"
+[[ -f "$dedupe_dir/.agents/.inbox-lead-d-seed" ]] || fail "SessionStart did not seed sanitized .inbox-lead-d-seed"
+dup_out="$(printf '{"project_dir":"%s","event":"UserPromptSubmit","session_id":"../d-seed","agent_id":"","prompt":"next question"}' "$dedupe_dir" \
+  | bash "$dedupe_dir/.agents/hooks/policy/workloop-inbox.sh")"
+[[ -z "$dup_out" ]] || fail "first UserPromptSubmit after SessionStart duplicated digest: $dup_out"
+ok "SessionStart seeds .inbox-lead-<safe> and suppresses duplicate first UserPromptSubmit"
+
+# Volatile age ticks (16m -> 17m, 2h05m -> 2h06m, Docker 'About an hour ago' -> '2 hours ago')
+# hash identically, while a real state change or empty-then-recurrence re-emits.
+python3 - "$repo/.agents/hooks/lib" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+spec = importlib.util.spec_from_file_location("wi", Path(sys.argv[1]) / "workloop-inbox.py")
+wi = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wi)
+a = "WORKLOOP r1: api active 16m; api has made no commit or heartbeat for 2h05m (over an hour)\nNot ours, still running with no reaper: db (About an hour ago, testcontainers session 12345678 with no reaper)"
+b = "WORKLOOP r1: api active 17m; api has made no commit or heartbeat for 2h06m (over an hour)\nNot ours, still running with no reaper: db (2 hours ago, testcontainers session 12345678 with no reaper)"
+c = "WORKLOOP r1: api active 17m; api awaits review"
+assert wi.lead_digest_hash(a) == wi.lead_digest_hash(b), (a, b)
+assert wi.lead_digest_hash(a) != wi.lead_digest_hash(c), (a, c)
+PY
+# Clear all runs -> empty digest removes .inbox-lead-d-seed; restoring run re-emits.
+mv "$dedupe_dir/.agents/.workloop-state.json" "$dedupe_dir/.agents/.workloop-state.json.bak"
+printf '{"version":1,"runs":{}}\n' > "$dedupe_dir/.agents/.workloop-state.json"
+empty_out="$(printf '{"project_dir":"%s","event":"UserPromptSubmit","session_id":"../d-seed","agent_id":"","prompt":"check"}' "$dedupe_dir" \
+  | bash "$dedupe_dir/.agents/hooks/policy/workloop-inbox.sh")"
+[[ -z "$empty_out" && ! -e "$dedupe_dir/.agents/.inbox-lead-d-seed" ]] || fail "empty digest did not clear .inbox-lead-d-seed"
+mv "$dedupe_dir/.agents/.workloop-state.json.bak" "$dedupe_dir/.agents/.workloop-state.json"
+reemit_out="$(printf '{"project_dir":"%s","event":"UserPromptSubmit","session_id":"../d-seed","agent_id":"","prompt":"check again"}' "$dedupe_dir" \
+  | bash "$dedupe_dir/.agents/hooks/policy/workloop-inbox.sh")"
+has "$(context "$reemit_out")" "WORKLOOP r1:" "recurrence after empty digest must re-emit"
+ok "volatile ages dedupe cleanly, and an empty digest clears .inbox-lead-<safe> for later recurrence"
+
+# Read-only .agents/ fails loudly to stderr without crashing or dropping the digest;
+# single size_notes pass on SessionStart with out cells; hourly worktrees never poison dedupe.
+ro_dir="$scratch/ro-inbox"
+mkdir -p "$ro_dir/.agents"
+cp "$dedupe_dir/.agents/.workloop-state.json" "$ro_dir/.agents/.workloop-state.json"
+chmod 555 "$ro_dir/.agents"
+set +e
+ro_out="$(python3 "$repo/.agents/hooks/lib/workloop-inbox.py" "$ro_dir/.agents/.workloop-state.json" "$ro_dir/.agents" ro1 UserPromptSubmit "" 2>"$scratch/ro.err")"
+ro_rc=$?
+set -e
+chmod 755 "$ro_dir/.agents"
+[[ $ro_rc -eq 0 ]] || fail "read-only .agents/ crashed workloop-inbox.py (rc=$ro_rc): $(cat "$scratch/ro.err")"
+has "$ro_out" "WORKLOOP r1:" "read-only .agents/ dropped the digest"
+grep -q "could not update" "$scratch/ro.err" || fail "read-only .agents/ did not log marker error on stderr: $(cat "$scratch/ro.err")"
+python3 - "$repo/.agents/hooks/lib" "$scratch" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+spec = importlib.util.spec_from_file_location("wi", Path(sys.argv[1]) / "workloop-inbox.py")
+wi = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wi)
+seen = Path(sys.argv[2]) / "wt-dedupe" / ".agents"
+seen.mkdir(parents=True)
+runs = {"r1": {"lanes": {"l1": {"state": "review", "place": "main"}},
+               "cells": {"c1": {"state": "out", "agent_id": "a1"}}}}
+calls = 0
+orig_size = wi.size_notes
+def count_size(*a, **kw):
+    global calls
+    calls += 1
+    return orig_size(*a, **kw)
+wi.size_notes = count_size
+start_out = wi.lead_block(runs, seen, "s-once", "SessionStart", "startup", "other")
+assert calls == 1, f"expected 1 size_notes pass on SessionStart with out cells, got {calls}"
+assert "no cell outlives its session" in start_out, start_out
+# Prompt 1 gets hourly worktrees beside active digest; prompt 2 (no worktrees) must emit 0 bytes.
+wi.size_notes = orig_size
+wt_seq = iter(["WORKTREES ... dead session s0", ""])
+wi.dead_sessions = lambda *_a: next(wt_seq)
+p1 = wi.lead_block({"r2": {"lanes": {"l1": {"state": "review", "place": "main"}}}}, seen, "s-wt", "UserPromptSubmit", "", "")
+p2 = wi.lead_block({"r2": {"lanes": {"l1": {"state": "review", "place": "main"}}}}, seen, "s-wt", "UserPromptSubmit", "", "")
+assert "WORKLOOP r2:" in p1 and "WORKTREES" in p1, p1
+assert p2 == "", f"hourly worktrees poisoned dedupe; prompt 2 re-emitted: {p2!r}"
+PY
+ok "read-only .agents/ stays exit 0 with digest intact, SessionStart runs one size pass, and hourly worktrees do not poison dedupe"
 
 printf '\nall workloop-inbox tests passed\n'

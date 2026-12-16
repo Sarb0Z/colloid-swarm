@@ -56,8 +56,9 @@ A Stop whose turn a synchronous hook continues shows the status until the next
 own between runs.
 
 A failure is reported on stderr and in one line of
-`.agents/.readout/.iterm-attention.log`, and the hook goes on or stops quietly;
-the policy always exits 0.
+`.agents/.readout/.iterm-attention.log`, except an `it2` timeout, which logs
+only to `.agents/.readout/.iterm-attention.log` so transient iTerm2 stalls do
+not pollute stderr; the policy always exits 0.
 """
 
 from __future__ import annotations
@@ -318,6 +319,10 @@ def write_args(plan: Plan, current: dict) -> list[str] | None:
     return args
 
 
+class It2Timeout(RuntimeError):
+    """An it2 invocation did not answer within IT2_TIMEOUT seconds."""
+
+
 def it2_runner(it2: str, tab: str):
     import subprocess
 
@@ -326,7 +331,7 @@ def it2_runner(it2: str, tab: str):
             result = subprocess.run([it2, "session", verb, "--session", tab, *args],
                                     capture_output=True, text=True, timeout=IT2_TIMEOUT)
         except subprocess.TimeoutExpired as error:
-            raise RuntimeError(f"it2 session {verb} gave no answer within {IT2_TIMEOUT:g} s") from error
+            raise It2Timeout(f"it2 session {verb} gave no answer within {IT2_TIMEOUT:g} s") from error
         if result.returncode:
             said = (result.stderr or result.stdout).strip()[:200]
             raise RuntimeError(f"it2 session {verb} exited {result.returncode}: {said}")
@@ -338,8 +343,9 @@ class Log:
     def __init__(self, repo: Path) -> None:
         self.path, self.where = repo / ".agents" / LOG, "?"
 
-    def fail(self, message: str) -> None:
-        print(f"iterm-attention: {self.where}: {message}", file=sys.stderr)
+    def fail(self, message: str, *, stderr: bool = True) -> None:
+        if stderr:
+            print(f"iterm-attention: {self.where}: {message}", file=sys.stderr)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as stream:
@@ -410,6 +416,8 @@ def main(argv: list[str]) -> int:
     log = Log(repo)
     try:
         attend(repo, argv[2], sys.stdin.read(), os.environ, log)
+    except It2Timeout as error:
+        log.fail(f"{error}; the tab keeps iTerm2's own status", stderr=False)
     except (OSError, ValueError, RuntimeError, ImportError) as error:
         log.fail(f"{error}; the tab keeps iTerm2's own status")
     return 0

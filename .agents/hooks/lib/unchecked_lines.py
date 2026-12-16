@@ -28,7 +28,10 @@ UNCHECKED = re.compile(
     # "do not run" and "must not run" are instructions, not reports.
     r"(?<!\bdo )(?<!\bdoes )(?<!\bmust )(?<!\bshould )(?<!\bnever )(?<!\bwill )"
     r"\bnot (?:checked|verified|measured|run|tested|obtained)\b"
-    r"|\bun(?:verified|checked|tested|measured)\b"
+    r"|\bun(?:verified|tested|measured)\b"
+    r"|\b(?:is|are|was|were|be|been|being|still|remains?|remained|left|stays?|stayed|marked|currently|go(?:es|ing)?|went|sits?)\s+(?:still\s+)?unchecked\b"
+    r"|\bunchecked\s*(?:$|[.,;:!?)\]])"
+    r"|\bunchecked\s+(?:endpoints?|routes?|paths?|cases?|edge cases?|tests?|checks?|migrations?|handlers?|queries?|flows?|builds?|deploys?|behaviors?|behaviours?)\b"
     r"|\bcould(?:n['’]?t| not) (?:check|verify|confirm|measure|reach|test)\b"
     r"|\bunable to (?:check|verify|confirm|measure|test)\b"
     r"|\bunknown whether\b",

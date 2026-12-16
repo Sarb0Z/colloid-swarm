@@ -202,6 +202,54 @@ if missing:
     )
 PY
 
+# Parity: every transient .agents/ entry in gitignore-fragment must match
+# session-wrap.sh's `markers` in Python re, grep -E, and BSD awk, while real
+# tracked .agents/ files must NOT match.
+python3 - "$repo/.agents/export/gitignore-fragment" "$repo/.agents/hooks/policy/session-wrap.sh" <<'PY'
+import re, subprocess, sys
+frag, wrap = sys.argv[1:3]
+# Evaluate the exact shell assignment lines that build `markers` in session-wrap.sh.
+src = open(wrap, encoding="utf-8").read()
+lines = []
+for line in src.splitlines():
+    if line.startswith(("ledgers=", "prefixes=", "dirs=", "mods=", "markers=")):
+        lines.append(line)
+markers = subprocess.check_output(
+    ["bash", "-c", "\n".join(lines) + "\nprintf '%s' \"$markers\""], text=True
+)
+assert markers, "could not extract markers from session-wrap.sh"
+py_re = re.compile(markers)
+
+samples = []
+for raw in open(frag, encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#") or not line.startswith(".agents/"):
+        continue
+    sample = line.replace("*", "sample")
+    if sample.endswith("/"):
+        sample += "sample"
+    samples.append((line, sample))
+
+assert samples, "no .agents/ entries found in gitignore-fragment"
+for entry, sample in samples:
+    if not py_re.search(sample):
+        raise SystemExit(f"session-wrap markers (Python re) missed gitignore-fragment entry {entry!r} ({sample!r})")
+    if subprocess.run(["grep", "-Eq", markers], input=sample + "\n", text=True).returncode != 0:
+        raise SystemExit(f"session-wrap markers (grep -E) missed gitignore-fragment entry {entry!r} ({sample!r})")
+    awk_out = subprocess.check_output(
+        ["awk", 'BEGIN { m = ENVIRON["MARKERS"] } $0 ~ m { print "OK" }'],
+        input=sample + "\n", text=True, env={"MARKERS": markers, "PATH": "/usr/bin:/bin"},
+    ).strip()
+    if awk_out != "OK":
+        raise SystemExit(f"session-wrap markers (awk) missed gitignore-fragment entry {entry!r} ({sample!r})")
+
+for real_file in (".agents/policy.json", ".agents/hooks/policy/session-wrap.sh",
+                  ".agents/claude/mods/publish-approval/hooks/register.ts",
+                  ".agents/decisions.md", "sub/.agents/.sources-ledger"):
+    if py_re.search(real_file):
+        raise SystemExit(f"session-wrap markers falsely matched tracked path {real_file!r}")
+PY
+
 python3 - "$kit/.claude/settings.json" "$kit/.codex/hooks.json" <<'PY'
 import json, sys
 for path in sys.argv[1:]:

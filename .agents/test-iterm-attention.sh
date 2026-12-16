@@ -471,6 +471,24 @@ if ! { [[ "$(grep -c . "$log")" -eq 1 ]] && grep -q "iterm_attention.py exited 3
 fi
 ok "(c) a failing get-status or set-status, or a crashing interpreter: exit 0, one log line and stderr, no write after a failed read"
 
+# An it2 timeout appends to .agents/.readout/.iterm-attention.log with empty stderr and exit 0.
+: > "$log"
+slow_it2="$scratch/slow-it2"
+printf '#!/bin/sh\nsleep 1\n' > "$slow_it2"
+chmod +x "$slow_it2"
+policy_env
+stop "$sid" "$gate_message" | env -i "${envs[@]}" python3 -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import iterm_attention as ia
+ia.IT2_TIMEOUT = 0.05
+raise SystemExit(ia.main(["iterm_attention.py", sys.argv[2], sys.argv[3]]))
+' "$repo/.agents/hooks/lib" "$fx" "$slow_it2" >"$scratch/out" 2>"$scratch/err" || fail "(c) timeout run exited non-zero: $(cat "$scratch/err")"
+if ! { [[ ! -s "$scratch/out" && ! -s "$scratch/err" && "$(grep -c . "$log")" -eq 1 ]] && grep -q "gave no answer within 0.05 s" "$log"; }; then
+  fail "(c) it2 timeout must exit 0 with empty stderr and one log line: out='$(cat "$scratch/out")' err='$(cat "$scratch/err")' log='$(cat "$log")'"
+fi
+ok "(c) an it2 timeout exits 0 with empty stderr while logging to .iterm-attention.log"
+
 # Background agents of a session that died, as Claude Code records them: a failure notice in
 # the session's transcript, the agent's own transcript and meta beside it, in the fixture checkout.
 dead_sid="dddddddd-2222-4333-8444-555555555555"

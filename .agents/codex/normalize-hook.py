@@ -136,6 +136,7 @@ def normalize(src: object, policy: str, repo: str) -> dict[str, object]:
         out["cwd"] = text(source, "cwd")
     elif policy == "untrusted-content.sh":
         out["event"] = text(source, "hook_event_name")
+        out["url"] = text(tool_input, "url") or text(tool_input, "uri")
     elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh"):
         # Codex has no Read or Grep tool: a file is read through the shell.
         out["tool_name"] = text(source, "tool_name")

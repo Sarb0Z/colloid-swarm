@@ -30,7 +30,7 @@
 # expose no equivalent events; there the brief's manual `inbox` stands.
 #
 # Input (stdin JSON): {"project_dir", "event", "session_id", "agent_id", "transcript_path",
-#                      "tool_name", "tool_input"}; the last two are a tool batch's last call.
+#                      "tool_name", "tool_input", "prompt"}; the last three are a tool batch's last call or the submitted prompt.
 # Output: additionalContext with the block, or nothing.
 
 set -euo pipefail
@@ -41,7 +41,7 @@ cfg_path="$repo/.agents/config.json"
 
 payload="$(cat)"
 
-{ read -r proj; read -r event; read -r session; read -r agent_id; read -r transcript; } < <(
+{ read -r proj; read -r event; read -r session; read -r agent_id; read -r transcript; read -r is_notification; } < <(
   printf '%s' "$payload" | python3 -c '
 import json, re, sys
 try:
@@ -51,7 +51,9 @@ except ValueError:
 if not isinstance(p, dict):
     p = {}
 for k in ("project_dir", "event", "session_id", "agent_id", "transcript_path"):
-    print(re.sub(r"[\r\n]", " ", str(p.get(k) or "")))')
+    print(re.sub(r"[\r\n]", " ", str(p.get(k) or "")))
+prompt = p.get("prompt")
+print("yes" if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else "no")')
 
 [[ -n "$proj" && -n "$session" ]] || exit 0
 state="$proj/.agents/.workloop-state.json"
@@ -69,6 +71,11 @@ if [[ ( -n "$agent_id" || "$event" == "UserPromptSubmit" ) && -f "$state" ]]; th
   printf '%s' "$payload" | python3 "$lib/agent_activity.py" "$state" "$proj/.agents" "$session" "$event" "$agent_id" "$transcript" \
     || echo "workloop-inbox: stamping $agent_id's activity failed" >&2
 fi
+
+# Background task notifications arrive on UserPromptSubmit: keep the activity
+# readout above fresh, then exit silently without injecting a lead digest or
+# running the hourly dead-session sweep.
+[[ "$event" == "UserPromptSubmit" && "$is_notification" == "yes" ]] && exit 0
 
 block="$(python3 "$lib/workloop-inbox.py" "$state" "$proj/.agents" "$session" "$event" "$agent_id")"
 

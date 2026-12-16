@@ -126,6 +126,7 @@ agent other a4 "Long approved command"
 fire "$(payload other a4 'python3 -c "import time; time.sleep(150)"')" >/dev/null
 register other $$ waiting 1
 [[ "$(prompt_block)" == *'WAITING ON YOU: "Long approved command" (a4) Bash: python3 -c'* ]] || fail "a wait whose session reads waiting does not show: $(prompt_block)"
+rm -f "$fx/.agents"/.inbox-lead-*
 register other $$ busy -60
 [[ "$(prompt_block)" == *'(a4) Bash'* ]] || fail "a status set before the request closed the wait: $(prompt_block)"
 register other $$ busy 1

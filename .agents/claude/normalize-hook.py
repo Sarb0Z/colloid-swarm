@@ -111,6 +111,8 @@ def normalize(payload, policy, repo):
         last = calls[-1] if isinstance(calls, list) and calls and isinstance(calls[-1], dict) else {}
         out["tool_name"] = last.get("tool_name") or ""
         out["tool_input"] = last.get("tool_input") if isinstance(last.get("tool_input"), dict) else {}
+        prompt = payload.get("prompt")
+        out["prompt"] = prompt if isinstance(prompt, str) else ""
     elif policy == "agent-rates.sh":
         out["event"] = payload.get("hook_event_name", "")
         out["session_id"] = payload.get("session_id", "")
@@ -306,6 +308,10 @@ def normalize(payload, policy, repo):
         out["cwd"] = payload.get("cwd") or ""
     elif policy == "untrusted-content.sh":
         out["event"] = payload.get("hook_event_name", "")
+        url = tool_input.get("url")
+        if not isinstance(url, str) or not url:
+            url = tool_input.get("uri")
+        out["url"] = url if isinstance(url, str) else ""
     elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh"):
         out["tool_name"] = payload.get("tool_name") or ""
         for key in ("file_path", "path", "command", "output_mode"):

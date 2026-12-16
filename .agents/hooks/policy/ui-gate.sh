@@ -34,20 +34,42 @@ enabled="$(python3 "$lib/config.py" "$repo/.agents/config.json" hooks.ui_gate.en
 # One interpreter for every field plus the UI-file filter: this runs on every
 # edit, so each extra process is paid thousands of times a session.
 read -r -d '' parse <<'PY' || true
-import json, re, sys
+import json, os, re, sys
 try:
     p = json.loads(sys.stdin.read() or "{}")
 except ValueError:
     p = {}
 p = p if isinstance(p, dict) else {}
 s = lambda k: v if isinstance((v := p.get(k)), str) else ""
+proj_raw = s("project_dir") or sys.argv[1]
+proj_real = os.path.realpath(proj_raw)
+tmpdir = os.environ.get("TMPDIR", "")
+tmpdir_real = os.path.realpath(tmpdir) if tmpdir else ""
 ui = re.compile(r"\.(tsx|jsx|vue|svelte|css|scss|html)$")
-skip = re.compile(r"(\.test\.|\.spec\.|\.stories\.|/__tests__/|/node_modules/|/dist/|/build/)")
-hits = [f for f in (p.get("files") or []) if isinstance(f, str) and ui.search(f) and not skip.search(f)]
+skip = re.compile(r"(?:\.test\.|\.spec\.|\.stories\.|(?:^|/)__tests__/|(?:^|/)node_modules/|(?:^|/)dist/|(?:^|/)build/|(?:^|/)(?:scratch|merge-scratch|\.playwright-mcp)/)")
+tmp_re = re.compile(r"^/(?:private/)?(?:tmp|var/folders)(?:/|$)")
+
+hits = []
+for f in (p.get("files") or []):
+    if not isinstance(f, str) or not ui.search(f):
+        continue
+    abs_raw = os.path.abspath(f) if os.path.isabs(f) else os.path.abspath(os.path.join(proj_real, f))
+    abs_real = os.path.realpath(abs_raw)
+    if abs_real == proj_real or abs_real.startswith(proj_real + os.sep):
+        rel = os.path.relpath(abs_real, proj_real).replace(os.sep, "/")
+        if skip.search(rel):
+            continue
+    else:
+        if (tmp_re.match(abs_raw) or tmp_re.match(abs_real)
+                or (tmpdir_real and (abs_real == tmpdir_real or abs_real.startswith(tmpdir_real + os.sep)))
+                or skip.search(abs_real.replace(os.sep, "/"))):
+            continue
+    hits.append(f)
+
 print(s("project_dir")); print(s("event")); print(re.sub(r"[^A-Za-z0-9_-]", "", s("session_id")))
 print(s("tool_name")); print("yes" if p.get("stop_hook_active") else "no"); print("\n".join(hits))
 PY
-parsed="$(python3 -c "$parse")"
+parsed="$(python3 -c "$parse" "$repo")"
 proj="$(printf '%s\n' "$parsed" | sed -n '1p')"
 event="$(printf '%s\n' "$parsed" | sed -n '2p')"
 session="$(printf '%s\n' "$parsed" | sed -n '3p')"

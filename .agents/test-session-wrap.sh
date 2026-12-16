@@ -446,4 +446,25 @@ out="$(wrap "$cx" cx1)"
   || fail "a payload with no Claude host must keep today's question: $out"
 ok "a Codex-shaped payload still gets the question"
 
+# Untracked transient runtime state (.agents/.readout/.activity-* and .agents/.inbox-lead-*)
+# must not count as uncommitted work even when absent from .gitignore, while a real file
+# under .agents/ still counts.
+rt="$(fixture runtime-state)"
+printf '.agents/hooks/\n.agents/playbooks/\n.agents/claude/\n.agents/codex/\n.codex/\n.kimi/\n' > "$rt/.gitignore"
+git -C "$rt" add .gitignore && git -C "$rt" -c user.name=t -c user.email=t@t commit -q -m 'unignore .agents runtime'
+start "$rt" rt1
+mkdir -p "$rt/.agents/.readout"
+for n in 1 2 3 4 5; do
+  printf 'x\n' > "$rt/.agents/.readout/.activity-s1-a$n"
+done
+printf 'deadbeef\n' > "$rt/.agents/.inbox-lead-rt1"
+out="$(wrap "$rt" rt1)"
+[[ -z "$out" ]] || fail "transient .readout/.activity-* and .inbox-lead-* triggered wrap: $out"
+printf 'real\n' > "$rt/.agents/custom-note.txt"
+printf 'real\n' > "$rt/.agents/custom-note-2.txt"
+printf 'real\n' > "$rt/.agents/custom-note-3.txt"
+out="$(wrap "$rt" rt1)"
+[[ "$out" == *"3 file(s)"* && "$out" == *"custom-note.txt"* ]] || fail "real files under .agents/ were hidden by markers: $out"
+ok "untracked .agents/.readout/.activity-* and .agents/.inbox-lead-* are excluded while real .agents/ files still count"
+
 printf '\nall session-wrap tests passed\n'

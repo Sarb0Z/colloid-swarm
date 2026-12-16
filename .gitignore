@@ -18,6 +18,7 @@
 .agents/.writers-foreign-cache
 .agents/.writers-told-*
 .agents/.inbox-seen-*
+.agents/.inbox-lead-*
 .agents/.cells-*
 .agents/.agents-dismissed
 .agents/.agents-dismissed.lock

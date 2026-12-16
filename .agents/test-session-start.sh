@@ -166,12 +166,11 @@ tt_context="$(context_of "$tt_output")"
 assert_not_contains "$tt_context" '[learning-output-style:v1]'
 assert_contains "$tt_context" 'fixture breadcrumb'
 assert_not_contains "$tt_context" 'TODO'
-# Decisions surface as headings only; the knowledge index as date · kind ·
-# subject, with the summary after the em dash left in the file.
+# Decisions surface as headings only; .agents/knowledge/index.md is omitted at startup.
 assert_contains "$tt_context" '- fixture-decision'
 assert_not_contains "$tt_context" 'fixture decision body'
-assert_contains "$tt_context" '- 2026-01-02 · research · Fixture subject'
-assert_not_contains "$tt_context" 'fixture summary'
+assert_not_contains "$tt_context" 'Fixture subject'
+assert_not_contains "$tt_context" 'Knowledge index'
 assert_wrap_state "$tt"
 
 # A readout's note reaches the context; another session's does not (the fixture
@@ -247,19 +246,32 @@ assert_contains "$sectioned_context" '- crumb-08'
 assert_not_contains "$sectioned_context" '- crumb-07'
 assert_not_contains "$sectioned_context" '- crumb-01'
 
-# The knowledge index caps at the twelve newest lines, newest last.
-kcap="$(make_fixture knowledge-cap)"
-write_config "$kcap" true
-{
-  printf '%s\n' '# Knowledge index' ''
-  for i in $(seq -w 1 14); do printf -- '- 2026-01-%s · research · Subject %s — summary %s\n' "$i" "$i" "$i"; done
-} > "$kcap/.agents/knowledge/index.md"
-kcap_context="$(context_of "$(run_policy "$kcap")")"
-assert_contains "$kcap_context" '(12 most recent of 14 — read the index)'
-assert_contains "$kcap_context" '- 2026-01-14 · research · Subject 14'
-assert_contains "$kcap_context" '- 2026-01-03 · research · Subject 03'
-assert_not_contains "$kcap_context" 'Subject 02'
-assert_not_contains "$kcap_context" 'summary 14'
+# Slimmed mcp-off.py renders the repository's 8 disabled servers in <450 bytes
+# with every server name and short purpose, and session-start includes the enable command.
+mcp_fx="$(make_fixture mcp-slim)"
+write_config "$mcp_fx" true
+cp "$repo/.agents/mcp.json" "$mcp_fx/.agents/mcp.json"
+mcp_raw="$(python3 "$mcp_fx/.agents/hooks/lib/mcp-off.py" "$mcp_fx")"
+mcp_bytes="$(printf '%s\n' "$mcp_raw" | wc -c | tr -d ' ')"
+(( mcp_bytes > 0 && mcp_bytes < 450 )) || fail "mcp-off.py output must be <450 bytes (got $mcp_bytes): $mcp_raw"
+for srv in appium-mcp atlassian exa greptile linear playwright-reader scrapling security-mcp; do
+  assert_contains "$mcp_raw" "- $srv:"
+done
+mcp_ctx="$(context_of "$(run_policy "$mcp_fx")")"
+assert_contains "$mcp_ctx" 'python3 .agents/mcp.py enable <name>'
+assert_contains "$mcp_ctx" '- scrapling: Stealth browser for bot-walled pages'
+assert_not_contains "$mcp_ctx" 'uvx --python'
+printf 'ok: mcp-off.py renders compact progressive disclosure (<450 B) with enable command\n'
+
+# Stale .inbox-lead-* files (>7 days old) are reaped at session start; fresh ones stay.
+reap_fx="$(make_fixture inbox-lead-reap)"
+write_config "$reap_fx" true
+touch "$reap_fx/.agents/.inbox-lead-fresh"
+touch -t 202001010000 "$reap_fx/.agents/.inbox-lead-stale"
+run_policy "$reap_fx" >/dev/null
+[[ ! -e "$reap_fx/.agents/.inbox-lead-stale" ]] || fail "stale .inbox-lead-* was not reaped at session start"
+[[ -e "$reap_fx/.agents/.inbox-lead-fresh" ]] || fail "fresh .inbox-lead-* was wrongly reaped at session start"
+printf 'ok: stale .inbox-lead-* files (>7 days) are reaped at session start\n'
 
 # In a Claude Code session, a tracked file whose language server is not on PATH
 # names the language and its install command; once the server is on PATH the

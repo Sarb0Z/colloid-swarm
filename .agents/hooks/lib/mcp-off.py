@@ -1,16 +1,35 @@
 #!/usr/bin/env python3
-"""List disabled project MCP servers.
+"""List disabled project MCP servers in compact progressive-disclosure form.
 
 Usage: mcp-off.py <project-dir>
 
-Prints one `- <name> — <description>` line per off server, so the session can
-name what exists but is not connected. A server absent from the registry is not
-listed: the registry states what the repository offers.
+Prints one `- <name>: <short purpose>` line per off server (trimmed to its
+first sentence and capped for compact startup context), so the session learns
+what exists without paying full description or tool-schema cost upfront.
 """
 
 import json
 from pathlib import Path
 import sys
+
+MAX_DESC = 58
+
+
+def short_purpose(raw):
+    if not isinstance(raw, str):
+        return ""
+    text = " ".join(raw.split())
+    if ". " in text:
+        text = text.split(". ", 1)[0]
+    text = text.rstrip(".")
+    if len(text) > MAX_DESC and ", " in text:
+        head = text.split(", ", 1)[0]
+        if len(head) >= 15:
+            text = head
+    if len(text) > MAX_DESC:
+        cut = text[: MAX_DESC - 1].rsplit(" ", 1)[0] or text[: MAX_DESC - 1]
+        text = cut.rstrip(",;:") + "…"
+    return text
 
 
 def main():
@@ -25,8 +44,8 @@ def main():
     for name, server in sorted(registry.items()):
         if not isinstance(server, dict) or server.get("enabled") is not False:
             continue
-        description = server.get("description", "")
-        print(f"- {name}" + (f" — {description}" if description else ""))
+        purpose = short_purpose(server.get("description", ""))
+        print(f"- {name}" + (f": {purpose}" if purpose else ""))
     return 0
 
 

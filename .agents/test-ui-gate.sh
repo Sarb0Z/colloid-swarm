@@ -100,4 +100,18 @@ set -e
 [[ $rc -eq 0 ]] || fail "an unlabeled tool payload must not be judged a Stop (rc=$rc)"
 ok "an unlabeled Codex tool payload never blocks"
 
+# Temp-hosted fixture repo still blocks on in-repo src/App.tsx, while out-of-repo temp
+# paths and in-repo scratch/merge-scratch/.playwright-mcp files record nothing.
+rm -f "$pending"
+for ignored in "/var/folders/xx/T/ws-diag/page.html" "/private/var/folders/xx/T/a.html" "/tmp/probe.html" "$dir/merge-scratch/view.html" "merge-scratch/view.html" "$dir/scratch/demo.html" "$dir/.playwright-mcp/snap.html"; do
+  out="$(edit "$ignored")"
+  [[ -z "$out" && ! -e "$pending" ]] || fail "ignored path $ignored recorded or reminded: $out"
+done
+stop; [[ $rc -eq 0 ]] || fail "stop after only ignored temp/scratch edits must pass (rc=$rc)"
+out="$(edit "$dir/src/App.tsx")"
+[[ "$out" == *"UI changed"* ]] || fail "in-repo src/App.tsx inside a mktemp-hosted checkout must still remind"
+stop; [[ $rc -eq 2 && "$err" == *"App.tsx"* ]] || fail "in-repo src/App.tsx inside a mktemp-hosted checkout must still block Stop (rc=$rc): $err"
+rm -f "$pending"
+ok "out-of-repo temp files and in-repo scratch files are ignored while temp-hosted repo UI edits still gate"
+
 printf 'PASS: ui-gate policy\n'
