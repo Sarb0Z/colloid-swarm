@@ -28,7 +28,6 @@ ARTIFACT = os.path.join(HERE, "scaffold-showcase.artifact.html")
 MANIFEST = {
     # hooks
     "session-start":     ".agents/hooks/policy/session-start.sh",
-    "research-prime":    ".agents/hooks/policy/research-prime.sh",
     "guard-destructive": ".agents/hooks/lib/guard-destructive.py",
     "wait-gate":         ".agents/hooks/lib/wait-gate.py",
     "post-edit-check":   ".agents/hooks/policy/post-edit-check.sh",
@@ -36,8 +35,6 @@ MANIFEST = {
     "stop-investigate":  ".agents/hooks/policy/stop-investigate.sh",
     "session-wrap":      ".agents/hooks/policy/session-wrap.sh",
     "pre-compact":       ".agents/hooks/policy/pre-compact.sh",
-    "done-prime":        ".agents/hooks/policy/done-prime.sh",
-    "label-warn":        ".agents/hooks/policy/label-warn.sh",
     "protected-warn":    ".agents/hooks/policy/protected-warn.sh",
     "qa-fingerprint":    ".agents/hooks/policy/qa-fingerprint.sh",
     "guard-publish":     ".agents/hooks/lib/guard-publish.py",

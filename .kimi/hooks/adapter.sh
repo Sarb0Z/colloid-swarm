@@ -11,7 +11,7 @@
 #   so post-edit-check findings buffer in a per-session state file and
 #   relay through the next Stop — which IS blockable — so the model sees
 #   them at end of turn. sources-capture is unaffected (it only logs).
-# - Context-injecting policies (session-start, research-prime) emit
+# - Context-injecting policies (session-start) emit
 #   Claude's {"hookSpecificOutput":{"additionalContext":...}} envelope;
 #   Kimi appends raw stdout to context instead, so the adapter unwraps
 #   the envelope and prints the plain text.
@@ -87,7 +87,7 @@ session-wrap.sh)
   fi
   run
   ;;
-session-start.sh|research-prime.sh|done-prime.sh)
+session-start.sh)
   set +e
   out="$(run)"
   rc=$?

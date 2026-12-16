@@ -69,12 +69,6 @@ def normalize(payload, policy, repo):
         # wrap reads; empty would mean no seed and a baseline one turn late,
         # not a wrong one.
         out["session_id"] = payload.get("session_id", "")
-    elif policy in ("research-prime.sh", "done-prime.sh"):
-        prompt = payload.get("prompt")
-        if isinstance(prompt, list):           # Kimi: array of content parts
-            prompt = " ".join(part.get("text", "") for part in prompt
-                              if isinstance(part, dict))
-        out["prompt"] = prompt if isinstance(prompt, str) else ""
     elif policy == "teardown-gate.sh":
         # The PostToolUse reminder is discarded under Kimi like every other
         # PostToolUse output, but the recording it does is a file write, so the

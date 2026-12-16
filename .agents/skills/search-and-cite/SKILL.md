@@ -9,8 +9,7 @@ This skill prevents two failures: asserting an external fact from memory without
 
 Nothing here can force the search: a claim from memory makes no tool call, so no
 hook sees it. The scaffold makes searching cheap and disciplined and leaves an
-evidence trail, and the `research-prime` hook flags a user's question that reads
-as research; the decision remains the agent's. Never state as fact what you did
+evidence trail; the decision remains the agent's. Never state as fact what you did
 not verify.
 
 ## Inline, or delegate

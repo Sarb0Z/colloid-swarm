@@ -252,13 +252,6 @@ def normalize(payload, policy, repo):
         out["transcript_path"] = payload.get("transcript_path", "")
         # The code-intelligence notice concerns a Claude Code plugin only.
         out["host"] = "claude"
-    elif policy in ("research-prime.sh", "done-prime.sh"):
-        out["prompt"] = payload.get("prompt", "")
-    elif policy == "label-warn.sh":
-        out["prompt"] = payload.get("prompt", "")
-        # The previous reply is read from the session transcript.
-        out["transcript_path"] = payload.get("transcript_path") or ""
-        out["session_id"] = payload.get("session_id", "")
     elif policy == "protected-warn.sh":
         # The files an editor tool wrote, or the shell command and the folder
         # it ran in; the policy judges them against the tree they live in.

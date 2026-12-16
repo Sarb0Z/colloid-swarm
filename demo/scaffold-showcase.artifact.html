@@ -277,14 +277,14 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-seven enforcement hooks, thirty-seven skills, and an evidence trail —
+      A hostile-review workflow, thirty-four enforcement hooks, thirty-seven skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, Codex and Kimi, and read as instructions on OpenCode and GitHub Copilot.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 10 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">37 policies</span></a>
-      <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Six deliberate designs.</span><span class="m-n">6 designs</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 7 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">34 policies</span></a>
+      <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Five deliberate designs.</span><span class="m-n">5 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">37 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
       <a href="#tracking"><span class="m-name">tracking</span><span class="m-desc">No tombstone comments — deferred work and standing tradeoffs get typed ledgers.</span><span class="m-n">3 ledgers</span></a>
@@ -1125,112 +1125,6 @@ exec python3 &quot;$lib/worktree-sessions.py&quot; hook --default &quot;${WORKTR
           <div class="ev-when">Before the model answers a submitted prompt.</div>
           <div class="hooks">
             <article class="hook" data-t="context">
-              <div class="top"><span class="id">research-prime</span><span class="badge context">context</span></div>
-              <p class="what">When the prompt turns on a current or external fact, injects a non-blocking reminder to search and cite. Silent otherwise.</p>
-              <div class="io"><b>in</b> {prompt} &nbsp;→&nbsp; <b>out</b> additionalContext | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 43 lines</span></summary><div class="srcpath">.agents/hooks/policy/research-prime.sh</div><pre><code>#!/usr/bin/env bash
-# Engine-agnostic policy: prime search-and-cite discipline on a research-shaped
-# prompt. A UserPromptSubmit *context* policy, never a gate — it fires before the
-# answer, when the user&#x27;s question looks like it turns on a current/external
-# fact, and injects a non-blocking reminder to search and cite. Silent otherwise.
-#
-# This is the honest realization of a &quot;nudge&quot;: a Stop hook cannot remind the
-# model without blocking the turn, so the reminder lands here instead — before
-# the model answers — where additionalContext is supported and non-blocking.
-#
-# Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;prompt&quot;: &quot;&lt;user prompt&gt;&quot;}
-# Output (STDOUT): a JSON object carrying hookSpecificOutput.additionalContext,
-#   or nothing. Always exit 0; never blocks.
-set -euo pipefail
-
-repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
-lib=&quot;$repo/.agents/hooks/lib&quot;
-enabled=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$repo/.agents/config.json&quot; hooks.research_prime.enabled=true)&quot;
-[[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
-
-prompt=&quot;$(python3 &quot;$lib/payload.py&quot; prompt | tr &#x27;\n&#x27; &#x27; &#x27;)&quot;
-
-[[ -z &quot;$prompt&quot; ]] &amp;&amp; exit 0
-
-# High-signal patterns: the answer likely turns on a current or external fact.
-# Kept tight on purpose — a reminder that fires every turn is one nobody reads.
-# Scoped to currency/external-fact intent — bare &#x27;current&#x27;, &#x27;documentation&#x27;,
-# &#x27;support for&#x27;, &#x27;most recent&#x27;, &#x27;deprecat&#x27; were dropped: they fire on ordinary
-# in-repo work (&quot;current timestamp&quot;, &quot;write documentation&quot;, &quot;add support for…&quot;).
-signals=&#x27;(\blatest\b|\bnewest\b|\bcurrent(ly)? (version|release|stable|state|status|best)\b|\bas of\b|\bup[ -]?to[ -]?date\b|\bnowadays\b|\bthese days\b|\bcompatib|\bwhich version\b|\bwhat version\b|\baccording to\b|\bbest practice\b|\brecommended (way|approach)\b|\blook up\b|\bsearch (for|online|the web)\b|\bgoogle\b|\bchangelog\b|\brelease notes?\b|\bdocs? (for|say)\b)&#x27;
-
-printf &#x27;%s&#x27; &quot;$prompt&quot; | grep -Eqi &quot;$signals&quot; || exit 0
-
-read -r -d &#x27;&#x27; body &lt;&lt;&#x27;EOF&#x27; || true
-This question looks like it turns on a current or external fact. Do not
-answer from memory; search and cite: one WebSearch and a WebFetch of the
-primary source for a single known fact, or a researcher cell (the
-`search-and-cite` skill) for anything load-bearing. End with a Sources list of
-the URLs you used.
-EOF
-
-printf &#x27;%s&#x27; &quot;$body&quot; | python3 &quot;$lib/emit-context.py&quot; UserPromptSubmit
-exit 0
-</code></pre></details>
-            </article>
-            <article class="hook" data-t="context">
-              <div class="top"><span class="id">label-warn</span><span class="badge context">context</span></div>
-              <p class="what">Names the bare labels &mdash; &ldquo;5a&rdquo;, &ldquo;lane H&rdquo;, &ldquo;R9&rdquo; &mdash; that the session&rsquo;s previous reply used without saying what they are, when the operator next writes. Warns, never blocks; labels the operator wrote and fixed formats are exempt.</p>
-              <div class="io"><b>in</b> {prompt, transcript_path} &nbsp;→&nbsp; <b>out</b> additionalContext | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 51 lines</span></summary><div class="srcpath">.agents/hooks/policy/label-warn.sh</div><pre><code>#!/usr/bin/env bash
-# Engine-agnostic policy: when the operator next writes, tell the session which
-# bare labels its previous reply used (&quot;lane H&quot;, &quot;5a&quot;, &quot;R9&quot;) — coded names that
-# say nothing to a reader. A UserPromptSubmit *context* policy, never a gate:
-# additionalContext lands before the model answers and blocks nothing.
-#
-# The previous reply is read from the session transcript (Claude Code only;
-# Codex transcripts are not read). The operator&#x27;s own prompt exempts labels it
-# uses itself.
-#
-# Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;prompt&quot;: &quot;...&quot;, &quot;transcript_path&quot;: &quot;...&quot;}
-# Output (STDOUT): a JSON object carrying hookSpecificOutput.additionalContext,
-#   or nothing. Always exit 0; a failure is reported on stderr.
-set -uo pipefail
-
-repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
-lib=&quot;$repo/.agents/hooks/lib&quot;
-enabled=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$repo/.agents/config.json&quot; hooks.label_warn.enabled=true)&quot;
-[[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
-
-scratch=&quot;$(mktemp -d)&quot; || { echo &quot;label-warn.sh: cannot make a scratch folder&quot; &gt;&amp;2; exit 0; }
-trap &#x27;rm -rf &quot;$scratch&quot;&#x27; EXIT
-
-# The last field keeps its newlines, so the prompt goes last.
-parsed=&quot;$(python3 &quot;$lib/payload.py&quot; transcript_path prompt)&quot;
-transcript=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;1p&#x27;)&quot;
-printf &#x27;%s\n&#x27; &quot;$parsed&quot; | tail -n +2 &gt; &quot;$scratch/prompt&quot;
-[[ -n &quot;$transcript&quot; &amp;&amp; -f &quot;$transcript&quot; ]] || exit 0
-# A background task&#x27;s notification arrives as a prompt the operator did not write.
-[[ &quot;$(head -c 19 &quot;$scratch/prompt&quot;)&quot; == &quot;&lt;task-notification&gt;&quot; ]] &amp;&amp; exit 0
-
-# The host may already have written the new prompt&#x27;s row; the reply judged is
-# the one before it, and the prompt that reply answered is the operator&#x27;s too.
-if ! python3 &quot;$lib/last-message.py&quot; &quot;$transcript&quot; --skip-prompt-file &quot;$scratch/prompt&quot; \
-    --opening-prompt-file &quot;$scratch/opening&quot; &gt; &quot;$scratch/reply&quot; 2&gt;&quot;$scratch/err&quot;; then
-  echo &quot;label-warn.sh: last-message.py failed: $(cat &quot;$scratch/err&quot;)&quot; &gt;&amp;2
-  exit 0
-fi
-cat &quot;$scratch/prompt&quot; &quot;$scratch/opening&quot; &gt; &quot;$scratch/prompts&quot;
-if ! python3 &quot;$lib/bare-labels.py&quot; --prompt-file &quot;$scratch/prompts&quot; &lt; &quot;$scratch/reply&quot; &gt; &quot;$scratch/labels&quot; 2&gt;&quot;$scratch/err&quot;; then
-  echo &quot;label-warn.sh: bare-labels.py failed: $(cat &quot;$scratch/err&quot;)&quot; &gt;&amp;2
-  exit 0
-fi
-[[ -s &quot;$scratch/labels&quot; ]] || exit 0
-
-names=&quot;$(head -n 8 &quot;$scratch/labels&quot; | paste -sd &#x27;,&#x27; - | sed &#x27;s/,/, /g&#x27;)&quot;
-extra=$(( $(wc -l &lt; &quot;$scratch/labels&quot;) - 8 ))
-(( extra &gt; 0 )) &amp;&amp; names=&quot;$names and $extra more&quot;
-printf &#x27;Your previous reply used these labels without saying what they are: %s. Name each thing in plain words, with any label in brackets after it.&#x27; &quot;$names&quot; \
-  | python3 &quot;$lib/emit-context.py&quot; UserPromptSubmit
-exit 0
-</code></pre></details>
-            </article>
-            <article class="hook" data-t="context">
               <div class="top"><span class="id">protected-warn</span><span class="badge context">context</span></div>
               <p class="what">Tells the agent, right after an edit, deletion, move or reset, that it touched a sanctioned test or something one depends on, and to name the change and its reason to the operator. Folders, wildcards and git pathspecs are expanded first. Warns, never blocks.</p>
               <div class="io"><b>in</b> {tool_name, files, command, cwd} &nbsp;→&nbsp; <b>out</b> additionalContext | ∅ &nbsp;·&nbsp; exit 0</div>
@@ -1570,52 +1464,6 @@ enabled=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$repo/.agents/config.js
 [[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
 
 python3 &quot;$lib/state_fingerprint.py&quot; hook || echo &quot;qa-fingerprint: the fingerprint step failed; nothing reported&quot; &gt;&amp;2
-exit 0
-</code></pre></details>
-            </article>
-            <article class="hook" data-t="context">
-              <div class="top"><span class="id">done-prime</span><span class="badge context">context</span></div>
-              <p class="what">States the definition of done when a prompt asks for a change. Matches an implementation verb near an object &mdash; about 7% of real prompts, measured &mdash; so it needs no throttle and no session state.</p>
-              <div class="io"><b>in</b> {prompt} &nbsp;→&nbsp; <b>out</b> additionalContext | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 40 lines</span></summary><div class="srcpath">.agents/hooks/policy/done-prime.sh</div><pre><code>#!/usr/bin/env bash
-# Engine-agnostic policy: state the definition of done when a prompt asks for a
-# change. A UserPromptSubmit *context* policy, never a gate — it lands before
-# the model answers, where additionalContext is non-blocking.
-#
-# The prose rule already exists in AGENTS.md; this restates it at the moment it
-# applies, because adherence to session-start text decays over a long session.
-# The signals match an implementation verb near an object (&quot;add a settings
-# page&quot;, &quot;implement xp&quot;, &quot;wire up the endpoint&quot;) and fire on roughly 7% of the
-# operator&#x27;s real prompts (measured in knowledge/research/2026-08-21-session-
-# corrections-mined.md), so there is no throttle and no session state.
-#
-# Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;prompt&quot;: &quot;&lt;user prompt&gt;&quot;}
-# Output (STDOUT): a JSON object carrying hookSpecificOutput.additionalContext,
-#   or nothing. Always exit 0; never blocks.
-set -euo pipefail
-
-repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
-lib=&quot;$repo/.agents/hooks/lib&quot;
-enabled=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$repo/.agents/config.json&quot; hooks.done_prime.enabled=true)&quot;
-[[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
-
-prompt=&quot;$(python3 &quot;$lib/payload.py&quot; prompt | tr &#x27;\n&#x27; &#x27; &#x27;)&quot;
-[[ -z &quot;$prompt&quot; ]] &amp;&amp; exit 0
-
-verbs=&#x27;\b(implement|build out|wire up|refactor|migrate|revamp|redesign|rewrite|integrate|overhaul|rework|scaffold)\b&#x27;
-verb_object=&#x27;\b(add|create|build|make|fix|finish|complete)\b.{0,40}\b(page|screen|form|flow|feature|endpoint|route|component|module|ui|api|crud|dashboard|table|modal|button|migration|model|schema|service|hook|job|pipeline|integration|tests?)\b&#x27;
-
-printf &#x27;%s&#x27; &quot;$prompt&quot; | grep -Eqi &quot;$verbs|$verb_object&quot; || exit 0
-
-read -r -d &#x27;&#x27; body &lt;&lt;&#x27;EOF_BODY&#x27; || true
-This prompt asks for a change. Done means the user-facing surface completes
-the job: a backend path the product cannot reach is not done. Run it and see
-the result; do not infer it. Finish every item in the request, not the first.
-Put the fix in the repository, not in a hand-changed system. Before you call a
-UI done, render it and look.
-EOF_BODY
-
-printf &#x27;%s&#x27; &quot;$body&quot; | python3 &quot;$lib/emit-context.py&quot; UserPromptSubmit
 exit 0
 </code></pre></details>
             </article>
@@ -11319,11 +11167,6 @@ exit 0
       </div>
       <div class="grid">
         <article class="card idea">
-          <h3>The nudge fires where it can't block</h3>
-          <p>A Stop hook cannot remind the model without <b>blocking the whole turn</b>. So the search-and-cite nudge fires at prompt-submit instead — the one event where non-blocking context injection is supported. Same reminder, zero friction.</p>
-          <div class="which">research-prime</div>
-        </article>
-        <article class="card idea">
           <h3>Triggers, not checklists</h3>
           <p>On Codex and Kimi the wrap gate asks <b>one question naming the checklist files</b>; the model reads them only if the user opts in. A skipped wrap costs nothing — an inline checklist would cost the full wall of text every turn, used or not. On Claude there is no question: the gate sends the owed flags to the status strip under the prompt and one message line, only when the flags changed.</p>
           <div class="which">session-wrap → diff-wrap.md · report-*.md</div>
@@ -11739,7 +11582,7 @@ description: &quot;Merge workflow: triage, test-merge, and review of a pull requ
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>search-and-cite</h3><p>Draw the line between an inline lookup and a delegated researcher cell — and carry sources through to the answer.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 159 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
 name: search-and-cite
 description: Use when a turn rests on an external fact — a library API, a version, a &quot;current best practice&quot;, anything the agent would otherwise assert from memory. Draws the line between a quick inline lookup and delegating a researcher cell, and carries sources through to the answer. Everyday citation hygiene, not a full research report.
 ---
@@ -11750,8 +11593,7 @@ This skill prevents two failures: asserting an external fact from memory without
 
 Nothing here can force the search: a claim from memory makes no tool call, so no
 hook sees it. The scaffold makes searching cheap and disciplined and leaves an
-evidence trail, and the `research-prime` hook flags a user&#x27;s question that reads
-as research; the decision remains the agent&#x27;s. Never state as fact what you did
+evidence trail; the decision remains the agent&#x27;s. Never state as fact what you did
 not verify.
 
 ## Inline, or delegate
@@ -16580,7 +16422,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 131 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 129 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16674,8 +16516,6 @@ python3 .agents/test-hosted-scripts.py
 python3 .agents/test-lsp.py
 python3 .agents/test-guard-destructive.py
 python3 .agents/test-save-reply.py
-.agents/test-done-prime.sh
-.agents/test-label-warn.sh
 .agents/test-protected-warn.sh
 .agents/test-quarantine.sh
 python3 .agents/test-run-annotations.py
@@ -20630,7 +20470,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 166 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 157 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;genome_stamping&quot;: true,
     &quot;default_register&quot;: &quot;panspermia&quot;,
@@ -20717,15 +20557,6 @@ if __name__ == &quot;__main__&quot;:
       &quot;enabled&quot;: true
     },
     &quot;sources_capture&quot;: {
-      &quot;enabled&quot;: true
-    },
-    &quot;research_prime&quot;: {
-      &quot;enabled&quot;: true
-    },
-    &quot;done_prime&quot;: {
-      &quot;enabled&quot;: true
-    },
-    &quot;label_warn&quot;: {
       &quot;enabled&quot;: true
     },
     &quot;protected_warn&quot;: {

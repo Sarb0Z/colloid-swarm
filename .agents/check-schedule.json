@@ -100,8 +100,6 @@
     "python3 .agents/test-lsp.py": ["@scaffold"],
     "python3 .agents/test-guard-destructive.py": ["@scaffold"],
     "python3 .agents/test-save-reply.py": ["@scaffold"],
-    ".agents/test-done-prime.sh": ["@scaffold"],
-    ".agents/test-label-warn.sh": ["@scaffold"],
     ".agents/test-protected-warn.sh": ["@scaffold"],
     ".agents/test-quarantine.sh": ["@scaffold"],
     "python3 .agents/test-run-annotations.py": ["@scaffold"],

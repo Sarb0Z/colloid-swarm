@@ -87,15 +87,6 @@
     "sources_capture": {
       "enabled": true
     },
-    "research_prime": {
-      "enabled": true
-    },
-    "done_prime": {
-      "enabled": true
-    },
-    "label_warn": {
-      "enabled": true
-    },
     "protected_warn": {
       "enabled": true
     },

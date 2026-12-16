@@ -104,8 +104,6 @@ def normalize(src: object, policy: str, repo: str) -> dict[str, object]:
         out["source"] = text(source, "source")
         out["session_id"] = text(source, "session_id")
         out["transcript_path"] = text(source, "transcript_path")
-    elif policy in {"research-prime.sh", "done-prime.sh"}:
-        out["prompt"] = text(source, "prompt")
     elif policy == "ui-gate.sh":
         event = text(source, "hook_event_name")
         # An unlabeled payload is judged a Stop only when nothing tool-shaped is
