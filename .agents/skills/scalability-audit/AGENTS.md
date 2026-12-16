@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/scalability-audit/**,.claude/skills/scalability-audit/**'
 paths:
   - '.agents/skills/scalability-audit/**'
   - '.claude/skills/scalability-audit/**'

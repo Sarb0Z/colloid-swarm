@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/panspermia-mutation/**,.claude/skills/panspermia-mutation/**'
 paths:
   - '.agents/skills/panspermia-mutation/**'
   - '.claude/skills/panspermia-mutation/**'

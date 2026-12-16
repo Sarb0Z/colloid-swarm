@@ -7,7 +7,7 @@ dirty state, host configuration, and tracked symlinks.
 ## Preserve first
 
 Back up or inventory existing `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`,
-`.codex/`, `.kimi/`, `.kimi-code/`, `.mcp.json`, and Copilot instruction paths.
+and `.mcp.json` (plus any retired host folders if syncing an older satellite).
 Do not overwrite untracked operator state. Keep unrelated host features such as
 commands, plugins, output styles, or project-specific agent definitions.
 
@@ -96,8 +96,8 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    the target commits that state. An unanchored
    `dist/` already in the target also matches `.agents/mcp-servers/*/dist/`;
    the negation only works after it. Then confirm nothing the kit ships is
-   ignored: `git ls-files --others --ignored --exclude-standard .agents .claude
-   .codex .github` must print nothing.
+   ignored: `git ls-files --others --ignored --exclude-standard .agents .claude`
+   must print nothing.
 2. Exclude `.agents/` from every linter and formatter that walks the
    repository root (an ESLint flat config's `ignores`, `.prettierignore`,
    ruff's `extend-exclude`). The committed server bundles under
@@ -150,7 +150,7 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    paragraph (a satellite's "commit and push only when asked") stays the
    target's: it outranks the output style there.
 4. Delete every `stack-*.md` whose `detect:` markers the target does not have,
-   with its `.claude/rules/` and `.github/instructions/01-*` links. A pack that
+   with its `.claude/rules/` link. A pack that
    also declares `detect-deps:` (dependency names, `npm:`/`pypi:`/`gem:`
    prefixed) is kept when a manifest outside `.agents/` names one, even with no
    `detect:` file. Keep every stack the target runs.
@@ -159,8 +159,7 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
 6. Merge `export/debt-log-entry.md` into the target's debt log when it carries
    entries. The kit drops `.agents/breadcrumbs.md`, `.agents/debt-log.md`, and
    `.agents/decisions.md`; a target's copies are a create, not a merge.
-7. A generated host config that carries an absolute path (`.mcp.json`,
-   `.codex/config.toml`, `.kimi-code/mcp.json`, `.opencode/opencode.json`, or
+7. A generated host config that carries an absolute path (`.mcp.json` or
    `.agents/plugins/agy/` once a bundled server is enabled) must not be
    tracked; it breaks every other clone. The fragment ignores them;
    `git rm --cached` the ones a target already tracks and say so in the commit.
@@ -195,9 +194,8 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
 Each item is a decision for this repository, recorded where the repository
 will keep it.
 
-- **Rules** (`.agents/rules/<repo>.md`, `applyTo:`, `paths:`, and for `agy`
-  `trigger: glob` + `globs:` frontmatter, linked into `.claude/rules/` and
-  `.github/instructions/01-*`): the things an
+- **Rules** (`.agents/rules/<repo>.md`, `paths:`, and for `agy`
+  `trigger: glob` + `globs:` frontmatter, linked into `.claude/rules/`): the things an
   agent gets wrong here without being told, each verifiable from the code:
   which directory is the product, which file is the real gate, what the linter
   makes an error and why, what a test marker means, what a loader does when it
@@ -260,23 +258,11 @@ will keep it.
   and reaches the satellite at the next sync. Keep repository-owned bundles
   only when their tools make sense; a removed bundle needs
   `export/drop-server.py <repo> <name>` so the registry does not point at a
-  missing executable. A disabled entry masks a same-named user-level server in
-  Codex only; Claude still loads the user-level one.
-- **Hosts**: keep `.kimi/` only when the target uses Kimi. Preserve the
-  target's CI and adapt its checks; never copy this repository's workflow
-  over it. To drop Kimi, remove all of these together, or the kit text names
-  files that no longer exist:
-  - the `.kimi/` directory and the `.kimi-code/` directory;
-  - the `.kimi-code/mcp.json` and `.agents/.kimi-pending-findings-*` lines in
-    `.gitignore`;
-  - the Kimi column of the host table at the top of `.agents/README.md`, and
-    the `.kimi-code/mcp.json` cell in the `mcp.json` row;
-  - the Kimi sentences in `.agents/README.md`: the Claude, Codex, and Kimi
-    list in the destructive-command paragraph, "Codex and Kimi have no"
-    (the denied-tool and background-flag paragraphs), the `SubagentStart`
-    clause in the parallel-writers paragraph, and the `AgentSwarm` sentence.
-  Then run `grep -rniE 'kimi' .agents AGENTS.md` and decide each remaining hit;
-  hook and test code that names Kimi as one adapter may stay.
+  missing executable.
+- **Hosts**: the kit ships active support for Claude Code (`.claude/`) and
+  Antigravity (`agy` via `.agents/mcp_agy.py`), plus `.agents/HOSTS.md` pointing
+  other hosts at root `AGENTS.md`. Preserve the target's CI and adapt its
+  checks; never copy this repository's workflow over it.
 - **Runtime**: a Python repository needs `.python-version` for the provisioner
   to build the right venv, and the linter the post-edit hook runs must be in
   the pinned dev requirements: a venv without `ruff` skips the check
@@ -341,7 +327,7 @@ will keep it.
 
 ## Materialize host state
 
-The kit already carries static Claude/Codex/Copilot links and persona files.
+The kit already carries static `.claude/` links and canonical persona files.
 After merging:
 
 ```sh
@@ -349,20 +335,11 @@ python3 .agents/check-layout.py
 python3 .agents/mcp.py
 ```
 
-`mcp.py` refuses a registry entry that still carries `codex_enabled` or
-`kimi_enabled`, which a satellite synced before 2026-11-12 holds. Replace each
-with a `hosts` list of every other host: `codex_enabled: false` becomes
-`"hosts": ["claude", "kimi", "opencode"]`, `kimi_enabled: false` becomes
-`["claude", "codex", "opencode"]`, and both together `["claude", "opencode"]`.
-
-Inspect `.agents/codex/hooks.json`, then establish project and hook trust:
-
-```sh
-python3 .agents/codex/trust-hooks.py "$(pwd)"
-```
-
-Run trust one repository at a time because it updates the user's Codex config.
-Start a new Claude/Codex/Kimi session after MCP state changes.
+`mcp.py` refuses a registry entry that still carries retired host names
+(`codex`, `kimi`, `opencode`) or old `codex_enabled` / `kimi_enabled` flags,
+pointing to `.agents/HOSTS.md`. Remove retired names from `hosts` (active hosts
+are `claude` and `agy`) or drop `hosts` when the server renders on both.
+Start a new Claude Code or `agy` session after MCP state changes.
 
 ## Verify in the target
 
@@ -380,7 +357,7 @@ python3 .agents/test-wait-gate.py
 python3 .agents/test-guard-publish.py
 python3 .agents/test-hosted-scripts.py
 .agents/test-mcp.sh
-.agents/test-codex.sh
+.agents/test-agy.sh
 ```
 
 `check-stack-packs.py` keeps a pack on a `detect:` file match or a

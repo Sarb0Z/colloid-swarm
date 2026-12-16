@@ -1,5 +1,4 @@
 ---
-applyTo: '**/*.ts,**/*.tsx,**/*.mts,**/*.cts'
 trigger: glob
 globs: '**/*.ts, **/*.tsx, **/*.mts, **/*.cts'
 paths:

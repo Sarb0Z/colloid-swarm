@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/diagnosing-bugs/**,.claude/skills/diagnosing-bugs/**'
 paths:
   - '.agents/skills/diagnosing-bugs/**'
   - '.claude/skills/diagnosing-bugs/**'

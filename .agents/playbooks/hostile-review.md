@@ -6,8 +6,7 @@ artifact (pasted content, diff or tree digest, or authorized commit; never
 commit solely to create a review checkpoint). Choose the reviewer's model at
 dispatch for the artifact at hand.
 <!-- colloid-only -->
-Claude and Codex inject a genome on `SubagentStart` (do not prepend another);
-prepend one fresh stamp on Kimi, which discards start-hook output.
+Claude Code injects a genome on `SubagentStart` (do not prepend another); on `agy`, prepend one fresh stamp from `.agents/genome.sh`.
 <!-- /colloid-only -->
 
 Send the contract below verbatim with the artifact.

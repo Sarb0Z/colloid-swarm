@@ -6,23 +6,22 @@ second model registry.
 
 ## Ownership
 
-| Canonical | Claude | Codex | Kimi |
-| --- | --- | --- | --- |
-| root `AGENTS.md` | `CLAUDE.md` link | native | native |
-| `personas/*.md` | `.claude/agents/*.md` links | `.codex/agents/*.toml` static roles | generic dispatch |
-| `skills/*` | `.claude/skills/*` links | native discovery | native discovery |
-| `rules/*.md` | `.claude/rules/*` links | nearest `AGENTS.md` only | nearest `AGENTS.md` only |
-| `hooks/policy/*` | Claude adapter | Codex adapter | Kimi adapter |
-| `mcp.json` | `.mcp.json` | `.codex/config.toml` | `.kimi-code/mcp.json` |
-| `lsp.json` | `claude/plugins/code-intelligence` | none | none |
+| Canonical | Claude | `agy` |
+| --- | --- | --- |
+| root `AGENTS.md` | `CLAUDE.md` link | native |
+| `personas/*.md` | `.claude/agents/*.md` links | `.agents/plugins/agy/agents/*.md` |
+| `skills/*` | `.claude/skills/*` links | native discovery |
+| `rules/*.md` | `.claude/rules/*` links | `trigger: glob` / `globs:` |
+| `hooks/policy/*` | Claude adapter | none (`.agents/agy/README.md`) |
+| `mcp.json` | `.mcp.json` | `.agents/plugins/agy/mcp_config.json` |
+| `claude/plugins/code-intelligence` | plugin link | none |
 
-`lsp.json` is Copilot's language-server file, linked at `.github/lsp.json`.
-Claude Code reads language servers only from a plugin, so the
-`code-intelligence` plugin declares the same servers in Claude's format, and
-`test-lsp.py` fails when the two files map an extension differently. See
-"Language servers" in `claude/README.md`. Copilot finds each server on `PATH`
-only, so a server that lives in a repository-local toolchain does not start
-there unless it is on `PATH`.
+Active hosts (Claude Code, `agy`, and local Grok) and revival pointers for
+retired hosts (Codex, Kimi Code, OpenCode, GitHub Copilot) live in
+`.agents/HOSTS.md`.
+
+Claude Code reads language servers from the `code-intelligence` plugin; see
+"Language servers" in `claude/README.md` and `test-lsp.py`.
 
 Run `python3 .agents/check-layout.py` after changing a persona, skill, rule, or
 host link. It validates scaffold-owned links and leaves operator files alone.
@@ -31,14 +30,13 @@ host link. It validates scaffold-owned links and leaves operator files alone.
 
 Personas are common paths, not a dispatch allowlist:
 
-- `explorer` and `mechanic`: Haiku / Luna low
-- `implementer`, `qa-verifier`, and `researcher`: Claude Sonnet 5 / Terra medium
-- `reviewer`: Claude Opus 5 / Sol high
+- `explorer` and `mechanic`: Haiku / `flash_lite`
+- `implementer`, `qa-verifier`, and `researcher`: Claude Sonnet 5 / `flash`
+- `reviewer`: Claude Opus 5 / `inherit`
 - `learning-reporter`: caller-selected; no dispatch default
 
-Claude configuration lives in each persona's YAML frontmatter. Codex TOMLs
-state the exact model and effort the caller passes at dispatch because Codex
-does not consume Claude's per-agent tools, MCP, skill, memory, or hook fields.
+Persona configuration lives in each persona's YAML frontmatter (linked into
+`.claude/agents/` and projected by `mcp_agy.py` into `.agents/plugins/agy/agents/`).
 Use a generic cell when no persona fits, with only the task's needed context and
 capabilities.
 
@@ -61,15 +59,14 @@ The tool writes host-native project files and preserves unrelated Claude local
 settings. `enable` and `disable` change the tracked registry directly. Restart
 the session after a state change because MCP clients connect at startup.
 
-Disabled Codex records remain present to mask same-name user records. Unknown
-user or plugin server names still merge normally; project config is not a
-machine-wide allowlist.
+Unknown user or plugin server names still merge normally; project config is not
+a machine-wide allowlist.
 
-An entry's optional `hosts` list (`claude`, `codex`, `kimi`, `opencode`, `agy`) names
-the hosts that render it; an entry without one renders on every host. Off its
-list Claude, Codex, OpenCode and `agy` omit the server and Kimi writes a disabled
-record. A server type a host cannot run, such as SSE on Codex, OpenCode and `agy`, is
-left out whether or not `hosts` lists it.
+An entry's optional `hosts` list (`claude`, `agy`) names the hosts that render
+it; an entry without one renders on every active host. Off its list, Claude and
+`agy` omit the server. A server type a host cannot run, such as SSE on `agy`, is
+left out whether or not `hosts` lists it. Retired host names (`codex`, `kimi`,
+`opencode`) are refused loudly with a pointer to `.agents/HOSTS.md`.
 
 A server that needs an operator-specific value, such as `research-mcp`'s
 `RESEARCH_MCP_CONTACT_EMAIL`, gets it from the `mcp_env` section of the ignored
@@ -85,9 +82,9 @@ from those declarations, so a server cannot be enabled without its capture
 following it. Run it after changing a `sources` key; `--check` fails on drift
 and `test-sources-matcher.py` gates it. The same script builds the matcher of
 `untrusted-content.sh`, which attaches one fixed note to every web-fetch and
-`sources`-server result (Claude PostToolUse and PostToolUseFailure, Codex
-PostToolUse) saying the text is data, not orders; `test-untrusted-content.sh`
-fires it through each adapter.
+`sources`-server result (Claude PostToolUse and PostToolUseFailure) saying the
+text is data, not orders; `test-untrusted-content.sh` fires it through Claude's
+adapter.
 
 ## Default browser
 
@@ -148,7 +145,7 @@ cookies of the sites that you list. It copies no other data.
    uses the profile.
 3. Run the script yourself. In an agent session, use the `!` prefix:
    `! python3 .agents/browser-sync.py`. An agent must not run it: the
-   destructive-command guard refuses it on Claude, Codex, and Kimi, unless
+   destructive-command guard refuses it, unless
    `--source` points to a synthetic profile in a temporary directory. The
    refusal stays on when `hooks.guard_destructive.enabled` is `false`. The
    guard stops an accidental run. It does not stop a command that hides the
@@ -176,8 +173,7 @@ from the main thread's list. A subagent whose `tools` names the server still
 sees it, so `qa-verifier` removes it with `disallowedTools`.
 `hooks/policy/denied-tool.sh` answers any remaining call with the reason and
 the tools to use instead, read from `hooks/lib/denied-tools.json`. Its toggle
-is `hooks.denied_tool.enabled`. Codex and Kimi have no
-per-tool gate (debt `colloid-outward-gating-claude-only`). List only the sites
+is `hooks.denied_tool.enabled`. List only the sites
 that the agent must use while you are signed in.
 
 ### Proxy
@@ -261,8 +257,7 @@ as does a short polling loop under the default limit. The denial names the wait
 that ends when the thing happens: end the turn for a background call or agent,
 a foreground call with `timeout` for up to 10 minutes, `run_in_background` for
 a longer command, a capped poll in its own call for a condition, and `gh run
-watch` for CI. Calls the host already runs in the background pass. Codex and
-Kimi have no background flag to point to, so the gate is not wired there. The
+watch` for CI. Calls the host already runs in the background pass. The
 toggle is `hooks.wait_gate.enabled`.
 
 `agent-waits.sh` records, on Claude Code's `PermissionRequest`, a background
@@ -292,7 +287,7 @@ are the Supabase CLI and `security find-generic-password` and
 Matching is textual, so a command that only mentions a reader, such as
 `git add supabase`, also gets a notice. Once its adapter is found, the hook
 never blocks a command: a notifier that hangs is stopped after five seconds.
-It does nothing off macOS and runs under Claude and Codex. If no notification
+It does nothing off macOS and runs under Claude Code. If no notification
 appears, allow notifications for Script Editor in System Settings. The toggle
 is `hooks.keychain_notice.enabled`.
 
@@ -327,9 +322,7 @@ the link before any real install once its lockfile changes. Installs run with
 lifecycle scripts off; `hooks.worktree_provision.allow_scripts` turns them on
 for a repository whose native modules need a build step, at the cost of
 executing whatever a branch's lockfile names with no prompt and outside every
-`PreToolUse` guard. Codex's hook set is hash-trusted and its subagents share
-the checkout, and Kimi's `SubagentStart` is observation-only and cannot block
-a start; on both, parallel writers go through `workloop.py`, which provisions
+`PreToolUse` guard. Parallel writers go through `workloop.py`, which provisions
 each lane itself.
 
 `worktree-sessions.sh`, under Claude only, keeps a session that enters a
@@ -347,8 +340,7 @@ No worktree an agent makes outlives the session that made it (decision
 tool call creates (`git worktree add`, `EnterWorktree`, an isolated cell's
 worktree at its `SubagentStart`, `workloop.py add-lane`) and each run
 `workloop.py init` creates, in `.agents/worktrees/.records/<session>.jsonl`.
-A `PreToolUse` snapshot under the call's id (Claude Code and Codex; Kimi,
-which sends no id, keys it by session and command) makes it record only what
+A `PreToolUse` snapshot under the call's id makes it record only what
 that call created, so a failed add or init adopts nothing. After a `git push`
 it lists a worktree as due with `git worktree remove` or `workloop.py
 teardown`. Each pending entry carries the agent that started it, and a stop
@@ -616,13 +608,6 @@ runs on a subagent's tool batches at most every 10 s and drops an agent at
 the strip runs the person's own user `statusLine` instead and the writers
 write nothing. See decision `status-strip-as-statusline-command`.
 
-Codex hashes hook declarations. After changing `.agents/codex/hooks.json` or a
-Codex hook command, inspect it and run:
-
-```sh
-python3 .agents/codex/trust-hooks.py "$(pwd)"
-```
-
 ## Parallel work
 
 For a durable, parallel implementation/review cycle, use the `workloop` skill
@@ -636,12 +621,6 @@ labelled with the run and lane). A lane whose worker stopped without
 submitting has its labelled resources reaped at the lead's next prompt. The controller is portable and exports
 with the scaffold; it prepares prompts but does not attempt host-specific agent
 dispatch.
-
-How many cells a host will run at once is adapter-owned, not a property of the
-subscription. `.agents/codex/config.toml` states the Codex cap; see
-`.agents/codex/README.md`. Kimi's `AgentSwarm` ramps concurrency with no upper
-limit unless `KIMI_CODE_AGENT_SWARM_MAX_CONCURRENCY` is set, so it needs nothing
-here to run wide.
 
 ## Skills, rules, and stack packs
 
@@ -721,9 +700,6 @@ The scratch worktree is removed on every path, interrupts included.
 `test-review-contract.sh` runs `review-harness/bin/extract-contract.sh --check`,
 which fails when `contract.md` differs from a fresh extraction of
 `hostile-review.md`. Run the same script without `--check` to regenerate it.
-
-`test-codex.sh` reports whether the installed Codex binary loaded the project
-MCP configuration; syntax checks alone do not prove runtime discovery.
 
 <!-- colloid-only -->
 ## Export

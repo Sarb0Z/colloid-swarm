@@ -1,5 +1,4 @@
 ---
-applyTo: 'README.md,docs/**/*.md,docs/**/*.mdx,docs/**/*.rst,docs/**/*.txt'
 trigger: glob
 globs: '**/README.md, **/docs/**/*.md, **/docs/**/*.mdx, **/docs/**/*.rst, **/docs/**/*.txt'
 paths:
@@ -23,5 +22,5 @@ This rule governs product documentation: the README and the files under `docs/`.
 - Naming the standard carries most of its rules on its own; approved vocabulary and explicit modals do not survive that abbreviation, because they are what drifts.
 
 ## Out of Scope
-- The scaffold and harness are not documentation. This rule does not govern `AGENTS.md` or `CLAUDE.md` contracts at any depth, `.agents/**`, `.claude/**`, `.codex/**`, `.kimi/**`, `.github/instructions/**`, `docs/handoff/**`, or `docs/reviews/**`. The globs above cannot exclude them, because path matching has no negation here, so this line carries the exclusion.
+- The scaffold and harness are not documentation. This rule does not govern `AGENTS.md` or `CLAUDE.md` contracts at any depth, `.agents/**`, `.claude/**`, `docs/handoff/**`, or `docs/reviews/**`. The globs above cannot exclude them, because path matching has no negation here, so this line carries the exclusion.
 - Do not restate the tombstone rule here. The root `AGENTS.md` owns what documentation may say about its own history.

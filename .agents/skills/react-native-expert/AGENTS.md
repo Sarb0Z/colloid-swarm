@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/react-native-expert/**,.claude/skills/react-native-expert/**'
 paths:
   - '.agents/skills/react-native-expert/**'
   - '.claude/skills/react-native-expert/**'

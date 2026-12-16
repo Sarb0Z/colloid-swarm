@@ -1,5 +1,4 @@
 ---
-applyTo: '**/app/**/*.tsx,**/app/**/*.ts,**/src/app/**/*.tsx,**/src/app/**/*.ts,**/next.config.*,**/middleware.ts'
 trigger: glob
 globs: '**/app/**/*.tsx, **/app/**/*.ts, **/src/app/**/*.tsx, **/src/app/**/*.ts, **/next.config.*, **/middleware.ts'
 paths:

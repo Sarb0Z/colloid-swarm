@@ -230,8 +230,8 @@ that walks the tree without honouring `.gitignore`, such as an unanchored
 vitest or jest glob, finds every lane's copy of the tests: when a repository's
 first run starts, check the runner's discovery roots. A Claude Code cell the
 lead dispatches from the main checkout runs that checkout's guards and reads
-the run state there; a Codex session, or a Claude session launched inside a
-lane, uses the lane's own copy of the scaffold.
+the run state there; a Claude session launched inside a
+lane uses the lane's own copy of the scaffold.
 
 `widen <run> <lane> --path <p>` gives a running lane another owned path, and
 `--also <dir>` adds a directory to a sparse lane's cone and checks it out. It
@@ -402,8 +402,8 @@ without the agent reporting anything. A hook cannot wake an idle lead, so when
 agents are still out as your turn ends, schedule the loop:
 `/loop 10m .agents/workloop.py watch <run>`. Each pass, post
 `.agents/workloop.py digest <run>` when it differs from the last one you
-posted, and end the loop when `.agents/workloop.py check <run> --recorded` passes. On Codex and
-Kimi the manual `inbox` stands.
+posted, and end the loop when `.agents/workloop.py check <run> --recorded` passes. On hosts without hooks
+the manual `inbox` stands.
 
 `watch` is read-only and reports O(lanes + cells + messages) work. It and the
 loop serve any run, supervised or not. Its restart request

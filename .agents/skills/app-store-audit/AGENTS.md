@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/app-store-audit/**,.claude/skills/app-store-audit/**'
 paths:
   - '.agents/skills/app-store-audit/**'
   - '.claude/skills/app-store-audit/**'

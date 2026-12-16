@@ -1,6 +1,8 @@
 # Colloid Swarm
 
-A portable agent scaffold for Claude Code, Codex, Kimi, OpenCode, Antigravity (`agy`), and GitHub Copilot.
+A portable agent scaffold for Claude Code and Antigravity (`agy`), with root
+`AGENTS.md` and `.agents/HOSTS.md` pointing other hosts (Codex, Kimi Code,
+OpenCode, GitHub Copilot) to the canonical sources.
 Canonical instructions, skills, hook policies, personas, and MCP definitions
 live under `.agents/`; host directories contain direct links or thin adapters.
 
@@ -19,21 +21,19 @@ cd colloid-swarm
 
 The exporter reads the current Git commit and refuses a non-empty destination.
 Review the kit, then follow `export/README.md` to merge it into a target. It
-includes `.agents/`, static `.claude/` and `.codex/` integration, Kimi config,
-Copilot links, root instructions, and the transplant guide. Dirty or ignored
+includes `.agents/`, static `.claude/` integration, root instructions,
+`.agents/HOSTS.md`, and the transplant guide. Dirty or ignored
 local state does not travel.
 
 ## Architecture
 
 - `AGENTS.md`: operating contract and delegation policy.
-- `.agents/personas/`: Claude-native cached roles; `.claude/agents/` links here.
-- `.codex/agents/`: static Codex roles with exact invocation model/effort.
+- `.agents/HOSTS.md`: active host map and revival pointers for retired hosts.
+- `.agents/personas/`: canonical cached roles; `.claude/agents/` links here and `mcp_agy.py` renders them for `agy`.
 - `.agents/skills/`: reusable, progressively disclosed workflows.
 - `.agents/rules/`: scoped codebase and framework guidance.
-- `.agents/hooks/`: engine-neutral policies plus host payload adapters.
+- `.agents/hooks/`: engine-neutral policies plus Claude's payload adapter.
 - `.agents/mcp.json`: server definitions and project on/off state.
-- `.opencode/`: generated OpenCode config; permissions and agent roles render
-  from the Claude sources (`.agents/opencode/README.md`).
 - `.agents/plugins/agy/`: generated Antigravity (`agy`) workspace plugin
   rendering MCP servers, personas, and output style (`.agents/agy/README.md`).
 - `.agents/playbooks/`: focused review, QA, wrap, and reporting procedures.
@@ -43,12 +43,12 @@ checks committed links without generating or pruning files.
 
 ## Delegation defaults
 
-| Work | Claude | Codex | `agy` |
-| --- | --- | --- | --- |
-| Mechanical or bounded exploration | Haiku | `gpt-5.6-luna` / low | `flash_lite` |
-| Implementation, QA, research | Claude Sonnet 5 | `gpt-5.6-terra` / medium | `flash` / medium |
-| Well-specified work too broad for medium; the lead | Claude Opus 5 | `gpt-5.6-sol` / high | `inherit` / high |
-| Complex or critical work | Claude Fable 5.1 | — | `pro` |
+| Work | Claude | `agy` |
+| --- | --- | --- |
+| Mechanical or bounded exploration | Haiku | `flash_lite` |
+| Implementation, QA, research | Claude Sonnet 5 | `flash` / medium |
+| Well-specified work too broad for medium; the lead | Claude Opus 5 | `inherit` / high |
+| Complex or critical work | Claude Fable 5.1 | `pro` |
 
 The cached personas cover common work but do not restrict generic delegation.
 The Opus lead sends well-specified work to the cheapest tier that can solve and
@@ -67,11 +67,10 @@ python3 .agents/mcp.py enable appium-mcp
 python3 .agents/mcp.py disable appium-mcp
 ```
 
-The command writes `.mcp.json`, `.codex/config.toml`, optional
-`.kimi-code/mcp.json`, `.opencode/opencode.json` with its instruction file,
-`.agents/plugins/agy/` (plus `.agents/plugins/agy-keyed/` when a keyed server
-is enabled), Claude's enabled-server list, and the reader and default browser
-configs. Restart the session after a state change.
+The command writes `.mcp.json`, `.agents/plugins/agy/` (plus
+`.agents/plugins/agy-keyed/` when a keyed server is enabled), Claude's
+enabled-server list, and the reader and default browser configs. Restart the
+session after a state change.
 
 | Server | Default | Purpose |
 | --- | --- | --- |
@@ -93,14 +92,7 @@ allowlist.
 Policies under `.agents/hooks/policy/` receive normalized JSON on stdin. The
 active set covers destructive-command refusal, focused post-edit checks,
 research/source context, compaction recovery, session start/wrap, and stop
-inspection. Host adapters translate payloads; policies own behavior.
-
-Codex hook declarations are hash-trusted. After changing them, review the file
-and run:
-
-```sh
-python3 .agents/codex/trust-hooks.py "$(pwd)"
-```
+inspection. Claude's adapter translates payloads; policies own behavior.
 
 ## Verification
 
@@ -112,13 +104,11 @@ python3 .agents/test-guard-destructive.py
 python3 .agents/test-guard-publish.py
 .agents/test-mcp.sh
 .agents/test-agy.sh
-.agents/test-codex.sh
 .agents/test-export.sh
 ```
 
 Each repository-owned MCP server also runs `npm run check`. CI runs the static
-and focused behavior suites; local `test-codex.sh` additionally proves that the
-installed Codex binary loads the project MCP records.
+and focused behavior suites via `.agents/check-all.sh`.
 
 ## Deferred work and evidence
 

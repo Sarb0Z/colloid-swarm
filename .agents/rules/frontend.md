@@ -1,5 +1,4 @@
 ---
-applyTo: '**/*.tsx,**/*.jsx,**/*.vue,**/*.svelte,**/*.css,**/*.scss,**/*.html'
 trigger: glob
 globs: '**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.css, **/*.scss, **/*.html'
 paths:

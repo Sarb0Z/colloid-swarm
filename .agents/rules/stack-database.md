@@ -1,5 +1,4 @@
 ---
-applyTo: '**/migrations/**,**/db/**,**/prisma/**,**/supabase/**,**/alembic/**,**/*seed*,**/firestore.rules,**/firestore.indexes.json,**/database.rules.json'
 trigger: glob
 globs: '**/migrations/**, **/db/**, **/prisma/**, **/supabase/**, **/alembic/**, **/*seed*, **/firestore.rules, **/firestore.indexes.json, **/database.rules.json'
 paths:

@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/perf-budget/**,.claude/skills/perf-budget/**'
 paths:
   - '.agents/skills/perf-budget/**'
   - '.claude/skills/perf-budget/**'

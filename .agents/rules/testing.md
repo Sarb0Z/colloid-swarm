@@ -1,5 +1,4 @@
 ---
-applyTo: '**/*.test.*,**/*.spec.*,**/*_spec.*,**/*_test.*,**/test_*.py,**/test-*,**/tests/**,**/test/**,**/spec/**,**/__tests__/**'
 trigger: glob
 globs: '**/*.test.*, **/*.spec.*, **/*_spec.*, **/*_test.*, **/test_*.py, **/test-*, **/tests/**, **/test/**, **/spec/**, **/__tests__/**'
 paths:

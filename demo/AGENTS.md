@@ -1,5 +1,4 @@
 ---
-applyTo: 'demo/**'
 paths:
   - 'demo/**'
 ---

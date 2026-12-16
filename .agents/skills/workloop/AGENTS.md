@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/workloop/**,.claude/skills/workloop/**'
 paths:
   - '.agents/skills/workloop/**'
   - '.claude/skills/workloop/**'

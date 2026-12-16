@@ -45,7 +45,7 @@ The host does not send the style to a subagent, so `style-inject.sh` hands each 
 <!-- colloid-only -->
 In the carrier, `session-start.sh` reports an installed copy (the device policy or the account's `output-styles/colloid.md`) that differs from this file.
 <!-- /colloid-only -->
-`.agents/codex/config.toml` mirrors the same text as `developer_instructions`, and `test-codex.sh` fails when the two drift. An operator who wants another style sets `outputStyle` in `.claude/settings.local.json`.
+An operator who wants another style sets `outputStyle` in `.claude/settings.local.json`.
 
 ## Keeping edits on the Edit tool
 
@@ -362,8 +362,7 @@ two servers for one file type. To turn this plugin off for yourself, add
 `.claude/settings.local.json`; `policy.json` and `config.json` do not reach it,
 because it has no hook to read them.
 
-The plugin and `lsp.json` declare the same servers with the same extension
-map; `test-lsp.py` fails when they differ, and `test-mods.sh` validates the
+`test-lsp.py` validates the plugin manifest and launcher, and `test-mods.sh` validates the
 manifest with `claude plugin validate`.
 
 ## Personas
@@ -386,6 +385,5 @@ updates only `enabledMcpjsonServers`, preserving unrelated keys. MCP changes
 take effect in a new session.
 
 Use `.agents/test-session-start.sh` for SessionStart behavior and
-`.agents/test-codex.sh` for the shared policy normalizers exercised through the
-Codex adapter. Host-native Claude persona discovery has no non-interactive list
+`.agents/test-hook-lookup.sh` for adapter lookup and policy wiring. Host-native Claude persona discovery has no non-interactive list
 command in this scaffold; verify it from Claude's `/agents` UI after transplant.

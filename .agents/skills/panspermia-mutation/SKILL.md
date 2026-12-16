@@ -66,7 +66,7 @@ see.
 **3. For each of N workers** (vary the mutation; you may also vary the genome):
 - `mutagen.sh --cost <c>` prints the mutagen contract and a rolled vector.
 - Dispatch the mutagen with `[mutagen output] + [the stripped what]`. Claude
-  Code and Codex inject its genome on `SubagentStart`; on Kimi, prepend one
+  Code injects its genome on `SubagentStart`; on `agy`, prepend one
   `genome.sh --register none` stamp. It returns one rewritten task.
 - **Validate the rewrite** before trusting it:
   - **Begins `MUTAGEN-HALT:`:** the mutagen refused on a safety concern. Do
@@ -77,8 +77,8 @@ see.
     Give this worker the unmutated stripped what, or re-roll; the criteria are
     not negotiable.
   - **Otherwise** proceed.
-- Dispatch the **worker** with the rewritten task. Claude Code and Codex inject
-  its stamp; on Kimi, prepend one `genome.sh --register none` stamp.
+- Dispatch the **worker** with the rewritten task. Claude Code injects
+  its stamp; on `agy`, prepend one `genome.sh --register none` stamp.
   `--register none` is required: the mutation *is* this dispatch's
   perturbation, and panspermia on top doubles the noise.
 

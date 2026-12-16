@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/thermo-nuclear-code-quality-review/**,.claude/skills/thermo-nuclear-code-quality-review/**'
 paths:
   - '.agents/skills/thermo-nuclear-code-quality-review/**'
   - '.claude/skills/thermo-nuclear-code-quality-review/**'

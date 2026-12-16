@@ -86,6 +86,6 @@ needs Node `>=20.19.0`.
 ## What isn't in this script
 
 The genome *content* (`genomes.md`, `colloid-constitution.md`, `panspermia.txt`),
-the skills (`.agents/skills/`), and the per-host adapters (`.claude/`, `.codex/`,
-`.opencode/`, `.kimi/`) are the rest of the kit; read `README.md` at the repo
+the skills (`.agents/skills/`), and the host adapters (`.claude/`, `.agents/plugins/agy/`,
+and `.agents/HOSTS.md`) are the rest of the kit; read `README.md` at the repo
 root for the full map.

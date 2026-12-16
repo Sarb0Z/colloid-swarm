@@ -64,7 +64,7 @@ every source, three hops out, impossible to surprise). Generate the stamp only
 on a host whose `SubagentStart` injects no context:
 
 ```sh
-.agents/genome.sh mycelium --register none   # Kimi and agy: prepend to the dispatch prompt
+.agents/genome.sh mycelium --register none   # agy: prepend to the dispatch prompt
 ```
 <!-- /colloid-only -->
 
@@ -85,8 +85,8 @@ Task(
 your prompt carries the question, and `sources-capture` logs its web calls.
 <!-- colloid-only -->
 
-Claude Code and Codex stamp the cell on `SubagentStart`; a second stamp gives it
-two personalities. Kimi and `agy` do not inject a start stamp, so prepend one there:
+Claude Code stamps the cell on `SubagentStart`; a second stamp gives it
+two personalities. `agy` does not inject a start stamp, so prepend one there:
 `prompt='[genome stamp] + [your research question]'`.
 <!-- /colloid-only -->
 
@@ -95,9 +95,9 @@ two personalities. Kimi and `agy` do not inject a start stamp, so prepend one th
 Under `agy`, dispatch `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[your research question]')` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
 <!-- colloid-only -->
 
-On Kimi and `agy`, prepend the genome stamp here too — `[genome stamp] +
-[.agents/personas/researcher.md] + [your research question]`; Claude and Codex
-inject it.
+On `agy`, prepend the genome stamp here too — `[genome stamp] +
+[.agents/personas/researcher.md] + [your research question]`; Claude Code
+injects it.
 <!-- /colloid-only -->
 
 ## Carry the sources through
@@ -122,8 +122,7 @@ The researcher's `SOURCES` become the answer's sources. When writing it:
 The `sources-capture` hook logs every observable `WebSearch` / `WebFetch` /
 Context7 / `browser_navigate` / `browser_fetch_once` / `browser_fetch` / `browser_actions` / `browser_evaluate` / `fetch_readable` / `resolve_open_access` call,
 the researcher cell's included, to `.agents/.sources-ledger`
-(`ts · agent · kind · value`). Codex hosted web search bypasses local tool
-hooks; its MCP calls are captured. The ledger is the operator's audit trail and
+(`ts · agent · kind · value`). The ledger is the operator's audit trail and
 a backstop for the URLs read (`fetch`/`browse` rows are addresses, without
 userinfo, a space written `%20`; `search` rows hold the query, not the result
 link). A Scrapling call that names a session writes

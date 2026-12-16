@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/test-harness/**,.claude/skills/test-harness/**'
 paths:
   - '.agents/skills/test-harness/**'
   - '.claude/skills/test-harness/**'

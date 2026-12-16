@@ -2,8 +2,8 @@
 
 The root `AGENTS.md` states delegation in host-neutral capability tiers; this
 file binds them to Claude Code. `.claude/rules/delegation.md` links here without
-`paths:`, so every Claude session loads it at launch. Codex binds the same tiers
-in `.codex/agents/*.toml` and `.agents/codex/README.md`.
+`paths:`, so every Claude session loads it at launch. (`agy` binds the same tiers
+in `.agents/agy/README.md`.)
 
 | Tier | Model |
 | --- | --- |

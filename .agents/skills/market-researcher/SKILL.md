@@ -12,7 +12,7 @@ Research whose output someone will build on. Its failure mode is producing a flu
 This is the long-form sweep. A single external fact in the middle of an ordinary turn belongs to `search-and-cite`, which draws the line between a quick inline lookup and a delegated cell; this skill begins on the far side of that line. Throughout, "the project" is the team commissioning the research.
 
 <!-- colloid-only -->
-**Every delegated researcher receives exactly one genome.** Claude Code and Codex inject it through `SubagentStart`; Kimi's start event is observation-only, so prepend one generated stamp to the Kimi dispatch prompt. Never combine both.
+**Every delegated researcher receives exactly one genome.** Claude Code injects it through `SubagentStart`; on `agy`, prepend one generated stamp to the dispatch prompt. Never combine both.
 <!-- /colloid-only -->
 
 ## Workflow
@@ -237,14 +237,14 @@ Scope first:
 - **Broad sweep** — one researcher per target, **capped at eight**. Split by **target**, never by dimension: sources cluster by organisation, so a per-dimension split makes every researcher re-find the same pages. Past eight, prioritise the target list rather than widening the fan — each cell runs unmetered searches, and a sweep nobody reads costs the same as one that lands.
 <!-- colloid-only -->
 
-For Kimi, generate the required stamp before dispatch:
+For `agy` (which has no `SubagentStart` hook), generate the required stamp before dispatch:
 
 ```sh
 .agents/genome.sh mycelium --register none      # single sweep: trace every source
 .agents/genome.sh --count 4 --register none     # fan-out: N distinct stamps
 ```
 
-**Mycelium** is the natural genome for a single Kimi sweep: it traces provenance three hops out and is hard to surprise. For a Kimi fan-out, `--count N` draws distinct stamps so the targets are not all read through one lens. The Claude Code and Codex lifecycle hooks perform their own sortition.
+**Mycelium** is the natural genome for a single manual sweep: it traces provenance three hops out and is hard to surprise. For a fan-out, `--count N` draws distinct stamps so the targets are not all read through one lens. Claude Code's lifecycle hook performs its own sortition.
 
 `--register none` is required on both lines. `--register` defaults to `panspermia`, which tells a cell to *"dream weirder"* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
 <!-- /colloid-only -->
@@ -255,12 +255,8 @@ For Kimi, generate the required stamp before dispatch:
 | Engine | Dispatch |
 |---|---|
 | Claude Code | `Task(subagent_type='researcher', prompt='[brief]')` — pins the cell to Sonnet; `SubagentStart` injects its genome |
-| Codex | dispatch the `researcher` agent; `SubagentStart` injects its genome |
 | `agy` | `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[stamp] + [brief]')` — prepend one stamp (no `SubagentStart` hook) |
-| Kimi CLI | the `Agent` tool; prepend one genome and `.agents/personas/researcher.md` to the prompt |
 | Engine with no subagent primitive | apply `.agents/personas/researcher.md` yourself, then work each target in sequence |
-
-Kimi receives `prompt='[stamp] + [brief]'`. Kimi CLI also exposes `AgentSwarm`, which suits the broad-sweep fan-out better than one `Agent` call per target.
 <!-- /colloid-only -->
 
 `.agents/personas/researcher.md` is the engine-neutral contract and already carries the escalation ladder, the corroboration rules, and the `CLAIMS / SOURCES / GAPS` return shape, so the brief does not restate them. The brief carries the market-research-specific part: see [brief-template.md](brief-template.md), and [finding-gaps.md](finding-gaps.md) when the target includes a gap sweep.

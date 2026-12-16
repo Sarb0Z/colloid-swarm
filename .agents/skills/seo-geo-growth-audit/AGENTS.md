@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/seo-geo-growth-audit/**,.claude/skills/seo-geo-growth-audit/**'
 paths:
   - '.agents/skills/seo-geo-growth-audit/**'
   - '.claude/skills/seo-geo-growth-audit/**'

@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/grilling/**,.claude/skills/grilling/**'
 paths:
   - '.agents/skills/grilling/**'
   - '.claude/skills/grilling/**'

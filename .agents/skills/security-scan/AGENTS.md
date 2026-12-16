@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/security-scan/**,.claude/skills/security-scan/**'
 paths:
   - '.agents/skills/security-scan/**'
   - '.claude/skills/security-scan/**'

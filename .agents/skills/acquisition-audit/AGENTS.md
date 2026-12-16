@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/acquisition-audit/**,.claude/skills/acquisition-audit/**'
 paths:
   - '.agents/skills/acquisition-audit/**'
   - '.claude/skills/acquisition-audit/**'

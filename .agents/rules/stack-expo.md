@@ -1,5 +1,4 @@
 ---
-applyTo: '**/app/**/*.tsx,**/src/app/**/*.tsx,**/app.config.*,**/eas.json,**/metro.config.*'
 trigger: glob
 globs: '**/app/**/*.tsx, **/src/app/**/*.tsx, **/app.config.*, **/eas.json, **/metro.config.*'
 paths:

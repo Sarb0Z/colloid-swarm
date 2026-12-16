@@ -80,12 +80,12 @@ code.
 
 Two paths deliver stamps by host:
 
-- **Hook injection.** Claude Code and Codex pass `SubagentStart` context into
+- **Hook injection.** Claude Code passes `SubagentStart` context into
   each spawned cell's transcript before its first prompt via
   `.agents/hooks/policy/genome-inject.sh`, keeping unstamped runs as explicit
   controls.
-- **Manual prepend.** Hosts whose `SubagentStart` discards hook output (such as
-  Kimi) require the orchestrator to prepend the stamp to the prompt.
+- **Manual prepend.** Hosts without `SubagentStart` context injection (such as
+  `agy`) require the orchestrator to prepend the stamp to the prompt.
 
 The injector skips subagent types listed in `swarm.exempt_subagent_types`.
 

@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/search-and-cite/**,.claude/skills/search-and-cite/**'
 paths:
   - '.agents/skills/search-and-cite/**'
   - '.claude/skills/search-and-cite/**'

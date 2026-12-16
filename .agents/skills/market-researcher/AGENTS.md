@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/market-researcher/**,.claude/skills/market-researcher/**'
 paths:
   - '.agents/skills/market-researcher/**'
   - '.claude/skills/market-researcher/**'

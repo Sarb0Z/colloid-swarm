@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/qa-verifier/**,.claude/skills/qa-verifier/**'
 paths:
   - '.agents/skills/qa-verifier/**'
   - '.claude/skills/qa-verifier/**'

@@ -108,7 +108,7 @@ rule
 tracked_links() { git ls-files -s -- "$@" | awk -F'\t' '$1 ~ /^120000/ {print $2}'; }
 canon=$(git ls-files -s -- '*AGENTS.md' | awk -F'\t' '$1 !~ /^120000/' | wc -l | tr -d ' ')
 hosts=()
-for d in .agents .claude .codex .opencode .kimi demo .github; do [[ -d "$d" ]] && hosts+=("$d"); done
+for d in .agents .claude demo; do [[ -d "$d" ]] && hosts+=("$d"); done
 links=$(tracked_links "${hosts[@]}" | wc -l | tr -d ' ')
 broken=""
 while IFS= read -r link; do
@@ -124,10 +124,9 @@ else
   printf '%s' "$broken"
   expect 4 PASS FAIL "symlinks resolve"
 fi
-printf '\n%sone rule, three doors — all resolve to the same canonical file:%s\n' "$dim" "$rst"
+printf '\n%sone rule, two doors — both resolve to the same canonical file:%s\n' "$dim" "$rst"
 for p in .agents/skills/security-scan/AGENTS.md \
-         .claude/rules/security-scan.md \
-         .github/instructions/00-security-scan.instructions.md; do
+         .claude/rules/security-scan.md; do
   printf '  %-52s %s->%s %s\n' "$p" "$dim" "$rst" "$(realpath "$p")"
 done
 

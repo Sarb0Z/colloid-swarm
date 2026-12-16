@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/domain-modeling/**,.claude/skills/domain-modeling/**'
 paths:
   - '.agents/skills/domain-modeling/**'
   - '.claude/skills/domain-modeling/**'

@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/**'
 paths:
   - '.agents/**'
 ---

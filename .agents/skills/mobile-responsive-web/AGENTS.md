@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/mobile-responsive-web/**,.claude/skills/mobile-responsive-web/**'
 paths:
   - '.agents/skills/mobile-responsive-web/**'
   - '.claude/skills/mobile-responsive-web/**'

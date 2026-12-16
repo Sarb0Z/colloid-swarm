@@ -1,5 +1,4 @@
 ---
-applyTo: '.agents/skills/frontend-design/**,.claude/skills/frontend-design/**'
 paths:
   - '.agents/skills/frontend-design/**'
   - '.claude/skills/frontend-design/**'
