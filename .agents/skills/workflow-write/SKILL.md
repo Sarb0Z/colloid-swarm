@@ -16,7 +16,7 @@ description: "Write workflow: documents, reports, assets. Load before its first 
 |---|---|---|---|
 | Show a format sample, or name the stored style it follows, and wait for the operator's word on it | — | Yes | Yes |
 | Gather the facts from observed state; every count from a command | Yes | Yes | Yes |
-| Leave the user's voice to the user: placeholders for copy that speaks for them, listed in one question | Yes | Yes | Yes |
+| Leave the user's voice to the user: placeholders for copy that speaks for them, listed in one question. On client-readable docs, omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention (no placeholder); flag each as `for the meeting: <item>` in the reply | Yes | Yes | Yes |
 | Draft | Yes | Yes | Yes |
 | Verify every claim against its source, and every link and path by opening it | — | Yes | Yes |
 | Independent read by a reviewer cell, one axis: does the text say what the evidence supports | — | — | Yes |
@@ -33,4 +33,4 @@ description: "Write workflow: documents, reports, assets. Load before its first 
 
 ## Done when
 
-- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, and the placeholders for the user's voice are listed in one question.
+- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, placeholders for the user's voice are listed in one question, and any client-facing-channel question, blocker, or ask is omitted and flagged `for the meeting: <item>`.

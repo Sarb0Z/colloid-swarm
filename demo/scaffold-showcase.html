@@ -369,7 +369,7 @@
           <div class="kicker">The whole contract</div>
           <h3>AGENTS.md</h3>
           <p>The full operating contract; each panel above quotes it word for word, shortened. <code>CLAUDE.md</code> symlinks to it, so one file governs every engine. What only some sessions need is not here: it loads on demand, below.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 159 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
 
 - **Production bar.** Every change kept in a repository ships to production. It carries no placeholder types, mock fallbacks, suppression comments, MVP shortcuts, or temporary hacks, and meets that bar on the first pass.
 - **Disposable work.** Work that is neither kept nor shipped (a probe, a one-off analysis) is disposable.
@@ -493,6 +493,7 @@ These hold on every host, whether or not a skill is loaded.
 ### Copy in the user&#x27;s voice
 
 - **Whose text.** Text that speaks for the user or the product (marketing and landing copy, onboarding and empty-state prose, customer messages, announcements, reports in the user&#x27;s name, creative text) is theirs.
+- **Client-facing channels.** On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention; leave no placeholder. Flag each as `for the meeting: &lt;item&gt;` in the reply.
 - **Placeholders.** Leave an obvious placeholder such as `[Hero headline: offer, one line]` and ask, in one question listing every placeholder, what each must say and to whom. It is the one placeholder the production bar admits, and stays listed as open until supplied.
 - **Functional text.** Functional text (labels, error messages, logs, technical documentation) is the agent&#x27;s.
 
@@ -11537,7 +11538,7 @@ description: &quot;Write workflow: documents, reports, assets. Load before its f
 |---|---|---|---|
 | Show a format sample, or name the stored style it follows, and wait for the operator&#x27;s word on it | — | Yes | Yes |
 | Gather the facts from observed state; every count from a command | Yes | Yes | Yes |
-| Leave the user&#x27;s voice to the user: placeholders for copy that speaks for them, listed in one question | Yes | Yes | Yes |
+| Leave the user&#x27;s voice to the user: placeholders for copy that speaks for them, listed in one question. On client-readable docs, omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention (no placeholder); flag each as `for the meeting: &lt;item&gt;` in the reply | Yes | Yes | Yes |
 | Draft | Yes | Yes | Yes |
 | Verify every claim against its source, and every link and path by opening it | — | Yes | Yes |
 | Independent read by a reviewer cell, one axis: does the text say what the evidence supports | — | — | Yes |
@@ -11554,7 +11555,7 @@ description: &quot;Write workflow: documents, reports, assets. Load before its f
 
 ## Done when
 
-- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, and the placeholders for the user&#x27;s voice are listed in one question.
+- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, placeholders for the user&#x27;s voice are listed in one question, and any client-facing-channel question, blocker, or ask is omitted and flagged `for the meeting: &lt;item&gt;`.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-research</h3><p>An empirical result someone will cite or act on: a charter, an analysis plan committed before any outcome is computed, every input confirmed against its saved source, one command that rebuilds every result, a second engine, and hostile review by cells that did not see the analysis.</p>

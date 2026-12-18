@@ -40,3 +40,6 @@ AGENTS.md	Do normal things unless they don't work
 AGENTS.md	a plan with none writes `Build vs. adopt: none — <why>`.
 .agents/skills/workflow-answer/SKILL.md	open its README, Makefile and scripts for a documented procedure and run that procedure's steps in order
 .agents/claude/output-style.md	Do normal things unless they don't work
+# Client-facing channels.
+AGENTS.md	omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention; leave no placeholder. Flag each as `for the meeting: <item>` in the reply.
+.agents/skills/workflow-write/SKILL.md	omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention (no placeholder); flag each as `for the meeting: <item>` in the reply
