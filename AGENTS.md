@@ -122,7 +122,7 @@ These hold on every host, whether or not a skill is loaded.
 ### Copy in the user's voice
 
 - **Whose text.** Text that speaks for the user or the product (marketing and landing copy, onboarding and empty-state prose, customer messages, announcements, reports in the user's name, creative text) is theirs.
-- **Client-facing channels.** On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention; leave no placeholder. Flag each as `for the meeting: <item>` in the reply.
+- **Client-facing channels.** On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones, repository ledgers, handoffs and code excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention, with no placeholder in their place. Flag each to the operator as `for the meeting: <item>` in your reply.
 - **Placeholders.** Leave an obvious placeholder such as `[Hero headline: offer, one line]` and ask, in one question listing every placeholder, what each must say and to whom. It is the one placeholder the production bar admits, and stays listed as open until supplied.
 - **Functional text.** Functional text (labels, error messages, logs, technical documentation) is the agent's.
 
