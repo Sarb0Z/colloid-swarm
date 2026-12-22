@@ -1,0 +1,20 @@
+id: scaffold-redis-rest
+info:
+  name: RedisInsight / Redis web UI exposed
+  author: security-mcp
+  severity: medium
+  description: Detects exposed Redis web management interfaces.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/api/instance'
+    matchers:
+      - type: word
+        part: body
+        words:
+          - RedisInsight
+          - redis-stat
+        case-insensitive: true
+        condition: or

@@ -1,0 +1,26 @@
+id: scaffold-git-head-exposed
+info:
+  name: Exposed .git/HEAD (source code disclosure)
+  author: security-mcp
+  severity: high
+  description: A reachable /.git/HEAD indicates the .git directory is web-served, allowing full source
+    code (and often secrets/history) reconstruction.
+  reference:
+    - https://owasp.org/www-community/attacks/Source_code_disclosure
+  tags: scaffold,exposure,git,source-disclosure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/.git/HEAD'
+      - '{{BaseURL}}/.git/logs/HEAD'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: body
+        regex:
+          - (?im)^ref:\s+refs/
+          - (?im)^[0-9a-f]{40}
+        condition: or

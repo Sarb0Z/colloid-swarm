@@ -1,0 +1,26 @@
+id: scaffold-jenkins-default
+info:
+  name: Jenkins login page exposed
+  author: security-mcp
+  severity: medium
+  description: Detects an exposed Jenkins instance. If unauthenticated build creation is possible this
+    becomes critical.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/login'
+    matchers-condition: or
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^x-jenkins:'
+      - type: word
+        part: body
+        words:
+          - Jenkins
+          - data-jenkins-version
+        case-insensitive: true
+        condition: and

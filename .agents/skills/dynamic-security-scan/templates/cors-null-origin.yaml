@@ -1,0 +1,17 @@
+id: scaffold-cors-null-origin
+info:
+  name: CORS allows null origin
+  author: security-mcp
+  severity: high
+  description: 'Sandboxed iframes and data: URLs gain credentialed access.'
+  tags: scaffold,headers,api
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/api'
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - (?im)^access-control-allow-origin:.*(?:null)

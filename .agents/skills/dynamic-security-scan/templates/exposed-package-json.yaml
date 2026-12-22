@@ -1,0 +1,28 @@
+id: scaffold-exposed-package-json
+info:
+  name: Exposed package.json / lockfile
+  author: security-mcp
+  severity: low
+  description: Detects publicly accessible dependency manifests that disclose exact versions.
+  tags: scaffold,configuration,infrastructure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/package.json'
+      - '{{BaseURL}}/package-lock.json'
+      - '{{BaseURL}}/yarn.lock'
+      - '{{BaseURL}}/composer.json'
+      - '{{BaseURL}}/composer.lock'
+      - '{{BaseURL}}/Gemfile.lock'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: body
+        regex:
+          - (?im)"dependencies"
+          - (?im)version "[0-9]
+          - '(?im)GEM\s+remote:'
+        condition: or

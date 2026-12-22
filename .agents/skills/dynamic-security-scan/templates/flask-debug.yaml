@@ -1,0 +1,21 @@
+id: scaffold-flask-debug
+info:
+  name: Flask Werkzeug debugger exposed
+  author: security-mcp
+  severity: critical
+  description: The Werkzeug debugger allows arbitrary code execution via the in-browser console.
+  tags: scaffold,configuration,flask
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/console'
+    matchers:
+      - type: word
+        part: body
+        words:
+          - Werkzeug Debugger
+          - pin
+          - 'PIN: '
+        case-insensitive: true
+        condition: or

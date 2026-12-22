@@ -1,0 +1,26 @@
+id: scaffold-ds-store-exposed
+info:
+  name: Exposed .DS_Store (directory listing leak)
+  author: security-mcp
+  severity: low
+  description: A reachable .DS_Store file leaks macOS directory contents, helping an attacker enumerate
+    hidden files and paths.
+  reference:
+    - https://book.hacktricks.xyz/network-services-pentesting/pentesting-web/dot-ds_store
+  tags: scaffold,exposure,info-leak
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/.DS_Store'
+      - '{{BaseURL}}/static/.DS_Store'
+      - '{{BaseURL}}/assets/.DS_Store'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - Bud1
+        case-insensitive: true

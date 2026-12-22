@@ -1,0 +1,25 @@
+id: scaffold-phpinfo
+info:
+  name: phpinfo() page exposed
+  author: security-mcp
+  severity: medium
+  description: phpinfo() pages disclose PHP version, loaded modules, environment, and configuration paths.
+  tags: scaffold,configuration,php
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/phpinfo.php'
+      - '{{BaseURL}}/info.php'
+      - '{{BaseURL}}/test.php'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - PHP Version
+          - phpinfo()
+        case-insensitive: true
+        condition: or

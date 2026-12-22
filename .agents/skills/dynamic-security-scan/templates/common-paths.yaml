@@ -1,0 +1,114 @@
+id: scaffold-common-paths
+info:
+  name: Common path answers differently from a path that cannot exist
+  author: security-mcp
+  severity: info
+  description: Lists reachable well-known paths. A site that answers every path with one page matches
+    nothing.
+  tags: scaffold,discovery
+flow: http(1) && http(2)
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/{{randstr}}'
+    matchers:
+      - type: dsl
+        dsl:
+          - status_code > 0
+        internal: true
+  - method: GET
+    path:
+      - '{{BaseURL}}/admin'
+      - '{{BaseURL}}/admin/'
+      - '{{BaseURL}}/administrator'
+      - '{{BaseURL}}/admin/login'
+      - '{{BaseURL}}/admin.php'
+      - '{{BaseURL}}/wp-admin/'
+      - '{{BaseURL}}/dashboard'
+      - '{{BaseURL}}/manage'
+      - '{{BaseURL}}/management'
+      - '{{BaseURL}}/console'
+      - '{{BaseURL}}/internal'
+      - '{{BaseURL}}/debug'
+      - '{{BaseURL}}/status'
+      - '{{BaseURL}}/health'
+      - '{{BaseURL}}/healthz'
+      - '{{BaseURL}}/metrics'
+      - '{{BaseURL}}/actuator'
+      - '{{BaseURL}}/actuator/health'
+      - '{{BaseURL}}/actuator/env'
+      - '{{BaseURL}}/.git/HEAD'
+      - '{{BaseURL}}/.git/config'
+      - '{{BaseURL}}/.gitignore'
+      - '{{BaseURL}}/.svn/entries'
+      - '{{BaseURL}}/.hg/'
+      - '{{BaseURL}}/.bzr/'
+      - '{{BaseURL}}/.env'
+      - '{{BaseURL}}/.env.local'
+      - '{{BaseURL}}/.env.development'
+      - '{{BaseURL}}/.env.production'
+      - '{{BaseURL}}/config.json'
+      - '{{BaseURL}}/config.yml'
+      - '{{BaseURL}}/config.yaml'
+      - '{{BaseURL}}/settings.py'
+      - '{{BaseURL}}/appsettings.json'
+      - '{{BaseURL}}/web.config'
+      - '{{BaseURL}}/wp-config.php.bak'
+      - '{{BaseURL}}/.npmrc'
+      - '{{BaseURL}}/.netrc'
+      - '{{BaseURL}}/.dockerenv'
+      - '{{BaseURL}}/docker-compose.yml'
+      - '{{BaseURL}}/docker-compose.yaml'
+      - '{{BaseURL}}/Dockerfile'
+      - '{{BaseURL}}/.DS_Store'
+      - '{{BaseURL}}/backup'
+      - '{{BaseURL}}/backup.zip'
+      - '{{BaseURL}}/backup.sql'
+      - '{{BaseURL}}/backup.tar.gz'
+      - '{{BaseURL}}/db.sql'
+      - '{{BaseURL}}/dump.sql'
+      - '{{BaseURL}}/database.sql'
+      - '{{BaseURL}}/site.zip'
+      - '{{BaseURL}}/www.zip'
+      - '{{BaseURL}}/app.zip'
+      - '{{BaseURL}}/api'
+      - '{{BaseURL}}/api/'
+      - '{{BaseURL}}/api/v1'
+      - '{{BaseURL}}/api/v2'
+      - '{{BaseURL}}/api/users'
+      - '{{BaseURL}}/api/admin'
+      - '{{BaseURL}}/api/health'
+      - '{{BaseURL}}/api/status'
+      - '{{BaseURL}}/api/config'
+      - '{{BaseURL}}/graphql'
+      - '{{BaseURL}}/graphiql'
+      - '{{BaseURL}}/rest'
+      - '{{BaseURL}}/v1'
+      - '{{BaseURL}}/v2'
+      - '{{BaseURL}}/login'
+      - '{{BaseURL}}/signup'
+      - '{{BaseURL}}/register'
+      - '{{BaseURL}}/signin'
+      - '{{BaseURL}}/logout'
+      - '{{BaseURL}}/auth'
+      - '{{BaseURL}}/oauth/authorize'
+      - '{{BaseURL}}/.well-known/security.txt'
+      - '{{BaseURL}}/.well-known/openid-configuration'
+      - '{{BaseURL}}/server-status'
+      - '{{BaseURL}}/server-info'
+      - '{{BaseURL}}/phpinfo.php'
+      - '{{BaseURL}}/info.php'
+      - '{{BaseURL}}/test.php'
+      - '{{BaseURL}}/robots.txt'
+      - '{{BaseURL}}/sitemap.xml'
+      - '{{BaseURL}}/crossdomain.xml'
+      - '{{BaseURL}}/package.json'
+      - '{{BaseURL}}/composer.json'
+      - '{{BaseURL}}/yarn.lock'
+      - '{{BaseURL}}/README.md'
+      - '{{BaseURL}}/CHANGELOG.md'
+    matchers:
+      - type: dsl
+        dsl:
+          - (status_code == 200 || status_code == 401 || status_code == 403) && !(status_code == http_1_status_code
+            && body == http_1_body)

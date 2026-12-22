@@ -1,0 +1,24 @@
+id: scaffold-exposed-git-config
+info:
+  name: Exposed .git/config
+  author: security-mcp
+  severity: high
+  description: Detects publicly accessible .git directories which leak repository structure and history.
+  tags: scaffold,configuration,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/.git/config'
+      - '{{BaseURL}}/.git/HEAD'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '[core]'
+          - 'ref:'
+        case-insensitive: true
+        condition: or

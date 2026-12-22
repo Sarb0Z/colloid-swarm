@@ -1,0 +1,17 @@
+id: scaffold-missing-hsts
+info:
+  name: Missing Strict-Transport-Security
+  author: security-mcp
+  severity: medium
+  description: No HSTS header on the root response. Required for production https-only deployments.
+  tags: scaffold,headers
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^strict-transport-security:'
+        negative: true

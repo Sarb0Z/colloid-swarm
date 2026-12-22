@@ -1,0 +1,32 @@
+id: scaffold-spring-actuator
+info:
+  name: Spring Boot Actuator exposed
+  author: security-mcp
+  severity: high
+  description: Detects exposed Spring Boot Actuator endpoints that may leak env vars, beans, or allow
+    control.
+  reference:
+    - https://docs.spring.io/spring-boot/docs/current/actuator-api/htmlsingle/
+  tags: scaffold,configuration,spring
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/actuator'
+      - '{{BaseURL}}/actuator/env'
+      - '{{BaseURL}}/actuator/health'
+      - '{{BaseURL}}/actuator/heapdump'
+      - '{{BaseURL}}/actuator/mappings'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - _links
+          - activeProfiles
+          - systemProperties
+          - beans
+        case-insensitive: true
+        condition: or

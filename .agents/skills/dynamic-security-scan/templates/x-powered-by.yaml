@@ -1,0 +1,21 @@
+id: scaffold-x-powered-by
+info:
+  name: Server or framework version disclosed
+  author: security-mcp
+  severity: low
+  description: X-Powered-By or detailed Server header discloses framework / language version.
+  tags: scaffold,configuration
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers-condition: or
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^x-powered-by:'
+      - type: regex
+        part: header
+        regex:
+          - (?im)server:\s*\S+/\d

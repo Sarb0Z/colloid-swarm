@@ -1,0 +1,22 @@
+id: scaffold-nextjs-build-info
+info:
+  name: Next.js _next/static manifest discloses bundle info
+  author: security-mcp
+  severity: low
+  description: Next.js exposes build-id manifests. Low risk on its own but useful for fingerprinting.
+  tags: scaffold,configuration,nextjs
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/_next/static/chunks/main.js'
+      - '{{BaseURL}}/_next/data/'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: header
+        regex:
+          - (?im)^content-type:\s*text/html
+        negative: true

@@ -1,0 +1,26 @@
+id: scaffold-wp-config-backup
+info:
+  name: WordPress wp-config backup file
+  author: security-mcp
+  severity: critical
+  description: Backup copies of wp-config.php frequently leak DB credentials and salts.
+  tags: scaffold,exposure,wordpress
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/wp-config.php.bak'
+      - '{{BaseURL}}/wp-config.php~'
+      - '{{BaseURL}}/wp-config.php.old'
+      - '{{BaseURL}}/wp-config.bak'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - DB_PASSWORD
+          - DB_NAME
+        case-insensitive: true
+        condition: or

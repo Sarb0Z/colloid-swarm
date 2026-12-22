@@ -1,0 +1,22 @@
+id: scaffold-mongo-express
+info:
+  name: mongo-express UI exposed
+  author: security-mcp
+  severity: high
+  description: mongo-express web UI exposed — typically allows full DB administration.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+          - 401
+      - type: word
+        part: body
+        words:
+          - mongo-express
+        case-insensitive: true

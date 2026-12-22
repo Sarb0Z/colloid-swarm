@@ -1,0 +1,22 @@
+id: scaffold-django-debug
+info:
+  name: Django DEBUG page exposed
+  author: security-mcp
+  severity: high
+  description: Detects Django debug error pages which leak source code, settings, and environment.
+  tags: scaffold,configuration,django
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/__debug__/'
+      - '{{BaseURL}}/not-a-real-path-smcp'
+    matchers:
+      - type: word
+        part: body
+        words:
+          - You’re seeing this error because you have DEBUG = True
+          - 'Django Version:'
+          - 'Request Method:'
+        case-insensitive: true
+        condition: or

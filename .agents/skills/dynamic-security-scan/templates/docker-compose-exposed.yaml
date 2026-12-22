@@ -1,0 +1,24 @@
+id: scaffold-docker-compose-exposed
+info:
+  name: Exposed docker-compose / Dockerfile
+  author: security-mcp
+  severity: medium
+  description: A publicly reachable docker-compose.yml or Dockerfile leaks service topology, image versions,
+    and frequently hardcoded credentials/env vars.
+  tags: scaffold,exposure,configuration,secrets
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/docker-compose.yml'
+      - '{{BaseURL}}/docker-compose.yaml'
+      - '{{BaseURL}}/Dockerfile'
+      - '{{BaseURL}}/.dockerignore'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: body
+        regex:
+          - (?im)^(version:|services:|FROM\s+\S+|ENV\s+\S+)

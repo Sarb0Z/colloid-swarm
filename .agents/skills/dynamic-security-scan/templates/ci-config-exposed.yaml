@@ -1,0 +1,27 @@
+id: scaffold-ci-config-exposed
+info:
+  name: Exposed CI/CD configuration
+  author: security-mcp
+  severity: medium
+  description: CI config files (GitLab, CircleCI, Travis, GitHub Actions, Jenkinsfile) expose build pipelines
+    and frequently contain deploy tokens/secrets.
+  tags: scaffold,exposure,configuration,ci
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/.gitlab-ci.yml'
+      - '{{BaseURL}}/.circleci/config.yml'
+      - '{{BaseURL}}/.travis.yml'
+      - '{{BaseURL}}/.github/workflows/main.yml'
+      - '{{BaseURL}}/.github/workflows/ci.yml'
+      - '{{BaseURL}}/Jenkinsfile'
+      - '{{BaseURL}}/bitbucket-pipelines.yml'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: body
+        regex:
+          - (?im)^(stages:|jobs:|pipeline\b|script:|steps:|version:\s*2|language:)

@@ -1,0 +1,21 @@
+id: scaffold-grafana-default
+info:
+  name: Grafana instance exposed
+  author: security-mcp
+  severity: medium
+  description: Detects an exposed Grafana instance. Default admin:admin must be changed.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/login'
+      - '{{BaseURL}}/api/health'
+    matchers:
+      - type: word
+        part: body
+        words:
+          - Grafana
+          - '"commit"'
+        case-insensitive: true
+        condition: and

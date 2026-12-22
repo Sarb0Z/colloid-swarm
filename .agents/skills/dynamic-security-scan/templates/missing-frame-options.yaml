@@ -1,0 +1,23 @@
+id: scaffold-missing-frame-options
+info:
+  name: Missing X-Frame-Options / CSP frame-ancestors
+  author: security-mcp
+  severity: medium
+  description: Page can be framed by external sites — enables clickjacking.
+  tags: scaffold,headers
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers-condition: and
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^x-frame-options:'
+        negative: true
+      - type: regex
+        part: header
+        regex:
+          - (?im)content-security-policy:[^\n]*frame-ancestors
+        negative: true

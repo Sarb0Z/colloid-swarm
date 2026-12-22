@@ -1,0 +1,28 @@
+id: scaffold-admin-panel-exposed
+info:
+  name: Generic admin panel discovered
+  author: security-mcp
+  severity: medium
+  description: Common admin paths returned 200 — verify authentication is enforced.
+  tags: scaffold,exposure,access-control
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/admin'
+      - '{{BaseURL}}/administrator'
+      - '{{BaseURL}}/admin/login'
+      - '{{BaseURL}}/admin.php'
+      - '{{BaseURL}}/manager/html'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - login
+          - password
+          - admin
+        case-insensitive: true
+        condition: or

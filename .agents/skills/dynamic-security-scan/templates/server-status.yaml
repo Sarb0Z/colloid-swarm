@@ -1,0 +1,24 @@
+id: scaffold-server-status
+info:
+  name: Apache mod_status / server-status exposed
+  author: security-mcp
+  severity: medium
+  description: Discloses request URIs, client IPs, and worker state.
+  tags: scaffold,configuration,apache
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/server-status'
+      - '{{BaseURL}}/server-info'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - Apache Server Status
+          - 'Server Version:'
+        case-insensitive: true
+        condition: or

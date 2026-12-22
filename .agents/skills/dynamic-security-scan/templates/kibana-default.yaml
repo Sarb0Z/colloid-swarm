@@ -1,0 +1,21 @@
+id: scaffold-kibana-default
+info:
+  name: Kibana exposed
+  author: security-mcp
+  severity: medium
+  description: Detects an exposed Kibana dashboard. Default deployments may grant full Elasticsearch access.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/app/home'
+      - '{{BaseURL}}/api/status'
+    matchers:
+      - type: word
+        part: body
+        words:
+          - Kibana
+          - '"version":'
+        case-insensitive: true
+        condition: and

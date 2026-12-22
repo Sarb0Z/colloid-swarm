@@ -1,0 +1,18 @@
+id: scaffold-missing-csp
+info:
+  name: Missing Content-Security-Policy
+  author: security-mcp
+  severity: medium
+  description: No Content-Security-Policy header set on the root page; reduces defence in depth against
+    XSS.
+  tags: scaffold,headers
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^content-security-policy:'
+        negative: true

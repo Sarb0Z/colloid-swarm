@@ -1,0 +1,31 @@
+id: scaffold-phpmyadmin-exposed
+info:
+  name: Exposed phpMyAdmin / Adminer database console
+  author: security-mcp
+  severity: high
+  description: A reachable phpMyAdmin or Adminer login is a high-value target for brute-force and known-CVE
+    exploitation against the database.
+  tags: scaffold,exposure,panel,database
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/phpmyadmin/'
+      - '{{BaseURL}}/pma/'
+      - '{{BaseURL}}/phpMyAdmin/'
+      - '{{BaseURL}}/adminer.php'
+      - '{{BaseURL}}/adminer/'
+      - '{{BaseURL}}/dbadmin/'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+          - 401
+      - type: word
+        part: body
+        words:
+          - phpMyAdmin
+          - Adminer
+          - pma_username
+        case-insensitive: true
+        condition: or

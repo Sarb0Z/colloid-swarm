@@ -1,0 +1,30 @@
+id: scaffold-backup-files
+info:
+  name: Common backup files exposed
+  author: security-mcp
+  severity: high
+  description: Detects backup files (.bak, .old, .swp) which often contain source code or secrets.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/index.php.bak'
+      - '{{BaseURL}}/index.php~'
+      - '{{BaseURL}}/config.php.bak'
+      - '{{BaseURL}}/backup.sql'
+      - '{{BaseURL}}/backup.tar.gz'
+      - '{{BaseURL}}/db.sql'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: header
+        regex:
+          - (?im)content-length:\s*[1-9]\d{2,}
+      - type: regex
+        part: header
+        regex:
+          - (?im)^content-type:\s*text/html
+        negative: true

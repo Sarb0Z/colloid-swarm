@@ -1,0 +1,17 @@
+id: scaffold-missing-content-type-options
+info:
+  name: Missing X-Content-Type-Options
+  author: security-mcp
+  severity: low
+  description: Browser will sniff response content type — small but real risk of MIME confusion.
+  tags: scaffold,headers
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^x-content-type-options:'
+        negative: true

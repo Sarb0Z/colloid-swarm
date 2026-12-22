@@ -1,0 +1,25 @@
+id: scaffold-ssh-key-exposed
+info:
+  name: SSH private key exposed
+  author: security-mcp
+  severity: critical
+  description: Private SSH keys served over HTTP — immediate credential compromise.
+  tags: scaffold,secrets
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/id_rsa'
+      - '{{BaseURL}}/.ssh/id_rsa'
+      - '{{BaseURL}}/id_ed25519'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - BEGIN OPENSSH PRIVATE KEY
+          - BEGIN RSA PRIVATE KEY
+        case-insensitive: true
+        condition: or

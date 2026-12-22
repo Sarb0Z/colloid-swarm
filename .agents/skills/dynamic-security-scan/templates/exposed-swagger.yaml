@@ -1,0 +1,29 @@
+id: scaffold-exposed-swagger
+info:
+  name: Exposed Swagger / OpenAPI specification
+  author: security-mcp
+  severity: medium
+  description: Detects unauthenticated Swagger/OpenAPI documentation which discloses API surface.
+  tags: scaffold,configuration,api
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/swagger.json'
+      - '{{BaseURL}}/openapi.json'
+      - '{{BaseURL}}/swagger/v1/swagger.json'
+      - '{{BaseURL}}/api-docs'
+      - '{{BaseURL}}/api/swagger'
+      - '{{BaseURL}}/docs/swagger.json'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '"swagger"'
+          - '"openapi"'
+          - 'swagger:'
+        case-insensitive: true
+        condition: or

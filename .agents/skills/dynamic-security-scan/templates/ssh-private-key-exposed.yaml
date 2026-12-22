@@ -1,0 +1,26 @@
+id: scaffold-ssh-private-key-exposed
+info:
+  name: Exposed SSH/private key file
+  author: security-mcp
+  severity: critical
+  description: A reachable id_rsa / private key PEM grants direct credential compromise.
+  tags: scaffold,exposure,secrets,ssh
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/id_rsa'
+      - '{{BaseURL}}/.ssh/id_rsa'
+      - '{{BaseURL}}/id_dsa'
+      - '{{BaseURL}}/id_ecdsa'
+      - '{{BaseURL}}/id_ed25519'
+      - '{{BaseURL}}/private.key'
+      - '{{BaseURL}}/server.key'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: body
+        regex:
+          - (?im)-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----

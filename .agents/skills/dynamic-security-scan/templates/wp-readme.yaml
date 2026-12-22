@@ -1,0 +1,22 @@
+id: scaffold-wp-readme
+info:
+  name: WordPress readme.html exposes version
+  author: security-mcp
+  severity: low
+  description: WordPress readme reveals the major version. Aids targeted exploitation.
+  tags: scaffold,exposure,wordpress
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/readme.html'
+      - '{{BaseURL}}/wp-includes/version.php'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - WordPress
+        case-insensitive: true

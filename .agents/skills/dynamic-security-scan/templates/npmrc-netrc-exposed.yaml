@@ -1,0 +1,23 @@
+id: scaffold-npmrc-netrc-exposed
+info:
+  name: Exposed .npmrc / .netrc credentials
+  author: security-mcp
+  severity: high
+  description: .npmrc and .netrc commonly contain auth tokens / registry credentials in plaintext. A reachable
+    copy leaks them.
+  tags: scaffold,exposure,secrets
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/.npmrc'
+      - '{{BaseURL}}/.netrc'
+      - '{{BaseURL}}/.pypirc'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: regex
+        part: body
+        regex:
+          - (?im)(_authToken|_password|machine\s+\S+\s+login|password\s*=|api_key\s*=)

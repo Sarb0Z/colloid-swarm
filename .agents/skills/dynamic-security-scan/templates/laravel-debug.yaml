@@ -1,0 +1,27 @@
+id: scaffold-laravel-debug
+info:
+  name: Laravel Ignition debug page
+  author: security-mcp
+  severity: critical
+  description: Laravel's Ignition debug page can leak source and (CVE-2021-3129) allow RCE on older versions.
+  tags: scaffold,configuration,laravel
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+      - '{{BaseURL}}/_ignition/health-check'
+      - '{{BaseURL}}/_ignition/execute-solution'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - Whoops
+          - ignition.styles
+          - solutionProviders
+          - report_id
+        case-insensitive: true
+        condition: or

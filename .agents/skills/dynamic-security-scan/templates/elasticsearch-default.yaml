@@ -1,0 +1,23 @@
+id: scaffold-elasticsearch-default
+info:
+  name: Elasticsearch root exposed
+  author: security-mcp
+  severity: high
+  description: Exposed Elasticsearch nodes are commonly unauthenticated and allow full data read.
+  tags: scaffold,exposure
+http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/'
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '"cluster_name"'
+          - '"tagline"'
+        case-insensitive: true
+        condition: and
