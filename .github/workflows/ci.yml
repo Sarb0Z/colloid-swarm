@@ -1,4 +1,4 @@
-# Gates the scaffold's own suites and the two repository-owned MCP servers.
+# Gates the scaffold's own suites and the repository-owned MCP server.
 #
 # The scaffold job runs `.agents/check-all.sh`, the list a session runs, through
 # the suite runner, so CI applies the same `tests.quarantine` entries and the
