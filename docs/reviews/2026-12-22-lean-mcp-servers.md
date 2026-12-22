@@ -50,3 +50,12 @@ where it could be, then fixed and rerun there.
 
 Found while fixing: Nuclei writes a custom session header into its results,
 masking only the standard ones. Fixed with `-rd` in the skill's scan function.
+
+## Code review, round 2
+
+Incomplete. The reviewer confirmed the fixes for findings 2 and 15, then a
+safety filter stopped it before it checked `6b7fffcf`, the scanning fixes. That
+commit has no independent review. The operator accepted it on 2026-12-22 on the
+lead's own evidence: the skill's commands run on the practice site, and a second
+fresh session that found every planted problem, stayed signed in and sent no
+session to the sibling host.
