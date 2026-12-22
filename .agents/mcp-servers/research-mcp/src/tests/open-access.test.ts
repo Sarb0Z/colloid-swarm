@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import type { RuntimeConfig } from '../config/env.js';
-import type { Fetcher, FetchResult } from '../core/http-client.js';
-import { OpenAccessResolver, sameTitle } from '../core/open-access.js';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { RuntimeConfig } from '../config/env.ts';
+import type { Fetcher, FetchResult } from '../core/http-client.ts';
+import { OpenAccessResolver, sameTitle } from '../core/open-access.ts';
 
 const config = (contactEmail: string | null): RuntimeConfig => ({
   contactEmail,
@@ -54,8 +55,8 @@ describe('OpenAccessResolver', () => {
     const { candidates } = await new OpenAccessResolver(http, config(null)).resolve(
       '10.1038/nature14539', 1,
     );
-    expect(candidates[0]?.doi).toBe('10.1038/nature14539');
-    expect(candidates[0]?.openAccess).toEqual([]);
+    assert.equal(candidates[0]?.doi, '10.1038/nature14539');
+    assert.deepEqual(candidates[0]?.openAccess, []);
   });
 
   it('rejects an arXiv hit that reports no DOI when the work has one', async () => {
@@ -66,7 +67,7 @@ describe('OpenAccessResolver', () => {
     const { candidates } = await new OpenAccessResolver(http, config(null)).resolve(
       '10.1038/nature14539', 1,
     );
-    expect(candidates[0]?.openAccess).toEqual([]);
+    assert.deepEqual(candidates[0]?.openAccess, []);
   });
 
   it('accepts an arXiv hit that claims the same DOI', async () => {
@@ -77,7 +78,7 @@ describe('OpenAccessResolver', () => {
     const { candidates } = await new OpenAccessResolver(http, config(null)).resolve(
       '10.1145/3065386', 1,
     );
-    expect(candidates[0]?.openAccess).toEqual([
+    assert.deepEqual(candidates[0]?.openAccess, [
       { url: 'https://arxiv.org/pdf/1807.07987v2', kind: 'pdf', source: 'arxiv', license: null, repository: 'arXiv' },
     ]);
   });
@@ -90,7 +91,7 @@ describe('OpenAccessResolver', () => {
     const { candidates } = await new OpenAccessResolver(http, config(null)).resolve(
       '10.1038/nature14539', 1,
     );
-    expect(candidates[0]?.openAccess).toEqual([]);
+    assert.deepEqual(candidates[0]?.openAccess, []);
   });
 
   it('skips Unpaywall and says so when no contact email is configured', async () => {
@@ -99,8 +100,8 @@ describe('OpenAccessResolver', () => {
       'export.arxiv.org': '<feed></feed>',
     });
     const { notes } = await new OpenAccessResolver(http, config(null)).resolve('10.1038/nature14539', 1);
-    expect(notes.some((note) => note.includes('RESEARCH_MCP_CONTACT_EMAIL'))).toBe(true);
-    expect(http.calls.some((url) => url.includes('unpaywall'))).toBe(false);
+    assert.equal(notes.some((note) => note.includes('RESEARCH_MCP_CONTACT_EMAIL')), true);
+    assert.equal(http.calls.some((url) => url.includes('unpaywall')), false);
   });
 
   it('queries Unpaywall with the configured email and returns its locations, PDFs first', async () => {
@@ -117,8 +118,8 @@ describe('OpenAccessResolver', () => {
     const { candidates } = await new OpenAccessResolver(http, config('real@institution.edu')).resolve(
       '10.1038/nature14539', 1,
     );
-    expect(http.calls.some((url) => url.includes('email=real%40institution.edu'))).toBe(true);
-    expect(candidates[0]?.openAccess.map((location) => location.kind)).toEqual(['pdf', 'landing']);
+    assert.equal(http.calls.some((url) => url.includes('email=real%40institution.edu')), true);
+    assert.deepEqual(candidates[0]?.openAccess.map((location) => location.kind), ['pdf', 'landing']);
   });
 
   it('sends the polite-pool mailto to Crossref when configured', async () => {
@@ -128,7 +129,7 @@ describe('OpenAccessResolver', () => {
       'api.unpaywall.org': '{}',
     });
     await new OpenAccessResolver(http, config('real@institution.edu')).resolve('10.1/x', 1);
-    expect(http.calls[0]).toContain('mailto=real%40institution.edu');
+    assert.equal(http.calls[0]?.includes('mailto=real%40institution.edu'), true);
   });
 
   it('surfaces ranked title candidates rather than asserting the top hit', async () => {
@@ -146,28 +147,28 @@ describe('OpenAccessResolver', () => {
     const { candidates, notes } = await new OpenAccessResolver(http, config(null)).resolve(
       'Attention is all you need', 2,
     );
-    expect(candidates.map((candidate) => candidate.title)).toEqual([
+    assert.deepEqual(candidates.map((candidate) => candidate.title), [
       'Is Attention All You Need?',
       'Attention Is All You Need',
     ]);
-    expect(candidates[0]?.score).toBe(88.1);
-    expect(notes.some((note) => note.includes('fuzzy'))).toBe(true);
+    assert.equal(candidates[0]?.score, 88.1);
+    assert.equal(notes.some((note) => note.includes('fuzzy')), true);
   });
 
   it('degrades to an empty result when Crossref fails', async () => {
     const http: Fetcher = { async fetch() { throw new Error('upstream down'); } };
     const { candidates, notes } = await new OpenAccessResolver(http, config(null)).resolve('10.1/x', 1);
-    expect(candidates).toEqual([]);
-    expect(notes.some((note) => note.includes('upstream down'))).toBe(true);
+    assert.deepEqual(candidates, []);
+    assert.equal(notes.some((note) => note.includes('upstream down')), true);
   });
 });
 
 describe('sameTitle', () => {
   it('ignores case, punctuation and spacing', () => {
-    expect(sameTitle('Attention Is All You Need', 'attention is all you need')).toBe(true);
-    expect(sameTitle('Deep-Learning!', 'deep learning')).toBe(true);
+    assert.equal(sameTitle('Attention Is All You Need', 'attention is all you need'), true);
+    assert.equal(sameTitle('Deep-Learning!', 'deep learning'), true);
   });
   it('separates distinct titles', () => {
-    expect(sameTitle('Is Attention All You Need?', 'Attention Is All You Need')).toBe(false);
+    assert.equal(sameTitle('Is Attention All You Need?', 'Attention Is All You Need'), false);
   });
 });

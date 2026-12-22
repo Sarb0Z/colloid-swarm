@@ -1,18 +1,17 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { getConfig, VERSION, type RuntimeConfig } from '../config/env.js';
-import { HttpClient } from '../core/http-client.js';
-import type { Resolver } from '../core/url-policy.js';
+import { Server } from '@modelcontextprotocol/server';
+import { getConfig, VERSION, type RuntimeConfig } from '../config/env.ts';
+import { HttpClient } from '../core/http-client.ts';
+import type { Resolver } from '../core/url-policy.ts';
 import {
   fetchReadableInputSchema,
   fetchReadableToolDefinition,
   handleFetchReadable,
-} from './tools/fetch-readable.tool.js';
+} from './tools/fetch-readable.tool.ts';
 import {
   handleResolveOpenAccess,
   resolveOpenAccessInputSchema,
   resolveOpenAccessToolDefinition,
-} from './tools/resolve-open-access.tool.js';
+} from './tools/resolve-open-access.tool.ts';
 
 export const TOOL_DEFINITIONS = Object.freeze([
   fetchReadableToolDefinition,
@@ -32,8 +31,8 @@ export function createMcpServer(dependencies: ServerDependencies = {}): Server {
     { capabilities: { tools: {} } },
   );
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFINITIONS }));
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler('tools/list', async () => ({ tools: [...TOOL_DEFINITIONS] }));
+  server.setRequestHandler('tools/call', async (request) => {
     const args = request.params.arguments ?? {};
     try {
       switch (request.params.name) {

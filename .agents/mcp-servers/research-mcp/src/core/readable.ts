@@ -1,7 +1,7 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
-import { type HiddenElements, removeConcealedElements, removeHiddenElements, visibleText } from './hidden.js';
-import { stripInvisible } from './invisible-chars.js';
+import { type HiddenElements, removeConcealedElements, removeHiddenElements, visibleText } from './hidden.ts';
+import { stripInvisible } from './invisible-chars.ts';
 
 export interface ArticleLink {
   text: string;

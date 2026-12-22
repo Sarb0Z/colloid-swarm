@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { FetchError, type Fetcher, isBinary } from '../../core/http-client.js';
-import { detectChallenge } from '../../core/challenge.js';
-import type { ArticleLink, HiddenReport } from '../../core/readable.js';
-import { canonicalUrl, extractArticle, extractPageText, extractPdfText } from '../../core/readable.js';
-import { captureAge, findSnapshot } from '../../core/wayback.js';
+import type { Tool } from '@modelcontextprotocol/server';
+import { FetchError, type Fetcher, isBinary } from '../../core/http-client.ts';
+import { detectChallenge } from '../../core/challenge.ts';
+import type { ArticleLink, HiddenReport } from '../../core/readable.ts';
+import { canonicalUrl, extractArticle, extractPageText, extractPdfText } from '../../core/readable.ts';
+import { captureAge, findSnapshot } from '../../core/wayback.ts';
 
 const SHORT_ARTICLE_CHARS = 200;
 

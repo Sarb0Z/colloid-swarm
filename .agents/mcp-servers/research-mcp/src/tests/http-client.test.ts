@@ -1,14 +1,15 @@
 import { PassThrough } from 'node:stream';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
-import { describe, expect, it } from 'vitest';
-import type { RuntimeConfig } from '../config/env.js';
-import type { Resolver } from '../core/url-policy.js';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { RuntimeConfig } from '../config/env.ts';
+import type { Resolver } from '../core/url-policy.ts';
 import {
   FetchError,
   HttpClient,
   isRetryableStatus,
   parseRetryAfterMs,
-} from '../core/http-client.js';
+} from '../core/http-client.ts';
 
 const config = (overrides: Partial<RuntimeConfig> = {}): RuntimeConfig => ({
   contactEmail: null,
@@ -44,9 +45,11 @@ type Step = IncomingMessage | Error;
 /** Drives the retry loop off a scripted queue instead of a socket. */
 class ScriptedClient extends HttpClient {
   readonly requested: string[] = [];
+  private readonly steps: Step[];
 
-  constructor(private readonly steps: Step[], runtime: RuntimeConfig = config()) {
+  constructor(steps: Step[], runtime: RuntimeConfig = config()) {
     super(runtime, publicResolver);
+    this.steps = steps;
   }
 
   /** Every delay the policy chose, in order, without spending the wall time. */
@@ -67,35 +70,35 @@ class ScriptedClient extends HttpClient {
 
 describe('parseRetryAfterMs', () => {
   it('reads a delta in seconds', () => {
-    expect(parseRetryAfterMs('120')).toBe(120_000);
+    assert.equal(parseRetryAfterMs('120'), 120_000);
   });
 
   it('reads an HTTP date as a delta from now', () => {
     const now = Date.parse('2026-01-01T00:00:00Z');
-    expect(parseRetryAfterMs('Thu, 01 Jan 2026 00:00:30 GMT', now)).toBe(30_000);
+    assert.equal(parseRetryAfterMs('Thu, 01 Jan 2026 00:00:30 GMT', now), 30_000);
   });
 
   it('floors a date already in the past at zero rather than going negative', () => {
     const now = Date.parse('2026-01-01T00:01:00Z');
-    expect(parseRetryAfterMs('Thu, 01 Jan 2026 00:00:00 GMT', now)).toBe(0);
+    assert.equal(parseRetryAfterMs('Thu, 01 Jan 2026 00:00:00 GMT', now), 0);
   });
 
   it('returns null when absent or unparseable', () => {
-    expect(parseRetryAfterMs(undefined)).toBeNull();
-    expect(parseRetryAfterMs('soon')).toBeNull();
+    assert.equal(parseRetryAfterMs(undefined), null);
+    assert.equal(parseRetryAfterMs('soon'), null);
   });
 });
 
 describe('isRetryableStatus', () => {
   it('retries a 429 and any 5xx', () => {
-    expect(isRetryableStatus(429)).toBe(true);
-    expect(isRetryableStatus(500)).toBe(true);
-    expect(isRetryableStatus(503)).toBe(true);
+    assert.equal(isRetryableStatus(429), true);
+    assert.equal(isRetryableStatus(500), true);
+    assert.equal(isRetryableStatus(503), true);
   });
 
   it('does not retry a 4xx that is the request being rejected', () => {
-    expect(isRetryableStatus(403)).toBe(false);
-    expect(isRetryableStatus(404)).toBe(false);
+    assert.equal(isRetryableStatus(403), false);
+    assert.equal(isRetryableStatus(404), false);
   });
 });
 
@@ -103,9 +106,9 @@ describe('HttpClient retry', () => {
   it('recovers a 503 on a later attempt', async () => {
     const client = new ScriptedClient([reply(503, 'busy'), reply(200, 'archived page')]);
     const result = await client.fetch('https://example.com/doc');
-    expect(result.status).toBe(200);
-    expect(result.text).toBe('archived page');
-    expect(client.requested).toHaveLength(2);
+    assert.equal(result.status, 200);
+    assert.equal(result.text, 'archived page');
+    assert.equal(client.requested.length, 2);
   });
 
   it('recovers a transport failure such as a timeout', async () => {
@@ -113,8 +116,8 @@ describe('HttpClient retry', () => {
       new FetchError('Timed out after 1000ms', 'network'),
       reply(200, 'ok'),
     ]);
-    await expect(client.fetch('https://example.com/doc')).resolves.toMatchObject({ text: 'ok' });
-    expect(client.requested).toHaveLength(2);
+    assert.partialDeepStrictEqual(await client.fetch('https://example.com/doc'), { text: 'ok' });
+    assert.equal(client.requested.length, 2);
   });
 
   it('honours Retry-After on a 429', async () => {
@@ -122,34 +125,34 @@ describe('HttpClient retry', () => {
       reply(429, 'slow down', { 'retry-after': '0' }),
       reply(200, 'ok'),
     ]);
-    await expect(client.fetch('https://example.com/doc')).resolves.toMatchObject({ status: 200 });
-    expect(client.requested).toHaveLength(2);
+    assert.partialDeepStrictEqual(await client.fetch('https://example.com/doc'), { status: 200 });
+    assert.equal(client.requested.length, 2);
   });
 
   it('spends no extra attempt on a 404, which will never change', async () => {
     const client = new ScriptedClient([reply(404, 'gone')]);
-    await expect(client.fetch('https://example.com/doc')).rejects.toMatchObject({
+    await assert.rejects(client.fetch('https://example.com/doc'), {
       kind: 'http',
       status: 404,
     });
-    expect(client.requested).toHaveLength(1);
+    assert.equal(client.requested.length, 1);
   });
 
   it('gives up after the configured attempts and reports the origin status', async () => {
     const client = new ScriptedClient([reply(503), reply(503), reply(503)]);
-    await expect(client.fetch('https://example.com/doc')).rejects.toMatchObject({
+    await assert.rejects(client.fetch('https://example.com/doc'), {
       kind: 'http',
       status: 503,
     });
-    expect(client.requested).toHaveLength(3);
+    assert.equal(client.requested.length, 3);
   });
 
   it('never retries a policy refusal', async () => {
     const client = new ScriptedClient([]);
-    await expect(client.fetch('http://user:pw@example.com/doc')).rejects.toMatchObject({
+    await assert.rejects(client.fetch('http://user:pw@example.com/doc'), {
       kind: 'policy',
     });
-    expect(client.requested).toHaveLength(0);
+    assert.equal(client.requested.length, 0);
   });
 
   it('retries within the hop it is on, without replaying earlier redirects', async () => {
@@ -159,9 +162,9 @@ describe('HttpClient retry', () => {
       reply(200, 'landed'),
     ]);
     const result = await client.fetch('https://example.com/start');
-    expect(result.text).toBe('landed');
+    assert.equal(result.text, 'landed');
     // The redirect is requested once; only the second hop is attempted twice.
-    expect(client.requested).toEqual([
+    assert.deepEqual(client.requested, [
       'https://example.com/start',
       'https://example.com/final',
       'https://example.com/final',
@@ -170,8 +173,8 @@ describe('HttpClient retry', () => {
 
   it('makes exactly one attempt when retrying is switched off', async () => {
     const client = new ScriptedClient([reply(503)], config({ retries: 0 }));
-    await expect(client.fetch('https://example.com/doc')).rejects.toMatchObject({ status: 503 });
-    expect(client.requested).toHaveLength(1);
+    await assert.rejects(client.fetch('https://example.com/doc'), { status: 503 });
+    assert.equal(client.requested.length, 1);
   });
 });
 
@@ -186,7 +189,7 @@ describe('HttpClient pacing', () => {
       paced(),
     );
     await client.fetch('https://example.com/doc');
-    expect(client.slept).toEqual([1_000]);
+    assert.deepEqual(client.slept, [1_000]);
   });
 
   it('caps a hostile Retry-After instead of parking the process', async () => {
@@ -197,14 +200,15 @@ describe('HttpClient pacing', () => {
       paced(),
     );
     await client.fetch('https://example.com/doc');
-    expect(client.slept).toEqual([32_000]); // retryMaxDelayMs * 4
+    assert.deepEqual(client.slept, [32_000]); // retryMaxDelayMs * 4
   });
 
   it('backs off exponentially when the origin names no interval', async () => {
     const client = new ScriptedClient([reply(503), reply(503), reply(200, 'ok')], paced());
     await client.fetch('https://example.com/doc');
-    expect(client.slept).toHaveLength(2);
-    expect(client.slept[1]).toBeGreaterThan(client.slept[0] ?? 0);
+    assert.equal(client.slept.length, 2);
+    const [first = Infinity, second = 0] = client.slept;
+    assert.ok(second > first);
   });
 
   it('refuses a wait that would outlive the call budget', async () => {
@@ -212,10 +216,10 @@ describe('HttpClient pacing', () => {
       [reply(503, '', { 'retry-after': '86400' }), reply(200, 'ok')],
       paced({ fetchBudgetMs: 5_000 }),
     );
-    await expect(client.fetch('https://example.com/doc')).rejects.toMatchObject({ kind: 'budget' });
+    await assert.rejects(client.fetch('https://example.com/doc'), { kind: 'budget' });
     // It fails before sleeping: a caller gains nothing from a wait that was
     // already known to exceed the budget.
-    expect(client.slept).toEqual([]);
-    expect(client.requested).toHaveLength(1);
+    assert.deepEqual(client.slept, []);
+    assert.equal(client.requested.length, 1);
   });
 });

@@ -1,5 +1,5 @@
-import type { RuntimeConfig } from '../config/env.js';
-import type { Fetcher } from './http-client.js';
+import type { RuntimeConfig } from '../config/env.ts';
+import type { Fetcher } from './http-client.ts';
 
 // Published rates, honoured rather than discovered by getting blocked.
 // Crossref: 50/s polite pool, but list queries are the expensive shape and the
@@ -36,10 +36,13 @@ export interface WorkCandidate {
 const DOI_PATTERN = /\b(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)\b/i;
 
 export class OpenAccessResolver {
-  constructor(
-    private readonly http: Fetcher,
-    private readonly config: RuntimeConfig,
-  ) {}
+  private readonly http: Fetcher;
+  private readonly config: RuntimeConfig;
+
+  constructor(http: Fetcher, config: RuntimeConfig) {
+    this.http = http;
+    this.config = config;
+  }
 
   async resolve(query: string, limit: number): Promise<{
     candidates: WorkCandidate[];

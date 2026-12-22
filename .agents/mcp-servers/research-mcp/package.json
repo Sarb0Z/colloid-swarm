@@ -16,13 +16,12 @@
     "build": "node scripts/build.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
     "sbom": "node scripts/generate-sbom.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src --max-warnings 0",
-    "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm test && npm run check:bundle && npm run sbom"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test 'src/tests/*.test.ts'",
+    "check": "npm run typecheck && npm test && npm run check:bundle && npm run sbom"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.6.0",
     "@mozilla/readability": "0.6.0",
     "linkedom": "0.18.15",
     "unpdf": "1.8.0",
@@ -30,16 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.5",
-    "@typescript-eslint/eslint-plugin": "8.72.2",
-    "@typescript-eslint/parser": "8.72.2",
     "esbuild": "0.28.2",
-    "eslint": "9.39.5",
-    "typescript": "5.9.3",
-    "vitest": "4.1.12"
-  },
-  "overrides": {
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.8"
-    }
+    "typescript": "5.9.3"
   }
 }

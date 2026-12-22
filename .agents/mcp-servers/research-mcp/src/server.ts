@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { createMcpServer } from './mcp/server.js';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { createMcpServer } from './mcp/server.ts';
 
 async function main(): Promise<void> {
   const server = createMcpServer();

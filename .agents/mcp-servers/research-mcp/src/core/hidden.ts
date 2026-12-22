@@ -11,7 +11,7 @@
  * pages carry text meant for screen readers.
  */
 
-import { declarations } from './inline-style.js';
+import { declarations } from './inline-style.ts';
 
 /** The DOM subset used here. linkedom's declarations resolve to `any` under this build's libs. */
 export interface DomNode {

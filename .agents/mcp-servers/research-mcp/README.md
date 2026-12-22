@@ -144,8 +144,13 @@ Not removed:
 ```sh
 npm install
 npm run build      # after any change under src/
-npm run check      # typecheck, lint, test, deterministic bundle, SBOM
+npm run check      # typecheck, test, deterministic bundle, SBOM
 ```
+
+The tests run on Node's own test runner, which reads the TypeScript sources
+directly: development needs Node 22.18 or newer, while the bundle runs on 22.0.
+`tsconfig.json` carries the lint: unused code, type-only imports and syntax Node
+cannot strip are type errors. Add a dependency only when a tool here calls it.
 
 `dist/server.js` is committed and self-contained: it runs from a clone with no
 install step. The MCP client starts this server at session start, and no step in

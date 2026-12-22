@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import type { RuntimeConfig } from '../../config/env.js';
-import type { Fetcher } from '../../core/http-client.js';
-import { OpenAccessResolver, type WorkCandidate } from '../../core/open-access.js';
+import type { Tool } from '@modelcontextprotocol/server';
+import type { RuntimeConfig } from '../../config/env.ts';
+import type { Fetcher } from '../../core/http-client.ts';
+import { OpenAccessResolver, type WorkCandidate } from '../../core/open-access.ts';
 
 export const resolveOpenAccessInputSchema = z.object({
   query: z.string().min(3).describe('A DOI, or a paper title / bibliographic string.'),

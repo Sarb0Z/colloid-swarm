@@ -1,4 +1,4 @@
-import type { Fetcher } from './http-client.js';
+import type { Fetcher } from './http-client.ts';
 
 export interface Snapshot {
   /** Fetchable URL for the archived bytes, without the Wayback toolbar. */

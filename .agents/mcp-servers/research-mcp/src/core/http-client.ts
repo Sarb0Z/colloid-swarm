@@ -3,8 +3,8 @@ import { request as httpsRequest } from 'node:https';
 import type { ClientRequestArgs, IncomingMessage } from 'node:http';
 import { brotliDecompress, gunzip, inflate } from 'node:zlib';
 import { promisify } from 'node:util';
-import type { RuntimeConfig } from '../config/env.js';
-import { authorizeUrl, type Resolver, type ResolvedAddress, systemResolver } from './url-policy.js';
+import type { RuntimeConfig } from '../config/env.ts';
+import { authorizeUrl, type Resolver, type ResolvedAddress, systemResolver } from './url-policy.ts';
 
 const gunzipAsync = promisify(gunzip);
 const inflateAsync = promisify(inflate);
@@ -34,15 +34,15 @@ export class FetchError extends Error {
    * to assume the full budget was spent.
    */
   attempts = 1;
+  readonly kind: 'policy' | 'network' | 'http' | 'size' | 'budget';
+  /** Present for `kind: 'http'`, so callers can branch on the code itself. */
+  readonly status: number | undefined;
 
-  constructor(
-    message: string,
-    readonly kind: 'policy' | 'network' | 'http' | 'size' | 'budget',
-    /** Present for `kind: 'http'`, so callers can branch on the code itself. */
-    readonly status?: number,
-  ) {
+  constructor(message: string, kind: FetchError['kind'], status?: number) {
     super(message);
     this.name = 'FetchError';
+    this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -78,7 +78,11 @@ const JITTER_MS = 250;
 class HostRateLimiter {
   private readonly tails = new Map<string, Promise<void>>();
 
-  constructor(private readonly defaultIntervalMs: number) {}
+  private readonly defaultIntervalMs: number;
+
+  constructor(defaultIntervalMs: number) {
+    this.defaultIntervalMs = defaultIntervalMs;
+  }
 
   async acquire(host: string, intervalMs = this.defaultIntervalMs): Promise<void> {
     if (intervalMs <= 0) return;
@@ -95,11 +99,12 @@ class HostRateLimiter {
 
 export class HttpClient implements Fetcher {
   private readonly limiter: HostRateLimiter;
+  private readonly config: RuntimeConfig;
+  private readonly resolver: Resolver;
 
-  constructor(
-    private readonly config: RuntimeConfig,
-    private readonly resolver: Resolver = systemResolver,
-  ) {
+  constructor(config: RuntimeConfig, resolver: Resolver = systemResolver) {
+    this.config = config;
+    this.resolver = resolver;
     this.limiter = new HostRateLimiter(config.minHostIntervalMs);
   }
 
@@ -388,7 +393,7 @@ export async function decompress(
 }
 
 function pinnedLookup(addresses: readonly ResolvedAddress[]): ClientRequestArgs['lookup'] {
-  return ((hostname, options, callback) => {
+  return ((_hostname, options, callback) => {
     const entries = addresses.map((entry) => ({ address: entry.address, family: entry.family }));
     if (typeof options === 'object' && options?.all) {
       (callback as (e: null, a: typeof entries) => void)(null, entries);

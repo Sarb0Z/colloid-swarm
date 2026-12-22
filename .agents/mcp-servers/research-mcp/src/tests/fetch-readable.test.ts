@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FetchError, type Fetcher, type FetchResult } from '../core/http-client.js';
-import { handleFetchReadable } from '../mcp/tools/fetch-readable.tool.js';
+import assert from 'node:assert/strict';
+import { afterEach, describe, it, mock } from 'node:test';
+import { FetchError, type Fetcher, type FetchResult } from '../core/http-client.ts';
+import { handleFetchReadable } from '../mcp/tools/fetch-readable.tool.ts';
 
 const ORIGINAL = 'https://builtin.com/jobs/remote/dev-engineering';
 const TIMESTAMP = '20260422020409';
@@ -61,7 +62,11 @@ const CHALLENGE_HTML = `<!doctype html><html><head><title>Just a moment...</titl
 class ChallengedFetcher implements Fetcher {
   readonly requested: string[] = [];
 
-  constructor(private readonly archiveAvailable = true) {}
+  private readonly archiveAvailable: boolean;
+
+  constructor(archiveAvailable = true) {
+    this.archiveAvailable = archiveAvailable;
+  }
 
   async fetch(url: string): Promise<FetchResult> {
     this.requested.push(url);
@@ -77,20 +82,20 @@ describe('fetch_readable on a live anti-bot challenge', () => {
   it('does not return the interstitial as the page', async () => {
     const http = new ChallengedFetcher(false);
     const out = await handleFetchReadable({ url: ORIGINAL, archived: false, maxChars: 120_000 }, http);
-    expect(out.ok).toBe(false);
-    expect(out.failure).toBe('blocked');
-    expect(out.text ?? '').not.toContain('Checking your browser');
-    expect(out.error).toMatch(/challenge/i);
+    assert.equal(out.ok, false);
+    assert.equal(out.failure, 'blocked');
+    assert.equal((out.text ?? '').includes('Checking your browser'), false);
+    assert.match(out.error ?? '', /challenge/i);
   });
 
   it('falls back to the capture, the same way a refused fetch does', async () => {
     const http = new ChallengedFetcher(true);
     const out = await handleFetchReadable({ url: ORIGINAL, archived: false, maxChars: 120_000 }, http);
-    expect(out.ok).toBe(true);
-    expect(out.source).toBe('archive');
-    expect(out.archiveTimestamp).toBe(TIMESTAMP);
-    expect(out.text).toContain('Senior Backend Engineer');
-    expect(out.notes.join(' ')).toMatch(/anti-bot challenge/i);
+    assert.equal(out.ok, true);
+    assert.equal(out.source, 'archive');
+    assert.equal(out.archiveTimestamp, TIMESTAMP);
+    assert.equal(out.text?.includes('Senior Backend Engineer'), true);
+    assert.match(out.notes.join(' '), /anti-bot challenge/i);
   });
 
   it('leaves an ordinary page alone', async () => {
@@ -98,9 +103,9 @@ describe('fetch_readable on a live anti-bot challenge', () => {
     // The capture URL serves normal listing markup; reading it live must not
     // trip the detector.
     const out = await handleFetchReadable({ url: CAPTURE, archived: false, maxChars: 120_000 }, http);
-    expect(out.ok).toBe(true);
-    expect(out.source).toBe('live');
-    expect(out.failure).toBeUndefined();
+    assert.equal(out.ok, true);
+    assert.equal(out.source, 'live');
+    assert.equal(out.failure, undefined);
   });
 });
 
@@ -122,27 +127,26 @@ describe('fetch_readable when the capture is itself the wall', () => {
       { url: ORIGINAL, archived: false, maxChars: 120_000 },
       new WalledFetcher(),
     );
-    expect(out.ok).toBe(false);
-    expect(out.failure).toBe('blocked');
-    expect(out.source).toBe('archive');
-    expect(out.error).toMatch(/archived capture is itself an anti-bot challenge/i);
-    expect(out.text ?? '').not.toContain('Checking your browser');
+    assert.equal(out.ok, false);
+    assert.equal(out.failure, 'blocked');
+    assert.equal(out.source, 'archive');
+    assert.match(out.error ?? '', /archived capture is itself an anti-bot challenge/i);
+    assert.equal((out.text ?? '').includes('Checking your browser'), false);
   });
 
   it('still reports when the blocked capture was taken and how old it is', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-04-23T02:04:09Z'));
+    mock.timers.enable({ apis: ['Date'], now: new Date('2026-04-23T02:04:09Z') });
     try {
       const out = await handleFetchReadable(
         { url: ORIGINAL, archived: true, maxChars: 120_000 },
         new WalledFetcher(),
       );
-      expect(out.failure).toBe('blocked');
-      expect(out.archiveTimestamp).toBe(TIMESTAMP);
-      expect(out.archiveCapturedAt).toBe('2026-04-22T02:04:09.000Z');
-      expect(out.archiveAgeDays).toBe(1);
+      assert.equal(out.failure, 'blocked');
+      assert.equal(out.archiveTimestamp, TIMESTAMP);
+      assert.equal(out.archiveCapturedAt, '2026-04-22T02:04:09.000Z');
+      assert.equal(out.archiveAgeDays, 1);
     } finally {
-      vi.useRealTimers();
+      mock.timers.reset();
     }
   });
 
@@ -151,8 +155,8 @@ describe('fetch_readable when the capture is itself the wall', () => {
       { url: ORIGINAL, archived: true, maxChars: 120_000 },
       new WalledFetcher(),
     );
-    expect(out.ok).toBe(false);
-    expect(out.failure).toBe('blocked');
+    assert.equal(out.ok, false);
+    assert.equal(out.failure, 'blocked');
   });
 });
 
@@ -169,9 +173,9 @@ describe('fetch_readable failure reporting', () => {
       },
     };
     const out = await handleFetchReadable({ url: ORIGINAL, archived: false, maxChars: 120_000 }, http);
-    expect(out.ok).toBe(false);
-    expect(out.failure).toBe('blocked');
-    expect(out.attempts).toBe(1);
+    assert.equal(out.ok, false);
+    assert.equal(out.failure, 'blocked');
+    assert.equal(out.attempts, 1);
   });
 });
 
@@ -183,17 +187,17 @@ describe('fetch_readable on an archived page', () => {
       http,
     );
 
-    expect(out.ok).toBe(true);
-    expect(out.source).toBe('archive');
-    expect(out.archiveTimestamp).toBe(TIMESTAMP);
-    expect(out.canonicalUrl).toBe(ORIGINAL);
+    assert.equal(out.ok, true);
+    assert.equal(out.source, 'archive');
+    assert.equal(out.archiveTimestamp, TIMESTAMP);
+    assert.equal(out.canonicalUrl, ORIGINAL);
 
     const paged = out.links?.find((link) => link.url.includes('page=2'));
-    expect(paged?.url).toBe(`${ORIGINAL}?page=2`);
+    assert.equal(paged?.url, `${ORIGINAL}?page=2`);
     // The precise regression: the capture is served from web.archive.org, and a
     // root-relative link resolved against that host points nowhere.
     for (const link of out.links ?? []) {
-      expect(link.url).not.toContain('web.archive.org');
+      assert.equal(link.url.includes('web.archive.org'), false);
     }
   });
 
@@ -203,33 +207,31 @@ describe('fetch_readable on an archived page', () => {
       { url: ORIGINAL, archived: true, maxChars: 120_000 },
       http,
     );
-    expect(out.url).toBe(CAPTURE);
-    expect(out.requestedUrl).toBe(ORIGINAL);
+    assert.equal(out.url, CAPTURE);
+    assert.equal(out.requestedUrl, ORIGINAL);
   });
 
   describe('capture age', () => {
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => mock.timers.reset());
 
     it('reports when the capture was taken and how many days old it is', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2026-09-15T02:04:09Z'));
+      mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-15T02:04:09Z') });
       const out = await handleFetchReadable(
         { url: ORIGINAL, archived: true, maxChars: 120_000 },
         new ArchiveFetcher(),
       );
-      expect(out.archiveCapturedAt).toBe('2026-04-22T02:04:09.000Z');
-      expect(out.archiveAgeDays).toBe(146);
+      assert.equal(out.archiveCapturedAt, '2026-04-22T02:04:09.000Z');
+      assert.equal(out.archiveAgeDays, 146);
     });
 
     it('reports the age when the capture replaced a failed live read', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2026-04-23T02:04:09Z'));
+      mock.timers.enable({ apis: ['Date'], now: new Date('2026-04-23T02:04:09Z') });
       const out = await handleFetchReadable(
         { url: ORIGINAL, archived: false, maxChars: 120_000 },
         new ChallengedFetcher(),
       );
-      expect(out.source).toBe('archive');
-      expect(out.archiveAgeDays).toBe(1);
+      assert.equal(out.source, 'archive');
+      assert.equal(out.archiveAgeDays, 1);
     });
 
     it('omits both fields for a live read', async () => {
@@ -238,9 +240,9 @@ describe('fetch_readable on an archived page', () => {
         { url: ORIGINAL, archived: false, maxChars: 120_000 },
         live,
       );
-      expect(out.source).toBe('live');
-      expect(out).not.toHaveProperty('archiveCapturedAt');
-      expect(out).not.toHaveProperty('archiveAgeDays');
+      assert.equal(out.source, 'live');
+      assert.equal('archiveCapturedAt' in out, false);
+      assert.equal('archiveAgeDays' in out, false);
     });
   });
 });
@@ -258,11 +260,9 @@ describe('fetch_readable when the index returns a malformed timestamp', () => {
         );
       },
     };
-    await expect(
-      handleFetchReadable({ url: ORIGINAL, archived: true, maxChars: 120_000 }, http),
-    ).rejects.toThrow(/not YYYYMMDDhhmmss: 20260422/);
-    expect(requested).toHaveLength(1);
-    expect(requested[0]).toContain('/cdx/');
+    await assert.rejects(handleFetchReadable({ url: ORIGINAL, archived: true, maxChars: 120_000 }, http), /not YYYYMMDDhhmmss: 20260422/);
+    assert.equal(requested.length, 1);
+    assert.equal(requested[0]?.includes('/cdx/'), true);
   });
 });
 
@@ -280,37 +280,37 @@ describe('fetch_readable on a page that hides content from its reader', () => {
     const out = await read(serve(`<html><head><title>Post</title></head><body><article>
       <p>${'Article prose that Readability keeps as the body of this page. '.repeat(15)}</p>${planted}
       </article></body></html>`));
-    expect(out.ok).toBe(true);
-    expect(out.text).toContain('Article prose');
-    expect(out.text).not.toMatch(/PLANTED/);
-    expect(out.text).not.toContain(tagged);
-    expect(out.notes.join(' ')).toMatch(/Removed 2 element\(s\) holding 26 characters that inline style hides/);
-    expect(out.notes.join(' ')).toMatch(/Removed 28 invisible Unicode character\(s\)/);
+    assert.equal(out.ok, true);
+    assert.equal(out.text?.includes('Article prose'), true);
+    assert.equal(out.text?.includes('PLANTED'), false);
+    assert.equal(out.text?.includes(tagged), false);
+    assert.match(out.notes.join(' '), /Removed 2 element\(s\) holding 26 characters that inline style hides/);
+    assert.match(out.notes.join(' '), /Removed 28 invisible Unicode character\(s\)/);
   });
 
   it('cleans the metadata too, the language tag included', async () => {
     const out = await read(serve(`<html lang="en${tagged}"><head><title>Post</title></head><body><article>
       <p>${'Article prose that Readability keeps as the body of this page. '.repeat(15)}</p></article></body></html>`));
-    expect(out.lang).toBe('en');
-    expect(out.notes.join(' ')).toMatch(/Removed 28 invisible Unicode character\(s\)/);
+    assert.equal(out.lang, 'en');
+    assert.match(out.notes.join(' '), /Removed 28 invisible Unicode character\(s\)/);
   });
 
   it('drops it on the no-article fallback, which reads the whole page', async () => {
     const out = await read(serve(`<html><head><title>App${tagged}</title></head><body><div id="root"></div>
       <div style="display:none">PLANTED-DISPLAY</div><div aria-hidden="true">PLANTED-ARIA</div>
       <!-- PLANTED-COMMENT --><p hidden>PLANTED-ATTR</p></body></html>`));
-    expect(out.notes.join(' ')).toMatch(/no article body/);
-    expect(out.title).toBe('App');
-    expect(out.text).not.toMatch(/PLANTED/);
-    expect(out.notes.join(' ')).toMatch(/Removed 28 invisible Unicode character\(s\)/);
+    assert.match(out.notes.join(' '), /no article body/);
+    assert.equal(out.title, 'App');
+    assert.equal(out.text?.includes('PLANTED'), false);
+    assert.match(out.notes.join(' '), /Removed 28 invisible Unicode character\(s\)/);
   });
 
   it('keeps the fallback text separated where markup separated it', async () => {
     // Readability rejects a page of nothing but controls, so this reaches the fallback.
     const out = await read(serve('<html><head><title>Account</title></head><body><button>Sign in</button>' +
       '<button>Sign up</button></body></html>'));
-    expect(out.notes.join(' ')).toMatch(/no article body/);
-    expect(out.text).toBe('Account Sign in Sign up');
+    assert.match(out.notes.join(' '), /no article body/);
+    assert.equal(out.text, 'Account Sign in Sign up');
   });
 
   // Seams: the next three catch a wrong threshold or note text; they miss how a
@@ -323,26 +323,26 @@ describe('fetch_readable on a page that hides content from its reader', () => {
 
     it('notes 199 characters with the count', async () => {
       const out = await read(article(199));
-      expect(out.text?.length).toBe(199);
-      expect(out.notes).toContain(shortNote(199));
+      assert.equal(out.text?.length, 199);
+      assert.equal(out.notes.includes(shortNote(199)), true);
     });
 
     it('does not note 200 characters', async () => {
       const out = await read(article(200));
-      expect(out.text?.length).toBe(200);
-      expect(out.notes.join(' ')).not.toMatch(/Readability found only/);
+      assert.equal(out.text?.length, 200);
+      assert.doesNotMatch(out.notes.join(' '), /Readability found only/);
     });
 
     it('leaves the no-article branch unchanged', async () => {
       const out = await read(serve('<html><head><title>App</title></head><body><button>Sign in</button></body></html>'));
-      expect(out.notes.join(' ')).toMatch(/no article body/);
-      expect(out.notes.join(' ')).not.toMatch(/Readability found only/);
+      assert.match(out.notes.join(' '), /no article body/);
+      assert.doesNotMatch(out.notes.join(' '), /Readability found only/);
     });
   });
 
   it('adds no note to an ordinary page', async () => {
     const http = new ArchiveFetcher();
     const out = await handleFetchReadable({ url: CAPTURE, archived: false, maxChars: 120_000 }, http);
-    expect(out.notes).toEqual([]);
+    assert.deepEqual(out.notes, []);
   });
 });
