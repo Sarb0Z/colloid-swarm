@@ -50,7 +50,7 @@ describe('extractArticle', () => {
     // Readability is lenient and still returns a result here rather than null,
     // so the caller distinguishes prose from chrome by length, not by null.
     const article = extractArticle('<html><body><nav>x</nav></body></html>', 'https://example.com/');
-    assert.ok(article?.length ?? 0 < 10);
+    assert.ok((article?.length ?? 0) < 10);
   });
 
   it('survives a document with no head', () => {
