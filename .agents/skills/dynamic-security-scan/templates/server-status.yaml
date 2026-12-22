@@ -10,6 +10,8 @@ http:
     path:
       - '{{BaseURL}}/server-status'
       - '{{BaseURL}}/server-info'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

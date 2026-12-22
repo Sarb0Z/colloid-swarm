@@ -12,6 +12,8 @@ http:
       - '{{BaseURL}}/wp-config.php~'
       - '{{BaseURL}}/wp-config.php.old'
       - '{{BaseURL}}/wp-config.bak'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

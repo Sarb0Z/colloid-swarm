@@ -13,6 +13,8 @@ http:
       - '{{BaseURL}}/admin/login'
       - '{{BaseURL}}/admin.php'
       - '{{BaseURL}}/manager/html'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

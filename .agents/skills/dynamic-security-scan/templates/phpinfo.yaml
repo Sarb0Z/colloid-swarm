@@ -11,6 +11,8 @@ http:
       - '{{BaseURL}}/phpinfo.php'
       - '{{BaseURL}}/info.php'
       - '{{BaseURL}}/test.php'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

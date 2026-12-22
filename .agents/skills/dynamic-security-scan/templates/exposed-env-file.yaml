@@ -14,6 +14,8 @@ http:
       - '{{BaseURL}}/.env.local'
       - '{{BaseURL}}/.env.production'
       - '{{BaseURL}}/api/.env'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

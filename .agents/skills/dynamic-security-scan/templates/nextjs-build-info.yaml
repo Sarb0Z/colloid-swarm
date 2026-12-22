@@ -5,18 +5,29 @@ info:
   severity: low
   description: Next.js exposes build-id manifests. Low risk on its own but useful for fingerprinting.
   tags: scaffold,configuration,nextjs
+flow: http(1) && http(2)
 http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/{{randstr}}'
+    host-redirects: true
+    max-redirects: 3
+    matchers:
+      - type: dsl
+        dsl:
+          - status_code > 0
+        internal: true
   - method: GET
     path:
       - '{{BaseURL}}/_next/static/chunks/main.js'
       - '{{BaseURL}}/_next/data/'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status
         status:
           - 200
-      - type: regex
-        part: header
-        regex:
-          - (?im)^content-type:\s*text/html
-        negative: true
+      - type: dsl
+        dsl:
+          - '!(status_code == http_1_status_code && body == http_1_body)'

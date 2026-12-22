@@ -5,7 +5,18 @@ info:
   severity: high
   description: Detects backup files (.bak, .old, .swp) which often contain source code or secrets.
   tags: scaffold,exposure
+flow: http(1) && http(2)
 http:
+  - method: GET
+    path:
+      - '{{BaseURL}}/{{randstr}}'
+    host-redirects: true
+    max-redirects: 3
+    matchers:
+      - type: dsl
+        dsl:
+          - status_code > 0
+        internal: true
   - method: GET
     path:
       - '{{BaseURL}}/index.php.bak'
@@ -14,6 +25,8 @@ http:
       - '{{BaseURL}}/backup.sql'
       - '{{BaseURL}}/backup.tar.gz'
       - '{{BaseURL}}/db.sql'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status
@@ -23,8 +36,6 @@ http:
         part: header
         regex:
           - (?im)content-length:\s*[1-9]\d{2,}
-      - type: regex
-        part: header
-        regex:
-          - (?im)^content-type:\s*text/html
-        negative: true
+      - type: dsl
+        dsl:
+          - '!(status_code == http_1_status_code && body == http_1_body)'

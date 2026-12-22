@@ -16,6 +16,8 @@ http:
       - '{{BaseURL}}/actuator/health'
       - '{{BaseURL}}/actuator/heapdump'
       - '{{BaseURL}}/actuator/mappings'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

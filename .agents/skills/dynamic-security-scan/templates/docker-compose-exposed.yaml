@@ -13,6 +13,8 @@ http:
       - '{{BaseURL}}/docker-compose.yaml'
       - '{{BaseURL}}/Dockerfile'
       - '{{BaseURL}}/.dockerignore'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: status

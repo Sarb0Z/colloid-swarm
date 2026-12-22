@@ -8,14 +8,16 @@ the MIT License below.
 | Local file | Carried material | Upstream path |
 | --- | --- | --- |
 | `skills/dynamic-security-scan/references/attack-classes.md` | The 46 security prompts and the signals of their heuristics | `src/core/prompt-engine/prompts/**` |
-| `skills/dynamic-security-scan/templates/*.yaml` except `common-paths.yaml` | The 38 detection templates | `templates/**` |
-| `skills/dynamic-security-scan/templates/common-paths.yaml` | The list of common paths | `wordlists/common-paths.txt` |
+| `skills/dynamic-security-scan/templates/*.yaml` except the two below | The 38 detection templates | `templates/**` |
+| `skills/dynamic-security-scan/templates/common-paths.yaml`, `logout-path.yaml` | The list of common paths | `wordlists/common-paths.txt` |
 
 Differences from the source: the prompts are sections of one reference file, and
 their coverage notes point to the skill's account comparison; the templates are
-converted to Nuclei's format, with ids that start `scaffold-`; the path list is
-the payload of one Nuclei template that ignores a site answering every path with
-one page. No upstream program code is carried.
+converted to Nuclei's format, with ids that start `scaffold-`, and judge the
+page at the end of same-host redirects; the Flask check matches `PIN: ` only in
+capitals; the backup-file, Next.js and common-path checks ignore a site that
+answers every path with one page; `/logout` has a template of its own, since it
+ends the session a scan carries. No upstream program code is carried.
 
 ## License
 

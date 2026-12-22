@@ -9,6 +9,8 @@ http:
   - method: GET
     path:
       - '{{BaseURL}}/'
+    host-redirects: true
+    max-redirects: 3
     matchers-condition: and
     matchers:
       - type: regex

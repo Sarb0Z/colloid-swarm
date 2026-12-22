@@ -11,6 +11,8 @@ http:
   - method: GET
     path:
       - '{{BaseURL}}/{{randstr}}'
+    host-redirects: true
+    max-redirects: 3
     matchers:
       - type: dsl
         dsl:
@@ -89,7 +91,6 @@ http:
       - '{{BaseURL}}/signup'
       - '{{BaseURL}}/register'
       - '{{BaseURL}}/signin'
-      - '{{BaseURL}}/logout'
       - '{{BaseURL}}/auth'
       - '{{BaseURL}}/oauth/authorize'
       - '{{BaseURL}}/.well-known/security.txt'
@@ -107,6 +108,8 @@ http:
       - '{{BaseURL}}/yarn.lock'
       - '{{BaseURL}}/README.md'
       - '{{BaseURL}}/CHANGELOG.md'
+    host-redirects: true
+    max-redirects: 3
     matchers:
       - type: dsl
         dsl:

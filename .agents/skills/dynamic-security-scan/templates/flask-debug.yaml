@@ -10,12 +10,16 @@ http:
     path:
       - '{{BaseURL}}/'
       - '{{BaseURL}}/console'
+    host-redirects: true
+    max-redirects: 3
+    matchers-condition: or
     matchers:
       - type: word
         part: body
         words:
           - Werkzeug Debugger
-          - pin
-          - 'PIN: '
         case-insensitive: true
-        condition: or
+      - type: regex
+        part: body
+        regex:
+          - '\bPIN: '

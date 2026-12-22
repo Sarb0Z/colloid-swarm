@@ -11,6 +11,8 @@ http:
       - '{{BaseURL}}/'
       - '{{BaseURL}}/app/home'
       - '{{BaseURL}}/api/status'
+    host-redirects: true
+    max-redirects: 3
     matchers:
       - type: word
         part: body

@@ -7,8 +7,9 @@ sections that match what the crawl found.
   response headers, body and forms.
 - **Constraints** describe the careful way to test a class by hand. They do not
   limit the active checks of `SKILL.md`, step 5: where the operator's scope
-  includes active testing, run the class's Nuclei checks (`-dast -tags <class>`)
-  and use the constraints for what you send yourself.
+  includes active testing, the active scan attacks each class that has an
+  **Active checks** line, and the constraints are for what you send yourself. To
+  run one class alone, add its tag: `-dast -tags sqli`.
 - The markers `smcp` and `SMCP_…` are harmless text to search for in a response.
 
 ## Contents
@@ -201,6 +202,8 @@ unless the flow was directly initiated by the tester.
 
 SQL injection surface review. Severity focus: critical.
 
+Active checks: `sqli`.
+
 Signals: an address or error text naming SQL, MySQL, Postgres, SQLite, ODBC or an `ORA-` code.
 
 Goal: Identify endpoints likely vulnerable to SQLi: unparameterized queries, error-based
@@ -219,6 +222,8 @@ without payload confirmation.
 
 NoSQL injection surface review. Severity focus: high.
 
+Active checks: none. Send the operator payload yourself where the scope allows it.
+
 Goal: Detect endpoints whose JSON bodies are forwarded into NoSQL queries (MongoDB,
 CouchDB) without operator-key filtering. Common pattern: `{ email: { $gt: "" } }`
 bypasses login.
@@ -236,6 +241,8 @@ manual confirmation.
 
 OS command injection surface. Severity focus: critical.
 
+Active checks: `cmdi`.
+
 Goal: Detect endpoints that shell out (image processors, PDF generators, ping/diagnostic
 utilities, git clone interfaces).
 
@@ -250,6 +257,8 @@ otherwise flag as manual-review with low confidence.
 ## injection.xss
 
 Cross-Site Scripting (reflected/stored). Severity focus: high.
+
+Active checks: `xss`.
 
 Signals: an HTML page without a `Content-Security-Policy` header.
 
@@ -267,6 +276,8 @@ browser-driven verification.
 ## injection.ssrf
 
 Server-Side Request Forgery (SSRF). Severity focus: critical.
+
+Active checks: `ssrf`.
 
 Signals: a parameter named `url`, `target`, `callback`, `webhook`, `image_url`, `next` or `redirect`.
 
@@ -286,6 +297,8 @@ otherwise medium, low confidence.
 
 Path traversal in file-serving endpoints. Severity focus: high.
 
+Active checks: `lfi`.
+
 Goal: Detect endpoints that serve files based on user-supplied paths/IDs without canonical
 path normalization and allowlist.
 
@@ -299,6 +312,8 @@ Output: medium severity, low confidence unless dynamic verification is performed
 ## injection.ssti
 
 Server-side template injection (SSTI). Severity focus: critical.
+
+Active checks: `ssti`.
 
 Goal: Identify endpoints that render user input through a server-side template engine
 (Jinja2, Twig, Freemarker, Velocity, ERB, Handlebars, Razor). SSTI commonly escalates to RCE.
@@ -317,6 +332,8 @@ demonstration. Note the engine if its error/output fingerprints it.
 ## injection.xxe
 
 XML external entity (XXE) processing. Severity focus: high.
+
+Active checks: `xxe`.
 
 Goal: Identify endpoints that parse XML (or SVG/SOAP/DOCX/XLSX/RSS) and resolve entities,
 enabling file read, SSRF, or denial of service.
@@ -411,6 +428,8 @@ Output: severity high when no token AND no SameSite; confidence medium without d
 ## api.open-redirect
 
 Open redirect parameters. Severity focus: medium.
+
+Active checks: `redirect`.
 
 Goal: Detect redirect-driving parameters (`next`, `redirect`, `return_to`, `continue`,
 `url`) that accept arbitrary external hosts.
