@@ -56,6 +56,7 @@ jq -r '.request.endpoint' "$run/crawl.jsonl" | sort -u >"$run/urls.txt"
 - `-fs fqdn` keeps the crawl on the target's host. Katana's default takes in every host of the domain and sends them the session. Widen it with `-cs '<regex>'` for each host the operator included.
 - `-duf` keeps pages with equal content. Without it Katana drops redirect links as duplicates.
 - For an application that renders in the browser add `-hl -xhr`. For an API pass its specification to Nuclei instead: `-im openapi -l openapi.yaml`.
+- `crawl.jsonl` holds the session in each request. Print from it only named fields, such as `.response.headers`, or `jq 'del(.request.raw, .request.headers)'`.
 - Add to `urls.txt` the routes you know from the code that the crawl did not reach.
 
 ## 5. Scan

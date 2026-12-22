@@ -14333,7 +14333,7 @@ precisely, masked, with the one concrete remediation step. No drama, no essay.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>dynamic-security-scan</h3><p>An authorized scan of a running site with Nuclei and Katana, installed when a scan needs them. Proves the scan really ran, compares accounts, and reports coverage gaps rather than inventing findings.</p><div class="foot">Needs an authorized target</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 110 lines</span></summary><div class="srcpath">.agents/skills/dynamic-security-scan/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 111 lines</span></summary><div class="srcpath">.agents/skills/dynamic-security-scan/SKILL.md</div><pre><code>---
 name: dynamic-security-scan
 description: &gt;
   Scans a running site or API for vulnerabilities with Nuclei and Katana, installed on the machine
@@ -14391,6 +14391,7 @@ jq -r &#x27;.request.endpoint&#x27; &quot;$run/crawl.jsonl&quot; | sort -u &gt;&
 - `-fs fqdn` keeps the crawl on the target&#x27;s host. Katana&#x27;s default takes in every host of the domain and sends them the session. Widen it with `-cs &#x27;&lt;regex&gt;&#x27;` for each host the operator included.
 - `-duf` keeps pages with equal content. Without it Katana drops redirect links as duplicates.
 - For an application that renders in the browser add `-hl -xhr`. For an API pass its specification to Nuclei instead: `-im openapi -l openapi.yaml`.
+- `crawl.jsonl` holds the session in each request. Print from it only named fields, such as `.response.headers`, or `jq &#x27;del(.request.raw, .request.headers)&#x27;`.
 - Add to `urls.txt` the routes you know from the code that the crawl did not reach.
 
 ## 5. Scan
