@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# What a satellite receives of the repository-owned MCP servers: the bundle,
-# its licence and its README, and nothing a dependency graph can read. Run from
+# What a satellite receives of the repository-owned MCP server: the bundle, its
+# licence and its README, and nothing a dependency graph can read. Run from
 # the committed HEAD, as the export itself does.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 fail() { echo "test-export-servers: $*" >&2; exit 1; }
 git_quiet() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 
-servers=(research-mcp security-mcp)
+servers=(research-mcp)
 
 git clone --quiet --no-hardlinks "$repo" "$work/source"
 "$work/source/.agents/export-scaffold.py" "$work/kit" >/dev/null
@@ -19,8 +19,7 @@ kit="$work/kit"
 
 # --- 1. The kit's shape -------------------------------------------------------
 unexpected="$(cd "$kit/.agents/mcp-servers" && find . -type f \
-  ! -path './*/dist/*' ! -path './*/LICENSE' ! -path './*/README.md' \
-  ! -path './security-mcp/UPSTREAM.json' | sort)"
+  ! -path './*/dist/*' ! -path './*/LICENSE' ! -path './*/README.md' | sort)"
 [[ -z "$unexpected" ]] || { printf '%s\n' "$unexpected" >&2; fail "a server file outside the shipped list reached the kit"; }
 for name in "${servers[@]}"; do
   [[ -f "$kit/.agents/mcp-servers/$name/dist/server.js" ]] || fail "$name ships no bundle"
@@ -105,16 +104,15 @@ JS
 mkdir -p "$work/host"
 printf '{"type":"commonjs"}\n' >"$work/host/package.json"
 cp -R "$kit/.agents/mcp-servers/research-mcp" "$work/host/research-mcp"
-cp -R "$kit/.agents/mcp-servers/security-mcp" "$work/host/security-mcp"
 node "$work/probe.mjs" "$work/host/research-mcp" research-mcp fetch_readable,resolve_open_access \
   || fail "research-mcp's kit bundle does not answer under a commonjs parent"
-node "$work/probe.mjs" "$work/host/security-mcp" security-mcp validate_target,security_scan,list_security_prompts \
-  || fail "security-mcp's kit bundle does not answer under a commonjs parent"
-echo 'ok  each kit bundle answers initialize and tools/list under a commonjs parent'
+echo 'ok  the kit bundle answers initialize and tools/list under a commonjs parent'
 
 # --- 3. Migration by sync ------------------------------------------------------
 # The old-shape kit is the new kit with each server folder as earlier exports
-# shipped it: HEAD's whole folder, less the two files these units add.
+# shipped it: HEAD's whole folder, less the two files these units add. It also
+# holds the retired security-mcp server, a stand-in folder and its registry
+# record, which every earlier kit carried.
 old="$work/old-kit"
 cp -R "$kit" "$old"
 git -C "$work/source" archive HEAD .agents/mcp-servers | tar -x -C "$work"
@@ -124,6 +122,31 @@ for name in "${servers[@]}"; do
   rm -rf "$old/.agents/mcp-servers/$name/node_modules"
   rm -f "$old/.agents/mcp-servers/$name/dist/package.json" "$old/.agents/mcp-servers/$name/dist/THIRD-PARTY-NOTICES.txt"
 done
+retired="$old/.agents/mcp-servers/security-mcp"
+mkdir -p "$retired/dist" "$retired/src"
+for file in dist/server.js src/server.ts LICENSE README.md UPSTREAM.json package.json package-lock.json; do
+  printf '{}\n' >"$retired/$file"
+done
+set_registry() {  # <repo> <enabled>
+  python3 - "$1/.agents/mcp.json" "$2" <<'REGISTRY'
+import json, pathlib, sys
+
+path, enabled = pathlib.Path(sys.argv[1]), sys.argv[2] == "true"
+data = json.loads(path.read_text(encoding="utf-8"))
+record = {"description": "Repository-owned authorized security scanning.", "enabled": enabled, "type": "stdio",
+          "command": "node", "args": ["${REPO_ROOT}/.agents/mcp-servers/security-mcp/dist/server.js"],
+          "cwd": "${REPO_ROOT}/.agents/mcp-servers/security-mcp"}
+servers = {}
+for name, entry in data["mcpServers"].items():
+    if name == "research-mcp":
+        servers["security-mcp"] = record
+    if name != "security-mcp":
+        servers[name] = entry
+data["mcpServers"] = servers
+path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+REGISTRY
+}
+set_registry "$old" false
 
 satellite() {  # <dir> : a committed copy of the old kit's tree, as a satellite holds it
   cp -R "$old" "$1"
@@ -138,6 +161,14 @@ rm -rf "$work/sat-lean/.agents/mcp-servers/security-mcp"
 python3 "$kit/export/drop-server.py" "$work/sat-lean" security-mcp >/dev/null
 git -C "$work/sat-lean" add -A
 git_quiet -C "$work/sat-lean" commit -qm 'drop security-mcp'
+# A satellite with the retired server on takes the guide's step first.
+satellite "$work/sat-on"
+set_registry "$work/sat-on" true
+git -C "$work/sat-on" add -A
+git_quiet -C "$work/sat-on" commit -qm 'enable security-mcp'
+python3 "$work/sat-on/.agents/mcp.py" disable security-mcp >/dev/null
+git -C "$work/sat-on" add -A
+git_quiet -C "$work/sat-on" commit -qm 'disable security-mcp'
 
 sync_report() {  # <satellite> <label> <servers present before the sync...>
   local sat="$1" label="$2" out present before
@@ -160,10 +191,10 @@ for line in report.splitlines():
 for bad in ("conflict", "hand-merge"):
     if sections.get(bad):
         raise SystemExit(f"{bad}: {sections[bad]}")
-shipped = ("dist/", "LICENSE", "README.md", "UPSTREAM.json")
+shipped = ("dist/", "LICENSE", "README.md")
 dropped = {
     f".agents/mcp-servers/{path[2:]}" for path in before.splitlines()
-    if not path[2:].split("/", 1)[1].startswith(shipped)
+    if path.startswith("./security-mcp/") or not path[2:].split("/", 1)[1].startswith(shipped)
 }
 removed = {p for p in sections.get("removed", []) if p.startswith(".agents/mcp-servers/")}
 if removed != dropped:
@@ -175,14 +206,15 @@ if added != wanted:
     raise SystemExit(f"added differs: missing {sorted(wanted - added)}, extra {sorted(added - wanted)}")
 PY
   unexpected="$(cd "$sat/.agents/mcp-servers" && find . -type f \
-    ! -path './*/dist/*' ! -path './*/LICENSE' ! -path './*/README.md' ! -path './security-mcp/UPSTREAM.json')"
+    ! -path './*/dist/*' ! -path './*/LICENSE' ! -path './*/README.md')"
   [[ -z "$unexpected" ]] || { printf '%s\n' "$unexpected" >&2; fail "$label: a server file outside the list survived the sync"; }
+  ! grep -q 'security-mcp' "$sat/.agents/mcp.json" || fail "$label: the retired server is still registered"
   python3 "$sat/.agents/mcp.py" >/dev/null || fail "$label: mcp.py rejects the synced satellite"
 }
-sync_report "$work/sat-plain" 'unchanged satellite' research-mcp security-mcp
-sync_report "$work/sat-lean" 'satellite without security-mcp' research-mcp
-[[ ! -e "$work/sat-lean/.agents/mcp-servers/security-mcp" ]] || fail "the sync restored the dropped security-mcp"
-echo 'ok  an old-shape kit syncs into both satellites with only removals and additions'
+sync_report "$work/sat-plain" 'unchanged satellite' research-mcp
+sync_report "$work/sat-lean" 'satellite that had already dropped security-mcp' research-mcp
+sync_report "$work/sat-on" 'satellite that had security-mcp on' research-mcp
+echo 'ok  an old-shape kit syncs into all three satellites and retires security-mcp'
 
 # --- 4. provision.sh finds no lockfile under .agents/ --------------------------
 # A kit-only repository has no root lockfile; `--hash` prints `none` when

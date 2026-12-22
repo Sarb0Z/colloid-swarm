@@ -69,8 +69,8 @@ for name, call in (("exa", "mcp__exa__web_search_exa"),
     check(f"{call} is captured", re.search(built, call) is not None)
 
 # Capture must not become a blanket: a server with no `sources` stays out.
-for call in ("mcp__appium-mcp__mobile_click", "mcp__security-mcp__scan_target"):
-    check(f"{call} is NOT captured", re.search(built, call) is None, built)
+call = "mcp__appium-mcp__mobile_click"
+check(f"{call} is NOT captured", re.search(built, call) is None, built)
 
 # A new source-producing server changes the matcher, so it cannot be added to
 # the registry and silently go uncaptured.

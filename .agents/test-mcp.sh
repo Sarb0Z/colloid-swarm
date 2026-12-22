@@ -401,7 +401,6 @@ try:
         server["enabled"] = True
     (agents / "mcp.json").write_text(json.dumps(real))
     for relative in ("playwright-session.py", "scrapling-mcp.py",
-                     "mcp-servers/security-mcp/dist/server.js",
                      "mcp-servers/research-mcp/dist/server.js",
                      "browser-extensions/fx/manifest.json"):
         (agents / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -416,7 +415,7 @@ try:
                 reach[name].add("agy")
     every = {"claude", "agy"}
     expected = {name: every for name in (
-        "context7", "playwright", "playwright-reader", "appium-mcp", "security-mcp",
+        "context7", "playwright", "playwright-reader", "appium-mcp",
         "research-mcp", "linear", "greptile", "exa")}
     expected["atlassian"] = {"claude"}
     expected["scrapling"] = {"claude"}

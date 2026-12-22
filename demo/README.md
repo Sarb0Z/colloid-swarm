@@ -37,11 +37,10 @@ cannot stop the run.
    assertions read the export's own drop lists, so a new entry is checked here
    the moment it is added.
 6. **Repository-owned MCP** (`.agents/mcp.py`, `.agents/mcp-servers/`): speaks the real MCP
-   handshake to both committed bundles over stdio, lists the tools each
-   registers, then calls the two guards. `security-mcp` allows loopback and
-   refuses a public host and a cloud-metadata address; `research-mcp` refuses
-   link-local, loopback, and `file://`. Both refuse before opening a socket,
-   which is why this beat needs no network. This beat alone needs Node
+   handshake to the committed `research-mcp` bundle over stdio, lists the tools
+   it registers, then calls its guard, which refuses link-local, loopback, and
+   `file://`. It refuses before opening a socket, which is why this beat needs
+   no network. This beat alone needs Node
    `>=20.19.0`; without it the beat prints a SKIP notice.
 7. **The publish guard** (`.agents/hooks/policy/guard-publish.sh`): sends
    payloads in the shape Claude Code's hook sends to a scratch repository with

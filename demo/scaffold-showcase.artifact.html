@@ -14332,65 +14332,117 @@ Scan output stays plain prose. Report a leaked secret as the fact it is —
 precisely, masked, with the one concrete remediation step. No drama, no essay.
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Assurance</div><h3>dynamic-security-scan</h3><p>An authorized, non-destructive scan of one exact localhost or allowlisted staging target. Validates the target before scanning, and reports coverage gaps rather than inventing findings.</p><div class="foot">Needs <code>security-mcp</code> · explicit target</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 58 lines</span></summary><div class="srcpath">.agents/skills/dynamic-security-scan/SKILL.md</div><pre><code>---
+        <article class="card"><div class="kicker">Assurance</div><h3>dynamic-security-scan</h3><p>An authorized scan of a running site with Nuclei and Katana, installed when a scan needs them. Proves the scan really ran, compares accounts, and reports coverage gaps rather than inventing findings.</p><div class="foot">Needs an authorized target</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 110 lines</span></summary><div class="srcpath">.agents/skills/dynamic-security-scan/SKILL.md</div><pre><code>---
 name: dynamic-security-scan
 description: &gt;
-  Performs an authorized, non-destructive dynamic security scan of an exact localhost or
-  allowlisted staging target through the native security-mcp tools. Use for &quot;dynamic security
-  scan&quot;, &quot;DAST&quot;, &quot;scan localhost&quot;, &quot;scan staging&quot;, or an explicitly authorized live-target
-  security assessment. It validates the target before scanning, analyzes returned evidence without
-  inventing findings, and reports coverage gaps without storing credentials.
+  Scans a running site or API for vulnerabilities with Nuclei and Katana, installed on the machine
+  when a scan needs them: crawling, about 12,000 known-issue checks, active injection tests,
+  signed-in scans, and comparison between accounts. Use for &quot;dynamic security scan&quot;, &quot;DAST&quot;,
+  &quot;vulnerability scan&quot;, &quot;scan localhost&quot;, &quot;scan staging&quot;, &quot;nuclei&quot;, or an authorized assessment of
+  a live target. It confirms scope first, proves the scan really ran, and reports findings with
+  evidence and coverage gaps.
 ---
 
 # Dynamic security scan
 
-Use this skill only for a dynamic scan, and `security-audit` or `pentesting` for source-only work.
+Use this skill for a running target, and `security-audit` or `pentesting` for source-only work.
+Every Nuclei and Katana option stays available; the commands below are the usual run, not a limit.
 
-## Authorization gate
+## 1. Authorization
 
-Before any MCP call, state the authorized scope in the conversation:
+Before any request, state the scope in the conversation:
 
-- Exact target URL and permitted environment.
-- Operator authorization to test that target now.
-- Non-destructive test limit and approved scan depth.
-- Whether the operator supplied credentials. Do not repeat tokens, cookies, or headers.
+- The exact target address, and any other host the operator includes.
+- The operator&#x27;s authorization to test it now. Ask when it is missing; repository access, a hostname or a user role is not authorization.
+- For a target other than loopback, what the run sends, so the operator can exclude a part: thousands of requests, 150 a second at most by default (`-rl`); some checks that POST, PUT or DELETE, a few tagged `intrusive` (`-etags intrusive` leaves those out); and callback tests that put the target&#x27;s address in requests to ProjectDiscovery&#x27;s public servers (`-ni` leaves them out, `-iserver` uses your own).
+- Whether test accounts were supplied, and how many. Never repeat a credential.
 
-Ask for missing authorization; never infer it from repository access, a hostname, or a user role.
+## 2. Tools
 
-## The scan
+```sh
+command -v nuclei katana jq || brew install nuclei katana jq
+nuclei -ut   # fetch or update the official checks
+```
 
-1. Call `validate_target` with the exact target URL.
-2. On `allowed: false`, stop: report only the validation reason and the authorization or configuration the operator must supply, and do not call `security_scan`, follow redirects, or make another request to that target.
-3. On `allowed: true`, retain its normalized URL and classification, and call `security_scan` once with that normalized URL, an approved `quick`, `standard`, or `deep` scan type, and only operator-supplied credentials. Never enable a server-side prompt loop.
-4. Call `list_security_prompts` and select prompts matching the returned attack surface and scan scope.
-5. Reason over the returned evidence yourself. A finding must cite scan evidence, name the endpoint or surface, carry severity and confidence, and state impact and remediation. Never infer a vulnerability from an untested route; mark an uncertain observation low confidence; call a class clean only where scan evidence covers it — the scanner marks IDOR, BOLA, BFLA, privilege escalation, and tenant isolation untested.
+Without Homebrew, use a release binary from the `projectdiscovery/nuclei` and `projectdiscovery/katana` GitHub repositories, or `go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest` and `go install github.com/projectdiscovery/katana/cmd/katana@latest`. Their Docker images cannot reach a site on the host at `localhost`; use `host.docker.internal` there.
 
-Do not use `run_prompt_loop` or `generate_report`. Keep raw scan results in the conversation context only; write no report, progress file, or credential to disk.
+On a machine where the tools have not run before, prove them on `scripts/practice-site.py` first. Its opening comment lists what a working scan reports.
 
-## Report
+## 3. Prepare
 
-Return structured output, in order:
+```sh
+skill=.agents/skills/dynamic-security-scan
+target=&#x27;https://staging.example.com&#x27;
+run=&quot;$(mktemp -d)&quot;; chmod 700 &quot;$run&quot;
+```
 
-1. **Scope:** normalized URL, validation classification, scan type, and non-destructive limit. Never show credentials.
-2. **Coverage:** scanned endpoints or surfaces, completed check classes, request-failure counts, and each blocked or untested class.
-3. **Findings:** highest severity first, with title, severity, confidence, category, evidence, impact, and remediation. State `No verified findings` when evidence supports none.
-4. **Next action:** the one highest-value remediation or the exact operator action that unblocks coverage.
+- Write each account&#x27;s headers to its own file, one `Name: value` a line, such as `$run/first.txt`, and pass the file to `-H`. A value typed on the command line shows in the process list. Leave `-H` out for an anonymous scan.
+- Request one page only a signed-in user can read, with each header file (`curl -s -o /dev/null -w &#x27;%{http_code}&#x27; -H &quot;@$run/first.txt&quot; &lt;address&gt;`). Keep that address for step 7.
 
-Do not create a report solely to preserve output; the calling agent owns structured reporting and follow-up reasoning.
+## 4. Crawl
 
-## Completion conditions
+```sh
+katana -u &quot;$target&quot; -H &quot;$run/first.txt&quot; -fs fqdn -duf -jc -fx -jsonl -silent -o &quot;$run/crawl.jsonl&quot; &lt;/dev/null &gt;/dev/null
+jq -r &#x27;.request.endpoint&#x27; &quot;$run/crawl.jsonl&quot; | sort -u &gt;&quot;$run/urls.txt&quot;
+```
 
-Complete only when every condition holds:
+- `&lt;/dev/null` matters: without it Katana can wait forever for a target list on standard input.
+- `-fs fqdn` keeps the crawl on the target&#x27;s host. Katana&#x27;s default takes in every host of the domain and sends them the session. Widen it with `-cs &#x27;&lt;regex&gt;&#x27;` for each host the operator included.
+- `-duf` keeps pages with equal content. Without it Katana drops redirect links as duplicates.
+- For an application that renders in the browser add `-hl -xhr`. For an API pass its specification to Nuclei instead: `-im openapi -l openapi.yaml`.
+- Add to `urls.txt` the routes you know from the code that the crawl did not reach.
 
-- The calling agent recorded explicit authorization and exact scope.
-- `validate_target` allowed the exact scan URL before the only scan call.
-- The scan completed, or the result names the concrete failure.
-- The prompt registry was weighed against the returned evidence.
-- Every published finding has evidence and confidence.
-- The report states coverage, gaps, and whether credentials were supplied, disclosing none.
+## 5. Scan
 
-The scan proves not that the target is secure, only the returned tool coverage and the evidence this run reviewed.
+```sh
+nuclei -u &quot;$target&quot; -H &quot;$run/first.txt&quot; -no-stdin -jsonl -or -stats -sj -o &quot;$run/known.jsonl&quot; 2&gt;&quot;$run/known.log&quot;
+nuclei -u &quot;$target&quot; -H &quot;$run/first.txt&quot; -t &quot;$skill/templates&quot; -no-stdin -jsonl -or -stats -sj -o &quot;$run/extra.jsonl&quot; 2&gt;&quot;$run/extra.log&quot;
+nuclei -l &quot;$run/urls.txt&quot; -H &quot;$run/first.txt&quot; -dast -no-stdin -jsonl -or -stats -sj -o &quot;$run/active.jsonl&quot; 2&gt;&quot;$run/active.log&quot;
+```
+
+- The first command runs every default check and takes several minutes: start it in the background. For a quick pass add `-as` (checks for the detected stack) or `-tags exposure,misconfig`.
+- The second runs this skill&#x27;s own checks. The third attacks the parameters of each crawled address: injection, scripting, redirects, file inclusion, server-side requests.
+- Reach further when the scope allows it: `-headless` for browser checks, `-code` for code templates, `-itags dos,fuzz,bruteforce` for the groups Nuclei leaves out by default.
+- `-or` keeps requests and responses, and so the session, out of the results. `-no-stdin` stops Nuclei waiting minutes for a target list that a background shell never sends.
+
+## 6. Compare accounts
+
+The tools do not compare accounts. With two or more, request each address one account reached under the others and anonymously, and compare status and content:
+
+```sh
+while read -r url; do
+  for who in first second; do
+    printf &#x27;%s %s %s\n&#x27; &quot;$who&quot; &quot;$(curl -s -o &quot;$run/$who.body&quot; -w &#x27;%{http_code} %{size_download}&#x27; -H &quot;@$run/$who.txt&quot; &quot;$url&quot;)&quot; &quot;$url&quot;
+  done
+  cmp -s &quot;$run/first.body&quot; &quot;$run/second.body&quot; &amp;&amp; echo &quot;  same content for both&quot;
+done &lt;&quot;$run/urls.txt&quot;
+```
+
+Private content that a second account receives is a finding. Crawl as the higher role to list its addresses, then request them as the lower one.
+
+## 7. Prove the scan ran
+
+Nuclei exits 0 with an empty result when the target is down, so an empty file proves nothing. Before calling any part clean:
+
+- Repeat the signed-in request from step 3. A changed status means the session ended during the scan: sign in again and rerun.
+- Read the last `&quot;requests&quot;` line of each `.log`: `requests`, `errors` and `total`. Search the log for `unresponsive`: Nuclei stopped sending to that host. Fix the cause and rerun, or report the part as not covered.
+- Check that `urls.txt` holds signed-in pages.
+
+## 8. Judge
+
+Read `references/attack-classes.md` for the classes that match what the crawl found. It covers what no tool decides alone: access control, tenant isolation, business logic, payments, webhooks. A finding cites scan evidence, names the address, and carries severity and confidence. Confirm a tool&#x27;s match with one request of your own before reporting it as high or critical. Never infer a vulnerability from an untested route.
+
+## 9. Report and clean up
+
+1. **Scope:** target, accounts used by role, what the operator excluded.
+2. **Coverage:** addresses crawled, requests and errors for each scan, and each class not tested with its reason.
+3. **Findings:** highest severity first, with evidence, impact and remediation. Write `No verified findings` when evidence supports none.
+4. **Next action:** the one fix or operator step that matters most.
+
+Then delete `$run`: the crawl file holds the session. Keep a results file only when the operator asks for it.
+
+A scan proves only the coverage it lists, never that the target is secure.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>perf-budget</h3><p>Baseline-diff gate per lane &mdash; web bundle, mobile cold-start, API p95, worker cold-start. Blocks on a hard-cap violation, warns past tolerance, and establishes the baseline on first run.</p><div class="foot">Gate · per-repo budgets</div>
@@ -18368,7 +18420,7 @@ if __name__ == &quot;__main__&quot;:
     sys.exit(main())
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Mechanical</div><h3>mcp.py</h3><p>Builds every host&#x27;s MCP configuration from the registry in <code>.agents/mcp.json</code>; <code>enable</code> and <code>disable</code> toggle a server. Two servers, <code>research-mcp</code> and <code>security-mcp</code>, are repository-owned and launched from committed bundles.</p>
+        <article class="card"><div class="kicker">Mechanical</div><h3>mcp.py</h3><p>Builds every host&#x27;s MCP configuration from the registry in <code>.agents/mcp.json</code>; <code>enable</code> and <code>disable</code> toggle a server. One server, <code>research-mcp</code>, is repository-owned and launched from a committed bundle.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 270 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Build native MCP configuration from the tracked registry.
 
@@ -19321,7 +19373,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 194 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 188 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -19359,12 +19411,6 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Condition** — `.githooks/commit-msg` strips attribution-variant lines anywhere in the message, not only in the trailer block; body prose that starts a line with &quot;Authored by:&quot; is eaten. Acceptable: such prose is rare and the strip is what delivers variant normalization.
 - **Trigger** — a real commit loses a legitimate body line to the strip.
 - **Rework** — locate the trailer block (e.g. via `git interpret-trailers --parse`) and confine the strip to it; ~40 lines plus tests.
-
-### research-01-duplicate-ssrf-tables
-
-- **Condition** — `research-mcp/src/core/url-policy.ts` carries its own copy of the blocked-subnet tables and its own pinned-lookup transport, duplicating `security-mcp/src/core/policy/target-policy.ts` and `.../scanner/http-client.ts`. The verdicts genuinely differ — the scanner *requires* loopback or an allowlisted staging host, the reader *refuses* anything non-public — so only the address tables and the pinning technique are shared, not the policy. Acceptable: two callers, each server bundles to a self-contained `dist/`, and a shared package would have to be built and versioned for both.
-- **Trigger** — a third server needing the same tables, or the two copies observed to disagree about a range.
-- **Rework** — hoist `.agents/mcp-servers/shared-net/` as a sibling package holding the tables plus the pinned-lookup transport, and have both servers depend on it. Neither file appears in `security-mcp/UPSTREAM.json`&#x27;s `selectedInputs` or `modifiedUpstreamFiles`, so this touches no upstream-tracked file and does not complicate the fork&#x27;s three-way merge; ~80 lines moved, plus a build wiring change in both servers.
 
 ### colloid-shell-writes-skip-post-edit
 
@@ -19753,7 +19799,7 @@ DROPPED_PATHS = (
 # What a satellite receives of each repository-owned MCP server: the program
 # and its licence. Build inputs, tests, manifests and lockfiles stay in the
 # carrier, so a satellite&#x27;s dependency graph sees none of them.
-SERVER_SHIPPED = (&quot;dist&quot;, &quot;LICENSE&quot;, &quot;README.md&quot;, &quot;UPSTREAM.json&quot;)
+SERVER_SHIPPED = (&quot;dist&quot;, &quot;LICENSE&quot;, &quot;README.md&quot;)
 
 DROPPED_POLICIES = (&quot;genome-inject.sh&quot;,)
 

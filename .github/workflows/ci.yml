@@ -93,20 +93,19 @@ jobs:
           retention-days: 14
 
   servers:
-    name: ${{ matrix.server }} on node ${{ matrix.node }}
+    name: research-mcp on node ${{ matrix.node }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        server: [research-mcp, security-mcp]
         # Both ends of the supported range. Node 22 is the oldest LTS still
         # receiving security fixes; 24 is current. The `engines` floor is
         # >=22.0.0, the oldest runtime this matrix runs.
         node: ['22', '24']
     defaults:
       run:
-        working-directory: .agents/mcp-servers/${{ matrix.server }}
+        working-directory: .agents/mcp-servers/research-mcp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,13 +114,13 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-          cache-dependency-path: .agents/mcp-servers/${{ matrix.server }}/package-lock.json
+          cache-dependency-path: .agents/mcp-servers/research-mcp/package-lock.json
 
       - run: npm ci
 
       - run: npm run check
 
-      # Neither server's `check` runs `build`, so a stale committed dist/ fails
+      # The server's `check` does not run `build`, so a stale committed dist/ fails
       # inside check:bundle. This step still catches any other file a check
       # step rewrites or leaves behind.
       - name: Working tree is clean

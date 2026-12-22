@@ -5,8 +5,6 @@ import { BlockList, isIP } from 'node:net';
 // redirects. The guard is therefore the inverse of a scanner's: every address a
 // hostname resolves to must be public, and the verdict must be recomputed on
 // every hop rather than once at entry.
-//
-// debt: research-01-duplicate-ssrf-tables
 
 const blockedV4 = new BlockList();
 for (const [network, prefix] of [

@@ -220,7 +220,7 @@ assert_contains "$sectioned_context" '- crumb-08'
 assert_not_contains "$sectioned_context" '- crumb-07'
 assert_not_contains "$sectioned_context" '- crumb-01'
 
-# Slimmed mcp-off.py renders the repository's 8 disabled servers in <450 bytes
+# Slimmed mcp-off.py renders the repository's 7 disabled servers in <450 bytes
 # with every server name and short purpose, and session-start includes the enable command.
 mcp_fx="$(make_fixture mcp-slim)"
 write_config "$mcp_fx" true
@@ -228,7 +228,7 @@ cp "$repo/.agents/mcp.json" "$mcp_fx/.agents/mcp.json"
 mcp_raw="$(python3 "$mcp_fx/.agents/hooks/lib/mcp-off.py" "$mcp_fx")"
 mcp_bytes="$(printf '%s\n' "$mcp_raw" | wc -c | tr -d ' ')"
 (( mcp_bytes > 0 && mcp_bytes < 450 )) || fail "mcp-off.py output must be <450 bytes (got $mcp_bytes): $mcp_raw"
-for srv in appium-mcp atlassian exa greptile linear playwright-reader scrapling security-mcp; do
+for srv in appium-mcp atlassian exa greptile linear playwright-reader scrapling; do
   assert_contains "$mcp_raw" "- $srv:"
 done
 mcp_ctx="$(context_of "$(run_policy "$mcp_fx")")"

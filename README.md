@@ -79,7 +79,6 @@ session after a state change.
 | `research-mcp` | on | readable web/PDF research |
 | `playwright-reader` | off | browser reading with an installed blocker |
 | `appium-mcp` | off | mobile device/simulator QA |
-| `security-mcp` | off | authorized live-target scanning |
 | `linear`, `atlassian` | off | issue and knowledge systems |
 | `greptile`, `exa` | off | keyed external services |
 

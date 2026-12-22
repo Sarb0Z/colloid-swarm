@@ -40,8 +40,6 @@ SAFE_TOOLS = (
     "mcp__playwright__browser_close",
     "mcp__research-mcp__fetch_readable",
     "mcp__research-mcp__resolve_open_access",
-    "mcp__security-mcp__security_scan",
-    "mcp__security-mcp__list_security_prompts",
     "mcp__context7__query-docs",
 )
 

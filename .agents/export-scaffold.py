@@ -55,7 +55,7 @@ DROPPED_PATHS = (
 # What a satellite receives of each repository-owned MCP server: the program
 # and its licence. Build inputs, tests, manifests and lockfiles stay in the
 # carrier, so a satellite's dependency graph sees none of them.
-SERVER_SHIPPED = ("dist", "LICENSE", "README.md", "UPSTREAM.json")
+SERVER_SHIPPED = ("dist", "LICENSE", "README.md")
 
 DROPPED_POLICIES = ("genome-inject.sh",)
 

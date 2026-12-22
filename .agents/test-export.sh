@@ -315,8 +315,8 @@ if "stack_packs" in json.load(open(sys.argv[1], encoding="utf-8")):
 PY
 
 cp -R "$kit" "$work/lean"
-rm -rf "$work/lean/.agents/mcp-servers/security-mcp"
-python3 "$work/lean/export/drop-server.py" "$work/lean" security-mcp >/dev/null
+rm -rf "$work/lean/.agents/mcp-servers/research-mcp"
+python3 "$work/lean/export/drop-server.py" "$work/lean" research-mcp >/dev/null
 python3 "$work/lean/.agents/mcp.py" >/dev/null
 
 # Dropping a server that declares `sources` (exa ships no bundle) regenerates the
@@ -348,9 +348,9 @@ printf 'persona satellite\n' >"$sat/.agents/personas/mechanic.md"
 printf 'persona kit\n' >"$kit/.agents/personas/mechanic.md"
 printf 'one\ntwo\nthree\nfour\nFIVE\n' >"$kit/.agents/playbooks/hostile-review.md"
 # A carrier file added under a skill or MCP bundle the satellite pruned stays out.
-rm -rf "$sat/.agents/skills/perf-budget" "$sat/.agents/mcp-servers/security-mcp"
+rm -rf "$sat/.agents/skills/perf-budget" "$sat/.agents/mcp-servers/research-mcp"
 printf 'new\n' >"$kit/.agents/skills/perf-budget/new.md"
-printf 'new\n' >"$kit/.agents/mcp-servers/security-mcp/new.js"
+printf 'new\n' >"$kit/.agents/mcp-servers/research-mcp/new.js"
 # A mode-only carrier change is a change.
 chmod +x "$kit/.agents/rules/documentation.md"
 # Line endings survive a three-way merge.
@@ -389,7 +389,7 @@ grep -q 'conflict: 2' <<<"$out" || fail "merge-kit miscounted conflicts: $out"
 grep -q '\.agents/blocked/inner\.md' <<<"$out" || fail "merge-kit did not report a file blocking a kit directory"
 [[ "$(cat "$sat/.agents/blocked")" == 'satellite file' ]] || fail "merge-kit overwrote a satellite file blocking a kit directory"
 [[ ! -e "$sat/.agents/skills/perf-budget" ]] || fail "merge-kit restored a pruned skill"
-[[ ! -e "$sat/.agents/mcp-servers/security-mcp" ]] || fail "merge-kit restored a pruned MCP bundle"
+[[ ! -e "$sat/.agents/mcp-servers/research-mcp" ]] || fail "merge-kit restored a pruned MCP bundle"
 grep -q 'kept-deleted' <<<"$out" || fail "merge-kit did not report a pruned addition: $out"
 [[ -x "$sat/.agents/rules/documentation.md" ]] || fail "merge-kit skipped a mode-only carrier change"
 cmp -s "$sat/.agents/playbooks/crlf.md" <(printf 'A\r\nb\r\nc\r\nd\r\nE\r\n') \

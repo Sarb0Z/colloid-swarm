@@ -214,21 +214,17 @@ if ! command -v node >/dev/null 2>&1; then
 else
 # Assign before printing: a failure inside a printf argument is swallowed, and
 # an empty tool list must never read as a passing beat.
-for server in research-mcp security-mcp; do
-  dir=".agents/mcp-servers/$server"
-  printf '%s$ mcp-probe.py %s list%s\n' "$dim" "$server" "$rst"
-  tools="$(demo/mcp-probe.py "$dir" list)"
-  printf '  %s tools: %s\n' "$server" "$(tr '\n' ' ' <<<"$tools")"
-  expect 6 listed "${tools:+listed}" "$server lists its tools"
-done
+printf '%s$ mcp-probe.py research-mcp list%s\n' "$dim" "$rst"
+tools="$(demo/mcp-probe.py .agents/mcp-servers/research-mcp list)"
+printf '  research-mcp tools: %s\n' "$(tr '\n' ' ' <<<"$tools")"
+expect 6 listed "${tools:+listed}" "research-mcp lists its tools"
 
-# Both guards refuse before they open a socket, so this runs with no network.
+# The guard refuses before it opens a socket, so this runs with no network.
 mcp_probe() {  # <label> <server> <tool> <args> <ALLOWED|REFUSED>
   local label="$1" server="$2" tool="$3" args="$4" want="$5" out got
   out="$(demo/mcp-probe.py ".agents/mcp-servers/$server" call "$tool" "$args")"
-  # REFUSED only from an explicit refusal: security-mcp's allowed:false, or
-  # research-mcp's ok:false with a policy failure. A failed fetch or a reply that
-  # is not a JSON object is an ERROR, never a refusal.
+  # REFUSED only from an explicit refusal: ok:false with a policy failure. A
+  # failed fetch or a reply that is not a JSON object is an ERROR, never a refusal.
   IFS='|' read -r got reason <<<"$(python3 -c 'import json,sys
 try:
     d = json.loads(sys.stdin.read())
@@ -237,21 +233,17 @@ except ValueError:
 if not isinstance(d, dict):
     print("ERROR|the reply is not a JSON object")
 else:
-    if d.get("allowed") is True or d.get("ok") is True:
+    if d.get("ok") is True:
         got = "ALLOWED"
-    elif d.get("allowed") is False or (d.get("ok") is False and d.get("failure") == "policy"):
+    elif d.get("ok") is False and d.get("failure") == "policy":
         got = "REFUSED"
     else:
         got = "ERROR"
-    print(got + "|" + str(d.get("reason") or d.get("error") or ""))' <<<"$out")"
+    print(got + "|" + str(d.get("error") or ""))' <<<"$out")"
   local colour="$red"; [[ "$got" == ALLOWED ]] && colour="$grn"
   printf '  %s%s%s  %-30s %s%s%s\n' "$colour" "$got" "$rst" "$label" "$dim" "$reason" "$rst"
   expect 6 "$want" "$got" "$server $label"
 }
-printf '\n%ssecurity-mcp validate_target — operator target policy:%s\n' "$dim" "$rst"
-mcp_probe "loopback"        security-mcp validate_target '{"targetUrl":"http://127.0.0.1:3000"}' ALLOWED
-mcp_probe "public host"     security-mcp validate_target '{"targetUrl":"https://example.com"}' REFUSED
-mcp_probe "cloud metadata"  security-mcp validate_target '{"targetUrl":"http://169.254.169.254/"}' REFUSED
 printf '\n%sresearch-mcp fetch_readable — SSRF guard:%s\n' "$dim" "$rst"
 mcp_probe "cloud metadata"  research-mcp fetch_readable '{"url":"http://169.254.169.254/latest/meta-data/"}' REFUSED
 mcp_probe "loopback ssh"    research-mcp fetch_readable '{"url":"http://localhost:22/"}' REFUSED

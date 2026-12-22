@@ -204,12 +204,13 @@ The config file and the token file are mode 0600 in `.agents/.browser/`. That
 directory holds its own `.gitignore`, and `mcp.py` and `browser-sync.py` refuse
 to write a file there that Git does not ignore.
 
-Repository-owned servers under `mcp-servers/` ship committed `dist/` bundles so
-clients can launch from a clean clone.
+The repository-owned server under `mcp-servers/` ships a committed `dist/` bundle
+so clients can launch from a clean clone. Own a server only when every session
+needs it: a tool for occasional work is installed on the machine that uses it,
+from a skill, as `dynamic-security-scan` does with Nuclei and Katana.
 
 <!-- colloid-only -->
-After changing their source, run that server's `npm run build` and
-`npm run check`.
+After changing its source, run its `npm run build` and `npm run check`.
 <!-- /colloid-only -->
 
 A satellite holds only the bundle, its licence and its README. The bundle

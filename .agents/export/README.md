@@ -68,6 +68,12 @@ python3 /tmp/kit-new/export/merge-kit.py <target> /tmp/kit-base /tmp/kit-new
 python3 /tmp/kit-new/export/merge-kit.py <target> /tmp/kit-base /tmp/kit-new --apply
 ```
 
+A target that still holds the retired `security-mcp` server switched on needs
+one step before the report: run its own `python3 .agents/mcp.py disable
+security-mcp` and commit. The merge then removes the server and its registry
+record cleanly; with the server on, the record conflicts. Live scanning stays
+available through the `dynamic-security-scan` skill, which needs no server.
+
 The merge keeps every file the target deleted (a pruned skill or stack pack
 stays pruned) and does not add a carrier file under a directory the target
 pruned. It applies a change to the executable bit, and a three-way merge keeps
@@ -183,8 +189,7 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
 11. Resolve a conflict under `.agents/mcp-servers/` by taking the kit's side:
     delete the file outside `dist/`, and take the kit's copy inside it. A
     satellite receives each repository-owned server as its bundle only, so the
-    kit holds no file outside `dist/`, `LICENSE`, `README.md` and
-    `UPSTREAM.json`.
+    kit holds no file outside `dist/`, `LICENSE` and `README.md`.
 12. Remove `research-01-duplicate-ssrf-tables` from the satellite's
     `debt-log.md`. The code it describes no longer ships.
 13. Remove the `export/` directory last; the steps above read from it.

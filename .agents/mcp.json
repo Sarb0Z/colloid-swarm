@@ -70,16 +70,6 @@
         "appium-mcp"
       ]
     },
-    "security-mcp": {
-      "description": "Repository-owned authorized security scanning.",
-      "enabled": false,
-      "type": "stdio",
-      "command": "node",
-      "args": [
-        "${REPO_ROOT}/.agents/mcp-servers/security-mcp/dist/server.js"
-      ],
-      "cwd": "${REPO_ROOT}/.agents/mcp-servers/security-mcp"
-    },
     "research-mcp": {
       "description": "Repository-owned web and PDF research tools.",
       "sources": ["fetch_readable", "resolve_open_access"],
