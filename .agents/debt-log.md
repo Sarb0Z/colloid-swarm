@@ -186,3 +186,33 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 - **Condition** — ten non-test modules each strip the `GIT_*` variables before running git with their own subprocess call (`rg 'startswith\("GIT_"\)' .agents`), `hooks/lib/push_refs.py`'s `run()` the newest. `owed.git` is the shared runner, but it drops the exit code, stdout and stderr when git fails, and the push dry run needs stdout on exit 1 (a partly rejected push), so `push_refs.py` could not use it. Acceptable: each copy is a few lines with the same rule, and the guards' tests cover the git calls they make.
 - **Trigger** — a git variable that must also be cleared (or kept) changes in one copy and not the others, or an eleventh copy.
 - **Rework** — give `owed.git` a form that returns the exit code, stdout and stderr, and route the ten modules through it; about 40 lines across ten files, each with its own test run.
+
+### guard-forms-never-typed
+
+- **Condition** — the publish guard gives no decision on a listed or outward command reached through a package manager's directory flag (`pnpm -C`, `--filter`, `npm --prefix`, `bun --cwd`), `env -C`, `sudo -D`, `parallel`, `find -exec`, `docker compose exec`, or a script or literal command fed to an interpreter on stdin (`python3 - < file`, `echo … | sh`, `node -e`). After a `cd` it cannot follow it keeps asking even once an absolute `cd` makes the folder known. The destructive guard's `lead()` does not unwrap `eval`, `doas`, `watch`, `flock`, `parallel`, `su -c`, `sshpass` or `autossh`. Acceptable: the threat model is an honest mistake (`colloid-guard-destructive-honest-mistake-only`), a count over 453,278 past shell commands on 2026-12-25 found no outward package script behind a directory flag and a handful of the rest, and the destructive guard already refuses `ssh host < script`.
+- **Trigger** — a transcript or review showing one of these forms carrying an outward or destructive command in ordinary work.
+- **Rework** — teach the guard that one form, with a firing row; about 20 lines each. For a second wrapper, write the shared hand-off walker first. `test-guard-publish.py` pins the quiet results for stdin and `xargs`, so those rows flip.
+
+### scaffold-files-over-size-limits
+
+- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,647), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (901), `database-target.py` (786, `verdict()` with 11 parameters), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
+- **Trigger** — the next behavior change in one of them.
+- **Rework** — split that file by the job being changed, in its own commit before the change: the stop machinery out of the runner, the language sections out of the post-edit check, the install commands out of `checkers.py`, the tmux cutover out of `setup-remote.sh`, the `lint-suite` rows out of `test-owed.sh`.
+
+### duplicated-scaffold-helpers
+
+- **Condition** — the same small helper exists in several places: loading `config.py` by path (six), an atomic JSON write (11 files with `mkstemp` in `hooks/lib`), finding Claude Code's transcript folders (five), deciding which transcript rows are the conversation (three), the merged-into-source test (`worktree_sweep.py`, `worktree_heal.py`, `worktree_removal.py`), the printed `workloop.py --state` command (three), reading the suite's pass file (`owed.py`, three), parsing the check list (`test-export.sh`, `quarantine.py`, `run-checks.py`), and in the server scripts the scratch-folder EXIT trap and the rewrite-a-file step (three each). Acceptable: the copies agree today and each is a few lines.
+- **Trigger** — a fix needed in two copies of one helper, a new copy, or two server EXIT traps that nest.
+- **Rework** — extract that one helper into the module its callers already share (`hooks/lib/` or `server-lib.sh`) and move every caller in one commit; 20 to 60 lines each.
+
+### lane-verify-shares-the-real-home
+
+- **Condition** — `workloop.py check` runs a lane's verify in a worktree under the real home rather than in `suite.sh`'s copy, and `suite.sh` itself detects only a rewritten `core.*` or `extensions.*` git setting among writes outside its copy. Acceptable: no check has been seen writing other real state.
+- **Trigger** — a verify or a check seen writing a real file outside its tree.
+- **Rework** — run the checks under a `sandbox-exec` profile that denies writes outside the copy, and route `workloop.py check` through that copy.
+
+### declared-systems-command-lines-only
+
+- **Condition** — `systems` in `policy.json` declares a probe, a read command and log commands. It has no field for a system read through a signed-in browser, or for a test identity. Acceptable: no satellite's adaptation has needed either.
+- **Trigger** — a satellite whose access can only be declared through a browser session or a test identity.
+- **Rework** — add both fields to `access.py`'s keys, `check` and `list`, with rows; about 60 lines.
