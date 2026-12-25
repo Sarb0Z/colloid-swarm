@@ -151,7 +151,27 @@ try:
     (agents / "mcp.json").write_bytes(original_registry)
     run()
 
+    # `preapproved` is registry metadata read by test-permissions.sh: on an
+    # enabled outward server it leaves every host's output as it was.
+    def rendered():
+        return {path: path.read_bytes() for path in (work / ".mcp.json", agy_main / "mcp_config.json")}
+
+    document = json.loads(original_registry)
+    document["mcpServers"]["fx-outward"]["enabled"] = True
+    (agents / "mcp.json").write_text(json.dumps(document))
+    run()
+    without_list = rendered()
+    document["mcpServers"]["fx-outward"]["preapproved"] = ["add_comment", "move_*"]
+    (agents / "mcp.json").write_text(json.dumps(document))
+    run()
+    assert rendered() == without_list
+    (agents / "mcp.json").write_bytes(original_registry)
+    run()
+
     for field, value, message in (
+        ("preapproved", [], "preapproved must be a non-empty list"),
+        ("preapproved", "add_comment", "preapproved must be a non-empty list"),
+        ("preapproved", ["add comment"], "preapproved must be a non-empty list"),
         ("command", "curl", "incompatible field"),
         ("sources", [], "must be a non-empty list"),
         ("sources", ["*", "fetch"], "cannot mix"),
@@ -168,6 +188,9 @@ try:
         mutate("fx-outward", field, value)
         rejected = refuse()
         assert rejected.returncode and message in rejected.stderr, (field, rejected.stderr)
+    mutate("fx-plain", "preapproved", ["add_comment"])
+    rejected = refuse()
+    assert rejected.returncode and "applies only to an outward server" in rejected.stderr, rejected.stderr
     (agents / "mcp.json").write_bytes(original_registry)
 
     # A collecting fail callback gets exactly one retired-host error (never a

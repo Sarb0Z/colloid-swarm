@@ -93,8 +93,41 @@ for tool in SAFE_TOOLS:
 # A server that writes to a remote system must prompt, and must refuse the calls
 # that destroy data. Rule order is deny, then ask, then allow, so an ask rule
 # still prompts after an operator answers "don't ask again" for the same tool.
+#
+# A server's registry `preapproved` list names the tools the owner allowed
+# without a prompt. Ask beats allow, so such a server must carry no blanket
+# ask: its other write tools are asked one by one, and permissions.allow holds
+# exactly the listed tools.
+allow_rules = permissions.get("allow") or []
 outward = {name for name, item in registry.items() if item.get("outward")}
 for name in sorted(outward):
+    preapproved = registry[name].get("preapproved")
+    if preapproved:
+        if {f"mcp__{name}", f"mcp__{name}__*"} & set(ask_rules):
+            raise SystemExit(
+                f"{name} pre-approves {', '.join(preapproved)}, but a blanket ask rule "
+                f"overrides every allow; ask its other write tools one by one instead"
+            )
+        allowed = {r for r in allow_rules if r == f"mcp__{name}" or r.startswith(f"mcp__{name}__")}
+        expected = {f"mcp__{name}__{tool}" for tool in preapproved}
+        if allowed != expected:
+            raise SystemExit(
+                f"{name}: permissions.allow must hold exactly its pre-approved tools; "
+                f"missing {sorted(expected - allowed)}, extra {sorted(allowed - expected)}"
+            )
+        if not [r for r in ask_rules if r.startswith(f"mcp__{name}__")]:
+            raise SystemExit(f"{name} pre-approves some tools but asks none of the others")
+        # An ask rule matching a pre-approved tool silently brings its prompt
+        # back. A glob entry is probed with a sample name it matches.
+        for tool in preapproved:
+            sample = f"mcp__{name}__{tool.replace('*', 'x')}"
+            shadow = [r for r in ask_rules if fnmatch.fnmatchcase(sample, r)]
+            if shadow:
+                raise SystemExit(f"ask rule {shadow[0]!r} overrides the pre-approved {name} tool {tool}")
+        # A server the owner opened up keeps its archives refused too.
+        if f"mcp__{name}__archive*" not in deny_rules:
+            raise SystemExit(f"{name} pre-approves tools, so permissions.deny must carry mcp__{name}__archive*")
+        continue
     if not {f"mcp__{name}", f"mcp__{name}__*"} & set(ask_rules):
         raise SystemExit(
             f"{name} is marked outward but no permissions.ask rule covers it; "

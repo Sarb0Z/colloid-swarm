@@ -9,6 +9,7 @@ Usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | 
 
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -19,7 +20,7 @@ import mcp_hosts
 import mcp_playwright as playwright
 
 ROOT_TOKEN = "${REPO_ROOT}"
-META = {"description", "enabled", "hosts", "outward", "sources"}
+META = {"description", "enabled", "hosts", "outward", "preapproved", "sources"}
 FIELDS = META | {"type", "command", "args", "cwd", "env", "url", "headers"}
 
 
@@ -87,6 +88,15 @@ def _validate_server(name, server):
         _fail(f"{name} has unsupported field(s): {', '.join(unknown)}")
     if "outward" in server and not isinstance(server["outward"], bool):
         _fail(f"{name}.outward must be boolean")
+    # The outward server's tools the owner allowed without a prompt; every other
+    # tool of it still asks (test-permissions.sh holds the settings to this list).
+    if "preapproved" in server:
+        tools = server["preapproved"]
+        if server.get("outward") is not True:
+            _fail(f"{name}.preapproved applies only to an outward server")
+        if not isinstance(tools, list) or not tools or not all(
+                isinstance(tool, str) and re.fullmatch(r"[A-Za-z0-9_-]+\*?", tool) for tool in tools):
+            _fail(f"{name}.preapproved must be a non-empty list of tool names, each optionally ending in *")
     # Tools whose calls produce a source the provenance ledger must record.
     # sources-matcher.py builds every host's hook matcher from these, so a
     # server cannot be enabled without its capture following it.

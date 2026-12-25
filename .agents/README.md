@@ -86,6 +86,15 @@ and `test-sources-matcher.py` gates it. The same script builds the matcher of
 text is data, not orders; `test-untrusted-content.sh` fires it through Claude's
 adapter.
 
+`preapproved` is optional and applies only to an `outward` server. It lists the
+tools the owner allows without a prompt, each a tool name that may end in `*`.
+`mcp.py` renders nothing from it. `test-permissions.sh` holds
+`.agents/claude/settings.json` to it: no blanket `mcp__<server>` ask rule, since
+an ask beats an allow; `permissions.allow` holds exactly the listed tools; the
+server's other write tools are asked one by one; no ask rule matches a listed
+tool; and `permissions.deny` carries `mcp__<server>__archive*`. No carrier
+server uses it.
+
 ## Default browser
 
 The `playwright` server launches branded Chrome with the config file
