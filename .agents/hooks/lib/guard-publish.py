@@ -44,8 +44,6 @@ keep their own native prompts. The threat model is an honest mistake by the
 model — a harness bias toward publishing — not an adversary with a shell.
 """
 
-import fnmatch
-import glob
 import importlib.util
 import json
 import os
@@ -212,65 +210,6 @@ ARTIFACT_REASONS = {
     "delete_asset": "Artifact delete_asset permanently removes a file from the published page.",
 }
 RUNNERS = {"npx", "pnpx", "bunx"}
-RUNNER_CALL_FLAGS = {"-c", "--call"}      # npx -c "<shell>" runs its value
-# `pnpm <word>` and `yarn <word>` run a package binary when the word is not one
-# of the manager's own commands (a script of that name runs first, and is
-# judged separately through package.json). From `pnpm --help` (10) and
-# `yarn --help` (4, plus classic's commands).
-PNPM_COMMANDS = {"add", "i", "install", "it", "install-test", "up", "update", "upgrade", "remove",
-                 "rm", "un", "uninstall", "link", "ln", "unlink", "import", "rebuild", "rb",
-                 "prune", "fetch", "patch", "patch-commit", "patch-remove", "audit", "list", "ls",
-                 "ll", "la", "outdated", "why", "licenses", "run", "run-script", "exec", "test",
-                 "t", "tst", "start", "stop", "restart", "create", "dlx", "init", "publish",
-                 "pack", "deploy", "store", "env", "setup", "config", "c", "get", "set", "root",
-                 "bin", "server", "recursive", "multi", "m", "help", "cat-file", "cat-index",
-                 "find-hash", "doctor", "self-update", "approve-builds", "ignored-builds", "sbom",
-                 "version", "login", "logout", "whoami", "dedupe", "docs", "home", "owner",
-                 "search", "view", "info", "show", "unpublish", "dist-tag", "ping", "cache"}
-YARN_COMMANDS = {"add", "bin", "cache", "config", "constraints", "dedupe", "dlx", "exec",
-                 "explain", "info", "init", "install", "link", "node", "npm", "pack", "patch",
-                 "patch-commit", "plugin", "rebuild", "remove", "run", "search", "set", "stage",
-                 "unlink", "unplug", "up", "upgrade", "upgrade-interactive", "version", "why",
-                 "workspace", "workspaces", "publish", "login", "logout", "test", "start",
-                 "global", "list", "outdated", "audit", "autoclean", "check", "create",
-                 "generate-lock-entry", "import", "licenses", "owner", "policies", "tag",
-                 "team", "help", "sdks", "unpublish"}
-# Options the managers read before their command, with a separate value:
-# `pnpm --filter api exec ...`, `yarn --cwd api ...`.
-# From each manager's help: `pnpm --help` (12), `bun run --help`, `bunx --help`,
-# `bun --help` (1.3), `npm exec --help` and `npm run --help` (11), yarn classic (1.22).
-MANAGER_VALUED = {"pnpm": {"--filter", "-F", "--filter-prod", "-C", "--dir", "--workspace-dir",
-                           "--reporter", "--loglevel", "--test-pattern", "--env-file",
-                           "--store-dir", "--state-dir", "--npmrc-auth-file",
-                           "--workspace-packages", "--registry", "--https-proxy",
-                           "--http-proxy", "--no-proxy", "--changed-files-ignore-pattern"},
-                  "yarn": {"--cwd", "--registry", "--modules-folder", "--cache-folder",
-                           "--use-yarnrc", "--mutex", "--network-timeout"},
-                  "npm": {"--prefix", "-w", "--workspace", "--package", "--registry",
-                          "--userconfig", "--globalconfig", "--cache", "--loglevel",
-                          "--script-shell"},
-                  "bun": {"--cwd", "-F", "--filter", "--elide-lines", "--shell", "--install",
-                          "--registry", "--minimum-release-age", "--ca", "--cafile", "-p",
-                          "--package", "--watch-kill-signal", "-r", "--preload", "-c",
-                          "--config", "--env-file", "--tsconfig-override", "--main-fields",
-                          "--conditions"}}
-# The runners' own spellings take their manager's options.
-RUNNER_MANAGER = {"npx": "npm", "pnpx": "pnpm", "bunx": "bun"}
-# Per manager, the options that name the folder a call reads its package.json
-# from, and the ones that pick workspace packages by name or path.
-CWD_FLAGS = {"npm": {"--prefix"}, "pnpm": {"-C", "--dir"}, "yarn": {"--cwd"}, "bun": {"--cwd"}}
-FILTER_FLAGS = {"npm": {"-w", "--workspace"}, "pnpm": {"-F", "--filter", "--filter-prod"},
-                "bun": {"-F", "--filter"}, "yarn": set()}
-ALL_PACKAGES_FLAGS = {"--workspaces", "-r", "--recursive"}
-# `bun <word>` runs a binary or file when the word is not one of bun's own
-# commands (`bun --help`, 1.2).
-BUN_COMMANDS = {"run", "test", "x", "repl", "exec", "install", "i", "add", "a", "remove", "rm",
-                "update", "outdated", "link", "unlink", "publish", "patch", "patch-commit", "pm",
-                "info", "init", "create", "c", "upgrade", "build", "audit", "why", "help",
-                "completions", "discord", "feedback", "unpublish"}
-MANAGER_COMMANDS = {"pnpm": PNPM_COMMANDS, "yarn": YARN_COMMANDS, "bun": BUN_COMMANDS}
-# Commands that name the binary to run as their next word.
-MANAGER_RUNS = {"pnpm": {"dlx", "exec"}, "yarn": {"dlx", "exec"}, "bun": {"x", "run"}}
 # Node options that take a separate value; `--env-file` also names a file the
 # process loads, which the database rule reads.
 NODE_VALUED = {"-r", "--require", "--import", "--env-file", "--env-file-if-exists", "--loader",
@@ -442,36 +381,27 @@ def gcloud_reason(rest):
     return None
 
 
-def runner_width(words, shell):
-    """How many words name a package runner at the start: `npx` is one;
-    `npm exec`, `bun x` and `python -m` are two; `pnpm` and `yarn` count their
-    own options too, then `dlx`, `exec` or a binary that is not one of their
-    commands (`pnpm --filter api exec`, `yarn workspace api prisma`); anything
-    else none."""
-    name = shell.base(words[0]) if words else ""
-    following = words[1] if len(words) > 1 else ""
-    if name in RUNNERS:
-        return 1
-    if name == "npm":
-        # `npm --prefix apps/mobile exec eas submit`: npm's own options come first.
-        index = 1
-        while index < len(words) and words[index].startswith("-"):
-            index += 2 if words[index] in MANAGER_VALUED["npm"] else 1
-        return index + 1 if words[index:index + 1] and words[index] in ("exec", "x") else 0
-    if MODULE_RUNNERS.fullmatch(name) and following == "-m":
-        return 2
-    if name not in MANAGER_COMMANDS:
-        return 0
-    index = 1
-    while index < len(words) and words[index].startswith("-"):
-        index += 2 if words[index] in MANAGER_VALUED[name] else 1
-    # `yarn workspace <name> <command>` runs the command in that workspace.
-    if name == "yarn" and words[index:index + 1] == ["workspace"] and index + 2 < len(words):
-        index += 2
-    command = words[index] if index < len(words) else ""
-    if command in MANAGER_RUNS[name]:
-        return index + 1
-    return index if command and command not in MANAGER_COMMANDS[name] else 0
+_pkg = []
+
+
+def pkg():
+    """(pkg_command, pkg_workspace), loaded once for a package-manager command;
+    a missing module raises, and the guard fails closed."""
+    if not _pkg:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import pkg_command
+        import pkg_workspace
+        _pkg.append((pkg_command, pkg_workspace))
+    return _pkg[0]
+
+
+def package_call(words, shell):
+    """The pkg_command.Call of an npm, pnpm, yarn or bun command line, or of an
+    npx, pnpx or bunx one; None for any other command."""
+    if not words or shell.base(words[0]) not in NPM_PUBLISHERS | RUNNERS:
+        return None
+    return pkg()[0].parse(words, shell.RUNNER_VALUED)
 
 
 def env_files(words, stripped):
@@ -665,23 +595,20 @@ def unwrap(words, shell, stripped, place):
     while True:
         while words and words[0] in shell.CONTROL_KEYWORDS:
             words = shell.lead(words[1:], stripped)
-        width = runner_width(words, shell)
-        if width:
-            env_files(words[1:width], stripped)
-            # The manager's own options may follow its verb: `bun run --cwd apps/mobile eas`.
-            name = shell.base(words[0])
-            valued = shell.RUNNER_VALUED | MANAGER_VALUED.get(RUNNER_MANAGER.get(name, name), set())
-            words = words[width:]
-            while words and words[0].startswith("-"):
-                if words[0] in RUNNER_CALL_FLAGS:
-                    reason = first_reason(shell.normalize(words[1] if len(words) > 1 else ""), shell, place)
-                    if reason:
-                        return [], reason
-                    words = words[2:]
-                else:
-                    env_files(words[:2], stripped)
-                    words = words[2:] if words[0] in valued else words[1:]
-            words = [unversioned(words[0])] + words[1:] if words else words
+        call = package_call(words, shell)
+        module = words[2:] if len(words) > 2 and MODULE_RUNNERS.fullmatch(shell.base(words[0])) \
+            and words[1] == "-m" else None
+        if call and call.tool:
+            for flag, value in call.options:
+                if flag in ENV_FILE_FLAGS:
+                    stripped.append(("env-file", [value]))
+            if call.shell is not None:
+                reason = first_reason(shell.normalize(call.shell), shell, place)
+                if reason:
+                    return [], reason
+            module = [call.name] + call.args if call.name else []
+        if module is not None:
+            words = [unversioned(module[0])] + module[1:] if module else module
             words = shell.lead(words, stripped)
             continue
         tool = node_tool(words, shell, stripped)
@@ -793,10 +720,9 @@ def rule_bash(command, shell, place=None):
                          for word in rest)
             if (method and method not in READ_FLAGS_GH_API) or (method is None and writes):
                 return "gh api with a write method mutates GitHub state."
-    if name in NPM_PUBLISHERS and rest and rest[0] in ("publish", "unpublish"):
-        return f"{name} {rest[0]} pushes to the package registry."
-    if name == "yarn" and rest[:1] == ["npm"] and rest[1:2] and rest[1] in ("publish", "unpublish"):
-        return "yarn npm publish pushes to the package registry."
+    call = package_call(words, shell)
+    if call and call.verb == "publish":
+        return f"{call.manager} {call.label} pushes to the package registry."
     if name == "docker" and rest and rest[0] == "push":
         return "docker push publishes the image to the registry."
     if name == "vercel":
@@ -874,7 +800,8 @@ class Context(NamedTuple):
     and the segments that ran before it, as a package.json script inherits
     what its caller exported. `pushes` collects every push the line runs and
     `top` the line's own segments as (words, directory, followed cd), for the
-    push pass; `review` asks for each push's review-state line."""
+    push pass; `review` asks for each push's review-state line; `manifests`
+    holds each package.json read, once per run."""
     outward: tuple
     shell: object
     rehearsals: tuple
@@ -885,11 +812,12 @@ class Context(NamedTuple):
     pushes: list
     top: list
     review: bool
+    manifests: dict
 
 
 def context(outward, rehearsals, repo, review):
     """A top-level Context; the shell parser is loaded once a command needs it."""
-    return Context(tuple(outward), None, tuple(rehearsals), repo or "", 0, False, (), [], [], review)
+    return Context(tuple(outward), None, tuple(rehearsals), repo or "", 0, False, (), [], [], review, {})
 
 
 def followed_cd(words, scoped):
@@ -942,159 +870,37 @@ def judge(text, ctx, here):
     return first
 
 
-SCRIPT_RUN_VERBS = {"run", "run-script", "rum", "urn"}
-# npm runs these scripts by their own name; the other managers run any script
-# named in place of a subcommand.
-NPM_SCRIPT_VERBS = {"start", "test", "stop", "restart"}
-
-
-def manager_options(rest, index, manager, where):
-    """The index past the manager's leading options, each folder or workspace
-    option recorded in `where` as (option, value); a separate value is skipped
-    so it is not read as the script."""
-    valued = MANAGER_VALUED[manager]
-    while index < len(rest) and rest[index].startswith("-") and rest[index] != "--":
-        flag, equals, value = rest[index].partition("=")
-        if flag in valued:
-            if not equals:
-                value = rest[index + 1] if index + 1 < len(rest) else ""
-                index += 1
-            where.append((flag, value))
-        elif flag in ALL_PACKAGES_FLAGS:
-            where.append((flag, ""))
-        index += 1
-    return index
-
-
-def script_call(words, shell):
-    """(manager, script name, arguments, options) when the words run a
-    package.json script, else None. The arguments are what the manager appends
-    to it; the options are the folder and workspace ones, as (option, value),
-    given before or after the verb."""
-    manager = shell.base(words[0]) if words else ""
-    if manager not in NPM_PUBLISHERS:
-        return None
-    where = []
-    index = manager_options(words, 1, manager, where)
-    # `yarn workspace <name> <script>` runs the script in that package.
-    if manager == "yarn" and words[index:index + 1] == ["workspace"] and index + 2 < len(words):
-        where.append(("workspace", words[index + 1]))
-        index += 2
-    elif words[index:index + 1] and words[index] in SCRIPT_RUN_VERBS:
-        index = manager_options(words, index + 1, manager, where)
-    elif index >= len(words) or (manager == "npm" and words[index] not in NPM_SCRIPT_VERBS):
-        return None
-    if index >= len(words):
-        return None
-    args = words[index + 1:]
-    return manager, words[index], args[1:] if args[:1] == ["--"] else args, where
-
-
-def workspace_packages(here):
-    """(name, directory) of each package of the workspace that holds `here`,
-    from the `workspaces` of the nearest package.json that has them or the
-    `packages` of a pnpm-workspace.yaml; empty without one."""
-    directory = here
-    while True:
-        patterns = None
-        path = os.path.join(directory, "package.json")
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8-sig") as handle:
-                document = json.load(handle)
-            found = document.get("workspaces") if isinstance(document, dict) else None
-            patterns = found.get("packages") if isinstance(found, dict) else found
-        path = os.path.join(directory, "pnpm-workspace.yaml")
-        if patterns is None and os.path.isfile(path):
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-            block = re.search(r"^packages:\s*\n((?:[ \t]+-.*\n?)+)", text, re.MULTILINE)
-            patterns = re.findall(r"-\s*['\"]?([^'\"#\s]+)", block.group(1)) if block else None
-        if isinstance(patterns, list):
-            packages = []
-            for pattern in patterns:
-                if isinstance(pattern, str) and not pattern.startswith("!"):
-                    for folder in sorted(glob.glob(os.path.join(directory, pattern))):
-                        manifest = os.path.join(folder, "package.json")
-                        if os.path.isfile(manifest):
-                            with open(manifest, encoding="utf-8-sig") as handle:
-                                package = json.load(handle)
-                            name = package.get("name") if isinstance(package, dict) else None
-                            packages.append((name if isinstance(name, str) else "", folder))
-            return packages, directory
-        parent = os.path.dirname(directory)
-        if parent == directory:
-            return [], None
-        directory = parent
-
-
-def script_folders(manager, where, here):
-    """The folders whose package.json a script call reads: the one a folder
-    option names, narrowed by a workspace option to the packages it matches by
-    name or path. A selector that matches no package, or an option that picks
-    every package, reads every package of the workspace, so a script one of
-    them defines is never skipped for a name the guard could not resolve."""
-    base = here
-    for flag, value in where:
-        if flag in CWD_FLAGS[manager]:
-            base = os.path.normpath(os.path.join(base, os.path.expanduser(value)))
-    selectors = [value for flag, value in where if flag in FILTER_FLAGS[manager] or flag == "workspace"]
-    if not selectors and not any(flag in ALL_PACKAGES_FLAGS for flag, _ in where):
-        return [base]
-    packages, root = workspace_packages(base)
-    if not packages:
-        return [base]
-    matched = []
-    for selector in selectors:
-        wanted = selector.strip("[]").removeprefix("...").removesuffix("...")
-        for name, folder in packages:
-            relative = os.path.relpath(folder, root)
-            if (fnmatch.fnmatchcase(name, wanted) or os.path.normpath(wanted) == relative
-                    or fnmatch.fnmatchcase(relative, os.path.normpath(wanted))) and folder not in matched:
-                matched.append(folder)
-    return matched or [folder for _, folder in packages]
-
-
-def package_scripts(here):
-    """(directory, scripts) of the nearest package.json at or above `here`,
-    the one a package manager reads; (None, {}) when there is none."""
-    directory = here
-    while True:
-        path = os.path.join(directory, "package.json")
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8-sig") as handle:
-                document = json.load(handle)
-            scripts = document.get("scripts") if isinstance(document, dict) else None
-            return directory, scripts if isinstance(scripts, dict) else {}
-        parent = os.path.dirname(directory)
-        if parent == directory:
-            return None, {}
-        directory = parent
-
-
 def rule_script(words, ctx, here):
     """Judge the command a package.json script runs, with the arguments typed
     after its name appended as the manager appends them, and its pre- and
     post- hooks. Whether a manager runs those depends on its version and
     settings, which this guard cannot see, so they are read for every one.
-    All three are judged; the first reason is kept."""
-    call = script_call(words, ctx.shell)
-    if not call:
+    All three are judged; the first reason is kept. A folder or workspace
+    option moves the read to the packages it names (pkg_workspace.py)."""
+    call = package_call(words, ctx.shell)
+    if not call or not call.script:
         return None
-    manager, name, args, where = call
+    name = call.name
+    args = call.args[1:] if call.args[:1] == ["--"] else call.args
     # The repository's declaration that this alias rehearses covers its body.
     if name in ctx.rehearsals and rehearsal(args):
         return None
+    workspace = pkg()[1]
     first = None
-    for folder in script_folders(manager, where, here):
-        root, scripts = package_scripts(folder)
-        for script in (name, f"pre{name}", f"post{name}"):
-            body = scripts.get(script)
-            if not isinstance(body, str):
-                continue
-            line = body + "".join(" " + shlex.quote(arg) for arg in args) if script == name else body
-            reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
-            if reason and not first:
-                first = f"The package.json script {script} runs `{body}`: {reason}"
+    try:
+        for folder in workspace.script_folders(call, here, ctx.manifests):
+            root, scripts = workspace.scripts_at(folder, ctx.manifests)
+            for script in (name, f"pre{name}", f"post{name}"):
+                body = scripts.get(script)
+                if not isinstance(body, str):
+                    continue
+                line = body + "".join(" " + shlex.quote(arg) for arg in args) if script == name else body
+                reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
+                if reason and not first:
+                    first = f"The package.json script {script} runs `{body}`: {reason}"
+    except workspace.Unreadable as error:
+        return (f"{error.args[0]} cannot be read, so the guard cannot tell what `{name}` runs "
+                "there; fix the file or run the command yourself.")
     return first
 
 
@@ -1225,7 +1031,8 @@ def outward_targets(words, shell):
     name = shell.base(words[0])
     if words[0] in INTERPRETERS or name in INTERPRETERS or name.startswith("python3."):
         targets = [w for w in words[1:] if not w.startswith("-") and w != "run"]
-        if runner_width(words, shell):
+        call = package_call(words, shell)
+        if call and call.tool:
             targets += [unversioned(t) for t in targets if unversioned(t) != t]
         return targets
     return [words[0]]
@@ -1253,7 +1060,8 @@ def could_run_outward(text, shell, repo):
             words = shell.lead(words[1:])
         if not words:
             continue
-        if script_call(words, shell):
+        call = package_call(words, shell)
+        if call and call.script:
             return True
         name = shell.base(words[0])
         if words[0] in INTERPRETERS or name in INTERPRETERS or name.startswith("python3."):

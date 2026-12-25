@@ -365,16 +365,16 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a missing shell parser leaves a non-publish command quiet",
           result.returncode == 0 and result.stdout.strip() == "")
 
-# Every segment is judged after the first reason, so a later segment whose rule
-# raises (a package.json that does not parse) fails the whole call closed.
+# Every segment is judged after the first reason, so a later segment whose
+# package.json does not parse still asks, and its reason names the file.
 with tempfile.TemporaryDirectory() as tmp:
     (pathlib.Path(tmp) / "package.json").write_text("{not json")
-    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push && npm run x"},
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "true && npm run x"},
                              "permission_mode": "default", "cwd": tmp}))
     out = json.loads(result.stdout)["hookSpecificOutput"]
-    check("a later segment that raises gives the could-not-evaluate ask",
+    check("a package.json that does not parse asks and names the file",
           out["permissionDecision"] == "ask"
-          and out["permissionDecisionReason"].startswith("The publish guard could not evaluate this tool call."),
+          and str(pathlib.Path(tmp) / "package.json") in out["permissionDecisionReason"],
           f"got: {out}")
 
 # The agent's own dry-run flag: the last of -n, --dry-run and --no-dry-run
@@ -1308,37 +1308,99 @@ check("every Expo tool name opens the guard's gate",
       f"only in expo_cloud: {expo_cloud.NAMES - guard.EXPO_NAMES}; "
       f"only in guard-publish: {guard.EXPO_NAMES - expo_cloud.NAMES}")
 
-# A folder or workspace option names where a manager reads its scripts, and its
-# value is not the command: each form below reaches an Expo command in the
-# workspace's mobile package, whether it runs a binary or a script.
+# One parser reads every package-manager line (pkg_command.py), so an option's
+# value is never the command, and a folder or workspace option moves the script
+# read to the packages it names (pkg_workspace.py). The fixture is a workspace
+# whose root, mobile app and api package define outward commands under one name
+# each: the root's `release`, the api's `deploy` and `build`, a deep package's `ship`.
+def package(folder, manifest):
+    (folder).mkdir(parents=True, exist_ok=True)
+    (folder / "package.json").write_text(json.dumps(manifest))
+
+
+def workspace_verdicts(workspace, asking, quiet, label):
+    for command in asking:
+        reason = guard.verdict("Bash", {"command": command}, cwd=str(workspace), repo=str(workspace))
+        check(f"asks {label}: {command}", reason is not None, "quiet")
+    for command in quiet:
+        reason = guard.verdict("Bash", {"command": command}, cwd=str(workspace), repo=str(workspace))
+        check(f"quiet {label}: {command}", reason is None, reason or "")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     workspace = pathlib.Path(tmp).resolve()
-    for folder, manifest in (
-            (".", {"name": "root", "workspaces": ["apps/*"],
-                   "scripts": {"mobile": "bun run --cwd apps/mobile start"}}),
-            ("apps/mobile", {"name": "@x/mobile", "scripts": {
-                "start": "expo start", "ios": "expo run:ios", "android": "expo run:android"}}),
-            ("apps/web", {"name": "@x/web", "scripts": {"test": "jest"}})):
-        (workspace / folder).mkdir(parents=True, exist_ok=True)
-        (workspace / folder / "package.json").write_text(json.dumps(manifest))
-    for command in ("bun run --cwd apps/mobile eas submit", "bunx --cwd apps/mobile eas-cli submit",
-                    "bun run --filter '@x/mobile' eas submit", "npm --prefix apps/mobile exec eas submit",
-                    "npm -w apps/mobile exec eas submit", "npx --prefix apps/mobile eas-cli update",
-                    "pnpm -C apps/mobile exec eas submit", "yarn --cwd apps/mobile eas submit",
-                    "bun run --cwd apps/mobile expo run:ios --device",
-                    "bun run --cwd apps/mobile vercel deploy",
-                    "bun run --cwd apps/mobile ios --device", "bun run --cwd apps/mobile ios -- --device",
-                    "bun --cwd=apps/mobile run ios --device", "bun run --filter '@x/mobile' ios --device",
-                    "bun run --filter '@x/missing' ios --device",
-                    "pnpm --filter @x/mobile ios --device", "npm -w @x/mobile run ios -- --device",
-                    "yarn workspace @x/mobile ios --device"):
-        reason = guard.verdict("Bash", {"command": command}, cwd=str(workspace), repo=str(workspace))
-        check(f"asks through a folder or workspace option: {command}", reason is not None, "quiet")
-    for command in ("bun run --cwd apps/mobile ios", "bun run --cwd apps/mobile android",
-                    "bun run mobile", "bun run --filter '*' test", "bunx expo install expo-camera",
-                    "pnpm -C apps/mobile ios"):
-        reason = guard.verdict("Bash", {"command": command}, cwd=str(workspace), repo=str(workspace))
-        check(f"quiet through a folder or workspace option: {command}", reason is None, reason or "")
+    package(workspace, {"name": "root", "workspaces": ["apps/*", "libs/**"], "scripts": {
+        "release": "vercel deploy --prod", "mobile": "bun run --cwd apps/mobile start",
+        "test": "bun run --filter '*' test", "lint": "echo"}})
+    package(workspace / "apps/mobile", {"name": "@x/mobile", "scripts": {
+        "start": "expo start", "ios": "expo run:ios", "android": "expo run:android", "build": "tsc"}})
+    package(workspace / "apps/web", {"name": "@x/web", "scripts": {"test": "jest", "build": "vite build"}})
+    package(workspace / "apps/api", {"name": "@x/api", "scripts": {
+        "deploy": "vercel deploy", "build": "vercel deploy --prod", "test": "jest"}})
+    package(workspace / "libs/deep/ui", {"name": "@x/ui", "scripts": {"ship": "vercel deploy"}})
+    package(workspace / "libs/deep/ui/node_modules/dep", {"name": "dep", "scripts": {"ship": "vercel deploy"}})
+    workspace_verdicts(workspace, (
+        # A directory or workspace option before or after the verb hides no tool.
+        "bun run --cwd apps/mobile eas submit", "bunx --cwd apps/mobile eas-cli submit",
+        "bun run --filter '@x/mobile' eas submit", "npm --prefix apps/mobile exec eas submit",
+        "npm -w apps/mobile exec eas submit", "npx --prefix apps/mobile eas-cli update",
+        "pnpm -C apps/mobile exec eas submit", "yarn --cwd apps/mobile eas submit",
+        "pnpm --filter x run eas submit", "bun run --cwd apps/mobile expo run:ios --device",
+        "bun run --cwd apps/mobile vercel deploy", "yarn workspaces foreach -A exec vercel deploy",
+        # A script is read from the folder or package the option names.
+        "bun run --cwd apps/mobile ios --device", "bun run --cwd apps/mobile ios -- --device",
+        "bun --cwd=apps/mobile run ios --device", "bun run --filter '@x/mobile' ios --device",
+        "bun run -b --cwd apps/api deploy", "bun -r preload.ts run --cwd apps/api deploy",
+        "pnpm -C apps/api run deploy", "yarn --cwd apps/api run deploy",
+        "yarn workspace @x/api deploy", "yarn workspace @x/api run deploy",
+        "yarn workspaces run deploy", "yarn workspaces foreach -A run deploy",
+        # npm reads its options anywhere before a bare `--`.
+        "npm run deploy -w @x/api", "npm run deploy --workspace=@x/api", "npm run deploy -ws",
+        "npm run deploy --workspaces", "npm --prefix apps/api run deploy", "npm -C apps/api run deploy",
+        "npm run release --prefix .", "npm -- run release",
+        # The root counts for --include-workspace-root and for a pnpm selector.
+        "npm --workspaces --include-workspace-root run release",
+        "pnpm -r --include-workspace-root run release", "pnpm --filter root run release",
+        # A selector pnpm reads more widely than a name: without its scope, a path
+        # from here, braces, a dependency range (every package), `!`, a deep package.
+        "pnpm --filter api run deploy", "pnpm --filter ./apps/api run deploy",
+        "pnpm --filter '{apps/api}' run deploy", "pnpm --filter '...@x/web' run deploy",
+        "pnpm --filter '!@x/web' run deploy", "pnpm --filter ui run ship",
+        # A name no package has reads every package.
+        "bun run --filter '@x/missing' deploy",
+    ), (
+        "bun run --cwd apps/mobile ios", "bun run --cwd apps/mobile android", "bun run mobile",
+        "bun run --filter '*' test", "bunx expo install expo-camera", "pnpm -C apps/mobile ios",
+        # Another package's outward `build` is not this one's, pnpm skips the root
+        # under -r, and an option after a bun script's name is the script's.
+        "pnpm --filter web build", "pnpm -r run release", "pnpm -r lint", "bun run test --cwd x",
+        "npm run build -w @x/web", "yarn workspace @x/web build",
+        "npm run build -ws --if-present --silent -w @x/web",
+    ), "through a folder or workspace option")
+    # `publish` and `unpublish` behind any option, in every manager's spelling.
+    workspace_verdicts(workspace, (
+        "pnpm -r publish", "pnpm --filter x publish", "pnpm -C d publish", "npm -w x publish",
+        "npm --prefix d publish", "npm --access public publish", "yarn --cwd d publish",
+        "yarn workspace x npm publish", "yarn workspaces foreach -A npm publish",
+        "bun --cwd d publish", "bun --filter x publish", "npm unpublish -w x"), (),
+        "behind an option")
+    package(workspace / "libs/broken", {"name": "@x/broken"})
+    (workspace / "libs/broken/package.json").write_text("{not json")
+    reason = guard.verdict("Bash", {"command": "npm run deploy -w @x/api"}, cwd=str(workspace),
+                           repo=str(workspace))
+    check("a package.json that does not parse is named in the reason",
+          reason is not None and str(workspace / "libs/broken/package.json") in reason, reason or "quiet")
+
+# A pnpm workspace file whose package list cannot be read makes the guard ask.
+with tempfile.TemporaryDirectory() as tmp:
+    workspace = pathlib.Path(tmp).resolve()
+    package(workspace, {"name": "root", "scripts": {"release": "vercel deploy"}})
+    package(workspace / "apps/api", {"name": "@x/api", "scripts": {"deploy": "vercel deploy"}})
+    (workspace / "pnpm-workspace.yaml").write_text("packages: [apps/*]\n")
+    workspace_verdicts(workspace, ("pnpm --filter api run deploy",), (), "an unreadable pnpm list")
+    (workspace / "pnpm-workspace.yaml").write_text("packages:\n  - 'apps/*'\n")
+    workspace_verdicts(workspace, ("pnpm --filter api run deploy",), ("pnpm --filter nothing lint",),
+                       "a readable pnpm list")
 
 # A migration-applying command asks when the database it reaches is hosted and
 # stays quiet when it is local. Each case builds a repository on disk and runs

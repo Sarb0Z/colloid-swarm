@@ -15,7 +15,7 @@ NAMES = {"eas", "eas-cli", "testflight", "create-launch", "expo", "agent-cli",
          "expo-agent-cli"}
 # `npm create launch` and `npm init launch` run the create-launch package.
 MANAGERS = {"npm", "pnpm", "yarn", "bun"}
-# npm's aliases of `create` and `init` count too (`npm c`, `npm innit`).
+# Aliases of `create` and `init`: bun's `c` and npm's `innit` (npm's `c` is `config`).
 CREATE_VERBS = {"create", "init", "c", "innit"}
 CREATE_PACKAGES = {"launch", "create-launch"}
 
