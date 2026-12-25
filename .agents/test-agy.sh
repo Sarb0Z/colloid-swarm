@@ -257,8 +257,13 @@ carrier = mcp_agy.payload(source, registry)
 check("carrier renders all personas",
       len(carrier["main"]["agents"]) == len(list((source / mcp_agy.PERSONAS).glob("*.md"))))
 check("carrier renders style", bool(carrier["main"]["rules"].strip()))
+# A repository may keep playwright off, so the deny is proved on an in-memory
+# copy of the registry with it on: it reaches agy wherever the server is enabled.
+playwright_on = mcp_agy.payload(
+    source, {**registry, "playwright": {**registry["playwright"], "enabled": True}})
 check("carrier playwright disables browser_run_code_unsafe",
-      "browser_run_code_unsafe" in carrier["main"]["mcp"]["mcpServers"]["playwright"].get("disabledTools", []))
+      "browser_run_code_unsafe" in playwright_on["main"]["mcp"]["mcpServers"]["playwright"].get(
+          "disabledTools", []))
 
 # colloid-only
 scratch = {"scrapling": {**registry["scrapling"], "enabled": True}}
@@ -281,10 +286,11 @@ if generated.exists():
     gen_mcp_path = generated / "mcp_config.json"
     if carrier["main"]["mcp"] is not None:
         gen_mcp = json.loads(gen_mcp_path.read_text())["mcpServers"]
+        fresh_mcp = carrier["main"]["mcp"]["mcpServers"]
         check("generated agy mcp_config servers and disabledTools match fresh render",
-              set(gen_mcp) == set(carrier["main"]["mcp"]["mcpServers"])
-              and gen_mcp["playwright"].get("disabledTools")
-              == carrier["main"]["mcp"]["mcpServers"]["playwright"].get("disabledTools"),
+              set(gen_mcp) == set(fresh_mcp)
+              and all(gen_mcp[name].get("disabledTools") == fresh_mcp[name].get("disabledTools")
+                      for name in fresh_mcp),
               "run `python3 .agents/mcp.py sync`")
     else:
         check("generated agy mcp_config absent when no main servers", not gen_mcp_path.exists())
