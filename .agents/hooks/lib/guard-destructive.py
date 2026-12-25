@@ -316,6 +316,12 @@ WRAPPERS = {
                "--log-io", "--log-in", "--log-out", "--log-timing", "--logging-format"},
 }
 WRAPPERS["dotenv-cli"] = WRAPPERS["dotenv"]
+# GNU timeout under Homebrew's name; cross-env takes only NAME=value words
+# before its command (no option reads a value); env-cmd (`env-cmd --help`, 9)
+# loads `-f <file>` and `-e <environments>`.
+WRAPPERS["gtimeout"] = WRAPPERS["timeout"]
+WRAPPERS["cross-env"] = set()
+WRAPPERS["env-cmd"] = {"-e", "--environments", "-f", "--file"}
 # Two-word wrappers: a tool's own "run the rest in my environment" verb, with
 # the options it reads a separate value for after that verb.
 SUBCOMMAND_WRAPPERS = {
@@ -323,6 +329,9 @@ SUBCOMMAND_WRAPPERS = {
     ("bundle", "exec"): {"--gemfile"},
     ("poetry", "run"): {"-C", "--directory", "-P", "--project"},
     ("pipenv", "run"): set(),
+    # `fnm exec --using=20 cmd`: the options of `fnm exec --help` (1.x).
+    ("fnm", "exec"): {"--using", "--node-dist-mirror", "--fnm-dir", "--log-level", "--arch",
+                      "--version-file-strategy"},
 }
 # Options that make a wrapper look something up and run nothing.
 RUNS_NOTHING = {("command", "-v"), ("command", "-V"), ("dotenv", "-p"), ("dotenv-cli", "-p"),
@@ -372,7 +381,7 @@ def past_operands(name, words, index):
     """The index of the command a wrapper runs, past the words it reads between
     its options and that command."""
     # `timeout` takes its duration and BSD `script` its file before the command.
-    if name in ("timeout", "script"):
+    if name in ("timeout", "gtimeout", "script"):
         return index + 1
     # python-dotenv runs its command after `run [--override|--no-override]`.
     if name == "dotenv" and words[index:index + 1] == ["run"]:

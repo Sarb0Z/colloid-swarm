@@ -5,21 +5,25 @@ A command on a list below is silent; every other command of `eas` and
 no wildcards. The lists come from `eas --help` and its topic help (eas-cli
 28.5) and from `@expo/agent-cli help` with its subcommand help.
 
-`reason(name, rest, positionals)` takes the tool's basename, the words after
+`reason(name, rest, positionals)` takes the command's basename, the words after
 it and the guard's `positionals` helper, and returns the reason to ask or None.
+The guard calls it for these tools and for the package managers, whose
+`create launch` runs the create-launch package.
 """
 
 NAMES = {"eas", "eas-cli", "testflight", "create-launch", "expo", "agent-cli",
          "expo-agent-cli"}
 # `npm create launch` and `npm init launch` run the create-launch package.
 MANAGERS = {"npm", "pnpm", "yarn", "bun"}
-CREATE_VERBS = {"create", "init"}
+# npm's aliases of `create` and `init` count too (`npm c`, `npm innit`).
+CREATE_VERBS = {"create", "init", "c", "innit"}
 CREATE_PACKAGES = {"launch", "create-launch"}
 
-# Reads only. `build:inspect` is silent only up to its archive stage; every
-# `env:*` asks because its reads print values.
+# Reads only. `build:inspect` is silent only up to its archive stage and
+# `config` only with `--eas-json-only`; every `env:*` asks because its reads
+# print values.
 EAS_SILENT = {
-    "whoami", "status", "config", "diagnostics", "help", "autocomplete",
+    "whoami", "status", "diagnostics", "help", "autocomplete",
     "account:view", "account:usage",
     "build:list", "build:view", "build:download", "build:inspect",
     "branch:list", "branch:view",
@@ -102,14 +106,24 @@ def stage_values(words):
     return values
 
 
+def prints_help(words):
+    """Help, the version, or no command at all: the tool prints and exits."""
+    return (bool({"--help", "-h"} & set(words)) or words[:1] in (["--version"], ["-v"])
+            or not any(not word.startswith("-") for word in words))
+
+
 def eas_reason(rest, positionals):
     words = before_dashes(rest)
-    if "--help" in words:
+    if prints_help(words):
         return None
     positional = positionals(words)
-    if not positional:
-        return f"eas with no command {CLOUD}."
-    command = command_of(words, positional, groups(EAS_SILENT))
+    # eas names a group's action with a colon only: `eas build list` is a build.
+    command = command_of(words, positional, set())
+    if command == "config":
+        # Its output holds the evaluated environment values; only the eas.json half is safe.
+        if "--eas-json-only" in words:
+            return None
+        return "eas config prints the evaluated app config and its environment values."
     if command == "build:inspect":
         values = stage_values(words)
         if values and all(value == EAS_INSPECT_STAGE for value in values):
@@ -134,11 +148,11 @@ def device_reason(label, words):
 
 def agent_reason(rest, positionals):
     words = before_dashes(rest)
-    if "--help" in words:
+    if prints_help(words):
         return None
     positional = positionals(words, AGENT_VALUE_FLAGS)
     if not positional:
-        return f"@expo/agent-cli with no command {CLOUD}."
+        return None
     command = command_of(words, positional, groups(AGENT_SILENT | AGENT_ENDS_SESSION))
     cloud_session = any(word.partition("=")[0] == "--eas" for word in words)
     if command in AGENT_ENDS_SESSION:
@@ -160,14 +174,15 @@ def expo_reason(rest, positionals):
 
 def creates_launch(rest):
     """Whether a package manager's `create` or `init` runs the create-launch package."""
-    words = [word.split("@")[0] for word in before_dashes(rest)]
+    words = [word.split("@")[0] for word in before_dashes(rest) if not word.startswith("-")]
     return any(first in CREATE_VERBS and second in CREATE_PACKAGES
                for first, second in zip(words, words[1:]))
 
 
 def reason(name, rest, positionals):
-    """The reason to ask for `name rest`, or None when the command is not one of
-    these tools or stays on this machine."""
+    """The reason to ask for `name rest`, or None when the command is neither
+    one of these tools nor a package manager running create-launch, or it
+    stays on this machine."""
     if name in ("eas", "eas-cli"):
         return eas_reason(rest, positionals)
     if name in ("agent-cli", "expo-agent-cli"):

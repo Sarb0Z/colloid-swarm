@@ -61,7 +61,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def expo_cloud():
     """The Expo cloud rules, loaded only for a command that names one of their
-    tools; a missing module raises, and the guard fails closed."""
+    tools or a package manager (`npm create launch`); a missing module raises,
+    and the guard fails closed."""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
     import expo_cloud as module
