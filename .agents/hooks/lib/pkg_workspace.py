@@ -90,23 +90,22 @@ def patterns_of(folder, cache):
 
 
 def expand(folder, segments):
-    """Folders under `folder` matching the glob `segments`; `**` descends, but
-    not through a symlink, which could lead back up and never end; node_modules
-    and dot folders are never entered."""
+    """Folders under `folder` matching the glob `segments`; `**` matches a
+    symlinked folder but does not descend through it, since it could lead back
+    up and never end; node_modules and dot folders are never entered."""
     if not segments:
         yield folder
         return
     head, rest = segments[0], segments[1:]
     try:
         children = sorted(entry.path for entry in os.scandir(folder)
-                          if entry.is_dir(follow_symlinks=head != "**")
-                          and entry.name != "node_modules" and not entry.name.startswith("."))
+                          if entry.is_dir() and entry.name != "node_modules" and not entry.name.startswith("."))
     except OSError:
         children = []
     if head == "**":
         yield from expand(folder, rest)
         for child in children:
-            yield from expand(child, segments)
+            yield from expand(child, rest if os.path.islink(child) else segments)
     elif any(char in head for char in "*?["):
         for child in children:
             if fnmatch.fnmatchcase(os.path.basename(child), head):

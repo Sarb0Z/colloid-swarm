@@ -1425,13 +1425,16 @@ with tempfile.TemporaryDirectory() as tmp:
     workspace_verdicts(workspace, ("pnpm --filter root run release",), ("pnpm -r test",),
                        "a pnpm file with no list")
 
-# `**` does not follow a symlink: two links back up would never end.
+# `**` matches a symlinked package, the only one with a `deploy` here, but does
+# not descend through a symlink: two links back up would never end.
 with tempfile.TemporaryDirectory() as tmp:
     workspace = pathlib.Path(tmp).resolve()
     package(workspace, {"name": "root", "workspaces": ["packages/**"]})
+    package(workspace / "ext/api", {"name": "api", "scripts": {"deploy": "vercel deploy"}})
     for name in ("a", "b"):
-        package(workspace / "packages" / name, {"name": name, "scripts": {"deploy": "vercel deploy"}})
+        package(workspace / "packages" / name, {"name": name})
         (workspace / "packages" / name / "up").symlink_to(workspace / "packages")
+    (workspace / "packages/api").symlink_to(workspace / "ext/api")
     result = subprocess.run(
         [sys.executable, str(policy)], capture_output=True, text=True, env=env, timeout=30,
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "npm run deploy -ws"},

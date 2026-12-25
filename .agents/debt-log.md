@@ -189,7 +189,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### guard-option-tables
 
-- **Condition** — `hooks/lib/pkg_command.py` knows each package manager's value-taking options from hand-kept tables. An option missing from them hides the command behind it: its value is read as the tool's name, and the guard stays silent. Three review rounds on 2026-12-25 and 26 each found this shape. Accepted by the operator on 2026-12-26: the tables come from each manager's help, and every form found so far has a test row.
+- **Condition** — `hooks/lib/pkg_command.py` knows each package manager's value-taking options from hand-kept tables. An option missing from them hides the command behind it: its value is read as the tool's name, and the guard stays silent. Three review rounds on 2026-12-25 and 26 each found this shape. Accepted by the operator on 2026-12-26: the tables come from each manager's help, and every form fixed so far has a test row. Known and unread: `npm --omit dev run <script>`, `npm --node-options <x> publish`, `pnpm --package <pkg> dlx <tool>` and `pnpm -c exec "<shell>"`.
 - **Trigger** — a fourth case of the shape, in a review or in ordinary work.
 - **Rework** — change the default instead of adding a row: when a runner or script line names a command the guard does not know, judge each later word as the command too, as `platform_reason` in `guard-publish.py` does for `heroku run`. It costs some needless prompts; about 40 lines plus rows.
 
@@ -201,7 +201,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### scaffold-files-over-size-limits
 
-- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,647), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (901), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,917), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
+- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,647), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (901), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,920), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
 - **Trigger** — the next behavior change in one of them.
 - **Rework** — split that file by the job being changed, in its own commit before the change: the stop machinery out of the runner, the language sections out of the post-edit check, the install commands out of `checkers.py`, the tmux cutover out of `setup-remote.sh`, the `lint-suite` rows out of `test-owed.sh`.
 
