@@ -100,6 +100,7 @@
     "python3 .agents/test-browser-sync.py": ["@scaffold"],
     ".agents/test-style-inject.sh": ["@scaffold"],
     ".agents/test-permissions.sh": ["@scaffold"],
+    "python3 .agents/test-preapproved.py": ["@scaffold"],
     "python3 .agents/test-redden.py": ["@scaffold"],
     "python3 .agents/test-churn-report.py": ["@scaffold"],
     "python3 .agents/test-wait-gate.py": ["@scaffold"],

@@ -31,6 +31,10 @@ DESTRUCTIVE_VERBS = ("delete", "remove", "destroy")
 # with every check still green.
 HOST_OUTWARD = ("plugin_vercel_vercel",)
 
+# Expo's MCP server can build and submit without a shell command. No such
+# server is installed, so each name is a pattern, and its ask rule is held here.
+HOST_ASK = ("mcp__expo__*", "mcp__plugin_expo_expo__*", "mcp__claude_ai_Expo__*")
+
 # Read tools that must survive the deny list. None carries a verb above, but a
 # shorter one would collide: "drop" matches playwright's browser_drop and would
 # strip it with no warning, because a deny removes a tool silently.
@@ -81,6 +85,10 @@ for rule in deny_rules:
     if re.fullmatch(r"mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+\*?", rule) is None:
         raise SystemExit(f"malformed MCP deny rule: {rule!r}; use mcp__<server>__<prefix>*")
 
+for rule in HOST_ASK:
+    if rule not in ask_rules:
+        raise SystemExit(f"permissions.ask must carry {rule}; add it to .agents/claude/settings.json")
+
 for rule in REQUIRED_DENY:
     if rule not in deny_rules:
         raise SystemExit(f"permissions.deny must carry {rule}; add it to .agents/claude/settings.json")
@@ -99,6 +107,21 @@ for tool in SAFE_TOOLS:
 # ask: its other write tools are asked one by one, and permissions.allow holds
 # exactly the listed tools.
 allow_rules = permissions.get("allow") or []
+
+
+def overlaps(first, second):
+    """Whether two rules, each a name or a name ending in `*`, can match one tool."""
+    (head_a, star_a), (head_b, star_b) = (
+        (rule.rstrip("*"), rule.endswith("*")) for rule in (first, second))
+    if star_a and star_b:
+        return head_a.startswith(head_b) or head_b.startswith(head_a)
+    if star_a:
+        return head_b.startswith(head_a)
+    if star_b:
+        return head_a.startswith(head_b)
+    return head_a == head_b
+
+
 outward = {name for name, item in registry.items() if item.get("outward")}
 for name in sorted(outward):
     preapproved = registry[name].get("preapproved")
@@ -117,13 +140,14 @@ for name in sorted(outward):
             )
         if not [r for r in ask_rules if r.startswith(f"mcp__{name}__")]:
             raise SystemExit(f"{name} pre-approves some tools but asks none of the others")
-        # An ask rule matching a pre-approved tool silently brings its prompt
-        # back. A glob entry is probed with a sample name it matches.
+        # An ask or deny rule that overlaps a pre-approved tool overrides its
+        # allow: a deny removes the tool, an ask brings the prompt back. Rules
+        # and entries end in at most one star, so two overlap when their
+        # literal prefixes do, whichever of them is the glob.
         for tool in preapproved:
-            sample = f"mcp__{name}__{tool.replace('*', 'x')}"
-            shadow = [r for r in ask_rules if fnmatch.fnmatchcase(sample, r)]
-            if shadow:
-                raise SystemExit(f"ask rule {shadow[0]!r} overrides the pre-approved {name} tool {tool}")
+            for rule in [*ask_rules, *deny_rules]:
+                if overlaps(f"mcp__{name}__{tool}", rule):
+                    raise SystemExit(f"rule {rule!r} overrides the pre-approved {name} tool {tool}")
         # A server the owner opened up keeps its archives refused too.
         if f"mcp__{name}__archive*" not in deny_rules:
             raise SystemExit(f"{name} pre-approves tools, so permissions.deny must carry mcp__{name}__archive*")

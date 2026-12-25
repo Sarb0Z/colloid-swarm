@@ -90,10 +90,13 @@ adapter.
 tools the owner allows without a prompt, each a tool name that may end in `*`.
 `mcp.py` renders nothing from it. `test-permissions.sh` holds
 `.agents/claude/settings.json` to it: no blanket `mcp__<server>` ask rule, since
-an ask beats an allow; `permissions.allow` holds exactly the listed tools; the
-server's other write tools are asked one by one; no ask rule matches a listed
-tool; and `permissions.deny` carries `mcp__<server>__archive*`. No carrier
-server uses it.
+an ask beats an allow; `permissions.allow` holds exactly the listed tools; at
+least one ask rule names the server's other tools; no ask or deny rule overlaps
+a listed tool, compared by literal prefix; and `permissions.deny` carries
+`mcp__<server>__archive*`. `test-preapproved.py` runs that check on a scratch
+copy, because no carrier server uses the field. The check does not know which
+tools the server has: a write tool in no list passes. The author writes the ask
+rules from the server's live tool list.
 
 ## Default browser
 

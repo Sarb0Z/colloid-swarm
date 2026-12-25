@@ -130,8 +130,11 @@ A registry server whose tools write to a remote system carries `"outward": true`
 in `.agents/mcp.json`, and `test-mcp.sh` fails when one has no matching rule.
 That keeps `python3 .agents/mcp.py enable <name>` from outrunning the gate.
 Plugin and connector servers are not in the registry, so their rules are written
-by hand. The three shipped here were copied from tool names observed in a live
-session. Check a new one the same way: a rule naming no known tool
+by hand. The Vercel, Slack and Google Drive rules were copied from tool names
+observed in a live session. The three Expo rules (`mcp__expo__*`,
+`mcp__plugin_expo_expo__*`, `mcp__claude_ai_Expo__*`) follow the same naming
+patterns, but no Expo server was seen in a session, and `test-permissions.sh`
+holds them. Check a new one against a live session: a rule naming no known tool
 normally warns at startup, but that check exempts names containing an
 underscore, so every MCP rule is exempt and a typo is silent. `test-mcp.sh`
 validates rule shape, which catches a wrong separator but not a well-formed
