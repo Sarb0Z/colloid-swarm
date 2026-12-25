@@ -8,8 +8,9 @@ manager's help: `npm exec --help` and `npm run --help` (11), `pnpm --help`
 (12), `bun run --help`, `bunx --help` and `bun --help` (1.3), yarn classic
 (1.22) and yarn berry's `workspaces foreach`.
 
-An option the tables do not list is a flag with no value, so a value read as
-the verb or the name asks rather than hides: only the listed ones skip a word.
+An option the tables do not list is read as a flag with no value. When it takes
+one, that value is read as the verb or the name and hides the command behind
+it, so a new option of a manager belongs in its table.
 """
 
 import os
@@ -64,6 +65,9 @@ VALUED = {
             "--tsconfig-override", "--main-fields", "--conditions", "--access", "--tag",
             "--otp", "--auth-type"},
 }
+# What `dlx` and `exec` read besides: `yarn dlx -p vercel vercel --prod`. Before
+# them, yarn's `-p` is the bare `--parallel` of `workspaces foreach`.
+EXEC_VALUED = {"yarn": {"-p", "--package"}, "pnpm": {"--package"}}
 # The option that moves a command to another folder, and the ones that pick
 # workspace packages. bun's `-r` is `--preload`, and pnpm's `-w` only `--workspace-root`.
 FOLDER = {"npm": {"--prefix", "-C"}, "pnpm": {"-C", "--dir"}, "yarn": {"--cwd"}, "bun": {"--cwd"}}
@@ -169,6 +173,7 @@ def parse(words, runner_valued=frozenset()):
             verb = "run"
         elif word in EXEC_VERBS[manager]:
             verb = "exec"
+            valued = valued | EXEC_VALUED.get(manager, set())
         elif word in PUBLISH_VERBS:
             verb, name, label = "publish", word, word
         elif manager == "npm":

@@ -45,10 +45,40 @@ def scripts_at(folder, cache):
         folder = parent
 
 
+PACKAGES_KEY = re.compile(r"""(['"]?)packages\1\s*:\s*(.*)""")
+LIST_ITEM = re.compile(r"""\s*-\s+(?:'([^']+)'|"([^"]+)"|([^'"#\s]\S*))\s*(?:\s#.*)?""")
+
+
+def pnpm_patterns(path):
+    """The `packages:` list of a pnpm-workspace.yaml, [] for a file that holds
+    only settings: pnpm then counts the root alone. A list in any other form
+    than one item per line raises Unreadable, so the guard asks."""
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            lines = [line for line in handle.read().splitlines()
+                     if line.strip() and not line.lstrip().startswith("#")]
+    except (OSError, ValueError) as error:
+        raise Unreadable(path) from error
+    keys = [(at, found) for at, line in enumerate(lines) if (found := PACKAGES_KEY.fullmatch(line))]
+    if not keys:
+        return []
+    start, key = keys[0]
+    patterns = []
+    for line in lines[start + 1:]:
+        item = LIST_ITEM.fullmatch(line)
+        if item:
+            patterns.append(next(group for group in item.groups() if group))
+        elif line[0].isspace() or line.startswith("-"):
+            raise Unreadable(path)
+        else:
+            break                         # the next key of the file
+    if not patterns or (key[2] and not key[2].startswith("#")):
+        raise Unreadable(path)
+    return patterns
+
+
 def patterns_of(folder, cache):
-    """The workspace patterns declared in `folder`, None when it declares none.
-    A pnpm-workspace.yaml whose `packages:` list cannot be read raises
-    Unreadable, so the guard asks rather than guess."""
+    """The workspace patterns declared in `folder`, None when it declares none."""
     path = os.path.join(folder, "package.json")
     if os.path.isfile(path):
         found = manifest(path, cache).get("workspaces")
@@ -56,26 +86,21 @@ def patterns_of(folder, cache):
         if isinstance(found, list):
             return [pattern for pattern in found if isinstance(pattern, str)]
     path = os.path.join(folder, "pnpm-workspace.yaml")
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as handle:
-            block = re.search(r"^packages:[ \t]*\n((?:[ \t]+-.*\n?)+)", handle.read(), re.MULTILINE)
-        found = re.findall(r"-\s*['\"]?([^'\"#\s]+)", block.group(1)) if block else []
-        if not found:
-            raise Unreadable(path)
-        return found
-    return None
+    return pnpm_patterns(path) if os.path.isfile(path) else None
 
 
 def expand(folder, segments):
-    """Folders under `folder` matching the glob `segments`; `**` descends and
-    node_modules and dot folders are never entered."""
+    """Folders under `folder` matching the glob `segments`; `**` descends, but
+    not through a symlink, which could lead back up and never end; node_modules
+    and dot folders are never entered."""
     if not segments:
         yield folder
         return
     head, rest = segments[0], segments[1:]
     try:
         children = sorted(entry.path for entry in os.scandir(folder)
-                          if entry.is_dir() and entry.name != "node_modules" and not entry.name.startswith("."))
+                          if entry.is_dir(follow_symlinks=head != "**")
+                          and entry.name != "node_modules" and not entry.name.startswith("."))
     except OSError:
         children = []
     if head == "**":

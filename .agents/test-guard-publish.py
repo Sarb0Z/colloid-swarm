@@ -164,6 +164,10 @@ ASK = [
     ("Bash", {"command": "npx -w apps/web vercel deploy --prod"}),
     ("Bash", {"command": "bunx vercel@latest --prod"}),
     ("Bash", {"command": "pnpm dlx vercel@39 --prod"}),
+    # The package a runner installs is not the tool it runs.
+    ("Bash", {"command": "yarn dlx -p netlify-cli netlify deploy --prod"}),
+    ("Bash", {"command": "yarn dlx --package firebase-tools firebase deploy"}),
+    ("Bash", {"command": "pnpm dlx --package netlify-cli netlify deploy --prod"}),
     ("Bash", {"command": "pnpm vercel deploy --prod"}),
     ("Bash", {"command": "pnpm exec vercel deploy --prod"}),
     ("Bash", {"command": "pnpm --filter web exec vercel deploy --prod"}),
@@ -365,8 +369,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a missing shell parser leaves a non-publish command quiet",
           result.returncode == 0 and result.stdout.strip() == "")
 
-# Every segment is judged after the first reason, so a later segment whose
-# package.json does not parse still asks, and its reason names the file.
+# Every segment is judged after the first reason, so a later one the guard cannot
+# evaluate decides the call: here a package.json nested past the parser's limit.
+with tempfile.TemporaryDirectory() as tmp:
+    (pathlib.Path(tmp) / "package.json").write_text("[" * 200_000)
+    result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push && npm run x"},
+                             "permission_mode": "default", "cwd": tmp}))
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    check("a later segment that raises gives the could-not-evaluate ask",
+          out["permissionDecision"] == "ask"
+          and out["permissionDecisionReason"].startswith("The publish guard could not evaluate this tool call."),
+          f"got: {out}")
+
 with tempfile.TemporaryDirectory() as tmp:
     (pathlib.Path(tmp) / "package.json").write_text("{not json")
     result = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "true && npm run x"},
@@ -1401,6 +1415,29 @@ with tempfile.TemporaryDirectory() as tmp:
     (workspace / "pnpm-workspace.yaml").write_text("packages:\n  - 'apps/*'\n")
     workspace_verdicts(workspace, ("pnpm --filter api run deploy",), ("pnpm --filter nothing lint",),
                        "a readable pnpm list")
+    # Comments, blank lines and the list's own indent end nothing, as pnpm reads it.
+    (workspace / "pnpm-workspace.yaml").write_text(
+        "packages: # ours\n# first\n- 'site'\n\n  # the apps\n- apps/* # all\ncatalog:\n  react: 19\n")
+    workspace_verdicts(workspace, ("pnpm --filter api run deploy", "pnpm -r run deploy"),
+                       ("pnpm -r test",), "a commented pnpm list")
+    # A file of settings alone: pnpm counts the root and nothing else.
+    (workspace / "pnpm-workspace.yaml").write_text("onlyBuiltDependencies:\n  - esbuild\n")
+    workspace_verdicts(workspace, ("pnpm --filter root run release",), ("pnpm -r test",),
+                       "a pnpm file with no list")
+
+# `**` does not follow a symlink: two links back up would never end.
+with tempfile.TemporaryDirectory() as tmp:
+    workspace = pathlib.Path(tmp).resolve()
+    package(workspace, {"name": "root", "workspaces": ["packages/**"]})
+    for name in ("a", "b"):
+        package(workspace / "packages" / name, {"name": name, "scripts": {"deploy": "vercel deploy"}})
+        (workspace / "packages" / name / "up").symlink_to(workspace / "packages")
+    result = subprocess.run(
+        [sys.executable, str(policy)], capture_output=True, text=True, env=env, timeout=30,
+        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "npm run deploy -ws"},
+                          "permission_mode": "default", "cwd": str(workspace)}))
+    check("a `**` workspace with links back up is judged, not walked forever",
+          '"ask"' in result.stdout, result.stdout or result.stderr)
 
 # A migration-applying command asks when the database it reaches is hosted and
 # stays quiet when it is local. Each case builds a repository on disk and runs
