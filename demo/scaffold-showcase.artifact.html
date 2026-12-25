@@ -2056,7 +2056,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-destructive</span><span class="badge gate">gate</span></div>
               <p class="what">The floor under destructive shell commands. Blocks broad <code>rm&nbsp;-rf</code>, force-push, <code>git&nbsp;clean&nbsp;-f</code>, <code>reset&nbsp;--hard</code>, <code>--no-verify</code>, production SSH mutations, <code>rsync</code> or <code>scp</code> to a remote, <code>terraform destroy</code>, recursive <code>aws s3 rm</code>, <code>aws s3 rb --force</code>, <code>kubectl delete</code> of a namespace or <code>--all</code>, and destructive SQL via <code>psql</code>, <code>mysql</code> or <code>mariadb</code> (DROP / TRUNCATE, WHERE-less DELETE/UPDATE). It fails open: a missing library or a payload that does not parse exits 0. It also guards <code>browser-sync.py</code>, which copies cookies out of the user&#x27;s Chrome, so only the user runs it.</p>
               <div class="io"><b>in</b> {command} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1666 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1675 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a shell command is destructive or the user&#x27;s alone to run,
 and say why.
 
@@ -2374,6 +2374,12 @@ WRAPPERS = {
                &quot;--log-io&quot;, &quot;--log-in&quot;, &quot;--log-out&quot;, &quot;--log-timing&quot;, &quot;--logging-format&quot;},
 }
 WRAPPERS[&quot;dotenv-cli&quot;] = WRAPPERS[&quot;dotenv&quot;]
+# GNU timeout under Homebrew&#x27;s name; cross-env takes only NAME=value words
+# before its command (no option reads a value); env-cmd (`env-cmd --help`, 9)
+# loads `-f &lt;file&gt;` and `-e &lt;environments&gt;`.
+WRAPPERS[&quot;gtimeout&quot;] = WRAPPERS[&quot;timeout&quot;]
+WRAPPERS[&quot;cross-env&quot;] = set()
+WRAPPERS[&quot;env-cmd&quot;] = {&quot;-e&quot;, &quot;--environments&quot;, &quot;-f&quot;, &quot;--file&quot;}
 # Two-word wrappers: a tool&#x27;s own &quot;run the rest in my environment&quot; verb, with
 # the options it reads a separate value for after that verb.
 SUBCOMMAND_WRAPPERS = {
@@ -2381,6 +2387,9 @@ SUBCOMMAND_WRAPPERS = {
     (&quot;bundle&quot;, &quot;exec&quot;): {&quot;--gemfile&quot;},
     (&quot;poetry&quot;, &quot;run&quot;): {&quot;-C&quot;, &quot;--directory&quot;, &quot;-P&quot;, &quot;--project&quot;},
     (&quot;pipenv&quot;, &quot;run&quot;): set(),
+    # `fnm exec --using=20 cmd`: the options of `fnm exec --help` (1.x).
+    (&quot;fnm&quot;, &quot;exec&quot;): {&quot;--using&quot;, &quot;--node-dist-mirror&quot;, &quot;--fnm-dir&quot;, &quot;--log-level&quot;, &quot;--arch&quot;,
+                      &quot;--version-file-strategy&quot;},
 }
 # Options that make a wrapper look something up and run nothing.
 RUNS_NOTHING = {(&quot;command&quot;, &quot;-v&quot;), (&quot;command&quot;, &quot;-V&quot;), (&quot;dotenv&quot;, &quot;-p&quot;), (&quot;dotenv-cli&quot;, &quot;-p&quot;),
@@ -2430,7 +2439,7 @@ def past_operands(name, words, index):
     &quot;&quot;&quot;The index of the command a wrapper runs, past the words it reads between
     its options and that command.&quot;&quot;&quot;
     # `timeout` takes its duration and BSD `script` its file before the command.
-    if name in (&quot;timeout&quot;, &quot;script&quot;):
+    if name in (&quot;timeout&quot;, &quot;gtimeout&quot;, &quot;script&quot;):
         return index + 1
     # python-dotenv runs its command after `run [--override|--no-override]`.
     if name == &quot;dotenv&quot; and words[index:index + 1] == [&quot;run&quot;]:
@@ -4096,7 +4105,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1460 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1403 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -4153,6 +4162,16 @@ from collections.abc import Collection
 from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def expo_cloud():
+    &quot;&quot;&quot;The Expo cloud rules, loaded only for a command that names one of their
+    tools or a package manager (`npm create launch`); a missing module raises,
+    and the guard fails closed.&quot;&quot;&quot;
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import expo_cloud as module
+    return module
 
 
 _shell = []
@@ -4298,46 +4317,6 @@ ARTIFACT_REASONS = {
     &quot;delete_asset&quot;: &quot;Artifact delete_asset permanently removes a file from the published page.&quot;,
 }
 RUNNERS = {&quot;npx&quot;, &quot;pnpx&quot;, &quot;bunx&quot;}
-RUNNER_CALL_FLAGS = {&quot;-c&quot;, &quot;--call&quot;}      # npx -c &quot;&lt;shell&gt;&quot; runs its value
-# `pnpm &lt;word&gt;` and `yarn &lt;word&gt;` run a package binary when the word is not one
-# of the manager&#x27;s own commands (a script of that name runs first, and is
-# judged separately through package.json). From `pnpm --help` (10) and
-# `yarn --help` (4, plus classic&#x27;s commands).
-PNPM_COMMANDS = {&quot;add&quot;, &quot;i&quot;, &quot;install&quot;, &quot;it&quot;, &quot;install-test&quot;, &quot;up&quot;, &quot;update&quot;, &quot;upgrade&quot;, &quot;remove&quot;,
-                 &quot;rm&quot;, &quot;un&quot;, &quot;uninstall&quot;, &quot;link&quot;, &quot;ln&quot;, &quot;unlink&quot;, &quot;import&quot;, &quot;rebuild&quot;, &quot;rb&quot;,
-                 &quot;prune&quot;, &quot;fetch&quot;, &quot;patch&quot;, &quot;patch-commit&quot;, &quot;patch-remove&quot;, &quot;audit&quot;, &quot;list&quot;, &quot;ls&quot;,
-                 &quot;ll&quot;, &quot;la&quot;, &quot;outdated&quot;, &quot;why&quot;, &quot;licenses&quot;, &quot;run&quot;, &quot;run-script&quot;, &quot;exec&quot;, &quot;test&quot;,
-                 &quot;t&quot;, &quot;tst&quot;, &quot;start&quot;, &quot;stop&quot;, &quot;restart&quot;, &quot;create&quot;, &quot;dlx&quot;, &quot;init&quot;, &quot;publish&quot;,
-                 &quot;pack&quot;, &quot;deploy&quot;, &quot;store&quot;, &quot;env&quot;, &quot;setup&quot;, &quot;config&quot;, &quot;c&quot;, &quot;get&quot;, &quot;set&quot;, &quot;root&quot;,
-                 &quot;bin&quot;, &quot;server&quot;, &quot;recursive&quot;, &quot;multi&quot;, &quot;m&quot;, &quot;help&quot;, &quot;cat-file&quot;, &quot;cat-index&quot;,
-                 &quot;find-hash&quot;, &quot;doctor&quot;, &quot;self-update&quot;, &quot;approve-builds&quot;, &quot;ignored-builds&quot;, &quot;sbom&quot;,
-                 &quot;version&quot;, &quot;login&quot;, &quot;logout&quot;, &quot;whoami&quot;, &quot;dedupe&quot;, &quot;docs&quot;, &quot;home&quot;, &quot;owner&quot;,
-                 &quot;search&quot;, &quot;view&quot;, &quot;info&quot;, &quot;show&quot;, &quot;unpublish&quot;, &quot;dist-tag&quot;, &quot;ping&quot;, &quot;cache&quot;}
-YARN_COMMANDS = {&quot;add&quot;, &quot;bin&quot;, &quot;cache&quot;, &quot;config&quot;, &quot;constraints&quot;, &quot;dedupe&quot;, &quot;dlx&quot;, &quot;exec&quot;,
-                 &quot;explain&quot;, &quot;info&quot;, &quot;init&quot;, &quot;install&quot;, &quot;link&quot;, &quot;node&quot;, &quot;npm&quot;, &quot;pack&quot;, &quot;patch&quot;,
-                 &quot;patch-commit&quot;, &quot;plugin&quot;, &quot;rebuild&quot;, &quot;remove&quot;, &quot;run&quot;, &quot;search&quot;, &quot;set&quot;, &quot;stage&quot;,
-                 &quot;unlink&quot;, &quot;unplug&quot;, &quot;up&quot;, &quot;upgrade&quot;, &quot;upgrade-interactive&quot;, &quot;version&quot;, &quot;why&quot;,
-                 &quot;workspace&quot;, &quot;workspaces&quot;, &quot;publish&quot;, &quot;login&quot;, &quot;logout&quot;, &quot;test&quot;, &quot;start&quot;,
-                 &quot;global&quot;, &quot;list&quot;, &quot;outdated&quot;, &quot;audit&quot;, &quot;autoclean&quot;, &quot;check&quot;, &quot;create&quot;,
-                 &quot;generate-lock-entry&quot;, &quot;import&quot;, &quot;licenses&quot;, &quot;owner&quot;, &quot;policies&quot;, &quot;tag&quot;,
-                 &quot;team&quot;, &quot;help&quot;, &quot;sdks&quot;, &quot;unpublish&quot;}
-# Options the managers read before their command, with a separate value:
-# `pnpm --filter api exec ...`, `yarn --cwd api ...`.
-MANAGER_VALUED = {&quot;pnpm&quot;: {&quot;--filter&quot;, &quot;-F&quot;, &quot;--filter-prod&quot;, &quot;-C&quot;, &quot;--dir&quot;, &quot;--workspace-dir&quot;,
-                           &quot;--reporter&quot;, &quot;--loglevel&quot;, &quot;--test-pattern&quot;,
-                           &quot;--changed-files-ignore-pattern&quot;},
-                  &quot;yarn&quot;: {&quot;--cwd&quot;},
-                  &quot;bun&quot;: {&quot;--cwd&quot;, &quot;-r&quot;, &quot;--preload&quot;, &quot;-c&quot;, &quot;--config&quot;, &quot;--env-file&quot;,
-                          &quot;--tsconfig-override&quot;, &quot;--main-fields&quot;, &quot;--conditions&quot;}}
-# `bun &lt;word&gt;` runs a binary or file when the word is not one of bun&#x27;s own
-# commands (`bun --help`, 1.2).
-BUN_COMMANDS = {&quot;run&quot;, &quot;test&quot;, &quot;x&quot;, &quot;repl&quot;, &quot;exec&quot;, &quot;install&quot;, &quot;i&quot;, &quot;add&quot;, &quot;a&quot;, &quot;remove&quot;, &quot;rm&quot;,
-                &quot;update&quot;, &quot;outdated&quot;, &quot;link&quot;, &quot;unlink&quot;, &quot;publish&quot;, &quot;patch&quot;, &quot;patch-commit&quot;, &quot;pm&quot;,
-                &quot;info&quot;, &quot;init&quot;, &quot;create&quot;, &quot;c&quot;, &quot;upgrade&quot;, &quot;build&quot;, &quot;audit&quot;, &quot;why&quot;, &quot;help&quot;,
-                &quot;completions&quot;, &quot;discord&quot;, &quot;feedback&quot;, &quot;unpublish&quot;}
-MANAGER_COMMANDS = {&quot;pnpm&quot;: PNPM_COMMANDS, &quot;yarn&quot;: YARN_COMMANDS, &quot;bun&quot;: BUN_COMMANDS}
-# Commands that name the binary to run as their next word.
-MANAGER_RUNS = {&quot;pnpm&quot;: {&quot;dlx&quot;, &quot;exec&quot;}, &quot;yarn&quot;: {&quot;dlx&quot;, &quot;exec&quot;}, &quot;bun&quot;: {&quot;x&quot;, &quot;run&quot;}}
 # Node options that take a separate value; `--env-file` also names a file the
 # process loads, which the database rule reads.
 NODE_VALUED = {&quot;-r&quot;, &quot;--require&quot;, &quot;--import&quot;, &quot;--env-file&quot;, &quot;--env-file-if-exists&quot;, &quot;--loader&quot;,
@@ -4417,8 +4396,13 @@ DATABASE_NAMES = {&quot;prisma&quot;, &quot;alembic&quot;, &quot;rails&quot;, &q
                   &quot;typeorm-ts-node-esm&quot;, &quot;drizzle-kit&quot;, &quot;knex&quot;, &quot;sequelize&quot;, &quot;sequelize-cli&quot;,
                   &quot;manage.py&quot;, &quot;django-admin&quot;, &quot;django&quot;, &quot;flask&quot;, &quot;mongosh&quot;, &quot;mongo&quot;,
                   &quot;mongorestore&quot;, &quot;mongoimport&quot;}
+# Expo&#x27;s tools, whose rules are expo_cloud.py&#x27;s; the names live here because the
+# gate below must not load that module for every command. A test holds the two
+# lists equal.
+EXPO_NAMES = {&quot;eas&quot;, &quot;eas-cli&quot;, &quot;testflight&quot;, &quot;create-launch&quot;, &quot;expo&quot;, &quot;agent-cli&quot;,
+              &quot;expo-agent-cli&quot;}
 GATED_NAMES = ({&quot;git&quot;, &quot;gh&quot;, &quot;docker&quot;, &quot;gcloud&quot;, &quot;aws&quot;} | NPM_PUBLISHERS | set(DEPLOY_VERBS)
-               | set(REMOTE_FLAG_VERBS) | RUNNERS | DATABASE_NAMES)
+               | set(REMOTE_FLAG_VERBS) | RUNNERS | DATABASE_NAMES | EXPO_NAMES)
 # Vercel global options that take a value, and ones that only read.
 VERCEL_VALUE_FLAGS = {&quot;--cwd&quot;, &quot;-Q&quot;, &quot;--global-config&quot;, &quot;-A&quot;, &quot;--local-config&quot;,
                       &quot;-S&quot;, &quot;--scope&quot;, &quot;-t&quot;, &quot;--token&quot;}
@@ -4504,30 +4488,27 @@ def gcloud_reason(rest):
     return None
 
 
-def runner_width(words, shell):
-    &quot;&quot;&quot;How many words name a package runner at the start: `npx` is one;
-    `npm exec`, `bun x` and `python -m` are two; `pnpm` and `yarn` count their
-    own options too, then `dlx`, `exec` or a binary that is not one of their
-    commands (`pnpm --filter api exec`, `yarn workspace api prisma`); anything
-    else none.&quot;&quot;&quot;
-    name = shell.base(words[0]) if words else &quot;&quot;
-    following = words[1] if len(words) &gt; 1 else &quot;&quot;
-    if name in RUNNERS:
-        return 1
-    if (name == &quot;npm&quot; and following in (&quot;exec&quot;, &quot;x&quot;)) or (MODULE_RUNNERS.fullmatch(name) and following == &quot;-m&quot;):
-        return 2
-    if name not in MANAGER_COMMANDS:
-        return 0
-    index = 1
-    while index &lt; len(words) and words[index].startswith(&quot;-&quot;):
-        index += 2 if words[index] in MANAGER_VALUED[name] else 1
-    # `yarn workspace &lt;name&gt; &lt;command&gt;` runs the command in that workspace.
-    if name == &quot;yarn&quot; and words[index:index + 1] == [&quot;workspace&quot;] and index + 2 &lt; len(words):
-        index += 2
-    command = words[index] if index &lt; len(words) else &quot;&quot;
-    if command in MANAGER_RUNS[name]:
-        return index + 1
-    return index if command and command not in MANAGER_COMMANDS[name] else 0
+_pkg = []
+
+
+def pkg():
+    &quot;&quot;&quot;(pkg_command, pkg_workspace), loaded once for a package-manager command;
+    a missing module raises, and the guard fails closed.&quot;&quot;&quot;
+    if not _pkg:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import pkg_command
+        import pkg_workspace
+        _pkg.append((pkg_command, pkg_workspace))
+    return _pkg[0]
+
+
+def package_call(words, shell):
+    &quot;&quot;&quot;The pkg_command.Call of an npm, pnpm, yarn or bun command line, or of an
+    npx, pnpx or bunx one; None for any other command.&quot;&quot;&quot;
+    if not words or shell.base(words[0]) not in NPM_PUBLISHERS | RUNNERS:
+        return None
+    return pkg()[0].parse(words, shell.RUNNER_VALUED)
 
 
 def env_files(words, stripped):
@@ -4721,20 +4702,20 @@ def unwrap(words, shell, stripped, place):
     while True:
         while words and words[0] in shell.CONTROL_KEYWORDS:
             words = shell.lead(words[1:], stripped)
-        width = runner_width(words, shell)
-        if width:
-            env_files(words[1:width], stripped)
-            words = words[width:]
-            while words and words[0].startswith(&quot;-&quot;):
-                if words[0] in RUNNER_CALL_FLAGS:
-                    reason = first_reason(shell.normalize(words[1] if len(words) &gt; 1 else &quot;&quot;), shell, place)
-                    if reason:
-                        return [], reason
-                    words = words[2:]
-                else:
-                    env_files(words[:2], stripped)
-                    words = words[2:] if words[0] in shell.RUNNER_VALUED else words[1:]
-            words = [unversioned(words[0])] + words[1:] if words else words
+        call = package_call(words, shell)
+        module = words[2:] if len(words) &gt; 2 and MODULE_RUNNERS.fullmatch(shell.base(words[0])) \
+            and words[1] == &quot;-m&quot; else None
+        if call and call.tool:
+            for flag, value in call.options:
+                if flag in ENV_FILE_FLAGS:
+                    stripped.append((&quot;env-file&quot;, [value]))
+            if call.shell is not None:
+                reason = first_reason(shell.normalize(call.shell), shell, place)
+                if reason:
+                    return [], reason
+            module = [call.name] + call.args if call.name else []
+        if module is not None:
+            words = [unversioned(module[0])] + module[1:] if module else module
             words = shell.lead(words, stripped)
             continue
         tool = node_tool(words, shell, stripped)
@@ -4825,6 +4806,8 @@ def rule_bash(command, shell, place=None):
                             shell, place)
     if name == &quot;git&quot;:
         return rule_push(words, shell, place)
+    if name in EXPO_NAMES | NPM_PUBLISHERS and (reason := expo_cloud().reason(name, rest, positionals)):
+        return reason
     if name == &quot;gh&quot;:
         # `-R/--repo &lt;owner/repo&gt;` may come before the area: `gh -R o/r pr merge 1`.
         area = rest
@@ -4844,10 +4827,9 @@ def rule_bash(command, shell, place=None):
                          for word in rest)
             if (method and method not in READ_FLAGS_GH_API) or (method is None and writes):
                 return &quot;gh api with a write method mutates GitHub state.&quot;
-    if name in NPM_PUBLISHERS and rest and rest[0] in (&quot;publish&quot;, &quot;unpublish&quot;):
-        return f&quot;{name} {rest[0]} pushes to the package registry.&quot;
-    if name == &quot;yarn&quot; and rest[:1] == [&quot;npm&quot;] and rest[1:2] and rest[1] in (&quot;publish&quot;, &quot;unpublish&quot;):
-        return &quot;yarn npm publish pushes to the package registry.&quot;
+    call = package_call(words, shell)
+    if call and call.verb == &quot;publish&quot;:
+        return f&quot;{call.manager} {call.label} pushes to the package registry.&quot;
     if name == &quot;docker&quot; and rest and rest[0] == &quot;push&quot;:
         return &quot;docker push publishes the image to the registry.&quot;
     if name == &quot;vercel&quot;:
@@ -4925,7 +4907,8 @@ class Context(NamedTuple):
     and the segments that ran before it, as a package.json script inherits
     what its caller exported. `pushes` collects every push the line runs and
     `top` the line&#x27;s own segments as (words, directory, followed cd), for the
-    push pass; `review` asks for each push&#x27;s review-state line.&quot;&quot;&quot;
+    push pass; `review` asks for each push&#x27;s review-state line; `manifests`
+    holds each package.json read, once per run.&quot;&quot;&quot;
     outward: tuple
     shell: object
     rehearsals: tuple
@@ -4936,11 +4919,12 @@ class Context(NamedTuple):
     pushes: list
     top: list
     review: bool
+    manifests: dict
 
 
 def context(outward, rehearsals, repo, review):
     &quot;&quot;&quot;A top-level Context; the shell parser is loaded once a command needs it.&quot;&quot;&quot;
-    return Context(tuple(outward), None, tuple(rehearsals), repo or &quot;&quot;, 0, False, (), [], [], review)
+    return Context(tuple(outward), None, tuple(rehearsals), repo or &quot;&quot;, 0, False, (), [], [], review, {})
 
 
 def followed_cd(words, scoped):
@@ -4993,71 +4977,37 @@ def judge(text, ctx, here):
     return first
 
 
-SCRIPT_RUN_VERBS = {&quot;run&quot;, &quot;run-script&quot;, &quot;rum&quot;, &quot;urn&quot;}
-# npm runs these scripts by their own name; the other managers run any script
-# named in place of a subcommand.
-NPM_SCRIPT_VERBS = {&quot;start&quot;, &quot;test&quot;, &quot;stop&quot;, &quot;restart&quot;}
-
-
-def script_call(words, shell):
-    &quot;&quot;&quot;(manager, script name, arguments) when the words run a package.json
-    script, else None. The arguments are what the manager appends to it.&quot;&quot;&quot;
-    manager = shell.base(words[0]) if words else &quot;&quot;
-    if manager not in NPM_PUBLISHERS:
-        return None
-    rest = words[1:]
-    while rest and rest[0].startswith(&quot;-&quot;):
-        rest = rest[1:]
-    if rest[:1] and rest[0] in SCRIPT_RUN_VERBS:
-        rest = rest[1:]
-    elif not rest or (manager == &quot;npm&quot; and rest[0] not in NPM_SCRIPT_VERBS):
-        return None
-    if not rest:
-        return None
-    args = rest[1:]
-    return manager, rest[0], args[1:] if args[:1] == [&quot;--&quot;] else args
-
-
-def package_scripts(here):
-    &quot;&quot;&quot;(directory, scripts) of the nearest package.json at or above `here`,
-    the one a package manager reads; (None, {}) when there is none.&quot;&quot;&quot;
-    directory = here
-    while True:
-        path = os.path.join(directory, &quot;package.json&quot;)
-        if os.path.isfile(path):
-            with open(path, encoding=&quot;utf-8-sig&quot;) as handle:
-                document = json.load(handle)
-            scripts = document.get(&quot;scripts&quot;) if isinstance(document, dict) else None
-            return directory, scripts if isinstance(scripts, dict) else {}
-        parent = os.path.dirname(directory)
-        if parent == directory:
-            return None, {}
-        directory = parent
-
-
 def rule_script(words, ctx, here):
     &quot;&quot;&quot;Judge the command a package.json script runs, with the arguments typed
     after its name appended as the manager appends them, and its pre- and
     post- hooks. Whether a manager runs those depends on its version and
     settings, which this guard cannot see, so they are read for every one.
-    All three are judged; the first reason is kept.&quot;&quot;&quot;
-    call = script_call(words, ctx.shell)
-    if not call:
+    All three are judged; the first reason is kept. A folder or workspace
+    option moves the read to the packages it names (pkg_workspace.py).&quot;&quot;&quot;
+    call = package_call(words, ctx.shell)
+    if not call or not call.script:
         return None
-    manager, name, args = call
+    name = call.name
+    args = call.args[1:] if call.args[:1] == [&quot;--&quot;] else call.args
     # The repository&#x27;s declaration that this alias rehearses covers its body.
     if name in ctx.rehearsals and rehearsal(args):
         return None
-    root, scripts = package_scripts(here)
+    workspace = pkg()[1]
     first = None
-    for script in (name, f&quot;pre{name}&quot;, f&quot;post{name}&quot;):
-        body = scripts.get(script)
-        if not isinstance(body, str):
-            continue
-        line = body + &quot;&quot;.join(&quot; &quot; + shlex.quote(arg) for arg in args) if script == name else body
-        reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
-        if reason and not first:
-            first = f&quot;The package.json script {script} runs `{body}`: {reason}&quot;
+    try:
+        for folder in workspace.script_folders(call, here, ctx.manifests):
+            root, scripts = workspace.scripts_at(folder, ctx.manifests)
+            for script in (name, f&quot;pre{name}&quot;, f&quot;post{name}&quot;):
+                body = scripts.get(script)
+                if not isinstance(body, str):
+                    continue
+                line = body + &quot;&quot;.join(&quot; &quot; + shlex.quote(arg) for arg in args) if script == name else body
+                reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
+                if reason and not first:
+                    first = f&quot;The package.json script {script} runs `{body}`: {reason}&quot;
+    except workspace.Unreadable as error:
+        return (f&quot;{error.args[0]} cannot be read, so the guard cannot tell what `{name}` runs &quot;
+                &quot;there; fix the file or run the command yourself.&quot;)
     return first
 
 
@@ -5188,7 +5138,8 @@ def outward_targets(words, shell):
     name = shell.base(words[0])
     if words[0] in INTERPRETERS or name in INTERPRETERS or name.startswith(&quot;python3.&quot;):
         targets = [w for w in words[1:] if not w.startswith(&quot;-&quot;) and w != &quot;run&quot;]
-        if runner_width(words, shell):
+        call = package_call(words, shell)
+        if call and call.tool:
             targets += [unversioned(t) for t in targets if unversioned(t) != t]
         return targets
     return [words[0]]
@@ -5216,7 +5167,8 @@ def could_run_outward(text, shell, repo):
             words = shell.lead(words[1:])
         if not words:
             continue
-        if script_call(words, shell):
+        call = package_call(words, shell)
+        if call and call.script:
             return True
         name = shell.base(words[0])
         if words[0] in INTERPRETERS or name in INTERPRETERS or name.startswith(&quot;python3.&quot;):
@@ -16628,7 +16580,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 130 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 131 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16730,6 +16682,7 @@ python3 .agents/test-tests-policy.py
 python3 .agents/test-browser-sync.py
 .agents/test-style-inject.sh
 .agents/test-permissions.sh
+python3 .agents/test-preapproved.py
 python3 .agents/test-redden.py
 python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
@@ -18451,7 +18404,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>mcp.py</h3><p>Builds every host&#x27;s MCP configuration from the registry in <code>.agents/mcp.json</code>; <code>enable</code> and <code>disable</code> toggle a server. One server, <code>research-mcp</code>, is repository-owned and launched from a committed bundle.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 270 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 280 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Build native MCP configuration from the tracked registry.
 
 Usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | disable NAME...
@@ -18462,6 +18415,7 @@ Usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | 
 
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -18472,7 +18426,7 @@ import mcp_hosts
 import mcp_playwright as playwright
 
 ROOT_TOKEN = &quot;${REPO_ROOT}&quot;
-META = {&quot;description&quot;, &quot;enabled&quot;, &quot;hosts&quot;, &quot;outward&quot;, &quot;sources&quot;}
+META = {&quot;description&quot;, &quot;enabled&quot;, &quot;hosts&quot;, &quot;outward&quot;, &quot;preapproved&quot;, &quot;sources&quot;}
 FIELDS = META | {&quot;type&quot;, &quot;command&quot;, &quot;args&quot;, &quot;cwd&quot;, &quot;env&quot;, &quot;url&quot;, &quot;headers&quot;}
 
 
@@ -18540,6 +18494,15 @@ def _validate_server(name, server):
         _fail(f&quot;{name} has unsupported field(s): {&#x27;, &#x27;.join(unknown)}&quot;)
     if &quot;outward&quot; in server and not isinstance(server[&quot;outward&quot;], bool):
         _fail(f&quot;{name}.outward must be boolean&quot;)
+    # The outward server&#x27;s tools the owner allowed without a prompt; every other
+    # tool of it still asks (test-permissions.sh holds the settings to this list).
+    if &quot;preapproved&quot; in server:
+        tools = server[&quot;preapproved&quot;]
+        if server.get(&quot;outward&quot;) is not True:
+            _fail(f&quot;{name}.preapproved applies only to an outward server&quot;)
+        if not isinstance(tools, list) or not tools or not all(
+                isinstance(tool, str) and re.fullmatch(r&quot;[A-Za-z0-9_-]+\*?&quot;, tool) for tool in tools):
+            _fail(f&quot;{name}.preapproved must be a non-empty list of tool names, each optionally ending in *&quot;)
     # Tools whose calls produce a source the provenance ledger must record.
     # sources-matcher.py builds every host&#x27;s hook matcher from these, so a
     # server cannot be enabled without its capture following it.
@@ -19403,7 +19366,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 218 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 224 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -19592,15 +19555,21 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 - **Trigger** — a git variable that must also be cleared (or kept) changes in one copy and not the others, or an eleventh copy.
 - **Rework** — give `owed.git` a form that returns the exit code, stdout and stderr, and route the ten modules through it; about 40 lines across ten files, each with its own test run.
 
+### guard-option-tables
+
+- **Condition** — `hooks/lib/pkg_command.py` knows each package manager&#x27;s value-taking options from hand-kept tables. An option missing from them hides the command behind it: its value is read as the tool&#x27;s name, and the guard stays silent. Three review rounds on 2026-12-25 and 26 each found this shape. Accepted by the operator on 2026-12-26: the tables come from each manager&#x27;s help, and every form found so far has a test row.
+- **Trigger** — a fourth case of the shape, in a review or in ordinary work.
+- **Rework** — change the default instead of adding a row: when a runner or script line names a command the guard does not know, judge each later word as the command too, as `platform_reason` in `guard-publish.py` does for `heroku run`. It costs some needless prompts; about 40 lines plus rows.
+
 ### guard-forms-never-typed
 
-- **Condition** — the publish guard gives no decision on a listed or outward command reached through a package manager&#x27;s directory flag (`pnpm -C`, `--filter`, `npm --prefix`, `bun --cwd`), `env -C`, `sudo -D`, `parallel`, `find -exec`, `docker compose exec`, or a script or literal command fed to an interpreter on stdin (`python3 - &lt; file`, `echo … | sh`, `node -e`). After a `cd` it cannot follow it keeps asking even once an absolute `cd` makes the folder known. The destructive guard&#x27;s `lead()` does not unwrap `eval`, `doas`, `watch`, `flock`, `parallel`, `su -c`, `sshpass` or `autossh`. Acceptable: the threat model is an honest mistake (`colloid-guard-destructive-honest-mistake-only`), a count over 453,278 past shell commands on 2026-12-25 found no outward package script behind a directory flag and a handful of the rest, and the destructive guard already refuses `ssh host &lt; script`.
+- **Condition** — the publish guard gives no decision on a listed or outward command reached through `env -C`, `sudo -D`, `parallel`, `find -exec`, `docker compose exec`, or a script or literal command fed to an interpreter on stdin (`python3 - &lt; file`, `echo … | sh`, `node -e`). After a `cd` it cannot follow it keeps asking even once an absolute `cd` makes the folder known. The destructive guard&#x27;s `lead()` does not unwrap `eval`, `doas`, `watch`, `flock`, `parallel`, `su -c`, `sshpass` or `autossh`. Acceptable: the threat model is an honest mistake (`colloid-guard-destructive-honest-mistake-only`), a count over 453,278 past shell commands on 2026-12-25 found no outward package script behind a directory flag and a handful of the rest, and the destructive guard already refuses `ssh host &lt; script`. The package managers&#x27; folder and workspace options are read since 2026-12-25, and `cross-env`, `env-cmd`, `gtimeout` and `fnm exec` are unwrapped. Not counted, and unread: `corepack`, `mise exec`, `volta run`, `asdf exec`, `direnv exec`, `nvm exec`, `doppler run`, `op run`, `infisical run`, `concurrently`, `watch`, `arch`, `find -execdir`, `nx exec`, `node …/bin/run`, a command held in a shell variable or alias, `changeset publish`, `vc`, `bun exec &quot;&lt;shell&gt;&quot;`, `pnpm recursive`, `vercel env` and `vercel domains` writes, and npm&#x27;s account and registry writes (`dist-tag`, `deprecate`, `owner`, `access`, `token`).
 - **Trigger** — a transcript or review showing one of these forms carrying an outward or destructive command in ordinary work.
 - **Rework** — teach the guard that one form, with a firing row; about 20 lines each. For a second wrapper, write the shared hand-off walker first. `test-guard-publish.py` pins the quiet results for stdin and `xargs`, so those rows flip.
 
 ### scaffold-files-over-size-limits
 
-- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,647), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (901), `database-target.py` (786, `verdict()` with 11 parameters), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
+- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,647), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (901), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,917), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
 - **Trigger** — the next behavior change in one of them.
 - **Rework** — split that file by the job being changed, in its own commit before the change: the stop machinery out of the runner, the language sections out of the post-edit check, the install commands out of `checkers.py`, the tmux cutover out of `setup-remote.sh`, the `lint-suite` rows out of `test-owed.sh`.
 
