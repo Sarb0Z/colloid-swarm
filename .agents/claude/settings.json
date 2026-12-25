@@ -170,12 +170,24 @@
       "Bash(npx netlify deploy:*)",
       "Bash(npx firebase deploy:*)",
       "Bash(npx fly deploy:*)",
+      "Bash(eas build:*)",
+      "Bash(eas submit:*)",
+      "Bash(eas update:*)",
+      "Bash(npx eas-cli build:*)",
+      "Bash(npx eas-cli submit:*)",
+      "Bash(npx eas-cli update:*)",
+      "Bash(bunx eas-cli build:*)",
+      "Bash(bunx eas-cli submit:*)",
+      "Bash(bunx eas-cli update:*)",
       "Bash(vercel)",
       "mcp__linear",
       "mcp__atlassian",
       "mcp__plugin_vercel_vercel__*",
       "mcp__claude_ai_Slack__*",
-      "mcp__claude_ai_Google_Drive__*"
+      "mcp__claude_ai_Google_Drive__*",
+      "mcp__expo__*",
+      "mcp__plugin_expo_expo__*",
+      "mcp__claude_ai_Expo__*"
     ]
   },
   "hooks": {

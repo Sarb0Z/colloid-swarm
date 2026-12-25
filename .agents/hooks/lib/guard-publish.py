@@ -57,6 +57,15 @@ from typing import NamedTuple
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def expo_cloud():
+    """The Expo cloud rules, loaded only for a command that names one of their
+    tools; a missing module raises, and the guard fails closed."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import expo_cloud as module
+    return module
+
+
 _shell = []
 
 
@@ -319,8 +328,13 @@ DATABASE_NAMES = {"prisma", "alembic", "rails", "rake", "typeorm", "typeorm-ts-n
                   "typeorm-ts-node-esm", "drizzle-kit", "knex", "sequelize", "sequelize-cli",
                   "manage.py", "django-admin", "django", "flask", "mongosh", "mongo",
                   "mongorestore", "mongoimport"}
+# Expo's tools, whose rules are expo_cloud.py's; the names live here because the
+# gate below must not load that module for every command. A test holds the two
+# lists equal.
+EXPO_NAMES = {"eas", "eas-cli", "testflight", "create-launch", "expo", "agent-cli",
+              "expo-agent-cli"}
 GATED_NAMES = ({"git", "gh", "docker", "gcloud", "aws"} | NPM_PUBLISHERS | set(DEPLOY_VERBS)
-               | set(REMOTE_FLAG_VERBS) | RUNNERS | DATABASE_NAMES)
+               | set(REMOTE_FLAG_VERBS) | RUNNERS | DATABASE_NAMES | EXPO_NAMES)
 # Vercel global options that take a value, and ones that only read.
 VERCEL_VALUE_FLAGS = {"--cwd", "-Q", "--global-config", "-A", "--local-config",
                       "-S", "--scope", "-t", "--token"}
@@ -727,6 +741,8 @@ def rule_bash(command, shell, place=None):
                             shell, place)
     if name == "git":
         return rule_push(words, shell, place)
+    if name in EXPO_NAMES | NPM_PUBLISHERS and (reason := expo_cloud().reason(name, rest, positionals)):
+        return reason
     if name == "gh":
         # `-R/--repo <owner/repo>` may come before the area: `gh -R o/r pr merge 1`.
         area = rest

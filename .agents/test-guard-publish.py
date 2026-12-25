@@ -72,6 +72,41 @@ ASK = [
     ("Bash", {"command": "wrangler deploy"}),
     ("Bash", {"command": "firebase deploy"}),
     ("Bash", {"command": "railway up"}),
+    # Expo's cloud: every `eas build` (a local one can write signing credentials),
+    # every verb off the read list, an unknown verb, and `--eas` sessions.
+    ("Bash", {"command": "eas build -p ios"}),
+    ("Bash", {"command": "eas build --local"}),
+    ("Bash", {"command": "eas build --local -p android --freeze-credentials --non-interactive"}),
+    ("Bash", {"command": "eas --non-interactive build"}),
+    ("Bash", {"command": "eas build -e list"}),
+    ("Bash", {"command": "eas submit"}),
+    ("Bash", {"command": "eas update"}),
+    ("Bash", {"command": "eas env:set"}),
+    ("Bash", {"command": "eas env:list"}),
+    ("Bash", {"command": "eas credentials"}),
+    ("Bash", {"command": "eas observe:feedback:set-status"}),
+    ("Bash", {"command": "eas made-up-verb"}),
+    ("Bash", {"command": "bunx eas-cli@latest submit"}),
+    ("Bash", {"command": "timeout 600 npx eas-cli submit"}),
+    ("Bash", {"command": "npx eas-cli build:inspect -s post-build"}),
+    ("Bash", {"command": "eas build:inspect -p ios"}),
+    ("Bash", {"command": "eas build -- --help"}),
+    ("Bash", {"command": "npx testflight"}),
+    ("Bash", {"command": "npx testflight -- --help"}),
+    ("Bash", {"command": "npx create-launch"}),
+    ("Bash", {"command": "bun create launch"}),
+    ("Bash", {"command": "npm init launch"}),
+    ("Bash", {"command": "pnpm --filter app create launch@latest"}),
+    ("Bash", {"command": "yarn create launch"}),
+    ("Bash", {"command": "npx @expo/agent-cli deploy"}),
+    ("Bash", {"command": "npx @expo/agent-cli made-up"}),
+    ("Bash", {"command": "npx @expo/agent-cli skills made-up"}),
+    ("Bash", {"command": "npx @expo/agent-cli dev --ios --eas"}),
+    ("Bash", {"command": "npx @expo/agent-cli navigate / --eas"}),
+    ("Bash", {"command": "npx expo run:ios --device"}),
+    ("Bash", {"command": "npx expo run:ios --device=iPhone"}),
+    ("Bash", {"command": "npx expo run:ios -d iPhone"}),
+    ("Bash", {"command": "npx @expo/agent-cli run:ios -d"}),
     ("Bash", {"command": "docker push repo/img:latest"}),
     ("Bash", {"command": "gh workflow run deploy.yml"}),
     ("Bash", {"command": "gh secret set TOKEN --body x"}),
@@ -193,6 +228,30 @@ PASS = [
     ("Bash", {"command": "bun install"}),
     ("Bash", {"command": "eval 'git status'"}),
     ("Bash", {"command": "gh workflow list"}),
+    # Expo reads and the free local builds; a flag's value is not the verb, a
+    # space counts as a colon, and `--help` counts before a bare `--` only.
+    ("Bash", {"command": "eas whoami"}),
+    ("Bash", {"command": "eas build:list"}),
+    ("Bash", {"command": "eas build:list --limit 5"}),
+    ("Bash", {"command": "eas build list"}),
+    ("Bash", {"command": "eas update:view x"}),
+    ("Bash", {"command": "eas build --help"}),
+    ("Bash", {"command": "eas build:inspect --stage archive -p ios -o out"}),
+    ("Bash", {"command": "eas build:inspect -s archive -p ios -o out"}),
+    ("Bash", {"command": "npx testflight --help"}),
+    ("Bash", {"command": "npx create-launch --help"}),
+    ("Bash", {"command": "npm create vite"}),
+    ("Bash", {"command": "expo run:ios"}),
+    ("Bash", {"command": "expo run:android"}),
+    ("Bash", {"command": "expo start"}),
+    ("Bash", {"command": "npx expo run:ios --configuration Release"}),
+    ("Bash", {"command": "npx @expo/agent-cli smoke --ios"}),
+    ("Bash", {"command": "npx @expo/agent-cli run:ios"}),
+    ("Bash", {"command": "npx @expo/agent-cli dev --device iPhone --ios"}),
+    ("Bash", {"command": "npx @expo/agent-cli skills list"}),
+    ("Bash", {"command": "npx @expo/agent-cli dev:stop --eas"}),
+    ("Bash", {"command": "npx @expo/agent-cli stop --eas"}),
+    ("Bash", {"command": "bunx @expo/agent-cli@latest status"}),
     ("Artifact", {"action": "list"}),
     ("Artifact", {"url": "https://claude.ai/x", "action": "comments"}),
     ("Artifact", {"url": "https://claude.ai/x", "action": "list_assets"}),
@@ -1182,6 +1241,11 @@ PLAIN_FORMS = [
     "npx vercel", "npx wrangler deploy", "npx netlify deploy",
     "npx firebase deploy", "npx fly deploy",
     "gcloud builds approve", "gcloud beta builds approve",
+    # Expo's cloud builds, submissions and updates keep a settings rule too, so
+    # they still ask with the guard switched off.
+    "eas build", "eas submit", "eas update",
+    "npx eas-cli build", "npx eas-cli submit", "npx eas-cli update",
+    "bunx eas-cli build", "bunx eas-cli submit", "bunx eas-cli update",
 ]
 prefixes = [r[len("Bash("):].rstrip(")").removesuffix(":*")
             for r in ask_rules if r.startswith("Bash(")]
@@ -1215,6 +1279,14 @@ for vendor, verbs in guard.DEPLOY_VERBS.items():
               any(command == prefix or command.startswith(prefix + " ")
                   for prefix in prefixes),
               "the guard gates this but settings.json has no ask rule for it")
+
+expo_spec = importlib.util.spec_from_file_location("expo_cloud", here / "hooks" / "lib" / "expo_cloud.py")
+expo_cloud = importlib.util.module_from_spec(expo_spec)
+expo_spec.loader.exec_module(expo_cloud)
+check("every Expo tool name opens the guard's gate",
+      expo_cloud.NAMES == guard.EXPO_NAMES,
+      f"only in expo_cloud: {expo_cloud.NAMES - guard.EXPO_NAMES}; "
+      f"only in guard-publish: {guard.EXPO_NAMES - expo_cloud.NAMES}")
 
 # A migration-applying command asks when the database it reaches is hosted and
 # stays quiet when it is local. Each case builds a repository on disk and runs
