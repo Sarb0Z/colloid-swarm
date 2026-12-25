@@ -1288,6 +1288,38 @@ check("every Expo tool name opens the guard's gate",
       f"only in expo_cloud: {expo_cloud.NAMES - guard.EXPO_NAMES}; "
       f"only in guard-publish: {guard.EXPO_NAMES - expo_cloud.NAMES}")
 
+# A folder or workspace option names where a manager reads its scripts, and its
+# value is not the command: each form below reaches an Expo command in the
+# workspace's mobile package, whether it runs a binary or a script.
+with tempfile.TemporaryDirectory() as tmp:
+    workspace = pathlib.Path(tmp).resolve()
+    for folder, manifest in (
+            (".", {"name": "root", "workspaces": ["apps/*"],
+                   "scripts": {"mobile": "bun run --cwd apps/mobile start"}}),
+            ("apps/mobile", {"name": "@x/mobile", "scripts": {
+                "start": "expo start", "ios": "expo run:ios", "android": "expo run:android"}}),
+            ("apps/web", {"name": "@x/web", "scripts": {"test": "jest"}})):
+        (workspace / folder).mkdir(parents=True, exist_ok=True)
+        (workspace / folder / "package.json").write_text(json.dumps(manifest))
+    for command in ("bun run --cwd apps/mobile eas submit", "bunx --cwd apps/mobile eas-cli submit",
+                    "bun run --filter '@x/mobile' eas submit", "npm --prefix apps/mobile exec eas submit",
+                    "npm -w apps/mobile exec eas submit", "npx --prefix apps/mobile eas-cli update",
+                    "pnpm -C apps/mobile exec eas submit", "yarn --cwd apps/mobile eas submit",
+                    "bun run --cwd apps/mobile expo run:ios --device",
+                    "bun run --cwd apps/mobile vercel deploy",
+                    "bun run --cwd apps/mobile ios --device", "bun run --cwd apps/mobile ios -- --device",
+                    "bun --cwd=apps/mobile run ios --device", "bun run --filter '@x/mobile' ios --device",
+                    "bun run --filter '@x/missing' ios --device",
+                    "pnpm --filter @x/mobile ios --device", "npm -w @x/mobile run ios -- --device",
+                    "yarn workspace @x/mobile ios --device"):
+        reason = guard.verdict("Bash", {"command": command}, cwd=str(workspace), repo=str(workspace))
+        check(f"asks through a folder or workspace option: {command}", reason is not None, "quiet")
+    for command in ("bun run --cwd apps/mobile ios", "bun run --cwd apps/mobile android",
+                    "bun run mobile", "bun run --filter '*' test", "bunx expo install expo-camera",
+                    "pnpm -C apps/mobile ios"):
+        reason = guard.verdict("Bash", {"command": command}, cwd=str(workspace), repo=str(workspace))
+        check(f"quiet through a folder or workspace option: {command}", reason is None, reason or "")
+
 # A migration-applying command asks when the database it reaches is hosted and
 # stays quiet when it is local. Each case builds a repository on disk and runs
 # the entry point from it, with every database-looking variable removed from

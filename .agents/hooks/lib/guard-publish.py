@@ -44,6 +44,8 @@ keep their own native prompts. The threat model is an honest mistake by the
 model — a harness bias toward publishing — not an adversary with a shell.
 """
 
+import fnmatch
+import glob
 import importlib.util
 import json
 import os
@@ -234,12 +236,31 @@ YARN_COMMANDS = {"add", "bin", "cache", "config", "constraints", "dedupe", "dlx"
                  "team", "help", "sdks", "unpublish"}
 # Options the managers read before their command, with a separate value:
 # `pnpm --filter api exec ...`, `yarn --cwd api ...`.
+# From each manager's help: `pnpm --help` (12), `bun run --help`, `bunx --help`,
+# `bun --help` (1.3), `npm exec --help` and `npm run --help` (11), yarn classic (1.22).
 MANAGER_VALUED = {"pnpm": {"--filter", "-F", "--filter-prod", "-C", "--dir", "--workspace-dir",
-                           "--reporter", "--loglevel", "--test-pattern",
-                           "--changed-files-ignore-pattern"},
-                  "yarn": {"--cwd"},
-                  "bun": {"--cwd", "-r", "--preload", "-c", "--config", "--env-file",
-                          "--tsconfig-override", "--main-fields", "--conditions"}}
+                           "--reporter", "--loglevel", "--test-pattern", "--env-file",
+                           "--store-dir", "--state-dir", "--npmrc-auth-file",
+                           "--workspace-packages", "--registry", "--https-proxy",
+                           "--http-proxy", "--no-proxy", "--changed-files-ignore-pattern"},
+                  "yarn": {"--cwd", "--registry", "--modules-folder", "--cache-folder",
+                           "--use-yarnrc", "--mutex", "--network-timeout"},
+                  "npm": {"--prefix", "-w", "--workspace", "--package", "--registry",
+                          "--userconfig", "--globalconfig", "--cache", "--loglevel",
+                          "--script-shell"},
+                  "bun": {"--cwd", "-F", "--filter", "--elide-lines", "--shell", "--install",
+                          "--registry", "--minimum-release-age", "--ca", "--cafile", "-p",
+                          "--package", "--watch-kill-signal", "-r", "--preload", "-c",
+                          "--config", "--env-file", "--tsconfig-override", "--main-fields",
+                          "--conditions"}}
+# The runners' own spellings take their manager's options.
+RUNNER_MANAGER = {"npx": "npm", "pnpx": "pnpm", "bunx": "bun"}
+# Per manager, the options that name the folder a call reads its package.json
+# from, and the ones that pick workspace packages by name or path.
+CWD_FLAGS = {"npm": {"--prefix"}, "pnpm": {"-C", "--dir"}, "yarn": {"--cwd"}, "bun": {"--cwd"}}
+FILTER_FLAGS = {"npm": {"-w", "--workspace"}, "pnpm": {"-F", "--filter", "--filter-prod"},
+                "bun": {"-F", "--filter"}, "yarn": set()}
+ALL_PACKAGES_FLAGS = {"--workspaces", "-r", "--recursive"}
 # `bun <word>` runs a binary or file when the word is not one of bun's own
 # commands (`bun --help`, 1.2).
 BUN_COMMANDS = {"run", "test", "x", "repl", "exec", "install", "i", "add", "a", "remove", "rm",
@@ -430,7 +451,13 @@ def runner_width(words, shell):
     following = words[1] if len(words) > 1 else ""
     if name in RUNNERS:
         return 1
-    if (name == "npm" and following in ("exec", "x")) or (MODULE_RUNNERS.fullmatch(name) and following == "-m"):
+    if name == "npm":
+        # `npm --prefix apps/mobile exec eas submit`: npm's own options come first.
+        index = 1
+        while index < len(words) and words[index].startswith("-"):
+            index += 2 if words[index] in MANAGER_VALUED["npm"] else 1
+        return index + 1 if words[index:index + 1] and words[index] in ("exec", "x") else 0
+    if MODULE_RUNNERS.fullmatch(name) and following == "-m":
         return 2
     if name not in MANAGER_COMMANDS:
         return 0
@@ -640,6 +667,9 @@ def unwrap(words, shell, stripped, place):
         width = runner_width(words, shell)
         if width:
             env_files(words[1:width], stripped)
+            # The manager's own options may follow its verb: `bun run --cwd apps/mobile eas`.
+            name = shell.base(words[0])
+            valued = shell.RUNNER_VALUED | MANAGER_VALUED.get(RUNNER_MANAGER.get(name, name), set())
             words = words[width:]
             while words and words[0].startswith("-"):
                 if words[0] in RUNNER_CALL_FLAGS:
@@ -649,7 +679,7 @@ def unwrap(words, shell, stripped, place):
                     words = words[2:]
                 else:
                     env_files(words[:2], stripped)
-                    words = words[2:] if words[0] in shell.RUNNER_VALUED else words[1:]
+                    words = words[2:] if words[0] in valued else words[1:]
             words = [unversioned(words[0])] + words[1:] if words else words
             words = shell.lead(words, stripped)
             continue
@@ -917,23 +947,110 @@ SCRIPT_RUN_VERBS = {"run", "run-script", "rum", "urn"}
 NPM_SCRIPT_VERBS = {"start", "test", "stop", "restart"}
 
 
+def manager_options(rest, index, manager, where):
+    """The index past the manager's leading options, each folder or workspace
+    option recorded in `where` as (option, value); a separate value is skipped
+    so it is not read as the script."""
+    valued = MANAGER_VALUED[manager]
+    while index < len(rest) and rest[index].startswith("-") and rest[index] != "--":
+        flag, equals, value = rest[index].partition("=")
+        if flag in valued:
+            if not equals:
+                value = rest[index + 1] if index + 1 < len(rest) else ""
+                index += 1
+            where.append((flag, value))
+        elif flag in ALL_PACKAGES_FLAGS:
+            where.append((flag, ""))
+        index += 1
+    return index
+
+
 def script_call(words, shell):
-    """(manager, script name, arguments) when the words run a package.json
-    script, else None. The arguments are what the manager appends to it."""
+    """(manager, script name, arguments, options) when the words run a
+    package.json script, else None. The arguments are what the manager appends
+    to it; the options are the folder and workspace ones, as (option, value),
+    given before or after the verb."""
     manager = shell.base(words[0]) if words else ""
     if manager not in NPM_PUBLISHERS:
         return None
-    rest = words[1:]
-    while rest and rest[0].startswith("-"):
-        rest = rest[1:]
-    if rest[:1] and rest[0] in SCRIPT_RUN_VERBS:
-        rest = rest[1:]
-    elif not rest or (manager == "npm" and rest[0] not in NPM_SCRIPT_VERBS):
+    where = []
+    index = manager_options(words, 1, manager, where)
+    # `yarn workspace <name> <script>` runs the script in that package.
+    if manager == "yarn" and words[index:index + 1] == ["workspace"] and index + 2 < len(words):
+        where.append(("workspace", words[index + 1]))
+        index += 2
+    elif words[index:index + 1] and words[index] in SCRIPT_RUN_VERBS:
+        index = manager_options(words, index + 1, manager, where)
+    elif index >= len(words) or (manager == "npm" and words[index] not in NPM_SCRIPT_VERBS):
         return None
-    if not rest:
+    if index >= len(words):
         return None
-    args = rest[1:]
-    return manager, rest[0], args[1:] if args[:1] == ["--"] else args
+    args = words[index + 1:]
+    return manager, words[index], args[1:] if args[:1] == ["--"] else args, where
+
+
+def workspace_packages(here):
+    """(name, directory) of each package of the workspace that holds `here`,
+    from the `workspaces` of the nearest package.json that has them or the
+    `packages` of a pnpm-workspace.yaml; empty without one."""
+    directory = here
+    while True:
+        patterns = None
+        path = os.path.join(directory, "package.json")
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8-sig") as handle:
+                document = json.load(handle)
+            found = document.get("workspaces") if isinstance(document, dict) else None
+            patterns = found.get("packages") if isinstance(found, dict) else found
+        path = os.path.join(directory, "pnpm-workspace.yaml")
+        if patterns is None and os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            block = re.search(r"^packages:\s*\n((?:[ \t]+-.*\n?)+)", text, re.MULTILINE)
+            patterns = re.findall(r"-\s*['\"]?([^'\"#\s]+)", block.group(1)) if block else None
+        if isinstance(patterns, list):
+            packages = []
+            for pattern in patterns:
+                if isinstance(pattern, str) and not pattern.startswith("!"):
+                    for folder in sorted(glob.glob(os.path.join(directory, pattern))):
+                        manifest = os.path.join(folder, "package.json")
+                        if os.path.isfile(manifest):
+                            with open(manifest, encoding="utf-8-sig") as handle:
+                                package = json.load(handle)
+                            name = package.get("name") if isinstance(package, dict) else None
+                            packages.append((name if isinstance(name, str) else "", folder))
+            return packages, directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return [], None
+        directory = parent
+
+
+def script_folders(manager, where, here):
+    """The folders whose package.json a script call reads: the one a folder
+    option names, narrowed by a workspace option to the packages it matches by
+    name or path. A selector that matches no package, or an option that picks
+    every package, reads every package of the workspace, so a script one of
+    them defines is never skipped for a name the guard could not resolve."""
+    base = here
+    for flag, value in where:
+        if flag in CWD_FLAGS[manager]:
+            base = os.path.normpath(os.path.join(base, os.path.expanduser(value)))
+    selectors = [value for flag, value in where if flag in FILTER_FLAGS[manager] or flag == "workspace"]
+    if not selectors and not any(flag in ALL_PACKAGES_FLAGS for flag, _ in where):
+        return [base]
+    packages, root = workspace_packages(base)
+    if not packages:
+        return [base]
+    matched = []
+    for selector in selectors:
+        wanted = selector.strip("[]").removeprefix("...").removesuffix("...")
+        for name, folder in packages:
+            relative = os.path.relpath(folder, root)
+            if (fnmatch.fnmatchcase(name, wanted) or os.path.normpath(wanted) == relative
+                    or fnmatch.fnmatchcase(relative, os.path.normpath(wanted))) and folder not in matched:
+                matched.append(folder)
+    return matched or [folder for _, folder in packages]
 
 
 def package_scripts(here):
@@ -962,20 +1079,21 @@ def rule_script(words, ctx, here):
     call = script_call(words, ctx.shell)
     if not call:
         return None
-    manager, name, args = call
+    manager, name, args, where = call
     # The repository's declaration that this alias rehearses covers its body.
     if name in ctx.rehearsals and rehearsal(args):
         return None
-    root, scripts = package_scripts(here)
     first = None
-    for script in (name, f"pre{name}", f"post{name}"):
-        body = scripts.get(script)
-        if not isinstance(body, str):
-            continue
-        line = body + "".join(" " + shlex.quote(arg) for arg in args) if script == name else body
-        reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
-        if reason and not first:
-            first = f"The package.json script {script} runs `{body}`: {reason}"
+    for folder in script_folders(manager, where, here):
+        root, scripts = package_scripts(folder)
+        for script in (name, f"pre{name}", f"post{name}"):
+            body = scripts.get(script)
+            if not isinstance(body, str):
+                continue
+            line = body + "".join(" " + shlex.quote(arg) for arg in args) if script == name else body
+            reason = judge(line, ctx._replace(depth=ctx.depth + 1), root)
+            if reason and not first:
+                first = f"The package.json script {script} runs `{body}`: {reason}"
     return first
 
 
