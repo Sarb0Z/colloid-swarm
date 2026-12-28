@@ -1,27 +1,14 @@
 # Recurring-correction mining
 
-An operator who types the same correction twice has found a defect the scaffold
-let through. Prose that failed once fails again: the 2026-08-21 corpus
-(`knowledge/research/2026-08-21-session-corrections-mined.md`) found eleven of
-thirteen correction classes already covered by a written rule, with corrections
-continuing through every one. This playbook mines transcripts and encodes each recurring finding at the lowest layer that holds.
+An operator who types the same correction twice has found a defect the scaffold let through. Prose that failed once fails again: the 2026-08-21 corpus (`knowledge/research/2026-08-21-session-corrections-mined.md`) found eleven of thirteen correction classes already covered by a written rule, with corrections continuing through every one. This playbook mines transcripts and encodes each recurring finding at the lowest layer that holds.
 
-Run it as a standalone unit when the operator asks or when the same complaint arrives in a third session. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21,
-119 verified corrections in 13 classes, which produced `done-prime.sh`,
-`ui-gate.sh` and six contract edits.
+Run it as a standalone unit when the operator asks or when the same complaint arrives in a third session. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21, 119 verified corrections in 13 classes, which produced `done-prime.sh`, `ui-gate.sh` and six contract edits.
 
 ## Gather the inputs
 
-- **Corpus.** Human-authored turns only, from `~/.claude/projects/*/*.jsonl`
-  and, for sessions before 2026-09-01, `~/.codex/sessions/**/*.jsonl`. Drop
-  subagent threads and hook or system injections; some still leak, so
-  discard them by hand. Codex re-indexed Claude history on 2026-08-03, so
-  de-duplicate on text before counting, and treat any host split across that
-  date as unreliable.
+- **Corpus.** Human-authored turns only, from `~/.claude/projects/*/*.jsonl` and, for sessions before 2026-09-01, `~/.codex/sessions/**/*.jsonl`. Drop subagent threads and hook or system injections; some still leak, so discard them by hand. Codex re-indexed Claude history on 2026-08-03, so de-duplicate on text before counting, and treat any host split across that date as unreliable.
 - **Filter.** Treat keyword hits (~30% precision) as candidates; verify each against the preceding turn, which must show the corrected agent behavior. Cap per-turn text and say so: long turns are undercounted.
-- **Landing dates.** `git log -S'<phrase>'` dates every rule the corpus might
-  have been answered by. A correction made before its rule landed is not
-  evidence against the rule.
+- **Landing dates.** `git log -S'<phrase>'` dates every rule the corpus might have been answered by. A correction made before its rule landed is not evidence against the rule.
 
 Reconstruct from the transcript's verbatim user messages (omitting summaries), with project and date.
 
@@ -38,29 +25,16 @@ Group into classes (>=2 sessions per class) and assign each verified correction 
 
 Prefer gates over contract edits. Encode any class whose prose rule failed to stop repeats as a **gate** instead of rewriting the prose; mark classes whose corrections all predate their rule **already covered**.
 
-Weigh each proposed gate against the harness before building it: a regex that
-fires on 19% of prompts is noise, one that fires on 7% is a reminder. Measure
-the rate on the corpus and record it beside the mining.
+Weigh each proposed gate against the harness before building it: a regex that fires on 19% of prompts is noise, one that fires on 7% is a reminder. Measure the rate on the corpus and record it beside the mining.
 
 ## One class, one change
 
-Every adopted class ships as its own change with a firing test or, for a
-contract edit, the one sentence. Do not batch unrelated classes.
-Interventions that conflict across classes (over-asking against publishing
-without permission) are resolved in one change that states the boundary, with
-the operator's own words as the source.
+Every adopted class ships as its own change with a firing test or, for a contract edit, the one sentence. Do not batch unrelated classes. Interventions that conflict across classes (over-asking against publishing without permission) are resolved in one change that states the boundary, with the operator's own words as the source.
 
 ## Record the mining
 
-Write one `knowledge/research/` entry: method, corpus size, the class table
-with counts, the rule or gate each class got, and every rejected class with
-its reason. Counts come from a command, graded as the entry's own measurement.
-Never revise an earlier mining; a later run is a new entry that cites it.
+Write one `knowledge/research/` entry: method, corpus size, the class table with counts, the rule or gate each class got, and every rejected class with its reason. Counts come from a command, graded as the entry's own measurement. Never revise an earlier mining; a later run is a new entry that cites it.
 
 ## Stop
 
-Stop when every verified correction holds a disposition and every adopted one
-is landed or filed as a breadcrumb. Report the corpus size, verified count,
-the tally per disposition, and the classes escalated to the operator because
-two rules pull opposite ways. A mining that adopts nothing is a valid result
-only if its one-off and already-covered counts are stated.
+Stop when every verified correction holds a disposition and every adopted one is landed or filed as a breadcrumb. Report the corpus size, verified count, the tally per disposition, and the classes escalated to the operator because two rules pull opposite ways. A mining that adopts nothing is a valid result only if its one-off and already-covered counts are stated.

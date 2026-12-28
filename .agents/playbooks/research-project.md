@@ -1,9 +1,6 @@
 # Research project
 
-Run Research sessions from the harness checkout (which loads the router, hooks,
-and review contracts) while targeting a separate research git repository beside
-it. Checking tools read only their given paths; `save-reply` writes only its
-target file.
+Run Research sessions from the harness checkout (which loads the router, hooks, and review contracts) while targeting a separate research git repository beside it. Checking tools read only their given paths; `save-reply` writes only its target file.
 
 | Path | Holds |
 |---|---|
@@ -21,17 +18,11 @@ target file.
 | `report/` | Report source, bibliography, and rendered outputs |
 | `Makefile` | `make reproduce` rebuilds all outputs from `data/raw/` in a clean environment |
 
-Default stack: maintained R or Python packages (`renv.lock` or `uv.lock`), input
-schema checks (`pandera`, `pointblank`), and R Markdown or Quarto, overridden
-when dated uptake metrics support another field standard. Isolate untrusted
-downloaded sources per folder and parse them with `python3 -I`. Where the
-research repo carries the scaffold, add `results/**`, `report/**`, `claims.csv`,
-and `analysis-plan.md` to `owed.critical_paths` in `.agents/policy.json`.
+Default stack: maintained R or Python packages (`renv.lock` or `uv.lock`), input schema checks (`pandera`, `pointblank`), and R Markdown or Quarto, overridden when dated uptake metrics support another field standard. Isolate untrusted downloaded sources per folder and parse them with `python3 -I`. Where the research repo carries the scaffold, add `results/**`, `report/**`, `claims.csv`, and `analysis-plan.md` to `owed.critical_paths` in `.agents/policy.json`.
 
 ## Charter
 
-`RESEARCH.md` front matter (omitted keys use shown defaults; `<...>` keys are
-required; the router sets stakes, and nothing in the file lowers them):
+`RESEARCH.md` front matter (omitted keys use shown defaults; `<...>` keys are required; the router sets stakes, and nothing in the file lowers them):
 
 ```
 ---
@@ -47,9 +38,4 @@ format: <the deliverable's form, such as a PDF with its LaTeX source>
 ---
 ```
 
-Follow front matter with two paragraphs. *Goals*: unstated data-backed insights
-without unsupported claims (conflicts resolve to evidence, marking unsupported
-angles exploratory). *Preferences* (unless overridden): broad initial sweep
-followed by verification, maintained tools over custom code, hostile review of
-intermediate and final outputs, and listing subscription-gated papers for the
-operator instead of stalling.
+Follow front matter with two paragraphs. *Goals*: unstated data-backed insights without unsupported claims (conflicts resolve to evidence, marking unsupported angles exploratory). *Preferences* (unless overridden): broad initial sweep followed by verification, maintained tools over custom code, hostile review of intermediate and final outputs, and listing subscription-gated papers for the operator instead of stalling.

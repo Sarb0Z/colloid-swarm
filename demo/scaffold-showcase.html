@@ -17246,27 +17246,20 @@ The root `AGENTS.md` states delegation in host-neutral capability tiers; this fi
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>plan-research.md</h3><p>The facts a plan rests on go into one findings table before the plan is written, each row marked observed, inferred or not read; the plan states as fact only the observed rows. The contract&#x27;s Plan step then adds an <code>Acceptance:</code> block of numbered observable behaviours, each with its expected value, which QA reproduces.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 41 lines</span></summary><div class="srcpath">.agents/playbooks/plan-research.md</div><pre><code># Plan research
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/playbooks/plan-research.md</div><pre><code># Plan research
 
-Gather every codebase and system fact a plan depends on into one findings table
-before writing the plan, stating as fact only rows marked `observed`.
+Gather every codebase and system fact a plan depends on into one findings table before writing the plan, stating as fact only rows marked `observed`.
 &lt;!-- colloid-only --&gt;
-False assumptions about existing code, files, or systems were the top defect
-class in mined plan reviews
-(`knowledge/research/2026-11-11-fleet-session-logs-mined-for-harness-ideas.md`).
+False assumptions about existing code, files, or systems were the top defect class in mined plan reviews (`knowledge/research/2026-11-11-fleet-session-logs-mined-for-harness-ideas.md`).
 &lt;!-- /colloid-only --&gt;
 
 ## Author
 
-At Standard stakes, the lead writes the table. At Critical stakes, a fresh
-read-only cell writes it (medium shell cell, or `explorer` for a few files;
-`researcher` for external facts). The lead re-opens cited lines on the riskiest
-rows and lists them below the table as `Re-opened by the lead: F2, F5`.
+At Standard stakes, the lead writes the table. At Critical stakes, a fresh read-only cell writes it (medium shell cell, or `explorer` for a few files; `researcher` for external facts). The lead re-opens cited lines on the riskiest rows and lists them below the table as `Re-opened by the lead: F2, F5`.
 
 ## Table format
 
-Above the table, record `git rev-parse --short HEAD` and `git status --short -- &lt;paths&gt;`
-for cited files, since rows read from a dirty tree hold only for that working tree.
+Above the table, record `git rev-parse --short HEAD` and `git status --short -- &lt;paths&gt;` for cited files, since rows read from a dirty tree hold only for that working tree.
 
 | # | Claim | Evidence | Status |
 |---|---|---|---|
@@ -17276,17 +17269,13 @@ for cited files, since rows read from a dirty tree hold only for that working tr
 - `inferred`: reasoned from observed rows without direct inspection.
 - `not read`: needed and unchecked.
 
-Below the table, list **Constraints** (citing row numbers) and **Open
-questions** (for probes or the operator). Cap at one page by omitting unused
-rows.
+Below the table, list **Constraints** (citing row numbers) and **Open questions** (for probes or the operator). Cap at one page by omitting unused rows.
 
 ## Usage
 
 - Place the table above the plan so reviewers open the same lines.
-- Cite rows by number; turn `inferred` and `not read` rows into spikes, probes,
-  or operator questions.
-- Before implementation, run `git diff --stat &lt;commit&gt; -- &lt;paths&gt;` (working tree
-  included); changed rows revert to `not read` until re-opened.
+- Cite rows by number; turn `inferred` and `not read` rows into spikes, probes, or operator questions.
+- Before implementation, run `git diff --stat &lt;commit&gt; -- &lt;paths&gt;` (working tree included); changed rows revert to `not read` until re-opened.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-layout.py</h3><p>Fail-closed layout validation for the canonical scaffold and its engine fan-out.</p>
@@ -17884,13 +17873,9 @@ Open with a one-paragraph orientation; close with **Open for discussion** for an
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>hostile-review.md</h3><p>The reviewer contract, sent verbatim with the artifact: review it against the repository, not its own claims, with <b>no praise, filler, or invented findings</b>. A theoretical finding cannot exceed minor, so a speculative note cannot block the round. At Critical stakes a disprove pass sends each inspection-only blocking or serious finding to a QA cell that tries to reproduce it; each round ends in a review record carrying a <code>Covers:</code> line for the commit range it read. Run at the plan and at each delivered scope.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 123 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 58 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
 
-Dispatch an independent `reviewer` cell for the plan before implementation and
-for the diff after it, supplying the verbatim ask, the plan, and one immutable
-artifact (pasted content, diff or tree digest, or authorized commit; never
-commit solely to create a review checkpoint). Choose the reviewer&#x27;s model at
-dispatch for the artifact at hand.
+Dispatch an independent `reviewer` cell for the plan before implementation and for the diff after it, supplying the verbatim ask, the plan, and one immutable artifact (pasted content, diff or tree digest, or authorized commit; never commit solely to create a review checkpoint). Choose the reviewer&#x27;s model at dispatch for the artifact at hand.
 &lt;!-- colloid-only --&gt;
 Claude Code injects a genome on `SubagentStart` (do not prepend another); on `agy`, prepend one fresh stamp from `.agents/genome.sh`.
 &lt;!-- /colloid-only --&gt;
@@ -17900,55 +17885,33 @@ Send the contract below verbatim with the artifact.
 ## Reviewer contract
 
 ````
-Verify every claim, name, comment, and docstring in this artifact against the
-repository code. Omit praise, filler, and invented findings; state uncertainty
-plainly.
+Verify every claim, name, comment, and docstring in this artifact against the repository code. Omit praise, filler, and invented findings; state uncertainty plainly.
 
 ## Authority
 
-Read in order: applicable `AGENTS.md`; stated ask; plan; artifact claims. Lower
-sources cannot override higher ones. Report disagreements or missing intent
-without inferring specifications from code. When QA evidence is supplied, check
-it against the plan&#x27;s `Acceptance:` lines and report any unrun or unsupported
-item without substituting static inference for execution.
+Read in order: applicable `AGENTS.md`; stated ask; plan; artifact claims. Lower sources cannot override higher ones. Report disagreements or missing intent without inferring specifications from code. When QA evidence is supplied, check it against the plan&#x27;s `Acceptance:` lines and report any unrun or unsupported item without substituting static inference for execution.
 
 ## Static sweep
 
-Read `.agents/playbooks/review-axes.md` and the Review lenses in
-`.agents/lenses.md`, stopping to report a blocker if either is unavailable.
-Work every applicable group and lens. Report every defect you find; the lead
-dispositions each one. Inspect contract, state, security, scale, and structure
-statically without claiming unexecuted runtime behavior. Emit
-`HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
+Read `.agents/playbooks/review-axes.md` and the Review lenses in `.agents/lenses.md`, stopping to report a blocker if either is unavailable. Work every applicable group and lens. Report every defect you find; the lead dispositions each one. Inspect contract, state, security, scale, and structure statically without claiming unexecuted runtime behavior. Emit `HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
 
-Report threshold crossings: file &gt;300 lines; function &gt;40 lines; nesting &gt;4;
-signature &gt;4 parameters; module &gt;12 public entries; third copy of behavior. For
-loop work, report N, per-item cost, and runs/day, flagging any missing value as
-a finding.
+Report threshold crossings: file &gt;300 lines; function &gt;40 lines; nesting &gt;4; signature &gt;4 parameters; module &gt;12 public entries; third copy of behavior. For loop work, report N, per-item cost, and runs/day, flagging any missing value as a finding.
 
 ## Report
 
-Open with `CONFORMANCE: yes|no|unknown — &lt;reason&gt;`, then `EFFECTS: &lt;observed
-scarce, privileged, or irreversible actions, none, or unknown&gt;` (without
-inferring runtime effects from source). Follow with one numbered list in this
-exact schema, ordered by cost to leave:
+Open with `CONFORMANCE: yes|no|unknown — &lt;reason&gt;`, then `EFFECTS: &lt;observed scarce, privileged, or irreversible actions, none, or unknown&gt;` (without inferring runtime effects from source). Follow with one numbered list in this exact schema, ordered by cost to leave:
 
 `[blocking|serious|minor / &lt;class&gt;] &lt;file:line|artifact:section&gt; — evidence:&lt;reproduced|live|inspection|theoretical&gt;; recurrence:&lt;observed:evidence|not-found:sources|unknown:gap&gt;; trigger:&lt;state or event&gt;; risk:&lt;worst credible consequence&gt;; fix:&lt;narrow correction&gt;; next:&lt;operation and authorization&gt;; residual:&lt;remaining uncertainty&gt;; cost:&lt;implementation/review cost&gt;; recommendation:&lt;fix|accept|defer|redesign|stop&gt;`
 
 Each finding states the broken rule or invariant instead of narrating the code.
 
-Blocking and serious findings hold the artifact until the lead adopts, declines,
-or escalates each one. File minor findings and continue, fixing one inline only
-when already editing that code.
+Blocking and serious findings hold the artifact until the lead adopts, declines, or escalates each one. File minor findings and continue, fixing one inline only when already editing that code.
 
-Severity measures worst credible consequence, independent of confidence. Cap
-`evidence:theoretical` findings at minor.
+Severity measures worst credible consequence, independent of confidence. Cap `evidence:theoretical` findings at minor.
 
-When no defect is found, write `FINDINGS: none` and omit non-defect
-observations.
+When no defect is found, write `FINDINGS: none` and omit non-defect observations.
 
-Name groups worked, groups skipped, and each lens that produced a finding.
-Close with zero or more exact lines:
+Name groups worked, groups skipped, and each lens that produced a finding. Close with zero or more exact lines:
 
 ```
 AMBIGUITY: &lt;requirement&gt; — (a) &lt;reading&gt;; (b) &lt;reading&gt;; code: &lt;a|b|neither&gt;.
@@ -17956,146 +17919,80 @@ HANDOFF: qa-verifier — &lt;missing executable evidence&gt;
 HANDOFF: scalability-audit — &lt;unresolved system-scale trigger&gt;
 ```
 
-Omit `AMBIGUITY:` when none exists. Emit `HANDOFF: scalability-audit` only when
-the diff exposes an unresolved live-data question. Ask for a user verdict only
-when the user must decide, and keep approval for the current fix separate from
-any later live, privileged, destructive, or scarce operation.
+Omit `AMBIGUITY:` when none exists. Emit `HANDOFF: scalability-audit` only when the diff exposes an unresolved live-data question. Ask for a user verdict only when the user must decide, and keep approval for the current fix separate from any later live, privileged, destructive, or scarce operation.
 ````
 
-The lead dispositions every finding: adopt, decline with checkable evidence
-(file, line, or recorded ruling; bare &quot;intentional&quot; is invalid), file a
-breadcrumb, log accepted debt, check any verifiable fact directly, or escalate
-to the user when neither lead nor reviewer can check a needed fact. Re-dispatch or report any reviewer that
-errors, stops early, or omits a report (never counting it as `FINDINGS: none`).
-File external observations in `knowledge/` only. Record each round in one ledger
-at `docs/reviews/&lt;date&gt;-&lt;slug&gt;.md` with `Covers: &lt;base&gt;..&lt;tip&gt;` per lane using
-&gt;=7-hex commit hashes (`owed.py` ignores `HEAD`, branch names, unresolved
-hashes, and ranges that did not touch the file); create no second ledger. Advance `tip` after folding serious or
-minor fixes; open a new round and ledger for a blocking fix. Cite current
-rounds, Git history, breadcrumbs, or debt for recurrence, or write `not-found`
-(naming sources) or `unknown` (omitting &quot;first occurrence&quot;). Checkable-decline
-and failed-reviewer rules adapt Google&#x27;s `elephant-goldfish-model` (Apache-2.0;
-see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
+The lead dispositions every finding: adopt, decline with checkable evidence (file, line, or recorded ruling; bare &quot;intentional&quot; is invalid), file a breadcrumb, log accepted debt, check any verifiable fact directly, or escalate to the user when neither lead nor reviewer can check a needed fact. Re-dispatch or report any reviewer that errors, stops early, or omits a report (never counting it as `FINDINGS: none`). File external observations in `knowledge/` only. Record each round in one ledger at `docs/reviews/&lt;date&gt;-&lt;slug&gt;.md` with `Covers: &lt;base&gt;..&lt;tip&gt;` per lane using &gt;=7-hex commit hashes (`owed.py` ignores `HEAD`, branch names, unresolved hashes, and ranges that did not touch the file); create no second ledger. Advance `tip` after folding serious or minor fixes; open a new round and ledger for a blocking fix. Cite current rounds, Git history, breadcrumbs, or debt for recurrence, or write `not-found` (naming sources) or `unknown` (omitting &quot;first occurrence&quot;). Checkable-decline and failed-reviewer rules adapt Google&#x27;s `elephant-goldfish-model` (Apache-2.0; see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
 
-Do not re-review an unchanged ask, plan, and artifact once all findings are
-dispositioned; changed artifacts or new evidence reopen review. Review each
-slice once. Re-enter review only when a fix resolves a blocking finding or
-touches an unreviewed subsystem (minor fixes do not reopen a round). Plan and
-spec hostile review is capped at two rounds: round 1 is the full review, and
-round 2 verifies fixes; if blocking findings remain after round 2, stop
-revising and escalate to the operator. In code review, when a defect class
-recurs, weigh subsystem redesign against cumulative patches and separate
-short-term containment from long-term structure; after three rounds with the
-same recurring shape, stop patching and escalate to the user.
+Do not re-review an unchanged ask, plan, and artifact once all findings are dispositioned; changed artifacts or new evidence reopen review. Review each slice once. Re-enter review only when a fix resolves a blocking finding or touches an unreviewed subsystem (minor fixes do not reopen a round). Plan and spec hostile review is capped at two rounds: round 1 is the full review, and round 2 verifies fixes; if blocking findings remain after round 2, stop revising and escalate to the operator. In code review, when a defect class recurs, weigh subsystem redesign against cumulative patches and separate short-term containment from long-term structure; after three rounds with the same recurring shape, stop patching and escalate to the user.
 
-Run code review once per delivered scope across all its chunks. Multi-lane
-waves run one combined round over every lane&#x27;s diff from its brief&#x27;s start
-point, producing one report with per-lane sections cited by `workloop review`;
-every reviewer reads all lanes. The controller blocks reopening a lane for minor findings, and blocks any review
-past four reopen verdicts without operator approval; peer-forced re-submits
-spend no round.
+Run code review once per delivered scope across all its chunks. Multi-lane waves run one combined round over every lane&#x27;s diff from its brief&#x27;s start point, producing one report with per-lane sections cited by `workloop review`; every reviewer reads all lanes. The controller blocks reopening a lane for minor findings, and blocks any review past four reopen verdicts without operator approval; peer-forced re-submits spend no round.
 
 ## Disprove pass
 
-At Critical stakes, send each blocking or serious `evidence:inspection` finding
-(with commit or diff and run commands, omitting reviewer reasoning) to a QA cell
-(a generic cell when the probe must write files) before lead dispositions. Working in an isolated `$TMPDIR` worktree or patched
-copy outside the checkout, the cell executes a test, script, or request and
-returns `confirmed`, `refuted`, or `unverified` with command and output. Keep
-every finding in the disposition list (`unverified` still blocks); decline a
-`refuted` finding only after rerunning and citing its command and output, and
-include every `refuted` or `unverified` blocking or serious finding with its
-command in the operator walk-through. Reviewers and the disprove pass count as
-one round.
+At Critical stakes, send each blocking or serious `evidence:inspection` finding (with commit or diff and run commands, omitting reviewer reasoning) to a QA cell (a generic cell when the probe must write files) before lead dispositions. Working in an isolated `$TMPDIR` worktree or patched copy outside the checkout, the cell executes a test, script, or request and returns `confirmed`, `refuted`, or `unverified` with command and output. Keep every finding in the disposition list (`unverified` still blocks); decline a `refuted` finding only after rerunning and citing its command and output, and include every `refuted` or `unverified` blocking or serious finding with its command in the operator walk-through. Reviewers and the disprove pass count as one round.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>diff-wrap.md</h3><p>Clean-up and behavior-impact review, scoped to the files the session actually touched — never a repo-wide sweep.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 17 lines</span></summary><div class="srcpath">.agents/playbooks/diff-wrap.md</div><pre><code># Clean-up and behavior-impact review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 11 lines</span></summary><div class="srcpath">.agents/playbooks/diff-wrap.md</div><pre><code># Clean-up and behavior-impact review
 
 Scope: only files touched in this session.
 
 ## 1. Clean-up on touched files
 
-Treat each touched file as in scope in full, pre-existing faults included:
-remove unused imports, dead branches, unused variables, comments describing
-removed behavior, session TODOs, and throwaway iteration scripts or fixtures.
-Stop browser contexts, dev servers, watchers, containers, and compose stacks
-started for the unit, naming any kept process with its reason.
+Treat each touched file as in scope in full, pre-existing faults included: remove unused imports, dead branches, unused variables, comments describing removed behavior, session TODOs, and throwaway iteration scripts or fixtures. Stop browser contexts, dev servers, watchers, containers, and compose stacks started for the unit, naming any kept process with its reason.
 
 ## 2. Behavior-impact review on touched files
 
-Compare new behavior against prior behavior, report regressions or unintended
-side effects, and update affected callers, tests, docs, and instruction files in
-the touched domain.
+Compare new behavior against prior behavior, report regressions or unintended side effects, and update affected callers, tests, docs, and instruction files in the touched domain.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>report-implementation.md</h3><p>Session report for a diff: what it does and why, the evidence named, next steps — then a Conventional Commit message.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 18 lines</span></summary><div class="srcpath">.agents/playbooks/report-implementation.md</div><pre><code># Session report: implementation
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 11 lines</span></summary><div class="srcpath">.agents/playbooks/report-implementation.md</div><pre><code># Session report: implementation
 
-Summarize what the diff changes and what it costs. Gloss every newly named file,
-symbol, or setting on first mention, stating observable behavior before code
-mechanism:
+Summarize what the diff changes and what it costs. Gloss every newly named file, symbol, or setting on first mention, stating observable behavior before code mechanism:
 
 - **Root cause** (for defects): proximate and underlying.
 - **Decisions**: what was chosen and which alternative was rejected.
-- **Verification**: exact commands run, passing tests, and exercised flows.
-  Mark curl checks, spot checks, and local-only runs as partial; reserve
-  &quot;verified&quot; for the end-to-end user path.
+- **Verification**: exact commands run, passing tests, and exercised flows. Mark curl checks, spot checks, and local-only runs as partial; reserve &quot;verified&quot; for the end-to-end user path.
 - **Remaining blockers, risks, or next steps**, if any.
 - **Declined or filed review findings**, each with its reason.
 
-Include a conventional commit message draft. On Claude Code, clear the status
-strip&#x27;s `report` flag after sending
-(`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`);
-other hosts raise no flag.
+Include a conventional commit message draft. On Claude Code, clear the status strip&#x27;s `report` flag after sending (`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`); other hosts raise no flag.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>report-investigation.md</h3><p>For a long no-diff session — debugging or research. Leads with root cause; the findings are the whole deliverable and die with the context window unless written down.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 17 lines</span></summary><div class="srcpath">.agents/playbooks/report-investigation.md</div><pre><code># Session report: investigation
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 12 lines</span></summary><div class="srcpath">.agents/playbooks/report-investigation.md</div><pre><code># Session report: investigation
 
-Record the findings of a no-diff debugging or research session before the
-context closes. Gloss every newly named file, symbol, or setting on first
-mention, stating observable behavior before mechanism.
+Record the findings of a no-diff debugging or research session before the context closes. Gloss every newly named file, symbol, or setting on first mention, stating observable behavior before mechanism.
 
-Lead with the root cause (proximate and underlying) for debugging, or the
-question and answer for research, followed by:
+Lead with the root cause (proximate and underlying) for debugging, or the question and answer for research, followed by:
 
 1. **Question**: what was investigated and why.
 2. **Findings**: conclusions tied to supporting files, commands, or sources.
 3. **Ruled out**: eliminated hypotheses and why, so later passes skip them.
 4. **Open questions, risks, and next step.**
 
-On Claude Code, clear the status strip&#x27;s `report` flag after sending
-(`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`);
-other hosts raise no flag.
+On Claude Code, clear the status strip&#x27;s `report` flag after sending (`python3 .agents/hooks/lib/owed.py clear report --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`); other hosts raise no flag.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>learning-report.md</h3><p>Pairing-mode inline learning report — a separate deliverable from the wrap, produced even if the wrap is skipped.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 40 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode: learning report for the junior
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode: learning report for the junior
 
-Produce this inline learning report in the current turn even if the user skips
-the session wrap (cancel only on an explicit &quot;skip the report too&quot;).
+Produce this inline learning report in the current turn even if the user skips the session wrap (cancel only on an explicit &quot;skip the report too&quot;).
 
-Pair each engineering decision from the session with the lines of code that
-implement it, using these fields in order:
+Pair each engineering decision from the session with the lines of code that implement it, using these fields in order:
 
 - **Decision**: one line stating what was chosen.
-- **Why**: the tradeoff and rejected alternative that a cold reader could not
-  infer from the diff alone.
-- **The code**: a fenced excerpt from the diff or a tracked file, headed with
-  `file:line`.
+- **Why**: the tradeoff and rejected alternative that a cold reader could not infer from the diff alone.
+- **The code**: a fenced excerpt from the diff or a tracked file, headed with `file:line`.
 - **How it works**: mechanics tied to specific lines in the excerpt.
-- **Pattern**: the reusable pattern name (&quot;fail-open guard&quot;, &quot;session-keyed
-  throttle&quot;).
+- **Pattern**: the reusable pattern name (&quot;fail-open guard&quot;, &quot;session-keyed throttle&quot;).
 - **Recognition cue**: one line (&quot;When you next see X, reach for Y.&quot;).
 
-Lead each section with its bold decision; place decisions with no code excerpt
-under &quot;Open for discussion&quot; and never fabricate an excerpt. Keep live teaching (`★ Insight` blocks and
-5–10 line contribution offers from `AGENTS.md` §Communication) separate from
-this post-hoc report.
+Lead each section with its bold decision; place decisions with no code excerpt under &quot;Open for discussion&quot; and never fabricate an excerpt. Keep live teaching (`★ Insight` blocks and 5–10 line contribution offers from `AGENTS.md` §Communication) separate from this post-hoc report.
 
-Write no file unless the user asks to save the report under `docs/learning/`, in
-which case delegate:
+Write no file unless the user asks to save the report under `docs/learning/`, in which case delegate:
 
 ```
 Task(subagent_type=&#x27;learning-reporter&#x27;,
@@ -18104,9 +18001,7 @@ Task(subagent_type=&#x27;learning-reporter&#x27;,
 #                      Prompt=&lt;the decision-brief&gt; + &lt;the changed-file list&gt;)
 ```
 
-After delivering the report on Claude Code, clear the status strip&#x27;s `learning`
-flag (`python3 .agents/hooks/lib/owed.py clear learning --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`);
-other hosts raise no flag.
+After delivering the report on Claude Code, clear the status strip&#x27;s `learning` flag (`python3 .agents/hooks/lib/owed.py clear learning --session &quot;$CLAUDE_CODE_SESSION_ID&quot;`); other hosts raise no flag.
 &lt;!-- colloid-only --&gt;
 
 `learning-reporter` is exempt from genome stamping; prepend no stamp.
@@ -18114,51 +18009,33 @@ other hosts raise no flag.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>review-axes.md</h3><p>The catalogue the reviewer works: nine axes in three groups &mdash; contract and exposure, state and failure, system shape. The contract reads it by path and stops if it is missing, so the two files must ship together.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 37 lines</span></summary><div class="srcpath">.agents/playbooks/review-axes.md</div><pre><code># Static review axes
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/playbooks/review-axes.md</div><pre><code># Static review axes
 
-Hostile review inspects source and intent; QA executes scenarios. Skip axes the
-artifact cannot exhibit, and list every group worked.
+Hostile review inspects source and intent; QA executes scenarios. Skip axes the artifact cannot exhibit, and list every group worked.
 
 ## 1. Contract and exposure
 
-- **Intent and ambiguity**: ask, plan, and artifact agree; report competing
-  readings instead of picking one silently.
-- **Authority and abuse**: server-side authorization, privilege changes,
-  unmetered or replayable actions, untrusted input, deserialization, defaults,
-  injection surfaces, secrets, and delete paths resist hostile callers.
-- **External contract**: public API, persistence, defaults, and UI changes
-  preserve the stated contract or update every affected consumer, and
-  persistence changes include their migration.
+- **Intent and ambiguity**: ask, plan, and artifact agree; report competing readings instead of picking one silently.
+- **Authority and abuse**: server-side authorization, privilege changes, unmetered or replayable actions, untrusted input, deserialization, defaults, injection surfaces, secrets, and delete paths resist hostile callers.
+- **External contract**: public API, persistence, defaults, and UI changes preserve the stated contract or update every affected consumer, and persistence changes include their migration.
 
 ## 2. State and failure
 
-- **Data integrity**: races, check-then-act (TOCTOU), non-atomic writes,
-  ordering assumptions, and duplicate delivery cannot corrupt or drop state.
-- **Failure semantics**: unavailable checks stay distinct from negative
-  results; errors reach an owner, batch-item failures are counted and surfaced,
-  retries bound attempts and backoff, and caught errors are never swallowed.
-- **Boundary ownership**: validation, normalization, and business invariants
-  enforce at the authoritative boundary, beyond client-only or type-only checks.
+- **Data integrity**: races, check-then-act (TOCTOU), non-atomic writes, ordering assumptions, and duplicate delivery cannot corrupt or drop state.
+- **Failure semantics**: unavailable checks stay distinct from negative results; errors reach an owner, batch-item failures are counted and surfaced, retries bound attempts and backoff, and caught errors are never swallowed.
+- **Boundary ownership**: validation, normalization, and business invariants enforce at the authoritative boundary, beyond client-only or type-only checks.
 
 ## 3. System shape
 
-- **Cost and ceilings**: pagination, loops, N+1 queries, accidental O(N²),
-  memory/queue/connection growth, event-loop or UI blocking, reservoirs,
-  provider quotas, and per-run blast radius carry explicit bounds or a finding.
-- **Structure**: dependencies point inward, each fact has one owner,
-  duplication stays justified below three callers, and abstractions match code
-  behavior.
-- **Operability**: changes leave a diagnosable failure path, a rollback or
-  containment boundary for broad mutations, and an executable QA target or
-  explicit coverage gap.
+- **Cost and ceilings**: pagination, loops, N+1 queries, accidental O(N²), memory/queue/connection growth, event-loop or UI blocking, reservoirs, provider quotas, and per-run blast radius carry explicit bounds or a finding.
+- **Structure**: dependencies point inward, each fact has one owner, duplication stays justified below three callers, and abstractions match code behavior.
+- **Operability**: changes leave a diagnosable failure path, a rollback or containment boundary for broad mutations, and an executable QA target or explicit coverage gap.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>breadcrumb-burndown.md</h3><p>Turns the deferred-work ledger back into action: each line gets one of four dispositions: fix now, convert to a debt-log entry, delete, or escalate to the operator.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 44 lines</span></summary><div class="srcpath">.agents/playbooks/breadcrumb-burndown.md</div><pre><code># Breadcrumb burndown
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 36 lines</span></summary><div class="srcpath">.agents/playbooks/breadcrumb-burndown.md</div><pre><code># Breadcrumb burndown
 
-Drain `.agents/breadcrumbs.md` as a standalone unit of work when the operator
-asks or when entries accumulate across several sessions without removals. Keep
-it separate from feature commits.
+Drain `.agents/breadcrumbs.md` as a standalone unit of work when the operator asks or when entries accumulate across several sessions without removals. Keep it separate from feature commits.
 
 ## Open with the count
 
@@ -18170,8 +18047,7 @@ Record the count before and after the burndown.
 
 ## Classify every line
 
-Read the file once and assign each entry one disposition with a one-line reason
-from its text alone, opening source files only for items you are about to fix:
+Read the file once and assign each entry one disposition with a one-line reason from its text alone, opening source files only for items you are about to fix:
 
 | Disposition | Meaning | Action |
 |---|---|---|
@@ -18180,24 +18056,19 @@ from its text alone, opening source files only for items you are about to fix:
 | **Delete** | Done, obsolete, or declined | Remove and list the reason in the report |
 | **Escalate** | Open operator decision | Keep and ask the concrete question in the report |
 
-Delete stale entries that carry no operator question; convert or escalate
-unbounded items instead of annotating them in place.
+Delete stale entries that carry no operator question; convert or escalate unbounded items instead of annotating them in place.
 
 ## One fix per commit
 
-Land each **Fix now** item in its own verified commit, removing its breadcrumb
-in that same commit so fixes remain reviewable and revertible.
+Land each **Fix now** item in its own verified commit, removing its breadcrumb in that same commit so fixes remain reviewable and revertible.
 
 ## Group recurring entries by root cause
 
-When multiple breadcrumbs hit the same path or defect class, fix the shared
-rule, missing test, or module design once and close all covered entries in that
-commit.
+When multiple breadcrumbs hit the same path or defect class, fix the shared rule, missing test, or module design once and close all covered entries in that commit.
 
 ## Close with the count
 
-Report command-verified before/after counts, per-disposition tallies, and every
-remaining escalation question at the end of the message.
+Report command-verified before/after counts, per-disposition tallies, and every remaining escalation question at the end of the message.
 </code></pre></details>
             </article>
       </div>
