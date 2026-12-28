@@ -172,7 +172,10 @@ kit and `install-device-policy.sh` installs it. The managed settings also set
 `permissions.defaultMode` to `auto`, so every session starts in auto mode
 instead of reaching it through plan mode on the Shift+Tab cycle; Claude Code
 ignores `auto` as a project setting's `defaultMode` (`sessions-start-in-auto`
-in `.agents/decisions.md`). They deny `ArtifactComments` (`build.py`'s
+in `.agents/decisions.md`). `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` defeats this:
+Claude Code then forces every session to default mode, even with
+`--permission-mode auto`, so the user settings keep it at `0`. The managed
+settings deny `ArtifactComments` (`build.py`'s
 `DEVICE_DENY`), because a reply on a published page reaches every viewer and
 the operator keeps that tool off.
 

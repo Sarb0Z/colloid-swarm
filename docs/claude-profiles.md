@@ -22,7 +22,7 @@ selects the profile, labels it, and applies the device policy to it.
 | --- | --- | --- |
 | Launchers | `~/.zshrc`, between `# >>> claude accounts >>>` and `# <<< claude accounts <<<` | One launcher per profile. A guard function replaces the bare `claude` command. |
 | Profile mapping | `~/.zshenv` | Sets `CLAUDE_CONFIG_DIR` from `CLAUDE_PROFILE` when `CLAUDE_CONFIG_DIR` is empty. |
-| Shared settings | `~/.claude/settings.json` | One settings file for every profile. It sets the status line, the hooks, and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`. |
+| Shared settings | `~/.claude/settings.json` | One settings file for every profile. It sets the status line, the hooks, and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`. That variable must be `0`. With `1`, Claude Code starts every session in default mode and ignores the auto mode of the device policy. |
 | Status line | `~/.local/bin/claude-statusline.sh` | Shows the profile label at the start of row one. |
 | Editor launcher | `~/.local/bin/claude-ide` | Reads `CLAUDE_ACCOUNT` and runs the matching launcher. Any other value runs the default launcher. |
 | Workspace launcher | `~/.local/bin/tdev` | Starts a workspace in a folder. One flag per named profile selects the launcher. No flag selects the default launcher. |
@@ -50,8 +50,8 @@ selects the profile, labels it, and applies the device policy to it.
 2. A named launcher also sets `CLAUDE_CONFIG_DIR` to `~/.claude-<name>`. The default launcher removes `CLAUDE_CONFIG_DIR` instead.
 3. Claude Code reads the folder that `CLAUDE_CONFIG_DIR` names. Without it, Claude Code reads `~/.claude` and `~/.claude.json`.
 4. Claude Code reads the sign-in from the Keychain entry of that folder. See Credentials.
-5. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` removes `CLAUDE_CONFIG_DIR` from every command that Claude runs. `CLAUDE_PROFILE` stays.
-6. `~/.zshenv` sets `CLAUDE_CONFIG_DIR` again when `CLAUDE_PROFILE` names a named profile. A nested `claude -p` therefore runs on the same profile.
+5. A command that Claude runs inherits `CLAUDE_PROFILE` and `CLAUDE_CONFIG_DIR`. A nested `claude -p` therefore runs on the same profile.
+6. If `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is `1`, Claude Code removes `CLAUDE_CONFIG_DIR` from the command. `~/.zshenv` then sets it again from `CLAUDE_PROFILE`.
 
 The default launcher must not set `CLAUDE_CONFIG_DIR`. If you set it to `~/.claude`,
 Claude Code looks for `~/.claude/.claude.json`. That file does not exist, and the
