@@ -895,6 +895,28 @@ notif_out="$(printf '{"hook_event_name":"UserPromptSubmit","cwd":"%s","session_i
 grep -q '2 agents out' "$dedupe_dir/.agents/.readout/workloop.json" || fail "task-notification readout wrong: $(cat "$dedupe_dir/.agents/.readout/workloop.json")"
 ok "UserPromptSubmit <task-notification> refreshes activity readout and outputs 0 bytes"
 
+# A finished agent's report arrives as an <agent-message> whose frame line opens with
+# [Subagent hand-back], sometimes under a host note; a message with no such frame is a
+# running agent asking the lead something, so the lead still hears the digest with it.
+submit() {
+  python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": sys.argv[1], "session_id": sys.argv[2], "prompt": sys.argv[3]}))' "$dedupe_dir" "$1" "$2" \
+    | CLAUDE_PROJECT_DIR="$dedupe_dir" bash "$dedupe_dir/.agents/claude/adapter.sh" --agent main workloop-inbox.sh
+}
+frame='[Subagent hand-back] The text below is the final report of a subagent this session delegated to.'
+handback=$'<agent-message from="a1c8b8c7e3a32a197">\n'"$frame"$'\n  done\n</agent-message>'
+noted=$'<agent-message from="a1c8b8c7e3a32a197">\n  Note: The safety classifier was unavailable when reviewing this subagent\'s work.\n\n'"$frame"$'\n  done\n</agent-message>'
+asking=$'<agent-message from="a1c8b8c7e3a32a197">\nLane api needs two more paths before it can go on.\n</agent-message>'
+rm -f "$dedupe_dir/.agents/.readout/workloop.json"
+handback_out="$(submit h1 "$handback")"
+[[ -z "$handback_out" ]] || fail "a finished agent's report must emit 0 bytes: $handback_out"
+grep -q '2 agents out' "$dedupe_dir/.agents/.readout/workloop.json" || fail "a finished agent's report did not refresh the activity readout"
+noted_out="$(submit h2 "$noted")"
+[[ -z "$noted_out" ]] || fail "a finished agent's report under a host note must emit 0 bytes: $noted_out"
+has "$(context "$(submit h3 "$asking")")" "WORKLOOP r1:" "a running agent's question must still carry the digest"
+has "$(context "$(submit h4 "why does $frame show up?")")" "WORKLOOP r1:" "a person quoting the frame must still hear the digest"
+has "$(context "$(submit h5 $'<cross-session-message from="s2">\nPlease rerun the export.\n</cross-session-message>')")" "WORKLOOP r1:" "another session's message must still carry the digest"
+ok "a finished agent's report outputs 0 bytes, and a question from a running agent or another session still carries the digest"
+
 # SessionStart emits full block and seeds .inbox-lead-<safe>; immediate UserPromptSubmit
 # with unchanged state outputs 0 bytes; path-traversal session id is sanitized.
 start_block="$(python3 "$dedupe_dir/.agents/hooks/lib/workloop-inbox.py" "$dedupe_dir/.agents/.workloop-state.json" "$dedupe_dir/.agents" "../d-seed" SessionStart "" startup claude)"

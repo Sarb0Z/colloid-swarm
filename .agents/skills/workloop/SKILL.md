@@ -392,8 +392,8 @@ claimant acknowledges it, and the sender cannot acknowledge its own message.
 
 Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears
 its host agent id at start and each unread message for its lane once between
-tool calls, and the lead hears at every prompt which lanes await review, carry
-attention, are stale or broken or growing past their size, and each run's next
+tool calls, and the lead hears at every prompt, except one that only delivers a
+background task's result, which lanes await review, carry attention, are stale or broken or growing past their size, and each run's next
 closing step: `integrate`, QA, or `land`, and a lane whose worktree is gone
 (`resume`). The same hook stamps each
 background lane and cell with the time and its last tool call, at most once a

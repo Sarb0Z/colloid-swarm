@@ -484,7 +484,8 @@ same rule written as `Write(…)` did not.
 subagent start a cell hears its host agent id and claims its lane with it;
 between tool calls it hears each unread message for that lane once; at every
 prompt and at session start the lead hears which lanes await review, carry
-attention, are stale or broken, and when a run is ready to integrate.
+attention, are stale or broken, and when a run is ready to integrate. A prompt
+that only delivers a background task's result carries none of this.
 Delivery is remembered in `.agents/.inbox-seen-<session>-<agent>`; the toggle
 is `hooks.workloop_inbox.enabled`. The toggle also carries the `AGENT DIED:`
 lines at each prompt; session start shows them whether it is on or off.
@@ -631,7 +632,8 @@ moved since the install, leases named exclusive resources between lanes,
 verifies the merged lanes once with `integrate`, and removes what it created
 with `teardown` (worktrees, branches it has landed, and Docker resources
 labelled with the run and lane). A lane whose worker stopped without
-submitting has its labelled resources reaped at the lead's next prompt. The controller is portable and exports
+submitting has its labelled resources reaped at the lead's next prompt that is
+not a background task's result. The controller is portable and exports
 with the scaffold; it prepares prompts but does not attempt host-specific agent
 dispatch.
 

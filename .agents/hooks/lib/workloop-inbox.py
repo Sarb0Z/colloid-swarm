@@ -18,8 +18,8 @@ agent hears a digest of every run not torn down: lanes awaiting review, lanes
 carrying attention, lanes whose heartbeat is stale, lanes and cells whose agent
 died. Run or no run, at a Claude Code start and on human prompts it hears the
 agents of this checkout waiting on the operator (agent_waits.py) and its dead
-agents (agent_deaths.py); `<task-notification>` prompts are skipped in
-`workloop-inbox.sh`, and unchanged lead digests are suppressed per session via
+agents (agent_deaths.py); `<task-notification>` prompts and finished agents'
+reports are skipped in `workloop-inbox.sh`, and unchanged lead digests are suppressed per session via
 `<seen-dir>/.inbox-lead-<session>` (seeded at SessionStart from the
 prompt-equivalent hash with volatile age tokens stripped). At a human prompt it
 also runs the hourly dead-session check (worktree_sweep.hourly) and lists what

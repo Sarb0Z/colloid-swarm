@@ -52,7 +52,12 @@ if not isinstance(p, dict):
 for k in ("project_dir", "event", "session_id", "agent_id", "transcript_path"):
     print(re.sub(r"[\r\n]", " ", str(p.get(k) or "")))
 prompt = p.get("prompt")
-print("yes" if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else "no")')
+prompt = prompt.lstrip() if isinstance(prompt, str) else ""
+# The host opens a finished agent report with this frame at the start of a line,
+# under a note when it has one, and indents the report itself. An agent message
+# without the frame comes from an agent still running, which may need an answer.
+finished = prompt.startswith("<agent-message ") and re.search(r"^\[Subagent hand-back\]", prompt, re.M)
+print("yes" if finished or prompt.startswith("<task-notification>") else "no")')
 
 [[ -n "$proj" && -n "$session" ]] || exit 0
 state="$proj/.agents/.workloop-state.json"
@@ -71,9 +76,9 @@ if [[ ( -n "$agent_id" || "$event" == "UserPromptSubmit" ) && -f "$state" ]]; th
     || echo "workloop-inbox: stamping $agent_id's activity failed" >&2
 fi
 
-# Background task notifications arrive on UserPromptSubmit: keep the activity
-# readout above fresh, then exit silently without injecting a lead digest or
-# running the hourly dead-session sweep.
+# Background task notifications and finished agents' reports arrive on
+# UserPromptSubmit: keep the activity readout above fresh, then exit silently
+# without injecting a lead digest or running the hourly dead-session sweep.
 [[ "$event" == "UserPromptSubmit" && "$is_notification" == "yes" ]] && exit 0
 
 block="$(python3 "$lib/workloop-inbox.py" "$state" "$proj/.agents" "$session" "$event" "$agent_id")"
