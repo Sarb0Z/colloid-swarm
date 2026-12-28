@@ -223,22 +223,23 @@ assert_contains "$sectioned_context" '- crumb-08'
 assert_not_contains "$sectioned_context" '- crumb-07'
 assert_not_contains "$sectioned_context" '- crumb-01'
 
-# Slimmed mcp-off.py renders the repository's 7 disabled servers in <450 bytes
-# with every server name and short purpose, and session-start includes the enable command.
+# Each switched-off server shows by name and short purpose with the enable
+# command, and a server that is on does not. The registry is the fixture's own,
+# so a repository that turns one of its servers on keeps this test green.
 mcp_fx="$(make_fixture mcp-slim)"
 write_config "$mcp_fx" true
-cp "$repo/.agents/mcp.json" "$mcp_fx/.agents/mcp.json"
-mcp_raw="$(python3 "$mcp_fx/.agents/hooks/lib/mcp-off.py" "$mcp_fx")"
-mcp_bytes="$(printf '%s\n' "$mcp_raw" | wc -c | tr -d ' ')"
-(( mcp_bytes > 0 && mcp_bytes < 450 )) || fail "mcp-off.py output must be <450 bytes (got $mcp_bytes): $mcp_raw"
-for srv in appium-mcp atlassian exa greptile linear playwright-reader scrapling; do
-  assert_contains "$mcp_raw" "- $srv:"
-done
+printf '%s\n' '{"mcpServers": {
+  "stealth": {"enabled": false, "description": "Stealth browser for bot-walled pages. Install it once with uvx --python 3.12."},
+  "tracker": {"enabled": false, "description": "Issue tracking"},
+  "running": {"description": "A server that is on"}}}' > "$mcp_fx/.agents/mcp.json"
 mcp_ctx="$(context_of "$(run_policy "$mcp_fx")")"
 assert_contains "$mcp_ctx" 'python3 .agents/mcp.py enable <name>'
-assert_contains "$mcp_ctx" '- scrapling: Stealth browser for bot-walled pages'
-assert_not_contains "$mcp_ctx" 'uvx --python'
-printf 'ok: mcp-off.py renders compact progressive disclosure (<450 B) with enable command\n'
+assert_contains "$mcp_ctx" $'\n- stealth: Stealth browser for bot-walled pages\n- tracker: Issue tracking'
+assert_not_contains "$mcp_ctx" '- running'
+# This repository's own registry stays short in that form.
+mcp_bytes="$(python3 "$repo/.agents/hooks/lib/mcp-off.py" "$repo" | wc -c | tr -d ' ')"
+(( mcp_bytes < 450 )) || fail "the switched-off servers must take under 450 bytes of the start message (got $mcp_bytes)"
+printf 'ok: switched-off MCP servers show by name and short purpose (<450 B), with the enable command\n'
 
 # Stale .inbox-lead-* files (>7 days old) are reaped at session start; fresh ones stay.
 reap_fx="$(make_fixture inbox-lead-reap)"
