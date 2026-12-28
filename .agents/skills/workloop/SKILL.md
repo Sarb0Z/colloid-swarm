@@ -222,9 +222,10 @@ by an active lane, or kept for its ignored files.
 .agents/workloop.py brief persist-claims persistence --role worker
 ```
 
-A lane's worktree lives at `.agents/worktrees/<run>/<lane>` inside the
-checkout; `--workspace <path>` places it elsewhere, but never under `/tmp`,
-which the system clears. `.gitignore` hides `.agents/worktrees/` from
+A lane's worktree lives at `.claude/worktrees/<run>--<lane>` inside the
+checkout, where Claude Code loads the root instructions once for an agent that
+reads it; `--workspace <path>` places it elsewhere, but never under `/tmp`,
+which the system clears. `.gitignore` hides `.claude/worktrees/` from
 `git status` and `rg`, and `add-lane` warns where it does not. A test runner
 that walks the tree without honouring `.gitignore`, such as an unanchored
 vitest or jest glob, finds every lane's copy of the tests: when a repository's
@@ -422,7 +423,7 @@ completion until the claimant answers it.
 
 Each lane verified its own slice in its own worktree; nothing has verified the
 composition. Once every lane is reviewed, `integrate` resets an integration
-worktree (`.agents/worktrees/<run>/integration` unless `--workspace` names
+worktree (`.claude/worktrees/<run>--integration` unless `--workspace` names
 one) to the source branch's current tip on branch `<run>/integration`, merges
 the lane branches in dependency order, provisions, and runs `--verify` once. A
 conflict aborts the merge, names the two lanes, and leaves the tree clean for

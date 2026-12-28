@@ -6241,7 +6241,7 @@ PY
 #
 # &quot;In the checkout&quot; means the nearest Git working tree above a path is the
 # checkout&#x27;s own (hooks/lib/write_targets.py in_checkout). A lane worktree
-# nested at .agents/worktrees/&lt;run&gt;/&lt;lane&gt; is its own working tree, so the
+# nested at .claude/worktrees/&lt;run&gt;--&lt;lane&gt; is its own working tree, so the
 # lead&#x27;s edits there, an OUTSIDE cell&#x27;s writes there and a brief for such a
 # lane all count as outside; a submodule stays the checkout&#x27;s.
 #
@@ -6709,7 +6709,7 @@ case &quot;$event&quot; in
         else
           still=&quot;The other writer was dispatched earlier in this turn and has not started yet.&quot;
         fi
-        deny &quot;A second writer (${tool_type}) is being dispatched to this checkout while another writer works in it.${refusal:+ Its WORKSPACE line was not accepted: ${refusal}.} Check the shape first (the workloop skill&#x27;s guide): one writer with read-only cells around it is the default; parallel slices suit disjoint files, about three writers at most. Concurrent writers in one repository go through a workloop run, which provisions a worktree per writer, verifies the merged result once, and removes the worktrees: .agents/workloop.py init &lt;run&gt; --objective &#x27;&lt;goal&gt;&#x27; --acceptance &#x27;&lt;prose&gt;&#x27; --verify &#x27;&lt;test command&gt;&#x27;; .agents/workloop.py add-lane &lt;run&gt; &lt;lane&gt; --worker ${tool_type} --path &lt;owned path&gt; (the worktree goes to .agents/worktrees/&lt;run&gt;/&lt;lane&gt;); then dispatch the output of .agents/workloop.py brief &lt;run&gt; &lt;lane&gt; --role worker as this cell&#x27;s prompt. isolation: worktree alone is not enough — nothing would verify the composition. A cell that works in a separate directory, no copy of this repository, says so with one prompt line, WORKSPACE: &lt;absolute path&gt;, and may then write anywhere but this checkout. A cell that only reads may say so: start its prompt with READ-ONLY; one that also writes notes in the product folder starts NOTES-ONLY. The read-only personas (explorer, researcher, reviewer, qa-verifier) pass. ${still}&quot;
+        deny &quot;A second writer (${tool_type}) is being dispatched to this checkout while another writer works in it.${refusal:+ Its WORKSPACE line was not accepted: ${refusal}.} Check the shape first (the workloop skill&#x27;s guide): one writer with read-only cells around it is the default; parallel slices suit disjoint files, about three writers at most. Concurrent writers in one repository go through a workloop run, which provisions a worktree per writer, verifies the merged result once, and removes the worktrees: .agents/workloop.py init &lt;run&gt; --objective &#x27;&lt;goal&gt;&#x27; --acceptance &#x27;&lt;prose&gt;&#x27; --verify &#x27;&lt;test command&gt;&#x27;; .agents/workloop.py add-lane &lt;run&gt; &lt;lane&gt; --worker ${tool_type} --path &lt;owned path&gt; (the worktree goes to .claude/worktrees/&lt;run&gt;--&lt;lane&gt;); then dispatch the output of .agents/workloop.py brief &lt;run&gt; &lt;lane&gt; --role worker as this cell&#x27;s prompt. isolation: worktree alone is not enough — nothing would verify the composition. A cell that works in a separate directory, no copy of this repository, says so with one prompt line, WORKSPACE: &lt;absolute path&gt;, and may then write anywhere but this checkout. A cell that only reads may say so: start its prompt with READ-ONLY; one that also writes notes in the product folder starts NOTES-ONLY. The read-only personas (explorer, researcher, reviewer, qa-verifier) pass. ${still}&quot;
         exit 0
       fi
       # Ruling R7: another session&#x27;s live writer refuses this session&#x27;s writer.
@@ -13227,7 +13227,7 @@ reporting any UI change done, render it via **Playwright MCP** and verify:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>workloop</h3><p>Picks the shape of a delegation before anything is dispatched: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off. Where writers work at once, the controller holds lane ownership, evidence, review references, and the QA completion gate in ignored runtime state, so an interrupted run resumes instead of restarting.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 497 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 498 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
 name: workloop
 description: Designs each delegation before dispatch, choosing among one writer, a read-only fan-out, parallel slices, a contract-first split and a bake-off, and coordinates writing lanes through a portable, evidence-backed controller.
 ---
@@ -13451,9 +13451,10 @@ by an active lane, or kept for its ignored files.
 .agents/workloop.py brief persist-claims persistence --role worker
 ```
 
-A lane&#x27;s worktree lives at `.agents/worktrees/&lt;run&gt;/&lt;lane&gt;` inside the
-checkout; `--workspace &lt;path&gt;` places it elsewhere, but never under `/tmp`,
-which the system clears. `.gitignore` hides `.agents/worktrees/` from
+A lane&#x27;s worktree lives at `.claude/worktrees/&lt;run&gt;--&lt;lane&gt;` inside the
+checkout, where Claude Code loads the root instructions once for an agent that
+reads it; `--workspace &lt;path&gt;` places it elsewhere, but never under `/tmp`,
+which the system clears. `.gitignore` hides `.claude/worktrees/` from
 `git status` and `rg`, and `add-lane` warns where it does not. A test runner
 that walks the tree without honouring `.gitignore`, such as an unanchored
 vitest or jest glob, finds every lane&#x27;s copy of the tests: when a repository&#x27;s
@@ -13651,7 +13652,7 @@ completion until the claimant answers it.
 
 Each lane verified its own slice in its own worktree; nothing has verified the
 composition. Once every lane is reviewed, `integrate` resets an integration
-worktree (`.agents/worktrees/&lt;run&gt;/integration` unless `--workspace` names
+worktree (`.claude/worktrees/&lt;run&gt;--integration` unless `--workspace` names
 one) to the source branch&#x27;s current tip on branch `&lt;run&gt;/integration`, merges
 the lane branches in dependency order, provisions, and runs `--verify` once. A
 conflict aborts the merge, names the two lanes, and leaves the tree clean for
@@ -15986,7 +15987,7 @@ from workloop_messages import (
     cmd_send,
     cmd_watch,
 )
-from workloop_paths import WORKTREES, temporary, workspace_for
+from workloop_paths import LANES, temporary, workspace_for
 from workloop_setup import SHAPES, cmd_add_lane, cmd_init, cmd_provision, cmd_widen
 from workloop_shared import cmd_share
 from workloop_state import ReadStore, fail, run_of, state_path
@@ -16048,7 +16049,7 @@ def parser() -&gt; argparse.ArgumentParser:
     root.add_argument(&quot;--event-id&quot;, help=&quot;idempotency key for a mutating command&quot;)
     sub = root.add_subparsers(required=True, parser_class=functools.partial(argparse.ArgumentParser, allow_abbrev=False))
     init = sub.add_parser(&quot;init&quot;); init.add_argument(&quot;run&quot;); init.add_argument(&quot;--objective&quot;, required=True); init.add_argument(&quot;--acceptance&quot;, required=True); init.add_argument(&quot;--verify&quot;, help=&quot;the composed test: check runs it in a worktree at a main lane&#x27;s accepted commit, integrate over the merged tree for worktree lanes; a run declared without it is a read-only fan-out, which holds cells only&quot;); init.add_argument(&quot;--repo&quot;, help=&quot;checkout the run belongs to (default: the current directory&#x27;s)&quot;); init.add_argument(&quot;--base&quot;, default=&quot;HEAD&quot;); init.add_argument(&quot;--shared&quot;, action=&quot;append&quot;, help=&quot;repository path every lane may edit without owning it (repeatable)&quot;); init.add_argument(&quot;--max-lanes&quot;, type=int, default=8); init.add_argument(&quot;--supervised&quot;, action=&quot;store_true&quot;); init.add_argument(&quot;--message-limit&quot;, type=int, default=128); init.add_argument(&quot;--lane&quot;, help=&quot;one writer: the run&#x27;s sole lane, working in the checkout itself; prints its dispatch&quot;); init.add_argument(&quot;--worker&quot;, help=&quot;the main lane&#x27;s worker type (with --lane)&quot;); init.add_argument(&quot;--path&quot;, action=&quot;append&quot;, help=&quot;a path the main lane owns (with --lane, repeatable)&quot;); init.add_argument(&quot;--model&quot;, help=&quot;the main lane&#x27;s model, printed in its brief and in status (with --lane)&quot;); init.set_defaults(func=cmd_init)
-    add = sub.add_parser(&quot;add-lane&quot;); add.add_argument(&quot;run&quot;); add.add_argument(&quot;lane&quot;); add.add_argument(&quot;--worker&quot;, required=True); add.add_argument(&quot;--workspace&quot;, help=f&quot;the lane&#x27;s worktree (default: {WORKTREES}/&lt;run&gt;/&lt;lane&gt; in the checkout)&quot;); add.add_argument(&quot;--path&quot;, action=&quot;append&quot;, required=True); add.add_argument(&quot;--depends-on&quot;, action=&quot;append&quot;); add.add_argument(&quot;--allow-more&quot;, action=&quot;store_true&quot;); add.add_argument(&quot;--sparse&quot;, action=&quot;store_true&quot;, help=&quot;very large monorepos only: check out the owned directories, --also ones, and what the install needs&quot;); add.add_argument(&quot;--also&quot;, action=&quot;append&quot;, help=&quot;extra directory to include in a sparse cone&quot;); add.add_argument(&quot;--exclusive&quot;, action=&quot;append&quot;, help=&quot;a named resource only one active lane may hold, e.g. playwright&quot;); add.add_argument(&quot;--model&quot;, help=&quot;the lane&#x27;s model, printed in its brief and in status&quot;); add.set_defaults(func=cmd_add_lane)
+    add = sub.add_parser(&quot;add-lane&quot;); add.add_argument(&quot;run&quot;); add.add_argument(&quot;lane&quot;); add.add_argument(&quot;--worker&quot;, required=True); add.add_argument(&quot;--workspace&quot;, help=f&quot;the lane&#x27;s worktree (default: {LANES}/&lt;run&gt;--&lt;lane&gt; in the checkout)&quot;); add.add_argument(&quot;--path&quot;, action=&quot;append&quot;, required=True); add.add_argument(&quot;--depends-on&quot;, action=&quot;append&quot;); add.add_argument(&quot;--allow-more&quot;, action=&quot;store_true&quot;); add.add_argument(&quot;--sparse&quot;, action=&quot;store_true&quot;, help=&quot;very large monorepos only: check out the owned directories, --also ones, and what the install needs&quot;); add.add_argument(&quot;--also&quot;, action=&quot;append&quot;, help=&quot;extra directory to include in a sparse cone&quot;); add.add_argument(&quot;--exclusive&quot;, action=&quot;append&quot;, help=&quot;a named resource only one active lane may hold, e.g. playwright&quot;); add.add_argument(&quot;--model&quot;, help=&quot;the lane&#x27;s model, printed in its brief and in status&quot;); add.set_defaults(func=cmd_add_lane)
     widen = sub.add_parser(&quot;widen&quot;); widen.add_argument(&quot;run&quot;); widen.add_argument(&quot;lane&quot;); widen.add_argument(&quot;--path&quot;, action=&quot;append&quot;, help=&quot;repository path the lane comes to own (repeatable)&quot;); widen.add_argument(&quot;--also&quot;, action=&quot;append&quot;, help=&quot;directory added to a sparse lane&#x27;s cone (repeatable)&quot;); widen.set_defaults(func=cmd_widen)
     share = sub.add_parser(&quot;share&quot;, help=&quot;declare a repository path every lane may edit without owning it, optionally rebuilt once at integrate&quot;); share.add_argument(&quot;run&quot;); share.add_argument(&quot;path&quot;); share.add_argument(&quot;--rebuild&quot;, help=&quot;command that regenerates the path (a lockfile, generated code): lane merges take the path from the base and integrate runs this once over the merged tree before the install; &#x27;&#x27; clears it&quot;); share.set_defaults(func=cmd_share)
     claim = sub.add_parser(&quot;claim&quot;); claim.add_argument(&quot;run&quot;); claim.add_argument(&quot;lane&quot;); claim.add_argument(&quot;--agent&quot;, required=True); claim.set_defaults(func=cmd_claim)
@@ -16060,7 +16061,7 @@ def parser() -&gt; argparse.ArgumentParser:
     qa = sub.add_parser(&quot;qa&quot;); qa.add_argument(&quot;run&quot;); qa.add_argument(&quot;--evidence&quot;, required=True); qa.set_defaults(func=cmd_qa)
     check = sub.add_parser(&quot;check&quot;); check.add_argument(&quot;run&quot;); check.add_argument(&quot;--recorded&quot;, action=&quot;store_true&quot;, help=&quot;judge from recorded results only; never run the composed test&quot;); check.set_defaults(func=cmd_check)
     provision = sub.add_parser(&quot;provision&quot;); provision.add_argument(&quot;run&quot;); provision.add_argument(&quot;lane&quot;); provision.set_defaults(func=cmd_provision)
-    integrate = sub.add_parser(&quot;integrate&quot;); integrate.add_argument(&quot;run&quot;); integrate.add_argument(&quot;--workspace&quot;, help=f&quot;the integration worktree (default: {WORKTREES}/&lt;run&gt;/integration in the checkout)&quot;); integrate.set_defaults(func=cmd_integrate)
+    integrate = sub.add_parser(&quot;integrate&quot;); integrate.add_argument(&quot;run&quot;); integrate.add_argument(&quot;--workspace&quot;, help=f&quot;the integration worktree (default: {LANES}/&lt;run&gt;--integration in the checkout)&quot;); integrate.set_defaults(func=cmd_integrate)
     teardown = sub.add_parser(&quot;teardown&quot;); teardown.add_argument(&quot;run&quot;); teardown.set_defaults(func=cmd_teardown)
     land = sub.add_parser(&quot;land&quot;, help=&quot;put a finished run&#x27;s work on its source branch in this checkout, verified there, and close it; never pushes&quot;); land.add_argument(&quot;run&quot;); land.set_defaults(func=cmd_land)
     park = sub.add_parser(&quot;park&quot;, help=&quot;save a lane&#x27;s uncommitted work on refs/workloop/&lt;run&gt;/&lt;lane&gt;/wip and remove its worktree&quot;); park.add_argument(&quot;run&quot;); park.add_argument(&quot;lane&quot;); park.set_defaults(func=cmd_park)

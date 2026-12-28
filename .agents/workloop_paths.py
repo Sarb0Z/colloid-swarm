@@ -9,9 +9,14 @@ from pathlib import Path, PurePosixPath
 import workloop_git as wg
 from workloop_state import fail, require_workspace, shared_of
 
-# Lane and integration worktrees nest in the checkout they belong to, under a
-# gitignored folder (decision lane-worktrees-nest-in-the-checkout).
+# A run's records nest in the checkout they belong to, under a gitignored
+# folder: briefs, scratch, the verify worktree and closed runs.
 WORKTREES = ".agents/worktrees"
+# Lane and integration worktrees nest where Claude Code looks for a worktree
+# (decision lane-worktrees-nest-in-the-checkout). It recognises one folder deep
+# only; anywhere else in the checkout, an agent that opens a file there loads
+# the root instructions and rules a second time.
+LANES = ".claude/worktrees"
 # Where `brief` leaves each role's full brief: inside a worktree lane, or under
 # the run's folder for a main lane, so nothing lands in the checkout's tree.
 BRIEF_FOLDER = ".workloop"
@@ -119,16 +124,19 @@ def temporary(path: Path) -> bool:
 def workspace_for(value: str | None, repo: Path, run_name: str, leaf: str, label: str) -> Path:
     """The worktree path a lane or an integration uses.
 
-    Without --workspace it is <checkout>/.agents/worktrees/<run>/<leaf>. A
-    --workspace under /tmp is refused unless the checkout lies there too: the
+    Without --workspace it is <checkout>/.claude/worktrees/<run>--<leaf>. The
+    separator holds no regular-expression character, because Jest puts the
+    checkout's path into its ignore patterns unescaped.
+
+    A --workspace under /tmp is refused unless the checkout lies there too: the
     system clears that folder, and the run would outlive its worktrees.
     """
-    default = repo / WORKTREES / run_name / leaf
+    default = repo / LANES / f"{run_name}--{leaf}"
     if value is None:
         # Unignored, the worktree shows as untracked in the checkout, and a
         # `git add -A` there would commit it as an embedded repository.
         if not wg.ignored(repo, default):
-            print(f"workloop: WARNING: {repo} does not ignore {WORKTREES}/; add `{WORKTREES}/` to its .gitignore "
+            print(f"workloop: WARNING: {repo} does not ignore {LANES}/; add `{LANES}/` to its .gitignore "
                   "before committing there, or the worktree shows as untracked work", file=sys.stderr)
         return default
     workspace = Path(value).resolve()

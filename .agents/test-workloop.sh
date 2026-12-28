@@ -244,23 +244,28 @@ expect PASS "${tool[@]}" check demo
 expect $'implementation\treviewed' "${tool[@]}" status demo
 ok "a single worktree lane's composed test runs through integrate before check passes"
 
-# ── lanes default to .agents/worktrees inside the checkout ───────────────────
+# ── lanes default to .claude/worktrees inside the checkout ───────────────────
 real_work="$(cd "$work" && pwd -P)"
 "${tool[@]}" init unignored --objective x --acceptance y --repo "$work" --verify true
-expect "does not ignore .agents/worktrees/" "${tool[@]}" add-lane unignored one --worker implementer --path src
+expect "does not ignore .claude/worktrees/" "${tool[@]}" add-lane unignored one --worker implementer --path src
 "${tool[@]}" abandon unignored --discard-branches >/dev/null
-ok "a checkout that does not ignore .agents/worktrees/ is warned at add-lane"
-printf '.agents/worktrees/\n' >> "$work/.gitignore"; commit "$work" 'ignore nested worktrees'
+ok "a checkout that does not ignore .claude/worktrees/ is warned at add-lane"
+printf '.agents/worktrees/\n.claude/worktrees/\n' >> "$work/.gitignore"; commit "$work" 'ignore nested worktrees'
 "${tool[@]}" init nest --objective x --acceptance y --repo "$work" --verify 'test -f src/app.txt && test -f tests/t.txt' --shared docs/shared
 out="$("${tool[@]}" add-lane nest one --worker implementer --path src --path docs/one 2>&1)" || fail "default add-lane failed: $out"
 [[ "$out" != *WARNING* ]] || fail "an ignored worktree folder was warned about: $out"
 "${tool[@]}" add-lane nest two --worker implementer --path tests --path docs/two >/dev/null 2>&1
-n1="$real_work/.agents/worktrees/nest/one"; n2="$real_work/.agents/worktrees/nest/two"
+n1="$real_work/.claude/worktrees/nest--one"; n2="$real_work/.claude/worktrees/nest--two"
 [[ -f "$n1/src/app.txt" && "$(git -C "$n1" rev-parse --show-toplevel)" == "$n1" ]] || fail "the default lane is not a worktree at $n1"
 [[ "$(git -C "$n1" symbolic-ref --short HEAD)" == "nest/one" ]] || fail "the default lane is not on nest/one"
 [[ -z "$(git -C "$work" status --porcelain --untracked-files=all)" ]] || fail "nested lanes dirty the checkout: $(git -C "$work" status --porcelain)"
 expect "Workspace: $n1 " full_brief nest one
-ok "add-lane without --workspace places the lane at .agents/worktrees/<run>/<lane>, and git status stays clean"
+# run a--b lane c and run a lane b--c would name one folder, so no name holds the separator
+expect "run name 'nest--x' must not contain '--'" "${tool[@]}" init nest--x --objective x --acceptance y --repo "$work" --verify true
+expect "lane name 'x--y' must not contain '--'" "${tool[@]}" add-lane nest x--y --worker implementer --path lib
+[[ ! -e "$real_work/.claude/worktrees/nest--x--y" ]] || fail "a refused lane left a worktree"
+ok "a run or lane name holding the folder separator is refused, so two lanes never share a worktree"
+ok "add-lane without --workspace places the lane at .claude/worktrees/<run>--<lane>, one folder deep as Claude Code recognises it, and git status stays clean"
 
 # a workspace under /tmp is refused, naming the default; unless the checkout itself lies there
 python3 - "$repo/.agents" <<'PY' || fail "the /tmp rule is wrong"
@@ -275,13 +280,13 @@ for value in ("/tmp/lane", "/private/tmp/lane"):
         workloop.workspace_for(value, Path("/home/u/repo"), "r", "l", "lane")
         raise AssertionError(f"{value} was accepted beside a checkout outside /tmp")
     except SystemExit as exc:
-        assert "/home/u/repo/.agents/worktrees/r/l" in str(exc), exc
+        assert "/home/u/repo/.claude/worktrees/r--l" in str(exc), exc
 assert workloop.workspace_for("/private/tmp/lane", Path("/private/tmp/repo"), "r", "l", "lane") == Path("/private/tmp/lane").resolve()
 PY
 # A checkout that itself lives in a temporary folder (mktemp on Linux CI, or
 # $TMPDIR on macOS) may keep its lanes there, so only check the refusal outside one.
 if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import workloop; from pathlib import Path; sys.exit(workloop.temporary(Path(sys.argv[2]).resolve()))' "$repo/.agents" "$real_work"; then
-  expect "lies in a temporary folder, which the system clears; omit --workspace to use the default $real_work/.agents/worktrees/nest/three" \
+  expect "lies in a temporary folder, which the system clears; omit --workspace to use the default $real_work/.claude/worktrees/nest--three" \
     "${tool[@]}" add-lane nest three --worker implementer --workspace "/tmp/colloid-lane-$$" --path lib
   [[ ! -e "/tmp/colloid-lane-$$" ]] || fail "a refused /tmp workspace was created"
 fi
@@ -300,7 +305,7 @@ expect $'one\tready\tpending=0\timplementer\tsrc, docs/one, lib' "${tool[@]}" st
 ok "widen adds an owned path, refuses another lane's or a shared path, and reports what it changed"
 "${tool[@]}" init nestsp --objective x --acceptance y --repo "$work" --verify true
 "${tool[@]}" add-lane nestsp sp --worker implementer --path brand-new --sparse >/dev/null 2>&1
-nsp="$real_work/.agents/worktrees/nestsp/sp"
+nsp="$real_work/.claude/worktrees/nestsp--sp"
 [[ -f "$nsp/package-lock.json" && ! -e "$nsp/src" ]] || fail "the sparse lane is wrong before widen: $(ls "$nsp")"
 expect 'widened lane .sp.: owned + gen; cone + gen, src' "${tool[@]}" widen nestsp sp --path gen --also src
 [[ -f "$nsp/src/app.txt" ]] || fail "widen --also did not check src out in the sparse lane"
@@ -310,24 +315,24 @@ expect 'already covers src/deep' "${tool[@]}" widen nestsp sp --also src/deep
 "${tool[@]}" abandon nestsp --discard-branches >/dev/null
 ok "widen of a sparse lane adds the directories to its cone and checks them out"
 
-# integrate defaults to .agents/worktrees/<run>/integration
+# integrate defaults to .claude/worktrees/<run>--integration
 for l in one two; do
-  d="$real_work/.agents/worktrees/nest/$l"; "${tool[@]}" claim nest "$l" --agent "$l"
+  d="$real_work/.claude/worktrees/nest--$l"; "${tool[@]}" claim nest "$l" --agent "$l"
   mkdir -p "$d/tests" "$d/docs/$l"; [[ $l == one ]] && printf 'n\n' >> "$d/src/app.txt" || printf 't\n' > "$d/tests/t.txt"
   printf 'r\n' > "$d/docs/$l/r.md"; commit "$d" "$l"
   "${tool[@]}" submit nest "$l" --evidence ok; accept nest "$l" "docs/$l/r.md#ok"
 done
 if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import workloop; from pathlib import Path; sys.exit(workloop.temporary(Path(sys.argv[2]).resolve()))' "$repo/.agents" "$real_work"; then
-  expect "integration workspace /tmp/colloid-int-$$ lies in a temporary folder, which the system clears; omit --workspace to use the default $real_work/.agents/worktrees/nest/integration" \
+  expect "integration workspace /tmp/colloid-int-$$ lies in a temporary folder, which the system clears; omit --workspace to use the default $real_work/.claude/worktrees/nest--integration" \
     "${tool[@]}" integrate nest --workspace "/tmp/colloid-int-$$"
 fi
-expect "PASS: integrated one, two in $real_work/.agents/worktrees/nest/integration" "${tool[@]}" integrate nest
+expect "PASS: integrated one, two in $real_work/.claude/worktrees/nest--integration" "${tool[@]}" integrate nest
 [[ -z "$(git -C "$work" status --porcelain --untracked-files=all)" ]] || fail "the nested integration dirties the checkout: $(git -C "$work" status --porcelain)"
 "${tool[@]}" qa nest --evidence ok
 expect 'removed 3 worktree(s)' "${tool[@]}" teardown nest
-[[ ! -e "$real_work/.agents/worktrees/nest" ]] || fail "teardown left a nested worktree or the run's folder: $(ls -R "$real_work/.agents/worktrees/nest")"
-[[ ! -e "$real_work/.agents/worktrees/nestsp" && ! -e "$real_work/.agents/worktrees/unignored" ]] || fail "abandon left a run's folder"
-ok "integrate without --workspace composes at .agents/worktrees/<run>/integration and refuses /tmp; teardown removes the nested worktrees"
+[[ ! -e "$real_work/.agents/worktrees/nest" && -z "$(ls -A "$real_work/.claude/worktrees")" ]] || fail "teardown left a nested worktree or the run's folder: $(ls "$real_work/.claude/worktrees" "$real_work/.agents/worktrees")"
+[[ ! -e "$real_work/.agents/worktrees/nestsp" && ! -e "$real_work/.claude/worktrees/nestsp--sp" && ! -e "$real_work/.claude/worktrees/unignored--one" ]] || fail "abandon left a run's folder"
+ok "integrate without --workspace composes at .claude/worktrees/<run>--integration and refuses /tmp; teardown removes the nested worktrees"
 
 # ── a lockfile change after provisioning refuses the claim ───────────────────
 "${tool[@]}" init stale --objective x --acceptance y --repo "$work" --verify true
@@ -1656,7 +1661,7 @@ mkdir -p "$shr_template/a" "$shr_template/b" "$shr_template/gen" "$shr_template/
 printf 'l1\nl2\nl3\n' > "$shr_template/README.md"; printf 'x\n' > "$shr_template/a/dep.txt"; printf 'y\n' > "$shr_template/b/dep.txt"
 printf '{"name":"f","lockfileVersion":3}\n' > "$shr_template/package-lock.json"; printf 'base-lock\n' > "$shr_template/lock.txt"
 printf 'old\n' > "$shr_template/gen/api.json"; printf 'review\n' > "$shr_template/docs/review.md"
-printf 'node_modules/\n.agents/worktrees/\n' > "$shr_template/.gitignore"
+printf 'node_modules/\n.agents/worktrees/\n.claude/worktrees/\n' > "$shr_template/.gitignore"
 git -C "$shr_template" add . && git -C "$shr_template" commit -qm base
 shr_repo() { cp -R "$shr_template" "$1"; }  # <dir>: a copy of the shared-file fixture
 shr_init() {  # <run> <verify> <lane>...: a fixture repository, the run, and one lane per name owning the folder of that name
@@ -2208,7 +2213,7 @@ ok "a QA brief holds the acceptance and the test suite, none when the run has no
 sf_template="$scratch/sf-template"
 git init -q -b main "$sf_template"; git -C "$sf_template" config user.email t@e.com; git -C "$sf_template" config user.name t
 mkdir -p "$sf_template/src" "$sf_template/docs"; printf 'base\n' > "$sf_template/src/app.txt"; printf 'd\n' > "$sf_template/docs/d.md"
-printf 'node_modules/\n.agents/worktrees/\n' > "$sf_template/.gitignore"; commit "$sf_template" base
+printf 'node_modules/\n.agents/worktrees/\n.claude/worktrees/\n' > "$sf_template/.gitignore"; commit "$sf_template" base
 sf_repo() {  # <dir> [branch]: a checkout on <branch> (default main) with src/ and docs/, worktrees ignored
   cp -R "$sf_template" "$1"
   [[ -z "${2:-}" ]] || git -C "$1" checkout -q -b "$2"
@@ -2224,7 +2229,7 @@ sf="$scratch/sf"; sf_repo "$sf"
 expect $'^source\tmain' "${tool[@]}" status sfm
 "${tool[@]}" add-lane sfm a --worker implementer --path src >/dev/null 2>&1
 "${tool[@]}" add-lane sfm b --worker implementer --path docs/b >/dev/null 2>&1
-sfa="$sf/.agents/worktrees/sfm/a"; sfb="$sf/.agents/worktrees/sfm/b"
+sfa="$sf/.claude/worktrees/sfm--a"; sfb="$sf/.claude/worktrees/sfm--b"
 "${tool[@]}" claim sfm a --agent a >/dev/null; "${tool[@]}" claim sfm b --agent b >/dev/null
 mkdir -p "$sf/c"; printf 'z\n' > "$sf/c/z"; commit "$sf" 'base gains c/z'
 printf 'a\n' >> "$sfa/src/app.txt"; commit "$sfa" a1
@@ -2256,13 +2261,13 @@ ok "R11: a run started from a detached commit records no source branch and refus
 # row 20: re-submits a peer's commit forced spend no round; four reopen verdicts do
 "${tool[@]}" init sfr --objective x --acceptance y --repo "$sf" --verify true >/dev/null
 "${tool[@]}" add-lane sfr r --worker implementer --path docs/r >/dev/null 2>&1
-sfrw="$sf/.agents/worktrees/sfr/r"; "${tool[@]}" claim sfr r --agent r >/dev/null
+sfrw="$sf/.claude/worktrees/sfr--r"; "${tool[@]}" claim sfr r --agent r >/dev/null
 mkdir -p "$sfrw/docs/r"; printf 'r\n' > "$sfrw/docs/r/review.md"
 for n in 1 2 3 4; do printf '%s\n' "$n" >> "$sfrw/docs/r/review.md"; commit "$sfrw" "r$n"; "${tool[@]}" submit sfr r --evidence "peer forced $n" >/dev/null 2>&1; done
 expect 'recorded accept review' accept sfr r docs/r/review.md#ok
 "${tool[@]}" init sfr4 --objective x --acceptance y --repo "$sf" --verify true >/dev/null
 "${tool[@]}" add-lane sfr4 r --worker implementer --path docs/r4 >/dev/null 2>&1
-sfr4="$sf/.agents/worktrees/sfr4/r"; "${tool[@]}" claim sfr4 r --agent r >/dev/null
+sfr4="$sf/.claude/worktrees/sfr4--r"; "${tool[@]}" claim sfr4 r --agent r >/dev/null
 mkdir -p "$sfr4/docs/r4"
 for n in 1 2 3 4; do
   printf '%s\n' "$n" >> "$sfr4/docs/r4/review.md"; commit "$sfr4" "r$n"; "${tool[@]}" submit sfr4 r --evidence "round $n" >/dev/null 2>&1
@@ -2276,7 +2281,7 @@ ok "row 20: four re-submits with no reopen verdict need no ruling; a review afte
 # The closing rows run against a checkout whose state file sits where the default one does,
 # so closed records land in its .agents/worktrees/.closed/, with a bare remote that no command may push to.
 sg="$scratch/sg"; sf_repo "$sg"
-printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.agents/.readout/\n.agents/config.json\n.env\n' >> "$sg/.gitignore"; commit "$sg" 'ignore state'
+printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.claude/worktrees/\n.agents/.readout/\n.agents/config.json\n.env\n' >> "$sg/.gitignore"; commit "$sg" 'ignore state'
 git init -q --bare "$scratch/sg-remote.git"; git -C "$sg" remote add origin "$scratch/sg-remote.git"; git -C "$sg" push -q origin main
 T=(wl --state "$sg/.agents/.workloop-state.json")
 closed="$sg/.agents/worktrees/.closed"
@@ -2285,7 +2290,7 @@ sg_live() { python3 -c 'import json,sys; print(sys.argv[2] in json.load(open(sys
 sg_worktree_run() {  # <run> <verify>: one worktree lane `one` owning src, committed, submitted, accepted, QA recorded
   "${T[@]}" init "$1" --objective x --acceptance y --repo "$sg" --verify "$2" >/dev/null
   "${T[@]}" add-lane "$1" one --worker implementer --path src >/dev/null 2>&1
-  local w="$sg/.agents/worktrees/$1/one"; "${T[@]}" claim "$1" one --agent one >/dev/null
+  local w="$sg/.claude/worktrees/$1--one"; "${T[@]}" claim "$1" one --agent one >/dev/null
   printf '%s\n' "$1" >> "$w/src/app.txt"; commit "$w" "$1 work"
   "${T[@]}" submit "$1" one --evidence ok >/dev/null 2>&1
   "${T[@]}" review "$1" one --reference "$scratch/sg-review.md#ok" --result accept --tip "$(git -C "$w" rev-parse HEAD)" >/dev/null
@@ -2295,7 +2300,7 @@ sg_worktree_run() {  # <run> <verify>: one worktree lane `one` owning src, commi
 # row 6: abandon saves uncommitted and untracked work on the wip ref, not the lane branch, and moves the record
 "${T[@]}" init sga --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sga one --worker implementer --path src >/dev/null 2>&1
-sgaw="$sg/.agents/worktrees/sga/one"; "${T[@]}" claim sga one --agent one >/dev/null
+sgaw="$sg/.claude/worktrees/sga--one"; "${T[@]}" claim sga one --agent one >/dev/null
 full_brief_sg() { local out file; out="$("${T[@]}" brief "$@")"; file="$(sed -n 's/^Read the full brief at \(.*\) before anything else.*$/\1/p' <<<"$out")"; cat "$file"; }
 full_brief_sg sga one >/dev/null
 printf 'edited\n' >> "$sgaw/src/app.txt"; printf 'new\n' > "$sgaw/src/new.txt"
@@ -2314,7 +2319,7 @@ ok "row 6: abandon saves tracked and untracked work on refs/workloop/<run>/<lane
 # review --reference is copied into the run's records, so it survives the worktree it was in
 "${T[@]}" init sgc --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sgc one --worker implementer --path src >/dev/null 2>&1
-sgcw="$sg/.agents/worktrees/sgc/one"; "${T[@]}" claim sgc one --agent one >/dev/null
+sgcw="$sg/.claude/worktrees/sgc--one"; "${T[@]}" claim sgc one --agent one >/dev/null
 mkdir -p "$sgcw/src/reviews"; printf 'finding\n' > "$sgcw/src/reviews/r.md"; commit "$sgcw" 'work and review'
 "${T[@]}" submit sgc one --evidence ok >/dev/null 2>&1
 "${T[@]}" review sgc one --reference src/reviews/r.md#p1 --result accept --tip "$(git -C "$sgcw" rev-parse HEAD)" >/dev/null
@@ -2326,7 +2331,7 @@ ok "1.4: review copies its reference into .workloop/reviews/, which the closed r
 # row 7: park saves and removes; resume re-adds the worktree at the branch tip with the work uncommitted
 "${T[@]}" init sgp --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sgp one --worker implementer --path src >/dev/null 2>&1
-sgpw="$sg/.agents/worktrees/sgp/one"; "${T[@]}" claim sgp one --agent one >/dev/null
+sgpw="$sg/.claude/worktrees/sgp--one"; "${T[@]}" claim sgp one --agent one >/dev/null
 printf 'parked\n' >> "$sgpw/src/app.txt"; printf 'new\n' > "$sgpw/src/new.txt"
 expect 'saved on refs/workloop/sgp/one/wip' "${T[@]}" park sgp one
 [[ ! -e "$sgpw" ]] || fail "park left the worktree"
@@ -2342,18 +2347,18 @@ ok "row 7: park, then resume: the worktree is back at its branch tip, the edit a
 "${T[@]}" init sge --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sge e --worker implementer --path src >/dev/null 2>&1
 "${T[@]}" add-lane sge idle --worker implementer --path docs >/dev/null 2>&1
-sgew="$sg/.agents/worktrees/sge/e"; "${T[@]}" claim sge e --agent e >/dev/null
+sgew="$sg/.claude/worktrees/sge--e"; "${T[@]}" claim sge e --agent e >/dev/null
 printf 'e\n' >> "$sgew/src/app.txt"; commit "$sgew" 'e work'; git -C "$sg" merge -q --ff-only sge/e
 printf 'SECRET=1\n' > "$sgew/.env"
 printf '{"workloop": {"disk_floor_gb": 1000000}}\n' > "$sg/.agents/config.json"
 out="$(unset WORKLOOP_DISK_FLOOR_GB; "${T[@]}" add-lane sge more --worker implementer --path tests 2>&1)" && fail "add-lane ran under the disk floor: $out"
 [[ "$out" == *"is under workloop.disk_floor_gb (1e+06 GB)"* ]] || fail "add-lane did not name the floor: $out"
-grep -Eq "$sg/.agents/worktrees/sge/idle \([0-9.]+ GB\): could be dropped" <<<"$out" || fail "add-lane did not name the idle worktree with its size: $out"
-grep -Eq "$sg/.agents/worktrees/sge/e \([0-9.]+ GB\): kept, .*\(\.env\)" <<<"$out" || fail "the disk floor's list did not keep the worktree holding .env and name it: $out"
+grep -Eq "$sg/.claude/worktrees/sge--idle \([0-9.]+ GB\): could be dropped" <<<"$out" || fail "add-lane did not name the idle worktree with its size: $out"
+grep -Eq "$sg/.claude/worktrees/sge--e \([0-9.]+ GB\): kept, .*\(\.env\)" <<<"$out" || fail "the disk floor's list did not keep the worktree holding .env and name it: $out"
 rm "$sg/.agents/config.json"
 out="$("${T[@]}" abandon sge 2>&1)" || fail "abandon failed: $out"
 [[ -f "$sgew/.env" ]] || fail "abandon removed a worktree holding an ignored .env"
-[[ "$out" == *"kept worktree "*"/sge/e of lane e: it holds ignored files that would not come back (.env)"* ]] || fail "abandon did not name the kept worktree and its .env: $out"
+[[ "$out" == *"kept worktree "*"/sge--e of lane e: it holds ignored files that would not come back (.env)"* ]] || fail "abandon did not name the kept worktree and its .env: $out"
 git -C "$sg" worktree remove --force "$sgew"
 ok "rows 8, 17: a worktree holding an ignored .env is kept and named by abandon and the disk floor; under the floor add-lane names what it could drop, with sizes"
 
@@ -2425,13 +2430,13 @@ sg_held() {  # <run>: a worktree run whose lane main already holds
   git -C "$sg" merge -q --ff-only "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runs"][sys.argv[2]]["integration"]["head"])' "$sg/.agents/.workloop-state.json" "$1")"
 }
 sg_held sgr
-git -C "$sg/.agents/worktrees/sgr/one" reset -q --hard HEAD~1
+git -C "$sg/.claude/worktrees/sgr--one" reset -q --hard HEAD~1
 main_before="$(git -C "$sg" rev-parse main)"
 expect "lane 'one' moved after its accepted review" "${T[@]}" land sgr
 [[ "$(git -C "$sg" rev-parse main)" == "$main_before" && "$(sg_live sgr)" == True ]] || fail "a refused land moved main or closed the run"
 "${T[@]}" abandon sgr --discard-branches >/dev/null
 sg_held sgu
-printf 'unsaved\n' >> "$sg/.agents/worktrees/sgu/one/src/app.txt"
+printf 'unsaved\n' >> "$sg/.claude/worktrees/sgu--one/src/app.txt"
 main_before="$(git -C "$sg" rev-parse main)"
 expect "lane 'one' has uncommitted work in its worktree" "${T[@]}" land sgu
 [[ "$(git -C "$sg" rev-parse main)" == "$main_before" && "$(sg_live sgu)" == True ]] || fail "a refused land moved main or closed the run"
@@ -2475,12 +2480,12 @@ ok "one-writer check then land runs the verify once"
 
 # row 26: a run started on mvp/roadmap lands there and leaves main alone
 sm="$scratch/sm"; sf_repo "$sm" mvp/roadmap
-printf '.agents/.workloop-state.json*\n.agents/worktrees/\n' >> "$sm/.gitignore"; commit "$sm" 'ignore state'
+printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.claude/worktrees/\n' >> "$sm/.gitignore"; commit "$sm" 'ignore state'
 M=(wl --state "$sm/.agents/.workloop-state.json")
 "${M[@]}" init smr --objective x --acceptance y --repo "$sm" --verify true >/dev/null
 expect $'^source\tmvp/roadmap' "${M[@]}" status smr
 "${M[@]}" add-lane smr one --worker implementer --path src >/dev/null 2>&1
-smw="$sm/.agents/worktrees/smr/one"; "${M[@]}" claim smr one --agent one >/dev/null
+smw="$sm/.claude/worktrees/smr--one"; "${M[@]}" claim smr one --agent one >/dev/null
 printf 'r\n' >> "$smw/src/app.txt"; commit "$smw" r
 "${M[@]}" submit smr one --evidence ok >/dev/null 2>&1
 "${M[@]}" review smr one --reference "$scratch/sg-review.md#ok" --result accept --tip "$(git -C "$smw" rev-parse HEAD)" >/dev/null
@@ -2544,11 +2549,11 @@ ok "row 29: two QA cells get distinct scratch folders under the run, each named 
 # findings #7-#15 of the code review of land, park and resume
 # #7: a checkout switched to another branch while land's verify runs is never fast-forwarded
 st="$scratch/st"; sf_repo "$st" staging
-printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.agents/.readout/\n' >> "$st/.gitignore"; commit "$st" 'staging ahead of main'
+printf '.agents/.workloop-state.json*\n.agents/worktrees/\n.claude/worktrees/\n.agents/.readout/\n' >> "$st/.gitignore"; commit "$st" 'staging ahead of main'
 S=(wl --state "$st/.agents/.workloop-state.json")
 "${S[@]}" init stw --objective x --acceptance y --repo "$st" --verify "git -C $st switch -q main" >/dev/null
 "${S[@]}" add-lane stw one --worker implementer --path src >/dev/null 2>&1
-stw="$st/.agents/worktrees/stw/one"; "${S[@]}" claim stw one --agent one >/dev/null
+stw="$st/.claude/worktrees/stw--one"; "${S[@]}" claim stw one --agent one >/dev/null
 printf 'w\n' >> "$stw/src/app.txt"; commit "$stw" w
 "${S[@]}" submit stw one --evidence ok >/dev/null 2>&1
 "${S[@]}" review stw one --reference "$scratch/sg-review.md#ok" --result accept --tip "$(git -C "$stw" rev-parse HEAD)" >/dev/null
@@ -2562,11 +2567,11 @@ ok "#7: land refuses, merging nothing, when the checkout was switched to another
 # #8: a worktree holding a nested repository is kept and named; its files are not lost
 "${T[@]}" init sgn --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sgn one --worker implementer --path src >/dev/null 2>&1
-sgnw="$sg/.agents/worktrees/sgn/one"; "${T[@]}" claim sgn one --agent one >/dev/null
+sgnw="$sg/.claude/worktrees/sgn--one"; "${T[@]}" claim sgn one --agent one >/dev/null
 git init -q "$sgnw/src/vendored"; printf 'only copy\n' > "$sgnw/src/vendored/data.txt"
 out="$("${T[@]}" abandon sgn 2>&1)" || fail "abandon failed: $out"
 [[ "$(cat "$sgnw/src/vendored/data.txt")" == "only copy" ]] || fail "abandon lost a nested repository's files"
-[[ "$out" == *"kept worktree "*"/sgn/one of lane one: it holds a nested repository at "*"src/vendored"* ]] || fail "abandon did not name the nested repository: $out"
+[[ "$out" == *"kept worktree "*"/sgn--one of lane one: it holds a nested repository at "*"src/vendored"* ]] || fail "abandon did not name the nested repository: $out"
 git -C "$sg" worktree remove --force "$sgnw"
 ok "#8: a lane worktree holding a nested repository is kept and named, not saved as a bare gitlink"
 
@@ -2574,7 +2579,7 @@ ok "#8: a lane worktree holding a nested repository is kept and named, not saved
 # and a restore that left its ref is finished by the next resume
 "${T[@]}" init sgk --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sgk one --worker implementer --path src --sparse >/dev/null 2>&1
-sgkw="$sg/.agents/worktrees/sgk/one"; "${T[@]}" claim sgk one --agent one >/dev/null
+sgkw="$sg/.claude/worktrees/sgk--one"; "${T[@]}" claim sgk one --agent one >/dev/null
 printf 'a\r\nb\r\n' > "$sgkw/src/crlf.txt"; printf 'x\377y\n' > "$sgkw/src/latin.bin"; printf 'edit\r\n' >> "$sgkw/src/app.txt"
 mkdir -p "$sgkw/docs"; printf 'outside\n' > "$sgkw/docs/outside.txt"
 cp "$sgkw/src/crlf.txt" "$scratch/crlf.want"; cp "$sgkw/src/latin.bin" "$scratch/latin.want"; cp "$sgkw/src/app.txt" "$scratch/app.want"
@@ -2593,7 +2598,7 @@ ok "#9, #10: saved work returns byte for byte, a sparse lane's file outside its 
 # #11: a lane submitted before starts were recorded is accepted; #12: an older run records its source at the first write
 "${T[@]}" init sgo2 --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sgo2 one --worker implementer --path src >/dev/null 2>&1
-sgo2w="$sg/.agents/worktrees/sgo2/one"; "${T[@]}" claim sgo2 one --agent one >/dev/null
+sgo2w="$sg/.claude/worktrees/sgo2--one"; "${T[@]}" claim sgo2 one --agent one >/dev/null
 printf 'o\n' >> "$sgo2w/src/app.txt"; commit "$sgo2w" o; "${T[@]}" submit sgo2 one --evidence ok >/dev/null 2>&1
 python3 - "$sg/.agents/.workloop-state.json" <<'EOF'
 import json, sys
@@ -2629,7 +2634,7 @@ ok "#13: land of a run already landed reruns only the close"
 # #14: saved work of a lane parked and never resumed is named when its run closes
 "${T[@]}" init sgv --objective x --acceptance y --repo "$sg" --verify true >/dev/null
 "${T[@]}" add-lane sgv one --worker implementer --path src >/dev/null 2>&1
-"${T[@]}" claim sgv one --agent one >/dev/null; printf 'v\n' >> "$sg/.agents/worktrees/sgv/one/src/app.txt"
+"${T[@]}" claim sgv one --agent one >/dev/null; printf 'v\n' >> "$sg/.claude/worktrees/sgv--one/src/app.txt"
 "${T[@]}" park sgv one >/dev/null
 expect 'kept saved work refs/workloop/sgv/one/wip (never resumed' "${T[@]}" abandon sgv --discard-branches
 ok "#14: closing a run names the saved work of a lane parked and never resumed"

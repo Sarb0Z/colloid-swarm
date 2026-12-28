@@ -169,7 +169,7 @@ ok "EnterWorktree and an isolated cell's worktree are recorded from the payload'
 
 bash_call "$R" "$wl init t1 --objective o --acceptance a --repo $R --verify true"
 bash_call "$R" "$wl add-lane t1 l1 --worker w --path src"
-lane="$R/.agents/worktrees/t1/l1"
+lane="$R/.claude/worktrees/t1--l1"
 [[ -d "$lane" && "$(recorded "$lane")" == 1 ]] || fail "add-lane was not recorded"
 grep -q '"run": "t1", .*"type": "run"' "$records"/*.jsonl || fail "the run was not recorded with its lead"
 # t6 is a finished one-writer run: its lane worked in the checkout, and its composed
@@ -194,7 +194,7 @@ ok "a one-writer run is recorded with its lead; check runs its composed test in 
 # t5 is finished, `check` passes; t1 stays unfinished, its lane never claimed.
 bash_call "$R" "$wl init t5 --objective o --acceptance a --repo $R --verify true"
 bash_call "$R" "$wl add-lane t5 l5 --worker w --path docs"
-done5="$R/.agents/worktrees/t5/l5"
+done5="$R/.claude/worktrees/t5--l5"
 $wl claim t5 l5 --agent cell5 >/dev/null
 mkdir -p "$done5/docs" && printf 'r\n' > "$done5/docs/r.md"
 git -C "$done5" add docs && git -C "$done5" commit -qm l5
@@ -507,7 +507,7 @@ fresh roadmap
 git -C "$R" checkout -q -b mvp/roadmap main
 mkdir -p "$R/docs" && printf 'plan\n' > "$R/docs/plan.md" && git -C "$R" add docs/plan.md && git -C "$R" commit -qm plan
 made "$R" "$wl init tr --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tr lr --worker w --path src"
-lr="$R/.agents/worktrees/tr/lr"
+lr="$R/.claude/worktrees/tr--lr"
 lr_branch="$(git -C "$lr" symbolic-ref --short HEAD)"
 printf 'road\n' > "$lr/src/road.txt" && git -C "$lr" add src/road.txt && git -C "$lr" commit -qm road
 git -C "$R" merge -q --ff-only "$(git -C "$lr" rev-parse HEAD)"
@@ -525,7 +525,7 @@ python3 -c "import json,sys; sys.exit(json.load(open('$R/.agents/.workloop-state
 # Review R2-2: an unfinished run is not done (ruling R1), so its lane holding no work is left
 # as it is, with its branch, and nothing is said of it.
 made "$R" "$wl init tq --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tq lq --worker w --path src"
-lq="$R/.agents/worktrees/tq/lq"
+lq="$R/.claude/worktrees/tq--lq"
 lq_branch="$(git -C "$lq" symbolic-ref --short HEAD)"
 mark_end clear
 check
@@ -541,7 +541,7 @@ ok "an unfinished run's empty lane is left as it is, with its branch, and not fl
 # Acceptance row 9: a lane whose writer's transcript grew within the last minute.
 fresh transcript
 made "$R" "$wl init tc --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tc lc --worker w --path src"
-lc="$R/.agents/worktrees/tc/lc"
+lc="$R/.claude/worktrees/tc--lc"
 $wl claim tc lc --agent agfixture >/dev/null
 printf 'w\n' > "$lc/src/w.txt"
 transcript="$scratch/claude/projects/p/sess/subagents/agent-agfixture.jsonl"
@@ -572,7 +572,7 @@ ok "a run with an agent that may still be working is neither removed nor flagged
 fresh envlane
 printf '.env\n' >> "$R/.git/info/exclude"
 made "$R" "$wl init te --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane te le --worker w --path src"
-le="$R/.agents/worktrees/te/le"
+le="$R/.claude/worktrees/te--le"
 printf 'KEY=1\n' > "$le/.env"
 mark_end clear
 check
@@ -588,7 +588,7 @@ ok "the save answer for a lane worktree refuses and names park"
 # parked, its saved work on the wip ref. Written by hand: this lane's controller has no park.
 fresh parked
 made "$R" "$wl init tp --objective o --acceptance a --repo $R --verify true" "$R" "$wl add-lane tp lp --worker w --path src"
-lp="$R/.agents/worktrees/tp/lp"
+lp="$R/.claude/worktrees/tp--lp"
 git -C "$R" update-ref refs/workloop/tp/lp/wip "$(git -C "$lp" rev-parse HEAD)"
 git -C "$R" worktree remove --force "$lp"
 python3 - "$R/.agents/.workloop-state.json" <<'PY'

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Heal what older sessions left: an idle worktree no record or run names, outside every
-`.agents/worktrees/`, is removed when nothing in it would be lost, and every other one is
+"""Heal what older sessions left: an idle worktree no record or run names, other than a
+workloop lane's (`lane_folder`), is removed when nothing in it would be lost, and every other one is
 named with its work and the command that shows why it stays. `judge` holds the rules and
 runs again in full just before each removal. Removal is `git worktree remove` without
 --force; nothing is saved; a branch goes only when its source branch contains it
@@ -66,6 +66,17 @@ def stale_ledgers(main: Path, me: str, stores: list[Path]) -> list[str]:
         except OSError as error:
             lines.append(f"could not remove the stale ledger {ledger}: {error}")
     return lines
+
+
+def lane_folder(path: Path, branch: str | None) -> bool:
+    """True for a workloop lane's or integration's worktree: any under an `.agents/worktrees/`,
+    and `.claude/worktrees/<run>--<leaf>` on its branch `<run>/<leaf>` or on no branch. Claude Code
+    keeps its own worktrees in the second folder, each on a branch, so the branch tells the two apart."""
+    if any(folder.name == "worktrees" and folder.parent.name == ".agents" for folder in path.parents):
+        return True
+    if path.parent.parts[-2:] != (".claude", "worktrees") or "--" not in path.name:
+        return False
+    return branch is None or path.name == branch.replace("/", "--")
 
 
 def idle_since(path: Path) -> float:
@@ -335,7 +346,7 @@ def heal(main: Path, spared: set, cache: dict | None, emit, remove: bool, budget
         path = entry["path"]
         if entry["prunable"] or not path.is_dir() or str(path) in spared:
             continue
-        if any(folder.name == "worktrees" and folder.parent.name == ".agents" for folder in path.parents):
+        if lane_folder(path, entry["branch"]):
             label, on = heal_source(main, entry["branch"], defaults)
             emit(f"lane folder {about(path, entry, on, label)}: belongs to no workloop run; "
                  "see `git worktree list`")

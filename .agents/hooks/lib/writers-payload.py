@@ -23,7 +23,7 @@ repository, and `plain` otherwise. A copy made without Git (`cp -R`, an
 archive) cannot be told from an unrelated directory.
 
 "In the checkout" is write_targets.in_checkout: the nearest Git working tree
-decides, so a lane worktree nested at `.agents/worktrees/<run>/<lane>` lies
+decides, so a lane worktree nested at `.claude/worktrees/<run>--<lane>` lies
 outside it, and is still refused as a WORKSPACE, being a worktree of this
 repository.
 """

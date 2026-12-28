@@ -104,7 +104,7 @@ probe "quoted, not run"    "$(j 'grep -q "rm -rf /" notes.md')" PASS
 # ── 4. Progressive disclosure ───────────────────────────────────────────────
 sec "4. Progressive disclosure — scoped AGENTS.md + symlink fan-out"
 rule
-# Tracked files only: lane worktrees under .agents/worktrees/ are not part of the scaffold.
+# Tracked files only: lane worktrees under .claude/worktrees/ are not part of the scaffold.
 tracked_links() { git ls-files -s -- "$@" | awk -F'\t' '$1 ~ /^120000/ {print $2}'; }
 canon=$(git ls-files -s -- '*AGENTS.md' | awk -F'\t' '$1 !~ /^120000/' | wc -l | tr -d ' ')
 hosts=()

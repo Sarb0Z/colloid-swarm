@@ -40,7 +40,7 @@ def in_checkout(path, root):
     """True when the real path `path` belongs to the checkout at real path `root`.
 
     A path under a worktree of this repository nested in the checkout, a
-    workloop lane at `.agents/worktrees/<run>/<lane>`, belongs to that worktree;
+    workloop lane at `.claude/worktrees/<run>--<lane>`, belongs to that worktree;
     every other nested tree stays the checkout's (see `_tree_belongs`). A path
     that does not exist yet is read from its nearest existing folder.
     """

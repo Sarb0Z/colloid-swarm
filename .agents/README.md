@@ -394,7 +394,8 @@ pid runs no process, or one with another start (on Linux the boot id and
 `/proc` ticks, elsewhere the start within 5 s), which no time zone, locale or
 clock step changes; a start that cannot be read keeps the record and prints
 one stderr line naming the pid. It
-names each lane folder under `.agents/worktrees/` that belongs to no run,
+names each lane folder that belongs to no run (`.claude/worktrees/<run>--<lane>`
+on its branch `<run>/<lane>` or on none, or any under `.agents/worktrees/`),
 closes a run no session leads only when it has lanes, its repository exists
 and git lists none of its worktrees (dropping the entry, with no prune), names
 the rest, and names each `saved/` branch. `git worktree lock` keeps any
@@ -408,7 +409,7 @@ removing a lane with 45,000 files takes 2.8 s in place and 11 ms this way.
 
 The same start heals what older sessions left (`worktree_heal.py`). It removes
 an idle worktree (24 hours) that no record or run in any checkout names,
-outside every `.agents/worktrees/`, only when nothing in it would be lost, and
+other than a lane folder, only when nothing in it would be lost, and
 saves nothing to `saved/`. No lock may hold it but Claude Code's lock of a
 session that has ended, and no process may work in it. It must hold no
 uncommitted or untracked file, however the repository's config hides them,

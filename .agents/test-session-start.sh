@@ -748,6 +748,11 @@ wt bisecting; git -C "$scratch/sweep-bisecting" bisect start >/dev/null 2>&1; ag
 find "$sw/.git/worktrees/sweep-bisecting" -exec touch -h -t 202601010000 {} +
 git -C "$sw" worktree add -q "$sw/.agents/worktrees/old-run/lane" -b old-lane
 find "$sw/.agents/worktrees/old-run/lane" "$sw/.git/worktrees/lane" -exec touch -h -t 202601010000 {} +
+# A lane in Claude Code's own worktree folder is known by its branch; Claude Code's own worktree there is healed like any other.
+git -C "$sw" worktree add -q "$sw/.claude/worktrees/gone-run--lane" -b gone-run/lane
+git -C "$sw" worktree add -q "$sw/.claude/worktrees/feat--x" -b worktree-feat--x
+git -C "$sw" worktree add -q --detach "$sw/.claude/worktrees/gone-run--detached"
+for tree in gone-run--lane gone-run--detached feat--x; do find "$sw/.claude/worktrees/$tree" "$sw/.git/worktrees/$tree" -exec touch -h -t 202601010000 {} +; done
 # A lane folder cut from another branch is named against the branch its reflog says it came from.
 git -C "$sw" branch r6-base "$(git -C "$sw" commit-tree -p main -m r6 "main^{tree}")"
 git -C "$sw" worktree add -q "$sw/.agents/worktrees/r6-run/lane" -b r6-lane r6-base
@@ -1104,7 +1109,11 @@ assert_contains "$sweep_context" "lane folder $sw/.agents/worktrees/old-run/lane
 assert_contains "$sweep_context" ": belongs to no workloop run"
 assert_contains "$sweep_context" "lane folder $sw/.agents/worktrees/r6-run/lane [r6-lane] last commit"
 assert_contains "$sweep_context" "0 commit(s) not in r6-base, 0 uncommitted file(s): belongs to no workloop run"
-printf 'ok: a lane folder under .agents/worktrees/ that belongs to no run is named\n'
+[[ -d "$sw/.claude/worktrees/gone-run--lane" ]] || fail "a lane in .claude/worktrees/ must never be removed by the sweep"
+assert_contains "$sweep_context" "lane folder $sw/.claude/worktrees/gone-run--lane [gone-run/lane]"
+[[ -d "$sw/.claude/worktrees/gone-run--detached" ]] || fail "a lane left on a detached HEAD must never be removed by the sweep"
+[[ ! -e "$sw/.claude/worktrees/feat--x" ]] || fail "an idle, merged worktree Claude Code made must be healed, not taken for a lane"
+printf 'ok: a lane folder that belongs to no run is named in either worktree folder, and an idle Claude Code worktree is healed\n'
 [[ -d "$scratch/sweep-today" && -d "$scratch/sweep-locked" && -d "$scratch/sweep-busy" && -d "$scratch/sweep-foreign" ]] \
   || fail "active, locked, occupied and foreign worktrees must stay"
 assert_contains "$sweep_context" "idle $real/sweep-busy [busy]"

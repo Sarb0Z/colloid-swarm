@@ -66,6 +66,10 @@ def valid_name(kind: str, value: str) -> None:
     # rewrote would never match the one the controller reaps by.
     if not NAME.fullmatch(value):
         fail(f"{kind} name {value!r} must be lowercase letters, digits, '-' or '_', starting with a letter or digit")
+    # `--` joins the run and lane names into one worktree folder (workloop_paths.workspace_for); held by a name, it
+    # would let two runs' lanes share a worktree, and one run's integrate erase the other's work.
+    if "--" in value:
+        fail(f"{kind} name {value!r} must not contain '--', which separates run and lane in a worktree's folder name")
 
 
 def event_id(run: str, action: str, lane: str, detail: str) -> str:

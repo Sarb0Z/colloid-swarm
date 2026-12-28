@@ -38,6 +38,7 @@
 .agents/.workflow-guard/
 .agents/.keychain-notices.log
 .agents/worktrees/
+.claude/worktrees/
 .workloop/
 .agents/claude/mods/*/.claude-plugin/types/
 .agents/claude/mods/*/tsconfig.json
