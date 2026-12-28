@@ -63,6 +63,10 @@ Keep it here instead of a shell profile. A machine-wide export would satisfy
 the flag in a transplanted repository that never set it, so the harness would
 look correct on one machine and be silently ungated everywhere else.
 
+## Loading tools on demand
+
+`settings.json` sets `ENABLE_TOOL_SEARCH=true` in `env`: a session starts with the names of most tools and loads a tool's definition through `ToolSearch` the first time it needs it. That is also the host's default; it is written out so that no one sets `auto` or `auto:<percent>` to save tokens. Those send every definition in full until together they fill that share of the context window, which the tools here never do on a 1M-token window: on 2026-12-28 a session here opened with 55 definitions and 67,700 tokens under `auto:5`, and with 14 and 43,700 under `true`.
+
 ## Gating outward mutations
 
 Two layers enforce `AGENTS.md` §External actions.
