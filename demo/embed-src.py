@@ -151,11 +151,13 @@ def panel(rel):
         text = f.read()
     n = text.count("\n") + (0 if text.endswith("\n") else 1)
     body = html.escape(text)
+    # A Markdown source holds each paragraph on one line, so its panel wraps; code keeps its lines.
+    kind = ' class="prose"' if rel.endswith((".md", ".md.example")) else ""
     return (
         '<details class="src" data-gen="1">'
         f'<summary>View source <span class="lines">· {n} lines</span></summary>'
         f'<div class="srcpath">{html.escape(rel)}</div>'
-        f'<pre><code>{body}</code></pre>'
+        f'<pre{kind}><code>{body}</code></pre>'
         '</details>'
     )
 

@@ -231,6 +231,7 @@
     font-family:var(--mono); font-size:.78rem; line-height:1.55; color:var(--ink);
   }
   .src pre code{white-space:pre; display:block}
+  .src pre.prose code{white-space:pre-wrap; overflow-wrap:anywhere}
 
   /* ═══ Callout + footer ════════════════════════════════════════════════ */
   .callout{border:1px solid var(--line); border-left:3px solid var(--check); border-radius:12px; padding:clamp(1.4rem,3.5vw,2rem); background:var(--surface); box-shadow:var(--shadow)}
@@ -361,7 +362,7 @@
           <div class="kicker">The whole contract</div>
           <h3>AGENTS.md</h3>
           <p>The full operating contract; each panel above quotes it word for word, shortened. <code>CLAUDE.md</code> symlinks to it, so one file governs every engine. What only some sessions need is not here: it loads on demand, below.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">AGENTS.md</div><pre class="prose"><code># Agent Instructions
 
 - **Production bar.** Every change kept in a repository ships to production. It carries no placeholder types, mock fallbacks, suppression comments, MVP shortcuts, or temporary hacks, and meets that bar on the first pass.
 - **Disposable work.** Work that is neither kept nor shipped (a probe, a one-off analysis) is disposable.
@@ -525,7 +526,7 @@ Scoped instructions load on demand. Read `.agents/AGENTS.md` before editing the 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Loads on demand</div><h3>frontend.md</h3><p>Rules the contract does not carry, because most sessions never touch a screen. Globbed to <code>*.tsx</code>, <code>*.jsx</code>, <code>*.vue</code>, <code>*.svelte</code>, <code>*.css</code>, <code>*.scss</code>, <code>*.html</code> — they arrive when an agent opens one of those and cost nothing when it does not.</p><div class="foot">Claude reads <code>paths:</code> · <code>agy</code> reads <code>globs:</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 31 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 31 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre class="prose"><code>---
 trigger: glob
 globs: &#x27;**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.css, **/*.scss, **/*.html&#x27;
 paths:
@@ -563,7 +564,7 @@ paths:
         <article class="card"><div class="kicker">Human gates</div><h3>Gates and open rulings</h3><p>Only the lead holds a gate; a subagent returns to the lead and never asks the operator. A gate holds its unit, and independent units continue. An unattended run holds the gated unit, finishes the rest, and ends its final message with one line per open gate: <code>needs_confirmation: &lt;gate&gt; — &lt;what waits&gt; — &lt;how to resume&gt;</code>.</p>
             </article>
         <article class="card"><div class="kicker">Stack pack</div><h3>stack-nextjs.md</h3><p>Concrete framework rules at a house-convention bar, not hedged toward neutrality. The scaffold carries a pack per stack and selects none — a transplant deletes what the target does not run, and a gate fails on the ones it missed.</p><div class="foot"><code>paths:</code> says when it loads · <code>detect:</code> says whether the stack is here</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 32 lines</span></summary><div class="srcpath">.agents/rules/stack-nextjs.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 32 lines</span></summary><div class="srcpath">.agents/rules/stack-nextjs.md</div><pre class="prose"><code>---
 trigger: glob
 globs: &#x27;**/app/**/*.tsx, **/app/**/*.ts, **/src/app/**/*.tsx, **/src/app/**/*.ts, **/next.config.*, **/middleware.ts&#x27;
 paths:
@@ -11233,7 +11234,7 @@ exit 0
       </div>
       <div class="grid">
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-build</h3><p>Feature work, step by step and weighted by stakes: a findings table, a plan with its <code>Acceptance:</code> and <code>Lenses:</code> blocks, hostile review of the plan, the operator&#x27;s OK at Critical, then implementation, QA beside the code review, and commits along seams. The plan answers the contract&#x27;s Plan lenses; the skill carries the Feedback checkpoint and requires <code>implement-and-test</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 41 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 41 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre class="prose"><code>---
 name: workflow-build
 description: &quot;Build workflow: feature work. Load before its first step.&quot;
 metadata:
@@ -11277,7 +11278,7 @@ metadata:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>implement-and-test</h3><p>How whoever writes the change implements and tests it: re-open findings whose files moved, name each seam under test with what it catches and misses, build in vertical slices, and spend tests as a budget. The one source for the lead and for every writing cell: the <code>implementer</code> persona preloads it and a writer&#x27;s lane brief carries its body.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre class="prose"><code>---
 name: implement-and-test
 description: &quot;How a writer implements and tests a change: evidence, seams, the test budget. Load before the first code edit.&quot;
 ---
@@ -11308,7 +11309,7 @@ The root `AGENTS.md` holds the rest of how a change is tested, for every workflo
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-fix</h3><p>Debugging and incidents: one command that goes red on the defect before any edit, both the root and the proximate cause reported, every caller of the changed function grepped, and the root cause fixed once where the callers share it. Then Build&#x27;s rows from implementation onward, so it requires <code>workflow-build</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/workflow-fix/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/workflow-fix/SKILL.md</div><pre class="prose"><code>---
 name: workflow-fix
 description: &quot;Fix workflow: debugging, incidents, a UI defect from a screenshot. Load before its first step.&quot;
 metadata:
@@ -11337,7 +11338,7 @@ metadata:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-answer</h3><p>Questions, lookups and status readouts, answered from observed state with the command or file each claim came from.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/skills/workflow-answer/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/skills/workflow-answer/SKILL.md</div><pre class="prose"><code>---
 name: workflow-answer
 description: &quot;Answer workflow: questions, lookups, status readouts. Load before its first step.&quot;
 ---
@@ -11361,7 +11362,7 @@ Answer has no stakes; its steps hold at every level.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-ship</h3><p>Commits, pushes, syncs, deploys and releases: a dry run where the tool has one, one approval per outward action, the full suite on the exact tree about to be pushed, the result verified where it runs, and a rollback plan first at Critical.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/skills/workflow-ship/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/skills/workflow-ship/SKILL.md</div><pre class="prose"><code>---
 name: workflow-ship
 description: &quot;Ship workflow: commit, push, sync, merge to a branch, deploy, release. Load before its first step.&quot;
 ---
@@ -11389,7 +11390,7 @@ description: &quot;Ship workflow: commit, push, sync, merge to a branch, deploy,
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-operate</h3><p>Infrastructure, credentials, CI and machine setup: back up first, production read-only until approved, a runbook for every step the operator runs, and the change landed in the repository rather than in a dashboard.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 24 lines</span></summary><div class="srcpath">.agents/skills/workflow-operate/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 24 lines</span></summary><div class="srcpath">.agents/skills/workflow-operate/SKILL.md</div><pre class="prose"><code>---
 name: workflow-operate
 description: &quot;Operate workflow: infrastructure, credentials, CI, servers, machine setup. Load before its first step.&quot;
 ---
@@ -11416,7 +11417,7 @@ description: &quot;Operate workflow: infrastructure, credentials, CI, servers, m
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-write</h3><p>Documents, reports and assets, form before prose: a format sample the operator approves, facts and counts from commands, copy in the user&#x27;s voice held by placeholders with a draft of each to approve, and every claim, link and path checked before it ships.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 36 lines</span></summary><div class="srcpath">.agents/skills/workflow-write/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 36 lines</span></summary><div class="srcpath">.agents/skills/workflow-write/SKILL.md</div><pre class="prose"><code>---
 name: workflow-write
 description: &quot;Write workflow: documents, reports, assets. Load before its first step.&quot;
 ---
@@ -11455,7 +11456,7 @@ description: &quot;Write workflow: documents, reports, assets. Load before its f
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-research</h3><p>An empirical result someone will cite or act on: a charter, an analysis plan committed before any outcome is computed, every input confirmed against its saved source, one command that rebuilds every result, a second engine, and hostile review by cells that did not see the analysis.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 37 lines</span></summary><div class="srcpath">.agents/skills/workflow-research/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 37 lines</span></summary><div class="srcpath">.agents/skills/workflow-research/SKILL.md</div><pre class="prose"><code>---
 name: workflow-research
 description: &quot;Research workflow: analyses, experiments, replications and literature syntheses. Load before its first step.&quot;
 ---
@@ -11495,7 +11496,7 @@ description: &quot;Research workflow: analyses, experiments, replications and li
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-spec</h3><p>Specifications, plans and meeting intake: grounded claims, a findings table, an <code>Acceptance:</code> block QA can reproduce, the Plan lenses, a hostile review, and each open decision walked with the operator and written under it as a dated ruling.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/skills/workflow-spec/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/skills/workflow-spec/SKILL.md</div><pre class="prose"><code>---
 name: workflow-spec
 description: &quot;Spec workflow: specifications, plans, prior-art and market research, meeting intake. Load before its first step.&quot;
 ---
@@ -11528,7 +11529,7 @@ description: &quot;Spec workflow: specifications, plans, prior-art and market re
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-scaffold</h3><p>Edits to this scaffold and transplants into satellites: Build at the scaffold&#x27;s own stakes, the whole Verification list on the landed tree, a firing test with every guard or gate change, and satellites last. Requires <code>workflow-build</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/workflow-scaffold/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/workflow-scaffold/SKILL.md</div><pre class="prose"><code>---
 name: workflow-scaffold
 description: &quot;Scaffold workflow: scaffold edits and transplants. Load before its first step.&quot;
 metadata:
@@ -11558,7 +11559,7 @@ metadata:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-verify</h3><p>QA of a deployed or built artifact in the environment the user reaches: named claims, one <code>qa-verifier</code> cell per surface, a command, response, screenshot or log line behind every pass, and failures handed to Fix rather than worked around.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/skills/workflow-verify/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/skills/workflow-verify/SKILL.md</div><pre class="prose"><code>---
 name: workflow-verify
 description: &quot;Verify workflow: QA of a deployed or built artifact. Load before its first step.&quot;
 ---
@@ -11586,7 +11587,7 @@ description: &quot;Verify workflow: QA of a deployed or built artifact. Load bef
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-merge</h3><p>Triage, test-merge and review of a pull request: merged locally onto the current base, the full suite on the merged tree, a code review, and a merge recommendation; the merge itself waits for the operator&#x27;s approval.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/workflow-merge/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/workflow-merge/SKILL.md</div><pre class="prose"><code>---
 name: workflow-merge
 description: &quot;Merge workflow: triage, test-merge, and review of a pull request. Load before its first step.&quot;
 ---
@@ -11615,7 +11616,7 @@ description: &quot;Merge workflow: triage, test-merge, and review of a pull requ
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>search-and-cite</h3><p>Draw the line between an inline lookup and a delegated researcher cell — and carry sources through to the answer.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 87 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 87 lines</span></summary><div class="srcpath">.agents/skills/search-and-cite/SKILL.md</div><pre class="prose"><code>---
 name: search-and-cite
 description: Use when a turn rests on an external fact — a library API, a version, a &quot;current best practice&quot;, anything the agent would otherwise assert from memory. Draws the line between a quick inline lookup and delegating a researcher cell, and carries sources through to the answer. Everyday citation hygiene, not a full research report.
 ---
@@ -11705,7 +11706,7 @@ You file, never the cell: it answers one angle, and only you hold the question t
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>research-claims</h3><p>Check a report's evidence chain by command: every quote must be in the saved text of its source, and every decimal or percentage in the prose must come from code.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 37 lines</span></summary><div class="srcpath">.agents/skills/research-claims/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 37 lines</span></summary><div class="srcpath">.agents/skills/research-claims/SKILL.md</div><pre class="prose"><code>---
 name: research-claims
 description: Check a research report&#x27;s evidence chain by command. Every outside statement or number is a row of a claims ledger whose quote must be in the saved text of its source, and every decimal or percentage in the report&#x27;s prose must come from code, not from typing. Use when a report, manuscript or analysis states numbers or cites papers and accuracy matters, before calling any of it verified, and when reviewing one.
 ---
@@ -11745,7 +11746,7 @@ tacsi_major_bleeding,abstract-tacsi-2025,2.50|1.52|4.11,&quot;(hazard ratio, 2.5
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>security-audit</h3><p>Adversarial full-stack review: authn and authz, rate-limiting, input validation, session handling, RBAC.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 268 lines</span></summary><div class="srcpath">.agents/skills/security-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 268 lines</span></summary><div class="srcpath">.agents/skills/security-audit/SKILL.md</div><pre class="prose"><code>---
 name: security-audit
 description: &gt;
   Comprehensive source-only adversarial security review of a full-stack codebase. Use this skill
@@ -12016,7 +12017,7 @@ Load these only when needed, to keep context lean.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>scalability-audit</h3><p>Nine laws that predict where a growing system breaks, each with a detection question, plus a nine-step audit that finds the next failure before it bills you.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 108 lines</span></summary><div class="srcpath">.agents/skills/scalability-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 108 lines</span></summary><div class="srcpath">.agents/skills/scalability-audit/SKILL.md</div><pre class="prose"><code>---
 name: scalability-audit
 description: Find where a growing system breaks before it breaks. Nine failure laws with detection questions, a nine-step audit across the whole system, and the remedy shapes that hold. Use for a scalability audit, scale review, capacity review, blast-radius review, reservoir or retention review, pool saturation or concurrency review, or when asking what breaks next as N grows.
 ---
@@ -12127,7 +12128,7 @@ Before shipping a change, answer these. An unanswerable question is the finding.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>thermo-nuclear-code-quality-review</h3><p>An extremely strict maintainability review — abstraction quality, giant files, spaghetti conditionals.</p><div class="foot">Manual only · <code>disable-model-invocation</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 182 lines</span></summary><div class="srcpath">.agents/skills/thermo-nuclear-code-quality-review/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 182 lines</span></summary><div class="srcpath">.agents/skills/thermo-nuclear-code-quality-review/SKILL.md</div><pre class="prose"><code>---
 name: thermo-nuclear-code-quality-review
 description: Run an extremely strict maintainability review for abstraction quality, giant files, and spaghetti-condition growth. Use for a thermo-nuclear code quality review, thermonuclear review, deep code quality audit, or especially harsh maintainability review.
 disable-model-invocation: true
@@ -12312,7 +12313,7 @@ If those conditions are not met, leave explicit, actionable feedback and push fo
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Growth</div><h3>seo-geo-growth-audit</h3><p>Discoverability audit of the deployed site: technical SEO, structured data, GEO/AI-search, Core Web Vitals, attribution — scored, with fixes ranked blocking, serious, worth doing and marginal.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 226 lines</span></summary><div class="srcpath">.agents/skills/seo-geo-growth-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 226 lines</span></summary><div class="srcpath">.agents/skills/seo-geo-growth-audit/SKILL.md</div><pre class="prose"><code>---
 name: seo-geo-growth-audit
 description: &quot;Audits and improves the discoverability of the deployed website a codebase drives: technical SEO (crawling, indexing, sitemaps, robots, canonicals, metadata), structured data, AI-search visibility (GEO), Core Web Vitals, images and video, local and shop rules, analytics and attribution, search intent, links from other sites, and growth systems (content, programmatic SEO, leads). Reads the site once into a run folder with a bundled crawl engine, has one read-only helper judge each area, and delivers a hand-written report with a coverage line, a fix plan, fixes and their checks. Modes: audit, fix, review, deploy check, one page, one topic. Use for an SEO, GEO, or growth audit, a pre-launch check, a traffic drop, flat organic traffic, a site move, or AI visibility. Trigger phrases: SEO audit, traffic drop, llms.txt, sitemap problems, Core Web Vitals. For app store listings use app-store-audit; for audience segments, channel fit and cross-property links use acquisition-audit.&quot;
 metadata:
@@ -12541,7 +12542,7 @@ Keyword research, content strategy, and links from other sites are covered only 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Growth</div><h3>app-store-audit</h3><p>App Store and Google Play listing audit: the fields each store's search matches, keyword hygiene, limits and policy, ratings, localization, store analytics — from public data and the stores' own rules.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 127 lines</span></summary><div class="srcpath">.agents/skills/app-store-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 127 lines</span></summary><div class="srcpath">.agents/skills/app-store-audit/SKILL.md</div><pre class="prose"><code>---
 name: app-store-audit
 description: &quot;Audits and improves how a mobile app is found and chosen in Apple&#x27;s App Store and Google Play (app store optimization, ASO): the listing fields each store says feed its search, keyword-field hygiene, title and description limits and policy, screenshots and previews, ratings and review prompts, localization, custom product pages and store listing experiments, store analytics and campaign links, and the Android quality thresholds that affect visibility. Reads public listing data without an account, lints the owner&#x27;s listing text against Apple&#x27;s and Google&#x27;s published rules, and reports with evidence, labelling every third-party keyword volume or download figure as an estimate. Use for an ASO audit, app store keyword optimization, a low store conversion rate, a listing rewrite, a new storefront or language, or before an app launch. Trigger phrases: ASO, app store optimization, App Store keywords, Google Play listing, store listing conversion, app ratings.&quot;
 metadata:
@@ -12671,7 +12672,7 @@ This skill audits store listings. The website is the `seo-geo-growth-audit` skil
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Growth</div><h3>acquisition-audit</h3><p>Which acquisition lanes fit a product and whether each is reachable and measured: segments from first-party data, lane verdicts, links between site, app and profiles, and a registry of tools.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 136 lines</span></summary><div class="srcpath">.agents/skills/acquisition-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 136 lines</span></summary><div class="srcpath">.agents/skills/acquisition-audit/SKILL.md</div><pre class="prose"><code>---
 name: acquisition-audit
 description: &quot;Audits how a product, website or app wins visitors across every acquisition channel: who actually comes and who should (audience segments from first-party data), which channels fit the product (search, AI answers, app stores, local, marketplaces, video, communities, social, review sites, email, partners, product-led loops, paid), how the site, app, store listings, profiles and newsletter link to each other (cross-linking, sameAs, app banners, campaign-tagged links), whether each channel is measured, and which tools supply trustworthy evidence. Delivers a channel-by-channel verdict with evidence and a plan, routes depth to seo-geo-growth-audit and app-store-audit, and owns the combined report. Use for a growth or acquisition audit, market segmentation of existing traffic, channel selection, a cross-linking review, or choosing analytics and research tools. Trigger phrases: acquisition channels, where should we get users, market segmentation, cross linking, channel fit, growth audit.&quot;
 metadata:
@@ -12810,7 +12811,7 @@ This skill decides fit and checks the joins. It does not audit a website&#x27;s 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Craft</div><h3>frontend-design</h3><p>Production-grade web UI across product tools and editorial pages: scannability, control selection, worst-case layout resilience, and Playwright DOM/contrast verification.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 90 lines</span></summary><div class="srcpath">.agents/skills/frontend-design/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 90 lines</span></summary><div class="srcpath">.agents/skills/frontend-design/SKILL.md</div><pre class="prose"><code>---
 name: frontend-design
 description: &gt;
   Designs, builds, and refines production-grade web interfaces — both repeat-use
@@ -12903,7 +12904,7 @@ A default-state screenshot alone misses the bugs users hit in minute two. Before
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>workloop</h3><p>Picks the shape of a delegation before anything is dispatched: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off. Where writers work at once, the controller holds lane ownership, evidence, review references, and the QA completion gate in ignored runtime state, so an interrupted run resumes instead of restarting.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 188 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 188 lines</span></summary><div class="srcpath">.agents/skills/workloop/SKILL.md</div><pre class="prose"><code>---
 name: workloop
 description: Designs each delegation before dispatch, choosing among one writer, a read-only fan-out, parallel slices, a contract-first split and a bake-off, and coordinates writing lanes through a portable, evidence-backed controller.
 ---
@@ -13094,7 +13095,7 @@ The default ceiling is eight lanes; each further lane requires `--allow-more` so
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Orchestration</div><h3>panspermia-mutation</h3><p>For a fan-out where the obvious framing is suspect: mutate each worker&#x27;s framing, run them blind, and select the fittest. Variation and selection on top of the genome layer.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 72 lines</span></summary><div class="srcpath">.agents/skills/panspermia-mutation/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 72 lines</span></summary><div class="srcpath">.agents/skills/panspermia-mutation/SKILL.md</div><pre class="prose"><code>---
 name: panspermia-mutation
 description: Use for a fan-out where the obvious framing of the problem is suspect — mutate each worker&#x27;s framing, run them blind, and select the fittest. Variation-and-selection on top of the genome layer. Not for single dispatches (no selection step) or routine fan-outs (plain dispatch suffices).
 ---
@@ -13169,7 +13170,7 @@ The mutagen is a *dedicated cell that never receives the why*, which makes the *
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>qa-verifier</h3><p>Executes focused scenarios against changed observable behavior and reports evidence, failures, and the coverage it did not reach. Runs beside the code review, briefed with the ask, the acceptance and the test suite, never the diff; reads the environment&#x27;s log through <code>access.py logs</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 18 lines</span></summary><div class="srcpath">.agents/skills/qa-verifier/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 18 lines</span></summary><div class="srcpath">.agents/skills/qa-verifier/SKILL.md</div><pre class="prose"><code>---
 name: qa-verifier
 description: Verify changed observable behavior with focused executable scenarios, evidence, failures, and coverage gaps. Use after implementation when a change affects API, UI, data flow, integration, or a high-stakes claim.
 ---
@@ -13190,7 +13191,7 @@ A failure returns to the implementer, and QA reruns the failed scenario. If a su
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>pentesting</h3><p>The adversarial complement to <code>security-audit</code>: assumes the codebase is hostile and asks what an attacker tries first. Fans out recon on distinct surfaces, hand-verifies the load-bearing finding, then chains them.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 157 lines</span></summary><div class="srcpath">.agents/skills/pentesting/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 157 lines</span></summary><div class="srcpath">.agents/skills/pentesting/SKILL.md</div><pre class="prose"><code>---
 name: pentesting
 description: &gt;
   Adversarial red-team method. Open-ended attack-surface analysis that complements the
@@ -13350,7 +13351,7 @@ Each rule answers a failure. Separate finding from verifying, because a finder t
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>security-scan</h3><p>Commit-time gate over the staged diff. Hard-blocks on a hardcoded secret, warns on a known-vulnerable dependency.</p><div class="foot">Gate · blocks the commit</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 120 lines</span></summary><div class="srcpath">.agents/skills/security-scan/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 120 lines</span></summary><div class="srcpath">.agents/skills/security-scan/SKILL.md</div><pre class="prose"><code>---
 name: security-scan
 description: &gt;
   Commit-time secret-and-dependency gate. Scans the staged diff for hardcoded
@@ -13473,7 +13474,7 @@ Scan output stays plain prose. Report a leaked secret as the fact it is — prec
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>dynamic-security-scan</h3><p>An authorized scan of a running site with Nuclei and Katana, installed when a scan needs them. Proves the scan really ran, compares accounts, and reports coverage gaps rather than inventing findings.</p><div class="foot">Needs an authorized target</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 139 lines</span></summary><div class="srcpath">.agents/skills/dynamic-security-scan/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 139 lines</span></summary><div class="srcpath">.agents/skills/dynamic-security-scan/SKILL.md</div><pre class="prose"><code>---
 name: dynamic-security-scan
 description: &gt;
   Scans a running site or API for vulnerabilities with Nuclei and Katana, installed on the machine
@@ -13615,7 +13616,7 @@ A scan proves only the coverage it lists, never that the target is secure.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>perf-budget</h3><p>Baseline-diff gate per lane &mdash; web bundle, mobile cold-start, API p95, worker cold-start. Blocks on a hard-cap violation, warns past tolerance, and establishes the baseline on first run.</p><div class="foot">Gate · per-repo budgets</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 118 lines</span></summary><div class="srcpath">.agents/skills/perf-budget/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 118 lines</span></summary><div class="srcpath">.agents/skills/perf-budget/SKILL.md</div><pre class="prose"><code>---
 name: perf-budget
 description: &gt;
   Baseline-diff performance gate. Reads a stored baseline, measures the current build per
@@ -13736,7 +13737,7 @@ Update the baseline only when the user approves a regression as expected (a new 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>test-harness</h3><p>Makes a test suite's verdict trustworthy, then fast enough to gate every push &mdash; one command every gate runs, a skip that is counted, isolation per check, waits on conditions, a runner that stops every check on any exit, and cuts measured from a timing record.</p><div class="foot">Audit table · verdict before speed</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/skills/test-harness/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/skills/test-harness/SKILL.md</div><pre class="prose"><code>---
 name: test-harness
 description: Builds, audits and repairs the machinery around a test suite so its verdict can be trusted and it runs fast enough to gate every push. Covers the one command that is the suite, isolation, waiting and clocks, the parallel runner and how it stops, measuring and cutting suite time, CI parity, flaky tests, and the gate before a push. Use when setting up tests for a project, when a suite is slow, flaky, hangs, passes alone but fails in the full run, fails only in CI, or skips silently, when adding a test runner, CI test job, pre-push gate or test seam, and when asked to audit or speed up a test suite.
 ---
@@ -13881,7 +13882,7 @@ Close the work with these, in this order:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>page-load-audit</h3><p>Why a page loads blank, slow, or not at all &mdash; a padlock over a white page means the HTML arrived and the app never started. Tells a hung third party from a refused one by experiment, finds the CDN that stores nothing, then applies the bundle levers in order and measures each.</p><div class="foot">Diagnosis · hands the metric to <code>perf-budget</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 138 lines</span></summary><div class="srcpath">.agents/skills/page-load-audit/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 138 lines</span></summary><div class="srcpath">.agents/skills/page-load-audit/SKILL.md</div><pre class="prose"><code>---
 name: page-load-audit
 description: &gt;
   Diagnoses why a web app loads blank, slow, or not at all, then trims what it
@@ -14022,7 +14023,7 @@ Two gaps lie beyond the bundle-based monitor. A page that loads outside the bund
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>diagnosing-bugs</h3><p>The loop for a bug that will not give up its cause: first build a signal that goes red on this bug, a failing test, a script or a replayed trace, then tighten it and let bisection, hypotheses and instrumentation consume it. Secrets are redacted before any output is shown.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 140 lines</span></summary><div class="srcpath">.agents/skills/diagnosing-bugs/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 140 lines</span></summary><div class="srcpath">.agents/skills/diagnosing-bugs/SKILL.md</div><pre class="prose"><code>---
 name: diagnosing-bugs
 description: Diagnosis loop for hard bugs and performance regressions. Use when the user says &quot;diagnose&quot;/&quot;debug this&quot;, or reports something broken/throwing/failing/slow, and whenever a Fix cannot build a command that goes red on the defect, its first run does not make the cause plain, or a fix has failed.
 ---
@@ -14165,7 +14166,7 @@ Required before declaring done:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>market-researcher</h3><p>Competitor teardowns, pricing, sizing, and prior art &mdash; sweeping peer-reviewed literature, not just competitor pages. Grades every claim by source quality and flags widely-repeated numbers that have no primary source.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 277 lines</span></summary><div class="srcpath">.agents/skills/market-researcher/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 277 lines</span></summary><div class="srcpath">.agents/skills/market-researcher/SKILL.md</div><pre class="prose"><code>---
 name: market-researcher
 description: Market and competitor research for build decisions: feature teardowns, pricing, market sizing, prior art, and whether a mechanic works in practice. Looks across industries for best-in-class mechanics, sweeps peer-reviewed literature, mines recurring complaints to infer architectural constraints, grades every claim by source quality, and flags widely repeated numbers with no primary source. Use when scoping a feature or product: what competitors ship and where they fall short, how other products solve a problem, market size and growth, what users request or churn over, pricing, unmet gaps, or prior art before an architecture decision. Trigger phrases: market research, competitor analysis, competitive landscape, market size, TAM, pricing analysis, market gap, blue ocean, is there demand for this, prior art.
 ---
@@ -14445,7 +14446,7 @@ For `agy` (which has no `SubagentStart` hook), generate the required stamp befor
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Planning</div><h3>grilling</h3><p>Interviews the user about a plan as a tree of decisions, asking in rounds: each round puts every question whose prerequisites are settled, with a recommended answer and options that read cold. Facts are looked up by a sub-agent, never asked for; it ends when the tree is fully visited.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/grilling/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/grilling/SKILL.md</div><pre class="prose"><code>---
 name: grilling
 description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any &#x27;grill&#x27; trigger phrases.
 ---
@@ -14475,7 +14476,7 @@ The session is done when the frontier is empty: every branch of the design tree 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Planning</div><h3>grill-me</h3><p>Runs the <code>grilling</code> interview and <code>domain-modeling</code> together, so a plan is stress-tested while its vocabulary and decisions are written down, and ends with the decisions recorded, the glossary terms changed and the branches deferred.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/skills/grill-me/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/skills/grill-me/SKILL.md</div><pre class="prose"><code>---
 name: grill-me
 description: Runs the grilling interview and the domain-modeling discipline together, so a plan is stress-tested while its vocabulary and decisions are written down. Use when the operator types &quot;/grill-me&quot;, asks to be grilled while building a domain model, or a critical Build or Spec reaches its grilling step.
 ---
@@ -14491,7 +14492,7 @@ Fuse two skills into one session:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Planning</div><h3>domain-modeling</h3><p>Builds the project&#x27;s domain model while it is designed: challenges each term against an edge-case scenario and writes it to <code>GLOSSARY.md</code>, and each settled decision that is hard to reverse, surprising without context and a real trade-off to <code>.agents/decisions.md</code>, the moment it settles.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 70 lines</span></summary><div class="srcpath">.agents/skills/domain-modeling/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 70 lines</span></summary><div class="srcpath">.agents/skills/domain-modeling/SKILL.md</div><pre class="prose"><code>---
 name: domain-modeling
 description: Build and sharpen a project&#x27;s domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording a domain decision in .agents/decisions.md.
 ---
@@ -14564,7 +14565,7 @@ If any of the three is missing, skip the entry. Write it as a `### &lt;id&gt;` h
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Craft</div><h3>mobile-responsive-web</h3><p>Mobile-first correctness with a premium feel: viewport units, container queries, fluid type, touch targets, safe-area insets, Core Web Vitals, and mandatory real-device testing.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 212 lines</span></summary><div class="srcpath">.agents/skills/mobile-responsive-web/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 212 lines</span></summary><div class="srcpath">.agents/skills/mobile-responsive-web/SKILL.md</div><pre class="prose"><code>---
 name: mobile-responsive-web
 description: &gt;
   Makes web pages and components fully mobile responsive, with a premium,
@@ -14779,7 +14780,7 @@ Worked case studies for this trap class — Card `overflow-hidden` clipping, sid
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Craft</div><h3>react-native-expert</h3><p>React Native and Expo patterns: rendering safety, list performance, navigation, platform divergence, Reanimated, React Compiler compatibility, and Expo monorepo build configuration.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 131 lines</span></summary><div class="srcpath">.agents/skills/react-native-expert/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 131 lines</span></summary><div class="srcpath">.agents/skills/react-native-expert/SKILL.md</div><pre class="prose"><code>---
 name: react-native-expert
 description: &quot;React Native and Expo engineering patterns: modular-monolith architecture, rendering safety, component and list performance, navigation, platform-specific code, image handling, native UI primitives, animations with Reanimated, React Compiler compatibility, state, fonts, monorepos, storage, and testing. Use when building or reviewing React Native or Expo code, when a mobile screen crashes on render or drops frames in a long list, when navigation or deep linking needs wiring, when platform behavior diverges between iOS and Android, when a component must be made compiler-safe, or when an Expo native dependency needs monorepo or build configuration. Trigger terms: react-native, react native, expo, mobile, iOS, Android, NativeWind, Reanimated, FlatList, FlashList, React Navigation, safe area, native module, Expo fonts, monorepo.&quot;
 ---
@@ -17044,7 +17045,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>review-harness</h3><p>Runs the shipped hostile-review contract against real code with the whole repository present, and checks that each review states its conformance line and finds real defects. Recall against one earlier reviewer&#x27;s findings is reported as a descriptive column, never a verdict.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/eval/review-harness/README.md</div><pre><code># Review harness
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/eval/review-harness/README.md</div><pre class="prose"><code># Review harness
 
 Run the shipped hostile-review contract against real code with the whole
 repository present. Check that it flags conformance and finds real defects.
@@ -17189,7 +17190,7 @@ it last.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>delegation.md</h3><p>Binds the contract&#x27;s tiers to Claude Code models: light is haiku, medium sonnet, heavy opus, frontier fable. It also picks a delegation&#x27;s shape by six questions: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 18 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre><code># Delegation on Claude Code
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 18 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre class="prose"><code># Delegation on Claude Code
 
 The root `AGENTS.md` states delegation in host-neutral capability tiers; this file binds them to Claude Code. `.claude/rules/delegation.md` links here without `paths:`, so every Claude session loads it at launch. (`agy` binds the same tiers in `.agents/agy/README.md`.)
 
@@ -17210,7 +17211,7 @@ The root `AGENTS.md` states delegation in host-neutral capability tiers; this fi
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>plan-research.md</h3><p>The facts a plan rests on go into one findings table before the plan is written, each row marked observed, inferred or not read; the plan states as fact only the observed rows. The contract&#x27;s Plan step then adds an <code>Acceptance:</code> block of numbered observable behaviours, each with its expected value, which QA reproduces.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/playbooks/plan-research.md</div><pre><code># Plan research
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/playbooks/plan-research.md</div><pre class="prose"><code># Plan research
 
 Gather every codebase and system fact a plan depends on into one findings table before writing the plan, stating as fact only rows marked `observed`.
 &lt;!-- colloid-only --&gt;
@@ -17641,7 +17642,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>implementer.md</h3><p>The implementation cell: focused changes, executable checks, and a concrete handoff.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/personas/implementer.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/personas/implementer.md</div><pre class="prose"><code>---
 name: implementer
 description: Delegate one bounded implementation unit after the plan is settled. Make the change, run its narrow acceptance command, and return the result and remaining proof boundary.
 tools: [&quot;Read&quot;, &quot;Write&quot;, &quot;Edit&quot;, &quot;Glob&quot;, &quot;Grep&quot;, &quot;LSP&quot;, &quot;Bash&quot;, &quot;TaskStop&quot;]
@@ -17671,7 +17672,7 @@ If intent and repository rules conflict, stop with the exact conflict; if the us
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>reviewer.md</h3><p>Independent hostile review of the change against its surrounding architecture.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 10 lines</span></summary><div class="srcpath">.agents/personas/reviewer.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 10 lines</span></summary><div class="srcpath">.agents/personas/reviewer.md</div><pre class="prose"><code>---
 name: reviewer
 description: Independently review a plan or diff against repository rules and stated intent. Return conformance, concrete findings, and required handoffs.
 tools: [&quot;Read&quot;, &quot;Glob&quot;, &quot;Grep&quot;, &quot;LSP&quot;, &quot;Bash&quot;]
@@ -17684,7 +17685,7 @@ Review the plan or diff independently: read its ask, plan, and artifact, the roo
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>qa-verifier.md</h3><p>Verifies changed observable behavior with focused executable scenarios.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 50 lines</span></summary><div class="srcpath">.agents/personas/qa-verifier.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 50 lines</span></summary><div class="srcpath">.agents/personas/qa-verifier.md</div><pre class="prose"><code>---
 name: qa-verifier
 description: Verify changed tests, APIs, and web behavior with focused executable scenarios. Report evidence, failures, and coverage gaps.
 tools: [&quot;Read&quot;, &quot;Glob&quot;, &quot;Grep&quot;, &quot;Bash&quot;, &quot;TaskStop&quot;, &quot;mcp__playwright__*&quot;]
@@ -17737,7 +17738,7 @@ Mark a scenario `not applicable` only when the changed behavior cannot exhibit i
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>mechanic.md</h3><p>Bounded mechanical edits with the smallest relevant check.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 20 lines</span></summary><div class="srcpath">.agents/personas/mechanic.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 20 lines</span></summary><div class="srcpath">.agents/personas/mechanic.md</div><pre class="prose"><code>---
 name: mechanic
 description: Delegate mechanical, bounded edits with one obvious result: renames, formatting, straightforward moves, or a narrow verified fix.
 tools: [&quot;Read&quot;, &quot;Write&quot;, &quot;Edit&quot;, &quot;Glob&quot;, &quot;Grep&quot;, &quot;Bash&quot;]
@@ -17760,7 +17761,7 @@ Stop if the task admits two defensible readings or exposes a non-mechanical defe
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>explorer.md</h3><p>Read-only reconnaissance that maps the relevant code and evidence.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/personas/explorer.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/personas/explorer.md</div><pre class="prose"><code>---
 name: explorer
 description: Trace codebase structure, definitions, callers, data flow, and tests for one bounded question without editing.
 tools: [&quot;Read&quot;, &quot;Glob&quot;, &quot;Grep&quot;, &quot;LSP&quot;]
@@ -17788,7 +17789,7 @@ Answer only the question asked; leave delegation, cleanup, and review to the lea
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>researcher.md</h3><p>A research cell with a source ladder — WebSearch, WebFetch, context7 and research-mcp — cross-check, and cited evidence.</p><div class="foot">Pinned to <code>sonnet</code> · <code>effort: medium</code> · no Write, no Edit</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/personas/researcher.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/personas/researcher.md</div><pre class="prose"><code>---
 name: researcher
 description: Research current or external facts with primary sources, confidence, dates, and explicit evidence gaps.
 tools: [&quot;Read&quot;, &quot;Grep&quot;, &quot;Glob&quot;, &quot;WebSearch&quot;, &quot;WebFetch&quot;, &quot;mcp__context7__*&quot;, &quot;mcp__research-mcp__*&quot;]
@@ -17821,7 +17822,7 @@ GAPS
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Cell</div><h3>learning-reporter.md</h3><p>Pairs every engineering decision with the code that embodies it, written for a junior reviewer.</p><div class="foot">Exempt from genome stamping</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/personas/learning-reporter.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/personas/learning-reporter.md</div><pre class="prose"><code>---
 name: learning-reporter
 description: &quot;Write the learning report that .agents/playbooks/learning-report.md asks for.&quot;
 tools: [&quot;Bash&quot;, &quot;Read&quot;, &quot;Write&quot;]
@@ -17837,7 +17838,7 @@ Open with a one-paragraph orientation; close with **Open for discussion** for an
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>hostile-review.md</h3><p>The reviewer contract, sent verbatim with the artifact: review it against the repository, not its own claims, with <b>no praise, filler, or invented findings</b>. A theoretical finding cannot exceed minor, so a speculative note cannot block the round. At Critical stakes a disprove pass sends each inspection-only blocking or serious finding to a QA cell that tries to reproduce it; each round ends in a review record carrying a <code>Covers:</code> line for the commit range it read. Run at the plan and at each delivered scope.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 58 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre><code># Hostile review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 58 lines</span></summary><div class="srcpath">.agents/playbooks/hostile-review.md</div><pre class="prose"><code># Hostile review
 
 Dispatch an independent `reviewer` cell for the plan before implementation and for the diff after it, supplying the verbatim ask, the plan, and one immutable artifact (pasted content, diff or tree digest, or authorized commit; never commit solely to create a review checkpoint). Choose the reviewer&#x27;s model at dispatch for the artifact at hand.
 &lt;!-- colloid-only --&gt;
@@ -17898,7 +17899,7 @@ At Critical stakes, send each blocking or serious `evidence:inspection` finding 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>diff-wrap.md</h3><p>Clean-up and behavior-impact review, scoped to the files the session actually touched — never a repo-wide sweep.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 11 lines</span></summary><div class="srcpath">.agents/playbooks/diff-wrap.md</div><pre><code># Clean-up and behavior-impact review
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 11 lines</span></summary><div class="srcpath">.agents/playbooks/diff-wrap.md</div><pre class="prose"><code># Clean-up and behavior-impact review
 
 Scope: only files touched in this session.
 
@@ -17912,7 +17913,7 @@ Compare new behavior against prior behavior, report regressions or unintended si
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>report-implementation.md</h3><p>Session report for a diff: what it does and why, the evidence named, next steps — then a Conventional Commit message.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 11 lines</span></summary><div class="srcpath">.agents/playbooks/report-implementation.md</div><pre><code># Session report: implementation
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 11 lines</span></summary><div class="srcpath">.agents/playbooks/report-implementation.md</div><pre class="prose"><code># Session report: implementation
 
 Summarize what the diff changes and what it costs. Gloss every newly named file, symbol, or setting on first mention, stating observable behavior before code mechanism:
 
@@ -17926,7 +17927,7 @@ Include a conventional commit message draft. On Claude Code, clear the status st
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>report-investigation.md</h3><p>For a long no-diff session — debugging or research. Leads with root cause; the findings are the whole deliverable and die with the context window unless written down.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 12 lines</span></summary><div class="srcpath">.agents/playbooks/report-investigation.md</div><pre><code># Session report: investigation
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 12 lines</span></summary><div class="srcpath">.agents/playbooks/report-investigation.md</div><pre class="prose"><code># Session report: investigation
 
 Record the findings of a no-diff debugging or research session before the context closes. Gloss every newly named file, symbol, or setting on first mention, stating observable behavior before mechanism.
 
@@ -17941,7 +17942,7 @@ On Claude Code, clear the status strip&#x27;s `report` flag after sending (`pyth
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>learning-report.md</h3><p>Pairing-mode inline learning report — a separate deliverable from the wrap, produced even if the wrap is skipped.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre><code># Pairing mode: learning report for the junior
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/playbooks/learning-report.md</div><pre class="prose"><code># Pairing mode: learning report for the junior
 
 Produce this inline learning report in the current turn even if the user skips the session wrap (cancel only on an explicit &quot;skip the report too&quot;).
 
@@ -17973,7 +17974,7 @@ After delivering the report on Claude Code, clear the status strip&#x27;s `learn
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>review-axes.md</h3><p>The catalogue the reviewer works: nine axes in three groups &mdash; contract and exposure, state and failure, system shape. The contract reads it by path and stops if it is missing, so the two files must ship together.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/playbooks/review-axes.md</div><pre><code># Static review axes
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/playbooks/review-axes.md</div><pre class="prose"><code># Static review axes
 
 Hostile review inspects source and intent; QA executes scenarios. Skip axes the artifact cannot exhibit, and list every group worked.
 
@@ -17997,7 +17998,7 @@ Hostile review inspects source and intent; QA executes scenarios. Skip axes the 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Wrap</div><h3>breadcrumb-burndown.md</h3><p>Turns the deferred-work ledger back into action: each line gets one of four dispositions: fix now, convert to a debt-log entry, delete, or escalate to the operator.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 36 lines</span></summary><div class="srcpath">.agents/playbooks/breadcrumb-burndown.md</div><pre><code># Breadcrumb burndown
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 36 lines</span></summary><div class="srcpath">.agents/playbooks/breadcrumb-burndown.md</div><pre class="prose"><code># Breadcrumb burndown
 
 Drain `.agents/breadcrumbs.md` as a standalone unit of work when the operator asks or when entries accumulate across several sessions without removals. Keep it separate from feature commits.
 
@@ -18053,7 +18054,7 @@ Report command-verified before/after counts, per-disposition tallies, and every 
           <div class="kicker">Queue · searched by task</div>
           <h3>breadcrumbs.md</h3>
           <p>Deferred <b>work</b>. One line each, 40 words at most. The SessionStart hook shows every open decision and counts the rest, and each session searches those for the files and subject of its task. Act on a line, or delete it.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 20 lines</span></summary><div class="srcpath">.agents/breadcrumbs.md.example</div><pre><code># Breadcrumbs
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 20 lines</span></summary><div class="srcpath">.agents/breadcrumbs.md.example</div><pre class="prose"><code># Breadcrumbs
 
 Deferred non-blocking work. Act on an entry, or delete the line.
 `session-start.sh` shows every open decision and counts the rest. Each session
@@ -18079,7 +18080,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 224 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 224 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre class="prose"><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -18309,7 +18310,7 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
           <div class="kicker">Ledger · searched before a change</div>
           <h3>decisions.md</h3>
           <p>Settled decisions and what would reopen them: one entry per decision with what holds, why, and the observation that would justify revisiting. SessionStart tells each session to search the file before it proposes a change, so a declined idea is not proposed again. It lists no entry, so the message stays the same length as the file grows.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/decisions.md.example</div><pre><code># Decisions
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/decisions.md.example</div><pre class="prose"><code># Decisions
 
 Settled decisions and what would reopen them. Searched, not loaded: `session-start.sh` tells each session to search this file before it proposes a change.
 
@@ -18328,7 +18329,7 @@ The file describes the present. When a decision changes, rewrite its entry; neve
           <div class="kicker">Folder · observations</div>
           <h3>knowledge/</h3>
           <p>Dated observations from outside the repository, such as a competitor&#x27;s pricing page or what a customer said, which an agent cannot rebuild from the code. <code>research/</code> holds graded summaries and <code>transcripts/</code> raw human material; an index lists each as date, kind and subject.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 104 lines</span></summary><div class="srcpath">.agents/knowledge/README.md</div><pre><code># `knowledge/` — dated observations from outside the repository
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 104 lines</span></summary><div class="srcpath">.agents/knowledge/README.md</div><pre class="prose"><code># `knowledge/` — dated observations from outside the repository
 
 The knowledge store holds what an agent cannot re-derive by reading this
 repository. Everything here is an **observation**: a thing that was true on a
