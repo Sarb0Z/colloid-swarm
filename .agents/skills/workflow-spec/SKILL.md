@@ -23,7 +23,7 @@ description: "Spec workflow: specifications, plans, prior-art and market researc
 | AI hostile review of the spec (`.agents/playbooks/hostile-review.md`; capped at 2 rounds, escalating to the operator if blocking findings remain) | — | Yes | Yes |
 | Walk the spec's open decisions with the operator (root `AGENTS.md`, Verify with user): write each ruling under its decision as it arrives, dated, with any condition attached; carry it through the spec's scope, size, high-stakes classification, and status; then report each ruling with what it changed | — | Yes | Yes |
 | Stop and report: the operator reviews the spec before its build starts | — | — | Yes |
-| Record settled decisions in `decisions.md` and unresolved work in `breadcrumbs.md` | — | Yes | Yes |
+| Record in `decisions.md` each settled decision that passes `domain-modeling`'s test (hard to reverse, surprising without its context, the result of a real trade-off); the spec keeps the rest. Unresolved work goes in `breadcrumbs.md` | — | Yes | Yes |
 
 ## Done when
 
