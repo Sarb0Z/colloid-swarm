@@ -14,6 +14,7 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
+from typing import NoReturn
 
 import mcp_agy
 import mcp_hosts
@@ -21,10 +22,10 @@ import mcp_playwright as playwright
 
 ROOT_TOKEN = "${REPO_ROOT}"
 META = {"description", "enabled", "hosts", "outward", "preapproved", "sources"}
-FIELDS = META | {"type", "command", "args", "cwd", "env", "url", "headers"}
+FIELDS = META | {"type", "command", "args", "cwd", "env", "url", "headers", "alwaysLoad"}
 
 
-def _fail(message):
+def _fail(message) -> NoReturn:
     raise SystemExit(f"mcp: {message}")
 
 
@@ -88,6 +89,10 @@ def _validate_server(name, server):
         _fail(f"{name} has unsupported field(s): {', '.join(unknown)}")
     if "outward" in server and not isinstance(server["outward"], bool):
         _fail(f"{name}.outward must be boolean")
+    # Claude Code loads a server's tools up front when the server marks them so;
+    # `false` here puts them behind tool search with the rest.
+    if "alwaysLoad" in server and not isinstance(server["alwaysLoad"], bool):
+        _fail(f"{name}.alwaysLoad must be boolean")
     # The outward server's tools the owner allowed without a prompt; every other
     # tool of it still asks (test-permissions.sh holds the settings to this list).
     if "preapproved" in server:

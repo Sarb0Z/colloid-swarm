@@ -17400,7 +17400,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>mcp.py</h3><p>Builds every host&#x27;s MCP configuration from the registry in <code>.agents/mcp.json</code>; <code>enable</code> and <code>disable</code> toggle a server. One server, <code>research-mcp</code>, is repository-owned and launched from a committed bundle.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 280 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 285 lines</span></summary><div class="srcpath">.agents/mcp.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Build native MCP configuration from the tracked registry.
 
 Usage: mcp.py [sync] [--settings FILE] [--new-proxy-session] | enable NAME... | disable NAME...
@@ -17416,6 +17416,7 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
+from typing import NoReturn
 
 import mcp_agy
 import mcp_hosts
@@ -17423,10 +17424,10 @@ import mcp_playwright as playwright
 
 ROOT_TOKEN = &quot;${REPO_ROOT}&quot;
 META = {&quot;description&quot;, &quot;enabled&quot;, &quot;hosts&quot;, &quot;outward&quot;, &quot;preapproved&quot;, &quot;sources&quot;}
-FIELDS = META | {&quot;type&quot;, &quot;command&quot;, &quot;args&quot;, &quot;cwd&quot;, &quot;env&quot;, &quot;url&quot;, &quot;headers&quot;}
+FIELDS = META | {&quot;type&quot;, &quot;command&quot;, &quot;args&quot;, &quot;cwd&quot;, &quot;env&quot;, &quot;url&quot;, &quot;headers&quot;, &quot;alwaysLoad&quot;}
 
 
-def _fail(message):
+def _fail(message) -&gt; NoReturn:
     raise SystemExit(f&quot;mcp: {message}&quot;)
 
 
@@ -17490,6 +17491,10 @@ def _validate_server(name, server):
         _fail(f&quot;{name} has unsupported field(s): {&#x27;, &#x27;.join(unknown)}&quot;)
     if &quot;outward&quot; in server and not isinstance(server[&quot;outward&quot;], bool):
         _fail(f&quot;{name}.outward must be boolean&quot;)
+    # Claude Code loads a server&#x27;s tools up front when the server marks them so;
+    # `false` here puts them behind tool search with the rest.
+    if &quot;alwaysLoad&quot; in server and not isinstance(server[&quot;alwaysLoad&quot;], bool):
+        _fail(f&quot;{name}.alwaysLoad must be boolean&quot;)
     # The outward server&#x27;s tools the owner allowed without a prompt; every other
     # tool of it still asks (test-permissions.sh holds the settings to this list).
     if &quot;preapproved&quot; in server:

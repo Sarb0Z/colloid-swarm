@@ -24,10 +24,10 @@ work = Path(tempfile.mkdtemp(prefix="mcp-test-"))
 
 # One server per shape mcp.py has to render or refuse.
 FIXTURE = {"mcpServers": {
-    # stdio, on, with a provenance declaration.
+    # stdio, on, with a provenance declaration, its tools loaded on demand.
     "fx-docs": {
         "description": "Fixture docs server.", "sources": ["query-docs"],
-        "enabled": True,
+        "enabled": True, "alwaysLoad": False,
         "type": "stdio", "command": "npx", "args": ["-y", "fx-docs"]},
     # stdio, on, plain.
     "fx-plain": {
@@ -124,8 +124,11 @@ try:
     # Antigravity renders a workspace plugin; keyed companion stays absent while none enabled.
     agy_main = work / ".agents/plugins/agy"
     agy_keyed = work / ".agents/plugins/agy-keyed"
-    assert set(json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]) == {
-        "fx-docs", "fx-plain", "fx-noclaude"}
+    agy = json.loads((agy_main / "mcp_config.json").read_text())["mcpServers"]
+    assert set(agy) == {"fx-docs", "fx-plain", "fx-noclaude"}
+    # `alwaysLoad` is Claude Code's own key: it reaches .mcp.json as written, and no other host.
+    assert claude["fx-docs"]["alwaysLoad"] is False and "alwaysLoad" not in claude["fx-plain"], claude
+    assert "alwaysLoad" not in agy["fx-docs"], agy["fx-docs"]
     assert (agy_main / "agents/fixture.md").is_file()
     assert (agy_main / "rules/AGENTS.md").read_text().strip() == "Fixture style."
     assert not agy_keyed.exists()
@@ -173,6 +176,7 @@ try:
         ("preapproved", "add_comment", "preapproved must be a non-empty list"),
         ("preapproved", ["add comment"], "preapproved must be a non-empty list"),
         ("command", "curl", "incompatible field"),
+        ("alwaysLoad", "no", "alwaysLoad must be boolean"),
         ("sources", [], "must be a non-empty list"),
         ("sources", ["*", "fetch"], "cannot mix"),
         ("hosts", [], "hosts must be a non-empty list"),

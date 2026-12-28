@@ -4,6 +4,7 @@
       "description": "Current library and framework documentation.",
       "sources": ["resolve-library-id", "query-docs"],
       "enabled": true,
+      "alwaysLoad": false,
       "type": "stdio",
       "command": "npx",
       "args": [

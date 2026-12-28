@@ -68,6 +68,10 @@ it; an entry without one renders on every active host. Off its list, Claude and
 left out whether or not `hosts` lists it. Retired host names (`codex`, `kimi`,
 `opencode`) are refused loudly with a pointer to `.agents/HOSTS.md`.
 
+An entry's optional `alwaysLoad` is Claude Code's own key, `true` or `false`,
+and reaches `.mcp.json` as written. `false` loads the server's tools on demand
+even when the server marks them to load up front.
+
 A server that needs an operator-specific value, such as `research-mcp`'s
 `RESEARCH_MCP_CONTACT_EMAIL`, gets it from the `mcp_env` section of the ignored
 `config.json`: server name, then variable name, then value. `mcp.py` adds the

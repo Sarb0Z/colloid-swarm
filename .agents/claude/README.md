@@ -65,7 +65,9 @@ look correct on one machine and be silently ungated everywhere else.
 
 ## Loading tools on demand
 
-`settings.json` sets `ENABLE_TOOL_SEARCH=true` in `env`: a session starts with the names of most tools and loads a tool's definition through `ToolSearch` the first time it needs it. That is also the host's default; it is written out so that no one sets `auto` or `auto:<percent>` to save tokens. Those send every definition in full until together they fill that share of the context window, which the tools here never do on a 1M-token window: on 2026-12-28 a session here opened with 55 definitions and 67,700 tokens under `auto:5`, and with 14 and 43,700 under `true`.
+`settings.json` sets `ENABLE_TOOL_SEARCH=true` in `env`: a session starts with the names of most tools and loads a tool's definition through `ToolSearch` the first time it needs it. That is also the host's default; it is written out so that no one sets `auto` or `auto:<percent>` to save tokens. Under those, whether a session sends every definition in full changes from run to run: under `auto:5`, 5 of 17 sessions in one product repository opened with all 56 definitions, about 65,500 tokens, and 12 opened on demand with 14, about 45,900 (17 to 28 December 2026).
+
+A server can mark its tools to load up front all the same, as `context7` does. `"alwaysLoad": false` on its entry in `.agents/mcp.json` puts them behind `ToolSearch` with the rest.
 
 ## Gating outward mutations
 
