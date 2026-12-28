@@ -7,8 +7,9 @@
 #   tip: <commit>          the checkout's HEAD
 #   committed: yes|no      no when the checkout has uncommitted or untracked files
 #   uncommitted: <commit>  with committed: no, one commit on the tip that holds them
-#   snapshot: <path>       <main checkout>/.agents/worktrees/pane-review-<id>, detached
-#                          at the tip, or at the uncommitted commit
+#   snapshot: <path>       <main checkout>/.claude/worktrees/pane-review-<id>, detached
+#                          at the tip, or at the uncommitted commit; under
+#                          .agents/worktrees/ where only that folder is ignored
 #   registered: yes|no …   whether the hourly check removes the snapshot once
 #                          the session has ended
 # The checkout's index and files are not changed: the uncommitted commit is
@@ -35,7 +36,17 @@ main=$(cd "$(dirname "$common")" && pwd -P)
 # pane-base names its rule, or its reason for failing, on stderr.
 base=$("$here/pane-base") || exit 1
 tip=$(git rev-parse --verify 'HEAD^{commit}')
-git -C "$main" check-ignore -q .agents/worktrees/pane-review || die "$main does not ignore .agents/worktrees/, so a snapshot there would show as an untracked file; add .agents/worktrees/ to its .gitignore"
+# This one script serves every repository, whatever scaffold it carries. Claude
+# Code recognises a worktree in the first folder, so the reviewer reading it
+# loads the root instructions once.
+nest=
+for folder in .claude/worktrees .agents/worktrees; do
+  if git -C "$main" check-ignore -q "$folder/pane-review"; then
+    nest=$folder
+    break
+  fi
+done
+[[ -n $nest ]] || die "$main does not ignore .claude/worktrees/, so a snapshot there would show as an untracked file; add .claude/worktrees/ to its .gitignore"
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -86,7 +97,7 @@ PY
 fi
 
 # git makes the folder, so a failed add leaves none behind.
-snap=$main/.agents/worktrees/pane-review-$(date +%Y%m%d-%H%M%S)-$$
+snap=$main/$nest/pane-review-$(date +%Y%m%d-%H%M%S)-$$
 git -C "$top" worktree add --quiet --detach "$snap" "$shown" >&2
 
 # Once the session ends, the hourly dead-session check removes the worktrees in
@@ -97,9 +108,9 @@ git -C "$top" worktree add --quiet --detach "$snap" "$shown" >&2
 # module would be a new untracked file in the checkout.
 records=$top/.agents/hooks/lib/worktree_records.py
 if [[ ! -f $records ]]; then
-  registered="no (this repository has no .agents/hooks/lib/worktree_records.py): only step 5 removes the snapshot"
+  registered="no (this repository has no .agents/hooks/lib/worktree_records.py): step 5 removes the snapshot"
 elif [[ -z ${CLAUDE_CODE_SESSION_ID:-} ]]; then
-  registered="no (CLAUDE_CODE_SESSION_ID is not set, so no Claude session ran this): only step 5 removes the snapshot"
+  registered="no (CLAUDE_CODE_SESSION_ID is not set, so no Claude session ran this): step 5 removes the snapshot"
 elif python3 -B - "$records" "$top" "$CLAUDE_CODE_SESSION_ID" "$snap" "$shown" >&2 <<'PY'; then
 import importlib.util
 import sys
@@ -111,7 +122,7 @@ records.record(sys.argv[2], sys.argv[3], [{"type": "worktree", "path": sys.argv[
 PY
   registered="yes"
 else
-  registered="no ($records failed, see above): only step 5 removes the snapshot"
+  registered="no ($records failed, see above): step 5 removes the snapshot"
 fi
 
 echo "base: $base"

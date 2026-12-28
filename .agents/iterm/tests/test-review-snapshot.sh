@@ -32,7 +32,7 @@ R=$T/up
 git init -q -b main "$R" 2>/dev/null
 mkdir -p "$R/.agents/hooks/lib"
 cp "$LIB"/*.py "$R/.agents/hooks/lib/"
-printf '.agents/worktrees/\n*.log\n' >"$R/.gitignore"
+printf '.agents/worktrees/\n.claude/worktrees/\n*.log\n' >"$R/.gitignore"
 printf 'one\n' >"$R/a.txt"
 printf 'gone soon\n' >"$R/del.txt"
 git -C "$R" add -A
@@ -67,7 +67,7 @@ S=$(field snapshot)
 U=$(field uncommitted)
 eq "uncommitted work: the lines printed" \
   "base: $c1${nl}tip: $c2${nl}committed: no${nl}uncommitted: $U${nl}snapshot: $S${nl}registered: yes" "$out"
-[[ $S == "$R"/.agents/worktrees/pane-review-?* && -d $S ]] && ok "snapshot under .agents/worktrees/pane-review-<id>" || bad "snapshot path: [$S]"
+[[ $S == "$R"/.claude/worktrees/pane-review-?* && -d $S ]] && ok "snapshot under .claude/worktrees/pane-review-<id>" || bad "snapshot path: [$S]"
 eq "snapshot HEAD is the uncommitted commit" "$U" "$(git -C "$S" rev-parse HEAD)"
 eq "the uncommitted commit sits on the tip" "$c2" "$(git -C "$S" rev-parse HEAD^)"
 git -C "$S" symbolic-ref -q HEAD >/dev/null && bad "snapshot is on a branch" || ok "snapshot is detached"
@@ -146,13 +146,13 @@ checked=$(python3 -B "$R/.agents/hooks/lib/worktree_sweep.py" check "$R" sess-2 
 
 # No session in the environment: nothing is recorded, and the script says so.
 out=$(cd "$R" && env -u CLAUDE_CODE_SESSION_ID "$SNAP" 2>/dev/null)
-eq "no session id: says only step 5 removes it" \
-  "no (CLAUDE_CODE_SESSION_ID is not set, so no Claude session ran this): only step 5 removes the snapshot" "$(field registered)"
+eq "no session id: says step 5 removes it" \
+  "no (CLAUDE_CODE_SESSION_ID is not set, so no Claude session ran this): step 5 removes the snapshot" "$(field registered)"
 
 # From a linked worktree the snapshot still lands under the main checkout.
 git -C "$R" worktree add -q --detach "$T/linked" "$c2" 2>/dev/null
 out=$(cd "$T/linked" && CLAUDE_CODE_SESSION_ID=sess-2 "$SNAP" 2>/dev/null)
-[[ $(field snapshot) == "$R"/.agents/worktrees/pane-review-?* ]] && ok "linked worktree: snapshot under the main checkout" || bad "linked worktree: [$(field snapshot)]"
+[[ $(field snapshot) == "$R"/.claude/worktrees/pane-review-?* ]] && ok "linked worktree: snapshot under the main checkout" || bad "linked worktree: [$(field snapshot)]"
 eq "linked worktree: nothing uncommitted there" "yes" "$(field committed)"
 
 # --- everything committed ----------------------------------------------------
@@ -195,7 +195,7 @@ eq "no upstream: tip" "$(git -C "$C" rev-parse HEAD)" "$(field tip)"
 # --- no remote, through the installed link -----------------------------------
 N=$T/solo
 git init -q -b main "$N" 2>/dev/null
-printf '.agents/worktrees/\n' >"$N/.gitignore"
+printf '.agents/worktrees/\n.claude/worktrees/\n' >"$N/.gitignore"
 git -C "$N" add -A
 git -C "$N" commit -q -m one
 n1=$(git -C "$N" rev-parse HEAD)
@@ -208,16 +208,24 @@ HOME=$T/linkhome PHONE_LINK_LAUNCHCTL=$IT/tests/fake-launchctl FAKE_LAUNCHCTL_ST
   PHONE_LINK_SIGNAL_CLI=$T/signal-cli "$IT/install.sh" >/dev/null
 out=$(cd "$N" && CLAUDE_CODE_SESSION_ID=sess-5 "$T/linkhome/.local/bin/review-snapshot" 2>/dev/null); rc=$?
 eq "no remote, installed link: base is HEAD" "0 $n1 $n1 yes" "$rc $(field base) $(field tip) $(field committed)"
-eq "repository without worktree_records.py: says only step 5 removes it" \
-  "no (this repository has no .agents/hooks/lib/worktree_records.py): only step 5 removes the snapshot" "$(field registered)"
+eq "repository without worktree_records.py: says step 5 removes it" \
+  "no (this repository has no .agents/hooks/lib/worktree_records.py): step 5 removes the snapshot" "$(field registered)"
 [[ ! -e $N/.agents/worktrees/.records ]] && ok "repository without worktree_records.py: nothing recorded" || bad "a record was written without worktree_records.py"
+
+# --- a repository that ignores only the run folder ----------------------------
+O=$T/older
+git init -q -b main "$O" 2>/dev/null
+printf '.agents/worktrees/\n' >"$O/.gitignore"
+git -C "$O" add -A && git -C "$O" commit -q -m one
+out=$(cd "$O" && "$SNAP" 2>/dev/null); rc=$?
+[[ $rc -eq 0 && $(field snapshot) == */.agents/worktrees/pane-review-?* && -z $(git -C "$O" status --porcelain) ]] && ok "repository that ignores only .agents/worktrees/: snapshot goes there" || bad "older .gitignore (rc=$rc): $out"
 
 # --- refusals ----------------------------------------------------------------
 X=$T/unignored
 git init -q -b main "$X" 2>/dev/null
 git -C "$X" commit -q --allow-empty -m one
 out=$(cd "$X" && "$SNAP" 2>"$T/err"); rc=$?
-[[ $rc -ne 0 && -z $out && $(cat "$T/err") == *"does not ignore .agents/worktrees/"* ]] && ok "repository that does not ignore .agents/worktrees/: refused with the fix" || bad "unignored (rc=$rc): $out $(cat "$T/err")"
+[[ $rc -ne 0 && -z $out && $(cat "$T/err") == *"does not ignore .claude/worktrees/"* ]] && ok "repository that does not ignore .claude/worktrees/: refused with the fix" || bad "unignored (rc=$rc): $out $(cat "$T/err")"
 eq "refused: no worktree made" 1 "$(git -C "$X" worktree list | wc -l | tr -d ' ')"
 [[ ! -e $X/.agents ]] && ok "refused: no folder made" || bad "refused: $X/.agents exists"
 
@@ -235,7 +243,7 @@ out=$(cd "$E" && "$SNAP" 2>"$T/err"); rc=$?
 K=$T/capped
 git init -q -b main "$K" 2>/dev/null
 mkdir -p "$K/.agents/hooks/lib"
-printf '.agents/worktrees/\n' >"$K/.gitignore"
+printf '.agents/worktrees/\n.claude/worktrees/\n' >"$K/.gitignore"
 printf 'SAVE_CAP = 10\n' >"$K/.agents/hooks/lib/worktree_removal.py"
 printf 'tracked file, larger than the cap\n' >"$K/tracked.txt"
 git -C "$K" add -A
@@ -260,12 +268,12 @@ rm "$N/big.bin"
 B=$T/broken
 git init -q -b main "$B" 2>/dev/null
 mkdir -p "$B/.agents/hooks/lib"
-printf '.agents/worktrees/\n' >"$B/.gitignore"
+printf '.agents/worktrees/\n.claude/worktrees/\n' >"$B/.gitignore"
 printf 'raise RuntimeError("records are broken")\n' >"$B/.agents/hooks/lib/worktree_records.py"
 git -C "$B" add -A
 git -C "$B" commit -q -m one
 out=$(cd "$B" && CLAUDE_CODE_SESSION_ID=sess-4 "$SNAP" 2>"$T/err"); rc=$?
-[[ $rc -eq 0 && -d $(field snapshot) && $(field registered) == "no ($B/.agents/hooks/lib/worktree_records.py failed, see above): only step 5 removes the snapshot" && $(cat "$T/err") == *"records are broken"* ]] \
+[[ $rc -eq 0 && -d $(field snapshot) && $(field registered) == "no ($B/.agents/hooks/lib/worktree_records.py failed, see above): step 5 removes the snapshot" && $(cat "$T/err") == *"records are broken"* ]] \
   && ok "failing worktree_records.py: snapshot kept, failure shown" || bad "failing records (rc=$rc): $out $(cat "$T/err")"
 
 ((fails == 0)) && echo "review-snapshot tests passed" || { echo "$fails review-snapshot tests failed" >&2; exit 1; }
