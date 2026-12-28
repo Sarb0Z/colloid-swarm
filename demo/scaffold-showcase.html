@@ -357,7 +357,7 @@
           <ul>
             <li>Inspect referenced artifacts, logs, current state, and the relevant execution path before proposing a change, and prefer observed behavior over inference and generic advice.</li>
             <li>Uncertainty and token pressure narrow the remaining scope; they do not end it.</li>
-            <li>Estimate in tokens — context and output budget, such as "~30k tokens" or "a few hundred lines" — never in wall-clock time.</li>
+            <li>Size work in tokens. When the user asks how long, or a machine is the wait, give a clock time and what it rests on, or what is missing to give one.</li>
             <li>Every outward mutation needs the user's approval in the current session: published artifacts or pages, deploys, pushes, sent messages, remote API or database writes, package publishes.</li>
             <li>Delete stubs, dead code, and replaced paths outright.</li>
           </ul>
@@ -369,7 +369,7 @@
           <div class="kicker">The whole contract</div>
           <h3>AGENTS.md</h3>
           <p>The full operating contract; each panel above quotes it word for word, shortened. <code>CLAUDE.md</code> symlinks to it, so one file governs every engine. What only some sessions need is not here: it loads on demand, below.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">AGENTS.md</div><pre><code># Agent Instructions
 
 - **Production bar.** Every change kept in a repository ships to production. It carries no placeholder types, mock fallbacks, suppression comments, MVP shortcuts, or temporary hacks, and meets that bar on the first pass.
 - **Disposable work.** Work that is neither kept nor shipped (a probe, a one-off analysis) is disposable.
@@ -445,7 +445,7 @@ These hold on every host, whether or not a skill is loaded.
 - **Verification.** Run the relevant checks and, when safe, the real workflow in its real environment; simulate destructive or scarce operations and report what remains unverified in the `not obtained:` form. A failure is diagnosed and fixed; a fix that forces a redesign returns to the plan.
 - **Missing evidence.** When a check, lookup or measurement needs a tool, data source or vantage point the session lacks, obtain it before reporting it unchecked, cheapest way first: a tool in the session or on the machine, a public page through the browser, a short script, a package (the project&#x27;s manager, npx, uvx, Homebrew, global npm). An MCP server enabled with `python3 .agents/mcp.py enable` loads only after a restart, so its item stays not obtained, needing a restart, and the enable stays out of the task&#x27;s commits unless the operator keeps it. What only the operator holds (a login, a key, a payment, an outward write, private data sent to an outside service, a vantage point the machine lacks) the lead asks for once, starting the independent work in the background first, as Asking says; a cell returns such items to the lead. Each item still missing is one line, ``not obtained: &lt;what&gt; — tried `&lt;command or tool&gt;` → &lt;its result&gt; — needs &lt;thing&gt;``, with every command or tool tried inside backticks; when every way left would take hours, name the cheapest with its cost instead of running it.
 - **Orchestration.** When orchestration becomes stateful, replace shell fragments with one cohesive controller.
-- **Hours.** If a step is expected to take hours, assume you are probably doing the wrong thing: before starting it, look for the path that makes it short (a narrower check, a cheaper proof, steps run side by side instead of one after another) and still meets Verification and Done, and when none exists, say why in the plan or report. A step still running after an hour gets the same question before any more waiting. The hour is a trigger for you, not an estimate: estimates for the operator stay in tokens.
+- **Hours.** If a step is expected to take hours, assume you are probably doing the wrong thing: before starting it, look for the path that makes it short (a narrower check, a cheaper proof, steps run side by side instead of one after another) and still meets Verification and Done, and when none exists, say why in the plan or report. A step still running after an hour gets the same question before any more waiting.
 - **Done** means the user-facing surface completes the job; a backend path the product cannot reach is not done. In user-visible work the evidence includes the real path, in the agent&#x27;s environment or an approved test boundary, through browser, API, database, and each integration the workflow uses; mocks and intercepted responses supplement it and never replace it, except a simulated destructive or scarce operation, which the report names in the `not obtained:` form, needing approval for the real run.
 - **QA.** `qa-verifier` is briefed with the ask, the acceptance and the run&#x27;s test suite, never the diff; the lead&#x27;s question names how to run the product and the system and environment whose log QA reads; a generic QA cell&#x27;s first prompt line carries the word `QA`. Failures are fixed and the failed scenario rerun. It closes the browsers and stops the processes it started before reporting.
 - **Hostile review.** `.agents/playbooks/hostile-review.md` is the reviewer contract, the disposition rules, and the stop condition (plan/spec review caps at 2 rounds before operator escalation; code review caps at 3 recurring rounds). Read it and send its reviewer contract verbatim instead of paraphrasing it, since `.agents/eval/review-harness` grades against it.
@@ -492,10 +492,10 @@ These hold on every host, whether or not a skill is loaded.
 
 ### Copy in the user&#x27;s voice
 
-- **Whose text.** Text that speaks for the user or the product (marketing and landing copy, onboarding and empty-state prose, customer messages, announcements, reports in the user&#x27;s name, creative text) is theirs.
+- **Whose text.** Text that speaks for the user or the product (marketing and landing copy, onboarding and empty-state prose, customer messages, announcements, reports in the user&#x27;s name, creative text) is theirs to approve.
 - **Client-facing channels.** On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones, repository ledgers, handoffs and code excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention, with no placeholder in their place. Flag each to the operator as `for the meeting: &lt;item&gt;` in your reply.
-- **Placeholders.** Leave an obvious placeholder such as `[Hero headline: offer, one line]` and ask, in one question listing every placeholder, what each must say and to whom. It is the one placeholder the production bar admits, and stays listed as open until supplied.
-- **Functional text.** Functional text (labels, error messages, logs, technical documentation) is the agent&#x27;s.
+- **Drafts.** Until they approve the wording it stays out of the product: an obvious placeholder such as `[Hero headline: offer, one line]` stands in its place, the one placeholder the production bar admits, listed as open. Ask for approval in one question that shows a draft of each, based on their own earlier writing where there is any.
+- **Functional text.** Labels, error messages, logs and technical documentation are the agent&#x27;s.
 
 ### Persist to completion
 
@@ -520,15 +520,16 @@ These hold on every host, whether or not a skill is loaded.
 
 - **Answer first.** Lead with the answer.
 - **Insight.** After a change that made a non-obvious choice, add one `★ Insight` block of two or three specific facts (the trade-off, the repository constraint, the code that applies it) and none after routine work.
-- **Contributions.** At a genuine decision in business logic, error behaviour, an algorithm, data shape, user experience, or architecture, offer the user a 5–10 line contribution with the recommended default, and finish that default when they decline or do not answer.
+- **Contributions.** At a genuine decision inside approved work (logic, errors, an algorithm, data shape, user experience, architecture), build the recommended default first, then offer the user its 5–10 lines to rewrite. The working default stays until theirs replaces it, even when they say they will write it.
 - **Closing lines.** End a final message to the operator with one or two lines on what you skipped and any risk, each unchecked item in the `not obtained:` form, before any `needs_confirmation:` line, or none when nothing was skipped and no risk stands; a report whose form a contract or brief fixes closes by that form.
-- **Density.** Preserve decisions, evidence, risks, failures, and next actions; cut repetition and padding. Cite requested research. Report counts only from a command. Estimate in tokens (context and output budget, such as &quot;~30k tokens&quot; or &quot;a few hundred lines&quot;), never in wall-clock time.
+- **Density.** Preserve decisions, evidence, risks, failures, and next actions; cut repetition and padding. Cite requested research. Report counts only from a command.
+- **Estimates.** Size work in tokens. When the user asks how long, or a machine is the wait, give a clock time and what it rests on, or what is missing to give one.
 - **Names.** Name things in the user&#x27;s words, the code&#x27;s identifiers, the business domain, or plain language, omitting terms coined while reasoning; a question that asks the user to decide reads cold, saying what each option concretely changes.
 - **Length.** Expand only for security warnings, destructive confirmations, multi-step sequences, or competing readings of the request.
 - **The reader.** The user directs the work and knows the product but not the implementation, so a bare repository name carries nothing. The first time a response uses a file, module, function, flag, hook, persona, or abbreviation, say in the same sentence what it does or governs, and state a consequence as observable behavior before its mechanism. A name the user supplied needs no gloss.
 - **Labels.** Call each piece of work by what it is or does. When a label helps (a numbered slice, a lane, an item, a finding), put it in brackets after the plain name every time it appears, second and later mentions and labels copied from a document included: &quot;fix the expired-approval finding (F1)&quot;, not &quot;fix F1&quot;; &quot;once the approval gate (5b) merges&quot;, not &quot;once 5b merges&quot;. Before sending, read the reply once for a label standing alone, lists and next steps included, and put its plain name in front of it. A question may show its place in a series; no later message cites a decision by its number.
 
-Scoped instructions load on demand and are not restated here. Read `.agents/AGENTS.md` before editing the scaffold or this file, whose wording its Writing contract language section governs, and the local `AGENTS.md` before working in any subtree.
+Scoped instructions load on demand. Read `.agents/AGENTS.md` before editing the scaffold or this file, whose wording its Writing contract language section governs, and the local `AGENTS.md` before working in any subtree.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Loads on demand</div><h3>frontend.md</h3><p>Rules the contract does not carry, because most sessions never touch a screen. Globbed to <code>*.tsx</code>, <code>*.jsx</code>, <code>*.vue</code>, <code>*.svelte</code>, <code>*.css</code>, <code>*.scss</code>, <code>*.html</code> — they arrive when an agent opens one of those and cost nothing when it does not.</p><div class="foot">Claude reads <code>paths:</code> · <code>agy</code> reads <code>globs:</code></div>
@@ -11268,7 +11269,7 @@ exit 0
       </div>
       <div class="grid">
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-build</h3><p>Feature work, step by step and weighted by stakes: a findings table, a plan with its <code>Acceptance:</code> and <code>Lenses:</code> blocks, hostile review of the plan, the operator&#x27;s OK at Critical, then implementation, QA beside the code review, and commits along seams. The plan answers the contract&#x27;s Plan lenses; the skill carries the Feedback checkpoint and requires <code>implement-and-test</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 40 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 41 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre><code>---
 name: workflow-build
 description: &quot;Build workflow: feature work. Load before its first step.&quot;
 metadata:
@@ -11294,6 +11295,7 @@ metadata:
 | Stop and report: no code in the unit before the operator&#x27;s OK on its plan | — | — | Yes |
 | **Delegate** implementation and tests to medium cells, one writer per tree; research to researcher cells | — | When the unit is large | Yes |
 | Implement and test (the `implement-and-test` skill) | Run it once, for real | Yes | Yes |
+| Copy that speaks for the user or the product (headlines, landing and onboarding text, customer messages) is theirs to approve: a placeholder such as `[Hero headline: offer, one line]` holds its place in the code, and one question shows a draft of each | — | Yes | Yes |
 | QA beside the code review, from the `Acceptance:` block; where none was written, as in a Fix, the lead writes numbered acceptance from the reproduced defect into the QA brief; rerun it when a lane tip it ran on moves (`qa:stale`) or a review fix lands after it | — | When behavior is observable | Yes |
 | Code review of each delivered scope, over all its chunks, with `.agents/redden.py` run on its new and changed tests; a chunk gets no reviewer of its own | — | One reviewer | One reviewer reading the scope whole and its boundaries with the rest of the system, then the disprove pass (`.agents/playbooks/hostile-review.md`), as one round; several reviewers, one axis each, only for work designed from first principles |
 | Apply the safe changes; walk the operator through each one that needs them | — | Safe changes | Both |
@@ -11311,7 +11313,7 @@ metadata:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>implement-and-test</h3><p>How whoever writes the change implements and tests it: re-open findings whose files moved, name each seam under test with what it catches and misses, build in vertical slices, and spend tests as a budget. The one source for the lead and for every writing cell: the <code>implementer</code> persona preloads it and a writer&#x27;s lane brief carries its body.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre><code>---
 name: implement-and-test
 description: &quot;How a writer implements and tests a change: evidence, seams, the test budget. Load before the first code edit.&quot;
 ---
@@ -11330,6 +11332,7 @@ At Disposable stakes, run the change once, for real. At Standard and Critical, e
 - **Stale findings.** First re-open each findings row whose file changed since the table was read (`git diff --stat &lt;commit&gt; -- &lt;paths&gt;`).
 - **Documented procedure.** Before writing your own method for a step, open the project&#x27;s README, Makefile and scripts and the framework&#x27;s docs for the documented way, and use it; skip or replace one of its steps only after it fails or a constraint observed here rules it out, and say so.
 - **Seams.** Name the seams under test, each with one line on what it catches and what it misses, in the plan or the lane brief before writing tests, or as a line of the Fix report, and build in vertical slices: one test and its implementation at a time.
+- **Lines the user will write.** When the user says they will write a part, or you will offer them one (the root&#x27;s Contributions rule), write a working default there first and run it, never a stub that raises; then give them its 5–10 lines to replace.
 - **The test budget.** Tests are a budget, not a goal. Write a test only where a silent regression would be expensive or the behaviour is subtle enough that a plausible edit could break it without anyone noticing (dedup keys, ordering, cancellation, share/penalty maths, anything the spec pins with a number); do not test what a type or the compiler already guarantees, and do not test glue. Aim for a small suite where every test failing means something real is broken. A tool agents can easily break by accident gets one end-to-end check they run.
 - **What to test, in order.** Make a bad state impossible in the type before testing it; then test pure logic with plain values, then the boundary against the real dependency, mocking only outgoing effects; give a one-line getter or wrapper no test of its own, since its callers&#x27; tests cover it, and skip a test that checks which internal calls ran, that a constant implementation passes, or whose requirement you cannot name.
 
@@ -11448,7 +11451,7 @@ description: &quot;Operate workflow: infrastructure, credentials, CI, servers, m
 - The change is in the repository, applied by committed code, with its backup taken and a runbook for each step the operator ran.
 </code></pre></details>
             </article>
-        <article class="card"><div class="kicker">Workflow</div><h3>workflow-write</h3><p>Documents, reports and assets, form before prose: a format sample the operator approves, facts and counts from commands, the user&#x27;s voice left as listed placeholders, and every claim, link and path checked before it ships.</p>
+        <article class="card"><div class="kicker">Workflow</div><h3>workflow-write</h3><p>Documents, reports and assets, form before prose: a format sample the operator approves, facts and counts from commands, copy in the user&#x27;s voice held by placeholders with a draft of each to approve, and every claim, link and path checked before it ships.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 36 lines</span></summary><div class="srcpath">.agents/skills/workflow-write/SKILL.md</div><pre><code>---
 name: workflow-write
 description: &quot;Write workflow: documents, reports, assets. Load before its first step.&quot;
@@ -11467,7 +11470,7 @@ description: &quot;Write workflow: documents, reports, assets. Load before its f
 |---|---|---|---|
 | Show a format sample, or name the stored style it follows, and wait for the operator&#x27;s word on it | — | Yes | Yes |
 | Gather the facts from observed state; every count from a command | Yes | Yes | Yes |
-| Leave the user&#x27;s voice to the user: placeholders for copy that speaks for them, listed in one question. On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones, repository ledgers, handoffs and code excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention, with no placeholder in their place; flag each to the operator as `for the meeting: &lt;item&gt;` in your reply | Yes | Yes | Yes |
+| Copy that speaks for the user is theirs to approve: a placeholder holds its place, and one question shows a draft of each. On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones, repository ledgers, handoffs and code excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention, with no placeholder in their place; flag each to the operator as `for the meeting: &lt;item&gt;` in your reply | Yes | Yes | Yes |
 | Draft | Yes | Yes | Yes |
 | Verify every claim against its source, and every link and path by opening it | — | Yes | Yes |
 | Independent read by a reviewer cell, one axis: does the text say what the evidence supports | — | — | Yes |
@@ -11484,7 +11487,7 @@ description: &quot;Write workflow: documents, reports, assets. Load before its f
 
 ## Done when
 
-- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, placeholders for the user&#x27;s voice are listed in one question, and every question, blocker, ask, or item needing a reply or attention on a ticket, board, or document a client can read is omitted and flagged to the operator as `for the meeting: &lt;item&gt;`.
+- Every row its stakes mark has run: the draft is written, its facts come from observed state and its counts from commands, copy that speaks for the user is held by placeholders, with a draft of each in one question, and every question, blocker, ask, or item needing a reply or attention on a ticket, board, or document a client can read is omitted and flagged to the operator as `for the meeting: &lt;item&gt;`.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-research</h3><p>An empirical result someone will cite or act on: a charter, an analysis plan committed before any outcome is computed, every input confirmed against its saved source, one command that rebuilds every result, a second engine, and hostile review by cells that did not see the analysis.</p>
