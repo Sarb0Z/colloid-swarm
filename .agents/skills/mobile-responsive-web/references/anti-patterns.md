@@ -38,28 +38,18 @@ Fast lookup. If you catch any of these in a diff, fix before shipping.
 
 ## Behavioural anti-patterns
 
-- **"It works in DevTools device mode"** — DevTools does not simulate real
-  touch, real mobile Safari quirks, or real network. Always verify on a
-  real device or BrowserStack before declaring done.
-- **Testing only portrait** — Landscape with open keyboard is a common
-  break. Rotate during testing.
-- **Skipping 200 % system font scale** — Accessibility fail. Check at
-  Settings → Display → Text Size max.
-- **"I'll optimise images later"** — Later never comes and LCP regresses
-  immediately. Do it in the same PR as the layout change.
+- **"It works in DevTools device mode"** — DevTools does not simulate real touch, real mobile Safari quirks, or real network. Always verify on a real device or BrowserStack before declaring done.
+- **Testing only portrait** — Landscape with open keyboard is a common break. Rotate during testing.
+- **Skipping 200 % system font scale** — Accessibility fail. Check at Settings → Display → Text Size max.
+- **"I'll optimise images later"** — Later never comes and LCP regresses immediately. Do it in the same PR as the layout change.
 
 ## Cross-viewport trap case studies (stack-specific: Tailwind + shadcn/ui)
 
-Worked fixes for bugs where the naive mobile fix breaks desktop. Each shows
-the correct scoped repair.
+Worked fixes for bugs where the naive mobile fix breaks desktop. Each shows the correct scoped repair.
 
 ### `overflow-hidden` on Card / container components
 
-A Card with `overflow-hidden` clips any `absolute` positioned child (dropdown,
-popover, tooltip) that tries to spill outside. The fix is usually to remove
-`overflow-hidden` from the Card — inner content rarely needs it when the Card
-already has padding. If you truly need clipping for decorative elements, apply
-`overflow-hidden` to a dedicated inner wrapper, not the Card itself.
+A Card with `overflow-hidden` clips any `absolute` positioned child (dropdown, popover, tooltip) that tries to spill outside. The fix is usually to remove `overflow-hidden` from the Card — inner content rarely needs it when the Card already has padding. If you truly need clipping for decorative elements, apply `overflow-hidden` to a dedicated inner wrapper, not the Card itself.
 
 ```tsx
 // ❌ Clips absolute dropdowns
@@ -75,8 +65,7 @@ already has padding. If you truly need clipping for decorative elements, apply
 
 ### Sidebar → Bottom Sheet on Mobile
 
-A sidebar that stacks full-width above results on mobile forces users to scroll
-through 800–1200 px of filters before seeing a single content item. The fix:
+A sidebar that stacks full-width above results on mobile forces users to scroll through 800–1200 px of filters before seeing a single content item. The fix:
 
 1. **Hide the sidebar on mobile** (`hidden lg:block` on the sidebar container)
 2. **Add a filter button** that opens a bottom sheet with the same filter content
@@ -116,14 +105,11 @@ through 800–1200 px of filters before seeing a single content item. The fix:
 </div>
 ```
 
-**Never** delete the sidebar code — hide it with `hidden lg:block` so desktop
-keeps the full sidebar experience.
+**Never** delete the sidebar code — hide it with `hidden lg:block` so desktop keeps the full sidebar experience.
 
 ### Duplicate content when grid columns stack
 
-When a parent layout shows a count/title and a child component also shows the
-same count (e.g., "10 trips found"), they may sit side-by-side on desktop but
-stack redundantly on mobile:
+When a parent layout shows a count/title and a child component also shows the same count (e.g., "10 trips found"), they may sit side-by-side on desktop but stack redundantly on mobile:
 
 ```
 Desktop:  [Parent: 10 trips found]        [Child: 10 trips found + Sort]
@@ -142,8 +128,7 @@ Fix: Hide the outer count on mobile since the inner one comes with controls:
 
 ### Button groups must wrap
 
-Groups of filter buttons, rating buttons, or view toggles that fit on desktop
-will overflow on mobile. Always use `flex-wrap`:
+Groups of filter buttons, rating buttons, or view toggles that fit on desktop will overflow on mobile. Always use `flex-wrap`:
 
 ```tsx
 // ❌ Overflow on narrow screens

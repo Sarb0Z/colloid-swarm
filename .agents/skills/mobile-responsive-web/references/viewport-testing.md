@@ -135,29 +135,18 @@ await page.keyboard.press('Escape')
 
 ## Mandatory Scenarios
 
-DevTools device-mode does **not** simulate real touch, iOS Safari chrome,
-or OS-specific rendering. Every responsive change must be verified against
-at least this set before declaring done:
+DevTools device-mode does **not** simulate real touch, iOS Safari chrome, or OS-specific rendering. Every responsive change must be verified against at least this set before declaring done:
 
 1. **Portrait** at 390, 375, 768 — default flow.
 2. **Landscape** at 844 × 390 — hero, primary CTA, forms.
-3. **Landscape with keyboard** — focus an input in landscape; form must
-   stay reachable, no content trapped under the keyboard.
-4. **200 % system font scale** — iOS Settings → Display → Text Size max.
-   No clipping, no horizontal scroll, no broken grids.
-5. **Browser zoom 200 %** — content must reflow, not introduce horizontal
-   scroll.
-6. **Notched device (iPhone 14/15)** — hero padding clears the notch,
-   bottom bars clear the home indicator.
+3. **Landscape with keyboard** — focus an input in landscape; form must stay reachable, no content trapped under the keyboard.
+4. **200 % system font scale** — iOS Settings → Display → Text Size max. No clipping, no horizontal scroll, no broken grids.
+5. **Browser zoom 200 %** — content must reflow, not introduce horizontal scroll.
+6. **Notched device (iPhone 14/15)** — hero padding clears the notch, bottom bars clear the home indicator.
 7. **Slow 4G + 4× CPU throttle** — Lighthouse mobile audit; median of 5.
 8. **Reduced motion** — OS setting on; non-essential animations suppress.
 9. **Screen reader** — VoiceOver / TalkBack pass for landmarks and focus.
-10. **Stressed interactive states (universal)** — toggle all optional columns,
-    feature chips, and filters ON at once, open every menu/popover/drawer, and
-    confirm zero horizontal overflow, zero clipped/crushed columns or inputs,
-    and ≥ 4.5:1 contrast across button states (use the DOM + contrast audit
-    snippet in the `frontend-design` skill's `references/visual-verification.md`
-    via Playwright MCP `browser_evaluate`).
+10. **Stressed interactive states (universal)** — toggle all optional columns, feature chips, and filters ON at once, open every menu/popover/drawer, and confirm zero horizontal overflow, zero clipped/crushed columns or inputs, and ≥ 4.5:1 contrast across button states (use the DOM + contrast audit snippet in the `frontend-design` skill's `references/visual-verification.md` via Playwright MCP `browser_evaluate`).
 
 ## Core Web Vitals During Testing
 
@@ -170,8 +159,7 @@ import('https://unpkg.com/web-vitals@4?module').then(({ onLCP, onINP, onCLS }) =
 })
 ```
 
-Or run Lighthouse mobile from DevTools — but remember single runs are
-noisy; median of 5 is the trustworthy number.
+Or run Lighthouse mobile from DevTools — but remember single runs are noisy; median of 5 is the trustworthy number.
 
 ## Post-Change Verification Checklist
 

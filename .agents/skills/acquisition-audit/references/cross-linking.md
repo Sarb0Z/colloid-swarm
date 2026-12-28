@@ -1,8 +1,6 @@
 # Cross-linking: how the product's surfaces point at each other
 
-Links inside the site, between a brand's own properties (site, app, store
-listings, profiles, newsletter, other domains), and with partners. For each
-kind: what the platforms state, what is only lore, and what to check.
+Links inside the site, between a brand's own properties (site, app, store listings, profiles, newsletter, other domains), and with partners. For each kind: what the platforms state, what is only lore, and what to check.
 
 ## Contents
 
@@ -13,10 +11,7 @@ kind: what the platforms state, what is only lore, and what to check.
 
 ## What the site declares
 
-`scripts/surfaces.py` emits XL-01 to XL-10 from the homepage and up to ten
-named pages. A WARN that rests on this skill's own rule ends with
-"(working rule)". A page it could not read is a `SKIP` line under the ID
-`FETCH`, and nothing is judged for that page.
+`scripts/surfaces.py` emits XL-01 to XL-10 from the homepage and up to ten named pages. A WARN that rests on this skill's own rule ends with "(working rule)". A page it could not read is a `SKIP` line under the ID `FETCH`, and nothing is judged for that page.
 
 | ID | Check | Verify by |
 |----|-------|-----------|
@@ -49,18 +44,11 @@ named pages. A WARN that rests on this skill's own rule ends with
 
 ## Lore to leave out
 
-None of these is stated by Google on the pages read; do not write them into a
-report as rules: a cap on links per page; links counting less in a footer than
-in body text; click depth as a ranking factor; a subdirectory always outranking
-a subdomain; `sameAs` earning a knowledge panel; redirects losing a fixed share
-of value (Google: permanent redirects "don't cause a loss in PageRank").
+None of these is stated by Google on the pages read; do not write them into a report as rules: a cap on links per page; links counting less in a footer than in body text; click depth as a ranking factor; a subdirectory always outranking a subdomain; `sameAs` earning a knowledge panel; redirects losing a fixed share of value (Google: permanent redirects "don't cause a loss in PageRank").
 
 ## Sources
 
-Read 2026-12-02 by a researcher quoting the pages; the Apple banner syntax,
-Apple's campaign link and Google Play's UTM definition were re-read as raw text
-by the lead on 2026-12-03. A statement older than six months is re-opened
-before it decides a blocking or serious finding (working rule).
+Read 2026-12-02 by a researcher quoting the pages; the Apple banner syntax, Apple's campaign link and Google Play's UTM definition were re-read as raw text by the lead on 2026-12-03. A statement older than six months is re-opened before it decides a blocking or serious finding (working rule).
 
 - Crawlable links and anchor text: https://developers.google.com/search/docs/crawling-indexing/links-crawlable
 - Canonical URLs in internal links: https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls

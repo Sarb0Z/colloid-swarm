@@ -12,17 +12,11 @@
 - Search Results Page
 - Footer
 
-For foundational techniques (container queries, `svh`/`dvh`, fluid
-typography, hover/pointer queries, safe-area insets), see
-`modern-css.md`. For images, see
-`responsive-images.md`. This file documents the
-component shapes this codebase uses.
+For foundational techniques (container queries, `svh`/`dvh`, fluid typography, hover/pointer queries, safe-area insets), see `modern-css.md`. For images, see `responsive-images.md`. This file documents the component shapes this codebase uses.
 
 ## Container-Query Cards
 
-When a card must live in a narrow sidebar *and* a wide main column,
-switch to a container query so the component self-adapts instead of
-depending on viewport breakpoints:
+When a card must live in a narrow sidebar *and* a wide main column, switch to a container query so the component self-adapts instead of depending on viewport breakpoints:
 
 ```tsx
 // Parent that hosts the card defines the containment
@@ -42,8 +36,7 @@ Requires `@tailwindcss/container-queries` in the Tailwind plugins array.
 
 ## Hover / Pointer-Aware Interactions
 
-Never rely on hover to reveal critical information — phones cannot hover.
-Gate visual hover effects and expand touch padding for coarse pointers:
+Never rely on hover to reveal critical information — phones cannot hover. Gate visual hover effects and expand touch padding for coarse pointers:
 
 ```tsx
 <button
@@ -314,8 +307,7 @@ Ensure dividers don't cause horizontal overflow:
 
 ### Layout: Sidebar + Results Grid
 
-Desktop uses a 4-column grid (1 sidebar + 3 results). On mobile the sidebar
-becomes a bottom sheet so results appear immediately.
+Desktop uses a 4-column grid (1 sidebar + 3 results). On mobile the sidebar becomes a bottom sheet so results appear immediately.
 
 ```tsx
 // Results header — filter button for mobile, share/map for desktop

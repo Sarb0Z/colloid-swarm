@@ -1,15 +1,8 @@
 # Tools for the store listing audit
 
-What each tool can tell this audit, how its numbers are made in the vendor's
-own words, how to reach it, and what the audit does without it. First-party
-sources carry findings. A third-party figure is quoted as that tool's estimate
-with its name and date, and never decides a finding's tier.
+What each tool can tell this audit, how its numbers are made in the vendor's own words, how to reach it, and what the audit does without it. First-party sources carry findings. A third-party figure is quoted as that tool's estimate with its name and date, and never decides a finding's tier.
 
-A cell marked *reported* came through a summarising fetch or an archive copy on
-2026-12-02 and was not confirmed as page text: confirm it on the vendor's page
-before relying on it. The other vendor lines were read as page text, by the lead
-or a researcher as the Sources say. Prices and plans change; quote one only
-from the page, on the day.
+A cell marked *reported* came through a summarising fetch or an archive copy on 2026-12-02 and was not confirmed as page text: confirm it on the vendor's page before relying on it. The other vendor lines were read as page text, by the lead or a researcher as the Sources say. Prices and plans change; quote one only from the page, on the day.
 
 ## Bundled, no account
 
@@ -59,15 +52,9 @@ A source the audit lacks is obtained before a check is reported as not run. Each
 
 Rules for using them:
 
-- A keyword "volume", "difficulty" or "chance", and any download or revenue
-  estimate, enters the report with the tool's name, the date, and the word
-  "estimate". No independent accuracy study of these estimates was found; the
-  only error figures are the vendors' own.
-- Since 2025 the vendors themselves say Apple's popularity score bottoms out at
-  5 for many low-demand terms: a tool's number for such a term is its model,
-  not Apple's index.
-- Connecting a vendor's MCP server is the owner's choice and needs their
-  account; otherwise ask for an export.
+- A keyword "volume", "difficulty" or "chance", and any download or revenue estimate, enters the report with the tool's name, the date, and the word "estimate". No independent accuracy study of these estimates was found; the only error figures are the vendors' own.
+- Since 2025 the vendors themselves say Apple's popularity score bottoms out at 5 for many low-demand terms: a tool's number for such a term is its model, not Apple's index.
+- Connecting a vendor's MCP server is the owner's choice and needs their account; otherwise ask for an export.
 
 ## Sources
 

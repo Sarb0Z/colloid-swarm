@@ -1,23 +1,12 @@
 # Google Play listing
 
-What Google states about being found on Google Play, and the listing checks
-that follow. Google names the factors: "User relevance", "Quality of the app
-experience: Apps that have strong technical performance and a good user
-experience are generally favored over lower quality apps", "Editorial value",
-"Ads", "User experience". For search it says "metadata (for example, title,
-description, category) and other signals are used to determine which apps best
-address the user's query", and that "Apps are ranked based on a combination of
-ratings, reviews, downloads, and other factors" whose weights are "a
-proprietary part of the Google search algorithm".
+What Google states about being found on Google Play, and the listing checks that follow. Google names the factors: "User relevance", "Quality of the app experience: Apps that have strong technical performance and a good user experience are generally favored over lower quality apps", "Editorial value", "Ads", "User experience". For search it says "metadata (for example, title, description, category) and other signals are used to determine which apps best address the user's query", and that "Apps are ranked based on a combination of ratings, reviews, downloads, and other factors" whose weights are "a proprietary part of the Google search algorithm".
 
-Google Play has no keyword field. Google does not say which of title, short
-description and full description weighs most.
+Google Play has no keyword field. Google does not say which of title, short description and full description weighs most.
 
 ## Checks
 
-`store-listing.py` emits GP-01 to GP-09 (`play` reads the public listing page,
-`play-lint` checks values the owner supplies). The rest are read from Play
-Console with the owner.
+`store-listing.py` emits GP-01 to GP-09 (`play` reads the public listing page, `play-lint` checks values the owner supplies). The rest are read from Play Console with the owner.
 
 | ID | Check | Verify by |
 |----|-------|-----------|
@@ -42,12 +31,7 @@ Console with the owner.
 
 ## Sources
 
-Google pages. Rows GP-01 to GP-06 and the screenshot count were read as raw
-text by the lead on 2026-12-03; the rest were read by a researcher on
-2026-12-02 and are quoted from its report. `PCH n` is
-`https://support.google.com/googleplay/android-developer/answer/n`. A statement
-older than six months is re-opened before it decides a blocking or serious finding
-(working rule).
+Google pages. Rows GP-01 to GP-06 and the screenshot count were read as raw text by the lead on 2026-12-03; the rest were read by a researcher on 2026-12-02 and are quoted from its report. `PCH n` is `https://support.google.com/googleplay/android-developer/answer/n`. A statement older than six months is re-opened before it decides a blocking or serious finding (working rule).
 
 - Discovery and ranking: PCH 9958766; search: PCH 4448378
 - Field limits: PCH 9859152

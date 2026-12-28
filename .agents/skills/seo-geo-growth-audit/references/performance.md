@@ -84,8 +84,7 @@ npx lighthouse "$BASE_URL" --preset=desktop --output=json --quiet \
   | jq '{seo: .categories.seo.score, perf: .categories.performance.score, lcp: .audits["largest-contentful-paint"].displayValue}'
 ```
 
-Chrome UX Report API (field data; needs a Google Cloud API key enabled for the
-Chrome UX Report API, free, 150 queries a minute per project):
+Chrome UX Report API (field data; needs a Google Cloud API key enabled for the Chrome UX Report API, free, 150 queries a minute per project):
 
 ```bash
 curl -s -X POST "https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=$CRUX_API_KEY" \
@@ -94,14 +93,9 @@ curl -s -X POST "https://chromeuxreport.googleapis.com/v1/records:queryRecord?ke
   | jq '.record.metrics | {lcp: .largest_contentful_paint.percentiles.p75, inp: .interaction_to_next_paint.percentiles.p75, cls: .cumulative_layout_shift.percentiles.p75}'
 ```
 
-An answer with no `record` means CrUX holds no data for that origin or URL
-(its traffic threshold is undisclosed), not that the page is fast.
+An answer with no `record` means CrUX holds no data for that origin or URL (its traffic threshold is undisclosed), not that the page is fast.
 
-PageSpeed Insights API (a Lighthouse lab run, no local Chrome). Google says it
-"can be used with or without an API key, although a key is recommended"; the
-keyless quota is shared and answered 429 when tried on 2026-12-02, so pass a
-key. Google also plans to stop returning field data here, so take field data
-from the CrUX call above:
+PageSpeed Insights API (a Lighthouse lab run, no local Chrome). Google says it "can be used with or without an API key, although a key is recommended"; the keyless quota is shared and answered 429 when tried on 2026-12-02, so pass a key. Google also plans to stop returning field data here, so take field data from the CrUX call above:
 
 ```bash
 curl -s "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=$BASE_URL&strategy=mobile&key=$PSI_API_KEY" \
@@ -120,8 +114,7 @@ curl -s "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=$BASE_UR
 
 ## Sources
 
-Read 2026-12-03 unless noted. A statement older than six months is re-opened
-before it decides a blocking or serious finding (this skill's working rule).
+Read 2026-12-03 unless noted. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - Font loading and `font-display`: https://web.dev/articles/font-best-practices
 - Rows PF-23 to PF-27 (named from the primary pages, not re-read when added on 2026-12-07; re-open one before it decides a Blocking or Serious finding): INP https://web.dev/articles/inp and https://web.dev/articles/optimize-inp; speculation rules https://developer.chrome.com/docs/web-platform/prerender-pages; back/forward cache https://web.dev/articles/bfcache; target size https://www.w3.org/TR/WCAG22/#target-size-minimum and https://web.dev/articles/accessible-tap-targets; code splitting https://web.dev/articles/reduce-javascript-payloads-with-code-splitting

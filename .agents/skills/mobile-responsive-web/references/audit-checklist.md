@@ -16,8 +16,7 @@
 - Accessibility
 - Final Verification
 
-Run through this for every page being audited. Grouped by concern; each
-item must be verified — not assumed — on a real device or accurate emulator.
+Run through this for every page being audited. Grouped by concern; each item must be verified — not assumed — on a real device or accurate emulator.
 
 ## Text & Typography
 
@@ -25,16 +24,14 @@ item must be verified — not assumed — on a real device or accurate emulator.
 - [ ] No text truncation with ellipsis unless truncation is intentional UX.
 - [ ] Subtitle progression: `text-base sm:text-lg md:text-xl`.
 - [ ] Section headings: `text-2xl sm:text-3xl md:text-4xl`.
-- [ ] Body text minimum `text-sm` (14 px); inputs minimum 16 px to avoid
-      iOS Safari focus-zoom.
+- [ ] Body text minimum `text-sm` (14 px); inputs minimum 16 px to avoid iOS Safari focus-zoom.
 
 ## Viewport Units
 
 - [ ] Heroes use `min-h-[100svh]`, never `min-h-screen` / `h-[100vh]`.
 - [ ] Bottom-anchored elements (sheets, modals, sticky footers) use `dvh`.
 - [ ] `dvh` is not applied to heavy layouts with many children (scroll jank).
-- [ ] `<meta name='viewport' content='…viewport-fit=cover'>` is set so
-      safe-area insets work.
+- [ ] `<meta name='viewport' content='…viewport-fit=cover'>` is set so safe-area insets work.
 
 ## Spacing & Padding
 
@@ -48,12 +45,9 @@ item must be verified — not assumed — on a real device or accurate emulator.
 ## Layout & Grids
 
 - [ ] Grids collapse to 1 column on mobile: `grid-cols-1 md:grid-cols-2 lg:grid-cols-3`.
-- [ ] Consider `[grid-template-columns:repeat(auto-fit,minmax(18rem,1fr))]`
-      for card collections — no breakpoint ladder needed.
-- [ ] Components reused in narrow and wide slots use a **container query**
-      rather than media queries.
-- [ ] Featured cards have `aspect-[16/10] md:aspect-auto` so the image
-      does not collapse when the row re-stacks.
+- [ ] Consider `[grid-template-columns:repeat(auto-fit,minmax(18rem,1fr))]` for card collections — no breakpoint ladder needed.
+- [ ] Components reused in narrow and wide slots use a **container query** rather than media queries.
+- [ ] Featured cards have `aspect-[16/10] md:aspect-auto` so the image does not collapse when the row re-stacks.
 - [ ] Stats grid `grid-cols-2 md:grid-cols-4`.
 - [ ] Trust badges use vertical (`flex-col`) layout on mobile for text room.
 - [ ] No content hidden behind fixed header / scroll indicator / tab bar.
@@ -66,8 +60,7 @@ item must be verified — not assumed — on a real device or accurate emulator.
 - [ ] Primary button `w-full` in stacked mobile layouts.
 - [ ] Stepper / +/− buttons minimum 44 × 44 px with 8 px spacing.
 - [ ] Date picker `numberOfMonths={1}` below `md`.
-- [ ] Input `type` matches content (`tel`, `email`, `url`, `number`) to
-      trigger the correct virtual keyboard.
+- [ ] Input `type` matches content (`tel`, `email`, `url`, `number`) to trigger the correct virtual keyboard.
 - [ ] No `<input>` with computed `font-size < 16px`.
 
 ## Images & Media
@@ -82,15 +75,11 @@ item must be verified — not assumed — on a real device or accurate emulator.
 
 ## Touch & Pointer
 
-- [ ] Every touch/mobile interactive element ≥ 44 × 44 px (WCAG 2.2 floor 24 px;
-      primary touch standard 48 px); compact desktop pointer-fine controls stay
-      ≥ 32–36 px tall with non-overlapping hitboxes (**universal**).
+- [ ] Every touch/mobile interactive element ≥ 44 × 44 px (WCAG 2.2 floor 24 px; primary touch standard 48 px); compact desktop pointer-fine controls stay ≥ 32–36 px tall with non-overlapping hitboxes (**universal**).
 - [ ] At least 8 px between adjacent targets.
 - [ ] Hover-dependent reveals are also accessible by tap or focus.
-- [ ] `@media (hover: hover)` gates hover-only effects, or Tailwind's
-      `hover:*` is used alongside a non-hover fallback.
-- [ ] `pointer-coarse:*` expands padding on touch-coarse devices where
-      relevant.
+- [ ] `@media (hover: hover)` gates hover-only effects, or Tailwind's `hover:*` is used alongside a non-hover fallback.
+- [ ] `pointer-coarse:*` expands padding on touch-coarse devices where relevant.
 
 ## Navigation
 
@@ -104,13 +93,10 @@ item must be verified — not assumed — on a real device or accurate emulator.
 ## Fixed Elements & Safe Areas
 
 - [ ] Fixed bottom bars use `pb-[max(env(safe-area-inset-bottom),1rem)]`.
-- [ ] Fixed top elements use `pt-[max(env(safe-area-inset-top),…)]` where
-      content extends under the notch.
+- [ ] Fixed top elements use `pt-[max(env(safe-area-inset-top),…)]` where content extends under the notch.
 - [ ] Scroll indicator `z-[100]`, solid `bg-white`, strong shadow.
-- [ ] Scroll indicator does not overlap a primary CTA at the bottom of
-      any section.
-- [ ] Header does not cover in-page anchor targets — add
-      `scroll-margin-top` on sections.
+- [ ] Scroll indicator does not overlap a primary CTA at the bottom of any section.
+- [ ] Header does not cover in-page anchor targets — add `scroll-margin-top` on sections.
 
 ## Animations
 
@@ -122,18 +108,14 @@ item must be verified — not assumed — on a real device or accurate emulator.
 ## Orientation & System Settings
 
 - [ ] Portrait and landscape both verified.
-- [ ] Landscape with virtual keyboard open — forms still usable, no
-      content trapped behind the keyboard.
-- [ ] System font size set to maximum (200 % on iOS) — no clipping,
-      overflow, or broken grids.
+- [ ] Landscape with virtual keyboard open — forms still usable, no content trapped behind the keyboard.
+- [ ] System font size set to maximum (200 % on iOS) — no clipping, overflow, or broken grids.
 - [ ] Zoom to 200 % — content reflows, no horizontal scroll.
-- [ ] `user-scalable=no` / `maximum-scale=1` are **not** present in the
-      viewport meta.
+- [ ] `user-scalable=no` / `maximum-scale=1` are **not** present in the viewport meta.
 
 ## Core Web Vitals
 
-- [ ] Lighthouse mobile run (Slow 4G, 4× CPU) — LCP ≤ 2.5 s, INP ≤ 200 ms,
-      CLS ≤ 0.1. Take the median of 5 runs; single runs are noisy.
+- [ ] Lighthouse mobile run (Slow 4G, 4× CPU) — LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1. Take the median of 5 runs; single runs are noisy.
 - [ ] LCP element is identified and owns `priority` + correct `sizes`.
 - [ ] No long task > 50 ms during initial interaction.
 - [ ] Third-party scripts behind `strategy='lazyOnload'` or `afterInteractive`.
@@ -141,8 +123,7 @@ item must be verified — not assumed — on a real device or accurate emulator.
 
 ## Accessibility
 
-- [ ] Screen reader pass (VoiceOver on iOS, TalkBack on Android) —
-      landmarks, headings, focus order sensible.
+- [ ] Screen reader pass (VoiceOver on iOS, TalkBack on Android) — landmarks, headings, focus order sensible.
 - [ ] All interactive elements focusable and visible focus ring present.
 - [ ] Colour contrast ≥ 4.5 : 1 for body text and every interactive button state (`default`, `hover`, `active`, `selected`, `toggled`), 3 : 1 for large text (**universal**).
 - [ ] Form errors announced and associated via `aria-describedby`.
@@ -151,7 +132,6 @@ item must be verified — not assumed — on a real device or accurate emulator.
 
 - [ ] Screenshots at 390, 375, 768 (portrait), 844 × 390 (landscape), and desktop 1366 × 768 / 1440 × 900 (**universal**).
 - [ ] Stressed states verified: all optional columns/feature toggles enabled at once, and every menu/popover/drawer opened (**universal**).
-- [ ] Real-device sanity check (iPhone SE + a modern Android) for at
-      least the hero and primary CTA flow.
+- [ ] Real-device sanity check (iPhone SE + a modern Android) for at least the hero and primary CTA flow.
 - [ ] `bun run typecheck` passes.
 - [ ] `bun run lint` passes (0 errors).

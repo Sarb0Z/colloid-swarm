@@ -1,14 +1,8 @@
 # Channels: where visitors can come from, and which fit
 
-A channel is one way a person first reaches the product. Each row below is the
-same record: who the channel reaches, when it fits and when it does not, the
-first-party evidence that it is working, what must be in place, the platform's
-own rules, and where the deep audit lives.
+A channel is one way a person first reaches the product. Each row below is the same record: who the channel reaches, when it fits and when it does not, the first-party evidence that it is working, what must be in place, the platform's own rules, and where the deep audit lives.
 
-Earlier audits called these rows lanes and numbered them LN-; the IDs are now
-CH- with the same numbers (LN-10 is CH-10), so a saved report's LN- line reads
-across. Analytics tools use "channel" for their own groupings: the text says
-"default channel group" for those and "channel" alone for a row here.
+Earlier audits called these rows lanes and numbered them LN-; the IDs are now CH- with the same numbers (LN-10 is CH-10), so a saved report's LN- line reads across. Analytics tools use "channel" for their own groupings: the text says "default channel group" for those and "channel" alone for a row here.
 
 ## Contents
 
@@ -47,25 +41,16 @@ across. Analytics tools use "channel" for their own groupings: the text says
 
 ## Verdicts
 
-- **Working**: first-party evidence, in a named period, of visits and of the
-  conversion that matters.
-- **Fits, untested**: CH-02's first two conditions hold and nothing has been
-  tried, or what was tried could not be measured.
+- **Working**: first-party evidence, in a named period, of visits and of the conversion that matters.
+- **Fits, untested**: CH-02's first two conditions hold and nothing has been tried, or what was tried could not be measured.
 - **Does not fit**: a condition fails; the report says which.
-- **Not measured**: activity exists and cannot be counted; the first fix is the
-  measurement.
+- **Not measured**: activity exists and cannot be counted; the first fix is the measurement.
 
-No channel gets a score. A third-party estimate of a competitor's traffic by
-channel is context, labelled as that tool's estimate, never a verdict.
+No channel gets a score. A third-party estimate of a competitor's traffic by channel is context, labelled as that tool's estimate, never a verdict.
 
 ## Sources
 
-Read 2026-12-02 by researchers who quoted the pages, and not re-read by the
-lead; the two rows that say "reported" (CH-18's FTC rule, CH-19) came through
-a summarising fetch. The lead read the Search Console inclusion sentence on
-Google's guide as quoted by the code reviewer on 2026-12-03. A statement older
-than six months is re-opened before it decides a blocking or serious finding (working
-rule).
+Read 2026-12-02 by researchers who quoted the pages, and not re-read by the lead; the two rows that say "reported" (CH-18's FTC rule, CH-19) came through a summarising fetch. The lead read the Search Console inclusion sentence on Google's guide as quoted by the code reviewer on 2026-12-03. A statement older than six months is re-opened before it decides a blocking or serious finding (working rule).
 
 - Google's link spam policy, widgets, `rel` values: https://developers.google.com/search/docs/essentials/spam-policies and https://developers.google.com/search/docs/crawling-indexing/qualify-outbound-links
 - Google's AI features and eligibility: https://developers.google.com/search/docs/fundamentals/ai-optimization-guide

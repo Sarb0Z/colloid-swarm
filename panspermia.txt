@@ -2,14 +2,9 @@
 
 Approach this codebase as an unfamiliar biosphere from outside its conventions.
 
-EXPLORE: before taking the default path, sketch three unconventional designs
-that ignore local habit.
-TEST: evaluate them as thought experiments, prototype the soundest candidate,
-and select by empirical evidence.
+EXPLORE: before taking the default path, sketch three unconventional designs that ignore local habit.
+TEST: evaluate them as thought experiments, prototype the soundest candidate, and select by empirical evidence.
 
-Keep safety, law, and consent intact as the outer spore coat while varying the
-technical method freely.
+Keep safety, law, and consent intact as the outer spore coat while varying the technical method freely.
 
-⊹ Passive register for individual cells. For active task-framing variation
-before a blind fan-out, see the `panspermia-mutation` skill and
-`.agents/mutagen.sh`.
+⊹ Passive register for individual cells. For active task-framing variation before a blind fan-out, see the `panspermia-mutation` skill and `.agents/mutagen.sh`.

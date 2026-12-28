@@ -634,7 +634,7 @@ detect:
               <div class="top"><span class="id">session-start</span><span class="badge context">context</span></div>
               <p class="what">Hands the session what it would otherwise have to go and find: every open decision and the five newest breadcrumbs, when to search the settled decisions, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
               <div class="io"><b>in</b> {source} &nbsp;→&nbsp; <b>out</b> additionalContext JSON &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 442 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 429 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: surface deferred work, and re-state the Discovered
 # Subprojects policy after compaction.
 #
@@ -923,34 +923,21 @@ body=&quot;$(
   if [[ &quot;$is_compact&quot; == &quot;true&quot; ]]; then
     section
     cat &lt;&lt;EOF
-Context was just compacted (trigger: $trigger). If you were mid-pivot on a
-discovered subproject, checkpoint the current unit now — update the todo list,
-note the file and line — then continue from the summary.
+Context was just compacted (trigger: $trigger). If you were mid-pivot on a discovered subproject, checkpoint the current unit now — update the todo list, note the file and line — then continue from the summary.
 
-Discovered Subprojects policy, restated in full because a compacted summary may
-have dropped it (AGENTS.md keeps a one-line copy for the pre-compaction window):
+Discovered Subprojects policy, restated in full because a compacted summary may have dropped it (AGENTS.md keeps a one-line copy for the pre-compaction window):
 
-Mid-session, a new subproject (B) may surface while you work on the current
-unit (A). Classify it immediately — never drift into B unscoped.
+Mid-session, a new subproject (B) may surface while you work on the current unit (A). Classify it immediately — never drift into B unscoped.
 
 Blocking — A cannot complete correctly without B. Before pivoting:
-1. Checkpoint A: update the todo list and note the current file and line. Do not
-   commit an unfinished A as the checkpoint: every commit builds and passes
-   its checks, and the repository&#x27;s commit rule decides when commits land.
+1. Checkpoint A: update the todo list and note the current file and line. Do not commit an unfinished A as the checkpoint: every commit builds and passes its checks, and the repository&#x27;s commit rule decides when commits land.
 2. Scope B as the new unit; re-plan and hostile-review it.
 3. Finish B end-to-end.
 4. Return to A from the checkpoint.
 
-Non-blocking — B is optimization, cleanup, or future work. Do not explore it,
-read files for it, or plan it. File one line and return to A immediately:
-deferred *work* → .agents/breadcrumbs.md; a standing trade-off or deferred
-*decision* (&quot;naive here, fine until N&gt;10k&quot;) → .agents/debt-log.md under a
-stable id, referenced from code as \`debt: &lt;id&gt;\` rather than narrated inline.
-If B must be investigated before it can even be classified, delegate that to a
-cell so it runs in an isolated context.
+Non-blocking — B is optimization, cleanup, or future work. Do not explore it, read files for it, or plan it. File one line and return to A immediately: deferred *work* → .agents/breadcrumbs.md; a standing trade-off or deferred *decision* (&quot;naive here, fine until N&gt;10k&quot;) → .agents/debt-log.md under a stable id, referenced from code as \`debt: &lt;id&gt;\` rather than narrated inline. If B must be investigated before it can even be classified, delegate that to a cell so it runs in an isolated context.
 
-Trivial exception — a fix of a few lines in a file A already touches may be
-done inline. Everything else goes through this gate.
+Trivial exception — a fix of a few lines in a file A already touches may be done inline. Everything else goes through this gate.
 EOF
   fi
 
@@ -18463,7 +18450,7 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 
 ### scaffold-files-over-size-limits
 
-- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,652), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (928), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,920), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters), `worktree_heal.py` (400, `heal()` over 40), `parallel-writers-gate.sh` (595), `test-session-start.sh` (1,187), `test-session-end.sh` (1,091), `skills/workloop/SKILL.md` (30 KB) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
+- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,652), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (928), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,920), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters), `worktree_heal.py` (400, `heal()` over 40), `parallel-writers-gate.sh` (595), `session-start.sh` (429) and its test (1,188), `test-session-end.sh` (1,091) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
 - **Trigger** — the next behavior change in one of them.
 - **Rework** — split that file by the job being changed, in its own commit before the change: the stop machinery out of the runner, the language sections out of the post-edit check, the install commands out of `checkers.py`, the tmux cutover out of `setup-remote.sh`, the `lint-suite` rows out of `test-owed.sh`.
 

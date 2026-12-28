@@ -1,9 +1,6 @@
 # Keywords for store listings
 
-Choosing and placing the words an app should be found by. The method is bound
-by what evidence exists: neither store publishes search volumes, and Apple
-gives the owner no keyword-level data at all (an Apple engineer at a WWDC 2026
-lab: "We don't provide keyword level data in ASC").
+Choosing and placing the words an app should be found by. The method is bound by what evidence exists: neither store publishes search volumes, and Apple gives the owner no keyword-level data at all (an Apple engineer at a WWDC 2026 lab: "We don't provide keyword level data in ASC").
 
 ## Checks
 
@@ -22,17 +19,13 @@ lab: "We don't provide keyword level data in ASC").
 
 ## Not available, and what not to do
 
-- There is no official keyword volume for either store. Apple Ads popularity is
-  an index, not a count; tools that print "volume" model it (`tools.md`).
-- Do not scrape store search: `apps.apple.com/robots.txt` disallows
-  `*/search?*` and `play.google.com/robots.txt` disallows `/store/search`.
-  Suggestions are read by hand in the store.
+- There is no official keyword volume for either store. Apple Ads popularity is an index, not a count; tools that print "volume" model it (`tools.md`).
+- Do not scrape store search: `apps.apple.com/robots.txt` disallows `*/search?*` and `play.google.com/robots.txt` disallows `/store/search`. Suggestions are read by hand in the store.
 - Do not promise a rank. Both stores keep their weights private.
 
 ## Sources
 
-Read as raw text by the lead on 2026-12-03 unless marked reported (a
-researcher's reading of 2026-12-02).
+Read as raw text by the lead on 2026-12-03 unless marked reported (a researcher's reading of 2026-12-02).
 
 - Apple, search and keyword rules: https://developer.apple.com/app-store/search/
 - Apple, keyword field bytes and duplicates: https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information

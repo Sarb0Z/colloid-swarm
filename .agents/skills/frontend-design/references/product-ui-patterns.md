@@ -12,8 +12,7 @@
 
 ## Control-Selection Matrix
 
-Pick the control that matches cardinality, frequency, and spatial meaning — do
-not default to raw checkboxes or native `<select>` elements everywhere.
+Pick the control that matches cardinality, frequency, and spatial meaning — do not default to raw checkboxes or native `<select>` elements everywhere.
 
 | Need | Prefer | Avoid | Why |
 | --- | --- | --- | --- |
@@ -30,59 +29,28 @@ not default to raw checkboxes or native `<select>` elements everywhere.
 
 ## Workspace Layout & Information Architecture
 
-- **Proportions declare hierarchy:** Give the primary work surface (canvas,
-  document, diagram, main table) the clear majority of the viewport. A narrow
-  control rail (`280–360px`) serves the canvas; when optional columns require
-  more width, allow dragging the splitter or auto-expanding smoothly up to a
-  sensible max with horizontal scroll inside the table region.
-- **One scroll container per region:** Keep outer fixed-height workspace shells
-  free of double scrollbars; let each panel (sidebar table, inspector, wide
-  table region) scroll independently inside its own bounds.
-- **No "Options → More options" nesting:** Put the 1–2 controls adjusted on
-  every run inline where the user works, and move specialist settings into a
-  labeled topbar popover (e.g., `Units`, `Solver`, `Export`) rather than a
-  scrolling accordion jammed at the bottom of the sidebar.
-- **Contained dynamic readouts:** Place live status (`Ready`, `Out of date`),
-  sheet counts, percentages, and totals inside structured pills, header strips,
-  or aligned inspector rows using `font-variant-numeric: tabular-nums`. Never
-  let uncontained text float over open canvas whitespace or shift sibling
-  buttons when digits change width.
-- **Cards group — they do not atomize:** A card should group cohesive data with
-  visible internal hierarchy (label, primary value, supporting delta). Do not
-  turn every single scalar value into its own detached presentation box.
+- **Proportions declare hierarchy:** Give the primary work surface (canvas, document, diagram, main table) the clear majority of the viewport. A narrow control rail (`280–360px`) serves the canvas; when optional columns require more width, allow dragging the splitter or auto-expanding smoothly up to a sensible max with horizontal scroll inside the table region.
+- **One scroll container per region:** Keep outer fixed-height workspace shells free of double scrollbars; let each panel (sidebar table, inspector, wide table region) scroll independently inside its own bounds.
+- **No "Options → More options" nesting:** Put the 1–2 controls adjusted on every run inline where the user works, and move specialist settings into a labeled topbar popover (e.g., `Units`, `Solver`, `Export`) rather than a scrolling accordion jammed at the bottom of the sidebar.
+- **Contained dynamic readouts:** Place live status (`Ready`, `Out of date`), sheet counts, percentages, and totals inside structured pills, header strips, or aligned inspector rows using `font-variant-numeric: tabular-nums`. Never let uncontained text float over open canvas whitespace or shift sibling buttons when digits change width.
+- **Cards group — they do not atomize:** A card should group cohesive data with visible internal hierarchy (label, primary value, supporting delta). Do not turn every single scalar value into its own detached presentation box.
 
 ---
 
 ## Anti-Patterns That Signal Unfinished or AI-Generated UI
 
-- **White-on-white / low-contrast toggled buttons:** Active/selected pill styles
-  that override `color: #fff` while a competing rule sets `background: #fff` or
-  transparent. Always define background and foreground color together on every
-  state token.
-- **Crushed columns when features stack:** Tables that look clean with 3 default
-  columns but shrink `2440` to `24` and `Plywood` to `P` when optional columns
-  are toggled on. Always set explicit `min-width` per column + overflow/resize
-  strategy.
-- **Decorative AI tropes on product screens:** Gradient-mesh/neural backgrounds,
-  glow orbs, perspective grids, artificial loading splashes, and unmotivated
-  multi-color accent rainbows.
-- **Helper-text bloat:** Explanatory sentences under every heading, card, and
-  input explaining what the label already says. Cut the sentence and sharpen the
-  label/layout.
-- **Opaque mystery menus:** Single `⚙` or `⋯` buttons hiding unrelated domains
-  (units, file actions, presets, solver knobs) with no clue what sits inside
-  until clicked.
-- **Structural CSS hacks:** Negative margins fighting parent padding, hardcoded
-  magic `calc()` offsets, or `overflow: hidden` used to sweep layout overflow
-  under the rug.
+- **White-on-white / low-contrast toggled buttons:** Active/selected pill styles that override `color: #fff` while a competing rule sets `background: #fff` or transparent. Always define background and foreground color together on every state token.
+- **Crushed columns when features stack:** Tables that look clean with 3 default columns but shrink `2440` to `24` and `Plywood` to `P` when optional columns are toggled on. Always set explicit `min-width` per column + overflow/resize strategy.
+- **Decorative AI tropes on product screens:** Gradient-mesh/neural backgrounds, glow orbs, perspective grids, artificial loading splashes, and unmotivated multi-color accent rainbows.
+- **Helper-text bloat:** Explanatory sentences under every heading, card, and input explaining what the label already says. Cut the sentence and sharpen the label/layout.
+- **Opaque mystery menus:** Single `⚙` or `⋯` buttons hiding unrelated domains (units, file actions, presets, solver knobs) with no clue what sits inside until clicked.
+- **Structural CSS hacks:** Negative margins fighting parent padding, hardcoded magic `calc()` offsets, or `overflow: hidden` used to sweep layout overflow under the rug.
 
 ---
 
 ## Worst-Case Data Stress Catalog
 
-Demo data is chosen unconsciously to make layouts look good. Before finishing
-any component or screen, exercise realistic worst cases through the real data
-boundary (without faking CSS):
+Demo data is chosen unconsciously to make layouts look good. Before finishing any component or screen, exercise realistic worst cases through the real data boundary (without faking CSS):
 
 | Dimension | Realistic worst case to test | Common break & root fix |
 | --- | --- | --- |
@@ -100,14 +68,8 @@ boundary (without faking CSS):
 
 Decide per field — never globally:
 
-- **Wrap** text the user must read in full to act (primary titles, error
-  messages, editable values). If a heading wraps past 3–4 lines, the column is
-  too narrow.
-- **Truncate at the end** (`text-overflow: ellipsis`) only on secondary metadata
-  where the prefix carries the meaning, and always pair with full-text access
-  (`title`, tooltip, or detail view).
-- **Truncate in the middle** when values differ at the end (filenames, paths,
-  emails sharing a domain, hashes).
+- **Wrap** text the user must read in full to act (primary titles, error messages, editable values). If a heading wraps past 3–4 lines, the column is too narrow.
+- **Truncate at the end** (`text-overflow: ellipsis`) only on secondary metadata where the prefix carries the meaning, and always pair with full-text access (`title`, tooltip, or detail view).
+- **Truncate in the middle** when values differ at the end (filenames, paths, emails sharing a domain, hashes).
 - **Clamp** (`line-clamp: 2`) on multi-line card previews so row rhythm holds.
-- **Never truncate** editable inputs, measurements, prices, dates, or numbers
-  users compare.
+- **Never truncate** editable inputs, measurements, prices, dates, or numbers users compare.

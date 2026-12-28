@@ -1,10 +1,6 @@
 # Measuring across channels
 
-What must hold for a channel's visits to be counted and compared with another
-channel's. The detail of each surface's own measurement lives with that surface:
-the website's events, UTM handling and lead records are the site audit's AA-*
-checks; the stores' funnels and campaign links are `app-store-audit`'s AM-*
-checks. This file covers only what joins channels.
+What must hold for a channel's visits to be counted and compared with another channel's. The detail of each surface's own measurement lives with that surface: the website's events, UTM handling and lead records are the site audit's AA-* checks; the stores' funnels and campaign links are `app-store-audit`'s AM-* checks. This file covers only what joins channels.
 
 ## Checks
 
@@ -22,8 +18,7 @@ checks. This file covers only what joins channels.
 
 ## Sources
 
-Read 2026-12-02 by researchers; the campaign-parameter line was confirmed
-against Google's page by one of them as raw text.
+Read 2026-12-02 by researchers; the campaign-parameter line was confirmed against Google's page by one of them as raw text.
 
 - Campaign parameters in Google Analytics: https://support.google.com/analytics/answer/10917952
 - Google Analytics channel and source dimensions: https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema

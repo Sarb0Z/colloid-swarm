@@ -1,14 +1,8 @@
 # Tools across channels
 
-Which tools can supply evidence for a channel, how each one's numbers are made,
-and the terms that limit collecting them. The website's tools are listed in the
-`seo-geo-growth-audit` skill's `references/tools.md` and the stores' in
-`app-store-audit`'s; this file covers the rest and the rules common to all
-three, and does not repeat their rows.
+Which tools can supply evidence for a channel, how each one's numbers are made, and the terms that limit collecting them. The website's tools are listed in the `seo-geo-growth-audit` skill's `references/tools.md` and the stores' in `app-store-audit`'s; this file covers the rest and the rules common to all three, and does not repeat their rows.
 
-A cell marked *reported* came through a summarising fetch or an archive copy on
-2026-12-02 and was not confirmed as page text: confirm it on the vendor's page
-before relying on it. Prices, quotas and plans change.
+A cell marked *reported* came through a summarising fetch or an archive copy on 2026-12-02 and was not confirmed as page text: confirm it on the vendor's page before relying on it. Prices, quotas and plans change.
 
 ## Checks
 

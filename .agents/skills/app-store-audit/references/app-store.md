@@ -1,23 +1,12 @@
 # App Store listing
 
-What Apple states about being found on the App Store, and the listing checks
-that follow. Apple's search page: "Search results are based on a number of
-factors, including text relevance (matches for your app's title, subtitle,
-keywords, and primary category), as well as user behavior (downloads, ratings
-and reviews, and more)." Apple gives no weights and no order among them.
+What Apple states about being found on the App Store, and the listing checks that follow. Apple's search page: "Search results are based on a number of factors, including text relevance (matches for your app's title, subtitle, keywords, and primary category), as well as user behavior (downloads, ratings and reviews, and more)." Apple gives no weights and no order among them.
 
-What Apple does not state, on the pages read: that the long description is
-matched by App Store search (its help page says only that the description "will
-be used for web engine search results", and its product page guidance says
-"Don't add unnecessary keywords to your description in an attempt to improve
-search results"); that text inside screenshots is read; that one field counts
-more than another. Tools and blogs assert all three. Report them as unverified.
+What Apple does not state, on the pages read: that the long description is matched by App Store search (its help page says only that the description "will be used for web engine search results", and its product page guidance says "Don't add unnecessary keywords to your description in an attempt to improve search results"); that text inside screenshots is read; that one field counts more than another. Tools and blogs assert all three. Report them as unverified.
 
 ## Checks
 
-`store-listing.py` emits AS-01 to AS-10 (`apple` reads the public record,
-`apple-lint` checks values the owner supplies). The rest are read from App
-Store Connect with the owner.
+`store-listing.py` emits AS-01 to AS-10 (`apple` reads the public record, `apple-lint` checks values the owner supplies). The rest are read from App Store Connect with the owner.
 
 | ID | Check | Verify by |
 |----|-------|-----------|
@@ -44,10 +33,7 @@ Store Connect with the owner.
 
 ## Sources
 
-Apple pages. Rows AS-01 to AS-07, AS-12 (keywords), AS-14 (the prompt limit)
-were read as raw text by the lead on 2026-12-03; the rest were read by a
-researcher on 2026-12-02 and are quoted from its report. A statement older than
-six months is re-opened before it decides a blocking or serious finding (working rule).
+Apple pages. Rows AS-01 to AS-07, AS-12 (keywords), AS-14 (the prompt limit) were read as raw text by the lead on 2026-12-03; the rest were read by a researcher on 2026-12-02 and are quoted from its report. A statement older than six months is re-opened before it decides a blocking or serious finding (working rule).
 
 - Search: https://developer.apple.com/app-store/search/
 - Product page: https://developer.apple.com/app-store/product-page/

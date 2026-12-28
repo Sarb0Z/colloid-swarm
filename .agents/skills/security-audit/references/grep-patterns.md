@@ -1,10 +1,6 @@
 # Grep Patterns for Security Audit
 
-Starting greps for a JavaScript/TypeScript stack. Adapt the file globs to the
-detected language before running these — `--include="*.js"` finds nothing in
-a Python, Ruby, or Go codebase. Swap the glob (`*.py`, `*.rb`, `*.go`, `*.java`)
-and the framework-specific pattern (route macros, middleware names) to match
-what Phase 0 identified.
+Starting greps for a JavaScript/TypeScript stack. Adapt the file globs to the detected language before running these — `--include="*.js"` finds nothing in a Python, Ruby, or Go codebase. Swap the glob (`*.py`, `*.rb`, `*.go`, `*.java`) and the framework-specific pattern (route macros, middleware names) to match what Phase 0 identified.
 
 ## Dependency vulnerabilities
 

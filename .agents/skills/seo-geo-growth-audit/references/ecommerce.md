@@ -1,9 +1,6 @@
 # Online shops
 
-For sites that sell products. Product results in Google come from two places,
-the page's markup and Merchant Center product data, and Google documents the
-markup in two classes with different rules. Start by deciding which class each
-template belongs to.
+For sites that sell products. Product results in Google come from two places, the page's markup and Merchant Center product data, and Google documents the markup in two classes with different rules. Start by deciding which class each template belongs to.
 
 ## Checks
 
@@ -25,14 +22,11 @@ template belongs to.
 
 Facet and filter URLs follow Google's faceted-navigation page (EC-08), not a blanket noindex: filter URLs that should not be indexed are kept out of the crawl with robots.txt rules, or made unreachable, because Google must crawl a page to see its `noindex`; a combination with results that is worth a search is a landing page of its own with a clean URL.
 
-Google states no rule here for products that are out of stock or discontinued;
-handle a removed product by TS-24 (a redirect to its successor, or 410).
+Google states no rule here for products that are out of stock or discontinued; handle a removed product by TS-24 (a redirect to its successor, or 410).
 
 ## Sources
 
-Read 2026-12-03 by the lead as raw page text unless noted. A statement older
-than six months is re-opened before it decides a blocking or serious finding (this skill's
-working rule).
+Read 2026-12-03 by the lead as raw page text unless noted. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - Product markup classes (updated 2025-12-10): https://developers.google.com/search/docs/appearance/structured-data/product
 - Merchant listings (updated 2026-09-08): https://developers.google.com/search/docs/appearance/structured-data/merchant-listing
@@ -45,5 +39,4 @@ working rule).
 - Crawlable links (read 2026-12-02): https://developers.google.com/search/docs/crawling-indexing/links-crawlable
 - Merchant Center, AI-generated content (read 2026-12-02 by a researcher): https://support.google.com/merchants/answer/14743464
 
-Not read for this file: Merchant Center's landing-page price and availability
-rules, and Google's shipping-policy markup page.
+Not read for this file: Merchant Center's landing-page price and availability rules, and Google's shipping-policy markup page.

@@ -1,10 +1,6 @@
 # Measuring store acquisition
 
-What each store tells the owner about where installs come from, and the checks
-that make a listing change measurable. Everything here is first-party data the
-owner exports or reads; ask for it once in Step 0, try the ways in `tools.md` ("Ways to obtain each
-source"), and report a check as `not obtained:` with each way tried when its
-input is still missing.
+What each store tells the owner about where installs come from, and the checks that make a listing change measurable. Everything here is first-party data the owner exports or reads; ask for it once in Step 0, try the ways in `tools.md` ("Ways to obtain each source"), and report a check as `not obtained:` with each way tried when its input is still missing.
 
 ## Checks
 
@@ -22,9 +18,7 @@ input is still missing.
 
 ## Sources
 
-Read by a researcher on 2026-12-02 and quoted from its report, except the
-campaign-link format and Play's UTM and search-term definitions, which the lead
-read as raw text on 2026-12-03.
+Read by a researcher on 2026-12-02 and quoted from its report, except the campaign-link format and Play's UTM and search-term definitions, which the lead read as raw text on 2026-12-03.
 
 - App Store Connect acquisition and conversion: https://developer.apple.com/help/app-store-connect-analytics/acquisition/acquisition/ and https://developer.apple.com/help/app-store-connect-analytics/overview/analytics-dashboard/
 - Peer group benchmarks: https://developer.apple.com/help/app-store-connect-analytics/benchmarks/peer-group-benchmarks/

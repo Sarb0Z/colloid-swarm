@@ -287,34 +287,21 @@ body="$(
   if [[ "$is_compact" == "true" ]]; then
     section
     cat <<EOF
-Context was just compacted (trigger: $trigger). If you were mid-pivot on a
-discovered subproject, checkpoint the current unit now — update the todo list,
-note the file and line — then continue from the summary.
+Context was just compacted (trigger: $trigger). If you were mid-pivot on a discovered subproject, checkpoint the current unit now — update the todo list, note the file and line — then continue from the summary.
 
-Discovered Subprojects policy, restated in full because a compacted summary may
-have dropped it (AGENTS.md keeps a one-line copy for the pre-compaction window):
+Discovered Subprojects policy, restated in full because a compacted summary may have dropped it (AGENTS.md keeps a one-line copy for the pre-compaction window):
 
-Mid-session, a new subproject (B) may surface while you work on the current
-unit (A). Classify it immediately — never drift into B unscoped.
+Mid-session, a new subproject (B) may surface while you work on the current unit (A). Classify it immediately — never drift into B unscoped.
 
 Blocking — A cannot complete correctly without B. Before pivoting:
-1. Checkpoint A: update the todo list and note the current file and line. Do not
-   commit an unfinished A as the checkpoint: every commit builds and passes
-   its checks, and the repository's commit rule decides when commits land.
+1. Checkpoint A: update the todo list and note the current file and line. Do not commit an unfinished A as the checkpoint: every commit builds and passes its checks, and the repository's commit rule decides when commits land.
 2. Scope B as the new unit; re-plan and hostile-review it.
 3. Finish B end-to-end.
 4. Return to A from the checkpoint.
 
-Non-blocking — B is optimization, cleanup, or future work. Do not explore it,
-read files for it, or plan it. File one line and return to A immediately:
-deferred *work* → .agents/breadcrumbs.md; a standing trade-off or deferred
-*decision* ("naive here, fine until N>10k") → .agents/debt-log.md under a
-stable id, referenced from code as \`debt: <id>\` rather than narrated inline.
-If B must be investigated before it can even be classified, delegate that to a
-cell so it runs in an isolated context.
+Non-blocking — B is optimization, cleanup, or future work. Do not explore it, read files for it, or plan it. File one line and return to A immediately: deferred *work* → .agents/breadcrumbs.md; a standing trade-off or deferred *decision* ("naive here, fine until N>10k") → .agents/debt-log.md under a stable id, referenced from code as \`debt: <id>\` rather than narrated inline. If B must be investigated before it can even be classified, delegate that to a cell so it runs in an isolated context.
 
-Trivial exception — a fix of a few lines in a file A already touches may be
-done inline. Everything else goes through this gate.
+Trivial exception — a fix of a few lines in a file A already touches may be done inline. Everything else goes through this gate.
 EOF
   fi
 

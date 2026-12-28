@@ -1,8 +1,6 @@
 # Images and video
 
-How images and video are found, understood and credited. Google Images, video
-results and Discover are separate entry points to a site; none of the checks
-here is a ranking promise.
+How images and video are found, understood and credited. Google Images, video results and Discover are separate entry points to a site; none of the checks here is a ranking promise.
 
 ## Checks
 
@@ -17,14 +15,11 @@ here is a ranking promise.
 | MD-07 | The image pipeline keeps rights metadata: Google extracts IPTC Creator, Credit Line and Copyright Notice and shows them with the image, and recommends that sites "keep the IPTC fields creator, credit line, and copyright notice". The licensable badge needs the IPTC Web Statement of Rights or `ImageObject` markup with one of `creator`, `creditText`, `copyrightNotice`, `license` | Download a published image and read its metadata (`exiftool`); an optimizer or CDN that strips all metadata removes the credit |
 | MD-08 | Images made with generative AI keep their IPTC Digital Source Type (`trainedAlgorithmicMedia`, `compositeWithTrainedAlgorithmicMedia`, `compositeSynthetic`, `algorithmicMedia` are the values Google reads). For a shop this is a Merchant Center requirement: "All images created using generative AI must contain meta data indicating that the image was AI-generated" | Read the metadata of AI-made images as published; never add the label to an image that is not AI-made, and never invent one (operating principle 4) |
 
-Performance rules for images (size, formats, `sizes`, the LCP image) are
-PF-04 to PF-07. Social preview images are TS-17.
+Performance rules for images (size, formats, `sizes`, the LCP image) are PF-04 to PF-07. Social preview images are TS-17.
 
 ## Sources
 
-Google pages read 2026-12-02 by a researcher quoting raw page text. A statement
-older than six months is re-opened before it decides a blocking or serious finding (this
-skill's working rule).
+Google pages read 2026-12-02 by a researcher quoting raw page text. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - Images: https://developers.google.com/search/docs/appearance/google-images
 - Image sitemaps, and the 2022 tag removal: https://developers.google.com/search/docs/crawling-indexing/sitemaps/image-sitemaps and https://developers.google.com/search/blog/2022/05/spring-cleaning-sitemap-extensions

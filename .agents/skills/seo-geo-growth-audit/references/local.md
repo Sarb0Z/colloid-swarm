@@ -1,12 +1,6 @@
 # Local businesses
 
-For a business that serves customers at a place or in an area. Google states
-what local results rest on: "Local results are mainly based on relevance,
-distance, and popularity." The site controls relevance (complete, accurate
-information) and part of prominence (links, reviews); nothing controls
-distance. Numbers quoted by local-SEO vendors (review counts, category counts,
-ranking-factor scores) are their surveys, not Google's statements: report one
-only with its source and date.
+For a business that serves customers at a place or in an area. Google states what local results rest on: "Local results are mainly based on relevance, distance, and popularity." The site controls relevance (complete, accurate information) and part of prominence (links, reviews); nothing controls distance. Numbers quoted by local-SEO vendors (review counts, category counts, ranking-factor scores) are their surveys, not Google's statements: report one only with its source and date.
 
 ## Checks
 
@@ -28,8 +22,7 @@ only with its source and date.
 
 ## Sources
 
-Read 2026-12-03 by the lead as raw page text. LO-12 and LO-13 name Google's Business Profile help (https://support.google.com/business/answer/3038177 for categories) and were not re-read on 2026-12-07; re-open before one decides a finding. A statement older than six months
-is re-opened before it decides a blocking or serious finding (this skill's working rule).
+Read 2026-12-03 by the lead as raw page text. LO-12 and LO-13 name Google's Business Profile help (https://support.google.com/business/answer/3038177 for categories) and were not re-read on 2026-12-07; re-open before one decides a finding. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - LocalBusiness markup (updated 2026-09-08): https://developers.google.com/search/docs/appearance/structured-data/local-business
 - Self-serving reviews (updated 2026-09-08): https://developers.google.com/search/docs/appearance/structured-data/review-snippet

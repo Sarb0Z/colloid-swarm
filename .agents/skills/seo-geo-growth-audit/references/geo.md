@@ -77,15 +77,11 @@ Tokens as documented by each vendor (verify the vendor page before relying on a 
 | Yandex | — | YandexAdditional, YandexAdditionalBot (AI answers) | — | — |
 | Common Crawl | CCBot (dataset used for training by many labs) | — | — | — |
 
-The quoted words are each vendor's own. The address lists are what GE-05's log
-check matches requests against.
+The quoted words are each vendor's own. The address lists are what GE-05's log check matches requests against.
 
 `anthropic-ai` is not on Anthropic's crawler page, so a robots group naming only that token governs none of Anthropic's documented crawlers.
 
-A CDN can change the file the repository ships: Cloudflare's managed robots.txt
-"will prepend our managed robots.txt before your existing robots.txt", with its
-own `Content-Signal` line and Disallow groups for AI crawlers, so read the live
-file (GE-05).
+A CDN can change the file the repository ships: Cloudflare's managed robots.txt "will prepend our managed robots.txt before your existing robots.txt", with its own `Content-Signal` line and Disallow groups for AI crawlers, so read the live file (GE-05).
 
 ## Template: llms.txt
 
@@ -124,10 +120,7 @@ The spec's structure, with placeholders in brackets. Keep facts synchronized wit
 
 ## Sources
 
-Read 2026-12-02 by researchers quoting raw page text, unless noted. Each
-vendor's description of its own crawlers is that vendor's claim. A statement
-older than six months is re-opened before it decides a blocking or serious finding (this
-skill's working rule).
+Read 2026-12-02 by researchers quoting raw page text, unless noted. Each vendor's description of its own crawlers is that vendor's claim. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - Google's crawlers and fetchers (user-triggered page updated 2026-11-23): https://developers.google.com/crawling/docs/crawlers-fetchers/overview-google-crawlers
 - Google-Extended: https://developers.google.com/crawling/docs/google-extended

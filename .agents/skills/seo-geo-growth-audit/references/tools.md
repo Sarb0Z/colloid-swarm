@@ -1,19 +1,8 @@
 # Tools for the site audit
 
-What each tool can tell this audit, how to reach it, and what the audit does
-without it. Google's own position on outside tools (updated 2026-06-05):
-"Third-party tools don't have access to our internal ranking data. They can't
-guarantee performance. Any predictions are their own", and "we strongly
-encourage using our first-party tool, Google Search Console". So first-party
-sources carry findings; a third-party figure is quoted as that tool's estimate
-with its name and date, and never decides a finding's tier (operating
-principle 4).
+What each tool can tell this audit, how to reach it, and what the audit does without it. Google's own position on outside tools (updated 2026-06-05): "Third-party tools don't have access to our internal ranking data. They can't guarantee performance. Any predictions are their own", and "we strongly encourage using our first-party tool, Google Search Console". So first-party sources carry findings; a third-party figure is quoted as that tool's estimate with its name and date, and never decides a finding's tier (operating principle 4).
 
-Vendor quotes and endpoints were read as page text on 2026-12-02 and 2026-12-03,
-by the lead or a researcher as the Sources say. A cell marked *reported* came
-through a summarising fetch or an archive copy and was not confirmed as page
-text: confirm it on the vendor's page before relying on it. Prices, quotas and
-plan names change; quote one only from the page, on the day.
+Vendor quotes and endpoints were read as page text on 2026-12-02 and 2026-12-03, by the lead or a researcher as the Sources say. A cell marked *reported* came through a summarising fetch or an archive copy and was not confirmed as page text: confirm it on the vendor's page before relying on it. Prices, quotas and plan names change; quote one only from the page, on the day.
 
 ## Contents
 
@@ -91,20 +80,10 @@ Each vendor's words on its own numbers, so the report can label them.
 
 Rules for using them:
 
-- No keyword volume, difficulty, authority, toxicity or traffic figure enters
-  the report without the tool's name, the date, and the word "estimate".
-- A link "toxicity" score is not a reason to disavow: Google's disavow help
-  limits that to "a considerable number of spammy, artificial, or low-quality
-  links" that caused, or will likely cause, a manual action (OL-04).
-- No rank checks from search results pages: Google's spam policies name
-  "scraping results for rank-checking purposes or other types of automated
-  access to Google Search conducted without express permission". Rank data
-  comes from Search Console. The one results-page read,
-  a `site:` query per engine per host (Google, Bing, DuckDuckGo; the index
-  row above), sets Google's policy aside for that one query per host under the
-  output style's rule on public pages, and the report names it in one line.
-- Connecting a vendor's MCP server is the owner's choice and needs their
-  account: add it to the repository's MCP registry, or ask for an export.
+- No keyword volume, difficulty, authority, toxicity or traffic figure enters the report without the tool's name, the date, and the word "estimate".
+- A link "toxicity" score is not a reason to disavow: Google's disavow help limits that to "a considerable number of spammy, artificial, or low-quality links" that caused, or will likely cause, a manual action (OL-04).
+- No rank checks from search results pages: Google's spam policies name "scraping results for rank-checking purposes or other types of automated access to Google Search conducted without express permission". Rank data comes from Search Console. The one results-page read, a `site:` query per engine per host (Google, Bing, DuckDuckGo; the index row above), sets Google's policy aside for that one query per host under the output style's rule on public pages, and the report names it in one line.
+- Connecting a vendor's MCP server is the owner's choice and needs their account: add it to the repository's MCP registry, or ask for an export.
 
 ## Sources
 

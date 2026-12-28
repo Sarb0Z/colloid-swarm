@@ -1,13 +1,10 @@
 # Segments: who comes, and who should
 
-Two lists kept apart: the segments the product's own data shows (observed), and
-the segments the business wants (target). The audit's value is the gap between
-them. A persona with no source behind it is an assumption and is labelled one.
+Two lists kept apart: the segments the product's own data shows (observed), and the segments the business wants (target). The audit's value is the gap between them. A persona with no source behind it is an assumption and is labelled one.
 
 ## Checks
 
-`scripts/segments.py` emits SG-01 to SG-04 as `[DATA]` lines from files the
-owner exports; it grades nothing.
+`scripts/segments.py` emits SG-01 to SG-04 as `[DATA]` lines from files the owner exports; it grades nothing.
 
 | ID | Check | Verify by |
 |----|-------|-----------|
@@ -26,9 +23,7 @@ owner exports; it grades nothing.
 
 ## Sources
 
-Read 2026-12-02 as page text by researchers who quoted the providers' pages,
-and not re-read by the lead. A statement older than six months is re-opened
-before it decides a blocking or serious finding (working rule).
+Read 2026-12-02 as page text by researchers who quoted the providers' pages, and not re-read by the lead. A statement older than six months is re-opened before it decides a blocking or serious finding (working rule).
 
 - Search Console data limits and dropped rows: https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data
 - Search Console dimensions: https://developers.google.com/webmaster-tools/v1/searchanalytics/query

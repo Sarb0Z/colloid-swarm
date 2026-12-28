@@ -1,9 +1,6 @@
 # Probes
 
-Runnable scripts for the experiments in `SKILL.md`. Each was written wrong at
-least once in this skill's history; these are the corrected forms. They need
-`playwright` in a scratch directory (`npm i playwright && npx playwright
-install chromium webkit`) and nothing from the target repository.
+Runnable scripts for the experiments in `SKILL.md`. Each was written wrong at least once in this skill's history; these are the corrected forms. They need `playwright` in a scratch directory (`npm i playwright && npx playwright install chromium webkit`) and nothing from the target repository.
 
 ## Contents
 
@@ -17,9 +14,7 @@ install chromium webkit`) and nothing from the target repository.
 
 ### Hang versus refuse
 
-Runs the target through three conditions in two engines and reports when the
-app mounted, if ever. `TARGET` is deliberately not named `URL` — that shadows
-the global the route handler needs.
+Runs the target through three conditions in two engines and reports when the app mounted, if ever. `TARGET` is deliberately not named `URL` — that shadows the global the route handler needs.
 
 ```js
 import { webkit, chromium } from "playwright";
@@ -66,10 +61,7 @@ for (const [e, n] of [[chromium, "chromium"], [webkit, "webkit"]])
 
 ### Frame sampler
 
-What the user sees over time under a hang or a delay. Samples on a fixed
-timer to the end of the budget — a loop that stops at first mount reports
-pre-stylesheet state as steady state — and gives `screenshot()` its own short
-timeout, because it otherwise waits on the still-loading page.
+What the user sees over time under a hang or a delay. Samples on a fixed timer to the end of the budget — a loop that stops at first mount reports pre-stylesheet state as steady state — and gives `screenshot()` its own short timeout, because it otherwise waits on the still-loading page.
 
 ```js
 const SAMPLES_MS = [2000, 5000, 10000, 20000, 30000];
@@ -97,9 +89,7 @@ for (const at of SAMPLES_MS) {
 
 ### Route sweep
 
-Every public route, protected routes redirecting, the catch-all. Fails on an
-empty root, a fallback still showing, a page error, or any 4xx/5xx. Run it
-after any lever that moves chunk boundaries.
+Every public route, protected routes redirecting, the catch-all. Fails on an empty root, a fallback still showing, a page error, or any 4xx/5xx. Run it after any lever that moves chunk boundaries.
 
 ```js
 import { chromium } from "playwright";
@@ -132,8 +122,7 @@ await b.close();
 
 ### Typography parity
 
-Proves a self-hosted font swap is invisible: identical text nodes must have
-identical bounding boxes on production and on the new build.
+Proves a self-hosted font swap is invisible: identical text nodes must have identical bounding boxes on production and on the new build.
 
 ```js
 async function measure(url) {
@@ -149,8 +138,7 @@ async function measure(url) {
 
 ### Vendor-chunk cache stability
 
-The claim is that app-code changes leave the vendor hashes alone. Prove it
-with a change that survives minification; a trailing comment does not.
+The claim is that app-code changes leave the vendor hashes alone. Prove it with a change that survives minification; a trailing comment does not.
 
 ```sh
 V1=$(ls dist/assets/vendor-*.js | xargs -n1 basename | paste -sd' ' -)
@@ -172,17 +160,13 @@ curl -sSI https://<host>/assets/<hashed>.js | grep -iE '^(etag|vary|cache-contro
 ```
 
 - `content-type` not JavaScript: the catch-all answered with the app; stop.
-- `etag: W/"<decimal>-<decimal>"`: a runtime static handler, not the web
-  server.
+- `etag: W/"<decimal>-<decimal>"`: a runtime static handler, not the web server.
 - `vary:` naming anything but `accept-encoding`: the CDN will not store it.
 - `cache-control` shorter than the origin config asks for: a CDN TTL override.
 
 ### Upload plugin without publishing
 
-Prove the source-map upload plugin is (or is not) wired without sending
-anything. An invalid token against a closed local port fails the upload
-locally; whether the build then exits 0 tells you whether a failed upload
-blocks a deploy.
+Prove the source-map upload plugin is (or is not) wired without sending anything. An invalid token against a closed local port fails the upload locally; whether the build then exits 0 tells you whether a failed upload blocks a deploy.
 
 ```sh
 SENTRY_URL=http://127.0.0.1:9 \
@@ -191,5 +175,4 @@ SENTRY_ORG=nonexistent SENTRY_PROJECT=nonexistent \
 <build>; echo "exit=$?"; ls dist/assets/*.js.map 2>/dev/null | wc -l
 ```
 
-For the analysis build the plugin must not run at all: same variables, plus
-whatever flag the config reads to suppress it, and the maps must survive.
+For the analysis build the plugin must not run at all: same variables, plus whatever flag the config reads to suppress it, and the maps must survive.

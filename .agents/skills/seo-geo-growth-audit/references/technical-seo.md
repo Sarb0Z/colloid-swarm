@@ -195,9 +195,7 @@ export async function generateMetadata({ params }) {
 
 ## Sources
 
-Google pages, read 2026-12-02 unless a row gives another date. A statement
-older than six months is re-opened before it decides a blocking or serious finding (this
-skill's working rule).
+Google pages, read 2026-12-02 unless a row gives another date. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - robots.txt status codes, groups, the `sitemap` field: https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec
 - Sitemap limits, `lastmod`, `priority`, `changefreq`: https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap and https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps

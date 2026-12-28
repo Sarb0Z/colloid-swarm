@@ -11,24 +11,15 @@
 
 ## Verification Protocol (Playwright MCP)
 
-Use Playwright MCP (`browser_navigate`, `browser_resize`, `browser_click`,
-`browser_evaluate`, `browser_take_screenshot`, `browser_console_messages`,
-`browser_close`) so the check stays on the sanctioned browser surface and clears
-the repository's UI screenshot gate.
+Use Playwright MCP (`browser_navigate`, `browser_resize`, `browser_click`, `browser_evaluate`, `browser_take_screenshot`, `browser_console_messages`, `browser_close`) so the check stays on the sanctioned browser surface and clears the repository's UI screenshot gate.
 
 Run these four passes before reporting any non-trivial UI done:
 
 1. **Desktop standard + compact laptop:** `1440×900` and `1366×768`. Run the DOM
    + contrast audit below, then take and visually inspect screenshots.
-2. **Stressed state (desktop):** Toggle **every optional column, feature chip,
-   and panel ON at once**, populate realistic multi-digit/long-label values, and
-   open each topbar menu, popover, and drawer one by one. Re-run the DOM +
-   contrast audit on the stressed state and screenshot the densest view.
-3. **Mobile (`390×844`):** Verify default view, interactive drawers/tabs, and
-   form inputs; run the DOM + contrast audit and inspect screenshots.
-4. **Enlarged text (`390×844` with `document.documentElement.style.fontSize = '200%'`):**
-   Verify no text clips or overflows sideways, then reset `fontSize` and check
-   `browser_console_messages` for zero errors.
+2. **Stressed state (desktop):** Toggle **every optional column, feature chip, and panel ON at once**, populate realistic multi-digit/long-label values, and open each topbar menu, popover, and drawer one by one. Re-run the DOM + contrast audit on the stressed state and screenshot the densest view.
+3. **Mobile (`390×844`):** Verify default view, interactive drawers/tabs, and form inputs; run the DOM + contrast audit and inspect screenshots.
+4. **Enlarged text (`390×844` with `document.documentElement.style.fontSize = '200%'`):** Verify no text clips or overflows sideways, then reset `fontSize` and check `browser_console_messages` for zero errors.
 
 Always call `browser_close` when finished.
 
@@ -36,10 +27,7 @@ Always call `browser_close` when finished.
 
 ## Automated DOM Layout & Contrast Audit (`browser_evaluate`)
 
-Pass this function to Playwright MCP `browser_evaluate`. Change
-`const fixedShell = false;` to `true` **only** on fixed-viewport app shells
-where an inner container (like `<main>`) is the sole vertical scroller; leave it
-`false` on ordinary scrolling pages so normal vertical scroll never false-fails.
+Pass this function to Playwright MCP `browser_evaluate`. Change `const fixedShell = false;` to `true` **only** on fixed-viewport app shells where an inner container (like `<main>`) is the sole vertical scroller; leave it `false` on ordinary scrolling pages so normal vertical scroll never false-fails.
 
 ```js
 () => {
@@ -307,8 +295,4 @@ where an inner container (like `<main>`) is the sole vertical scroller; leave it
 
 ## Multi-Route QA Script Note
 
-During interactive feature work, run the audit above via Playwright MCP
-`browser_evaluate` and capture screenshots with `browser_take_screenshot` (which
-also satisfies `.agents/hooks/policy/ui-gate.sh`). When a `qa-verifier` cell
-audits many routes or multi-step flows, it may embed the same checks in a
-single-call Node Playwright script per `.agents/personas/qa-verifier.md`.
+During interactive feature work, run the audit above via Playwright MCP `browser_evaluate` and capture screenshots with `browser_take_screenshot` (which also satisfies `.agents/hooks/policy/ui-gate.sh`). When a `qa-verifier` cell audits many routes or multi-step flows, it may embed the same checks in a single-call Node Playwright script per `.agents/personas/qa-verifier.md`.

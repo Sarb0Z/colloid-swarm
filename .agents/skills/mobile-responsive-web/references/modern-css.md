@@ -10,15 +10,11 @@
 - 7. Safe-Area Insets (Notched Devices)
 - 8. Spacing Scale
 
-The techniques below are Baseline-widely-available and should be preferred over
-older media-query-only approaches. All examples are Tailwind-compatible via
-arbitrary values or the official `@tailwindcss/container-queries` plugin.
+The techniques below are Baseline-widely-available and should be preferred over older media-query-only approaches. All examples are Tailwind-compatible via arbitrary values or the official `@tailwindcss/container-queries` plugin.
 
 ## 1. Mobile-First, Always
 
-Author base styles for the smallest viewport, then layer `sm:` / `md:` / `lg:`
-enhancements. `max-width` queries and "desktop compression" are banned — they
-produce heavier CSS and regress whenever a new small device appears.
+Author base styles for the smallest viewport, then layer `sm:` / `md:` / `lg:` enhancements. `max-width` queries and "desktop compression" are banned — they produce heavier CSS and regress whenever a new small device appears.
 
 ```tsx
 // ✅ Mobile-first
@@ -30,8 +26,7 @@ produce heavier CSS and regress whenever a new small device appears.
 
 ## 2. Viewport Units: `svh` / `dvh` / `lvh`
 
-`vh` is broken on mobile — it calculates against the *largest* viewport
-(toolbars hidden), so `100vh` overflows behind the address bar on first paint.
+`vh` is broken on mobile — it calculates against the *largest* viewport (toolbars hidden), so `100vh` overflows behind the address bar on first paint.
 
 | Unit | Behaviour | Use for |
 |------|-----------|---------|
@@ -50,9 +45,7 @@ produce heavier CSS and regress whenever a new small device appears.
 <section className='min-h-screen'>
 ```
 
-**Performance caveat**: `dvh` triggers layout recalculation on every
-address-bar animation. Do not put it on complex grids with many children —
-use it only on the specific element that must track the visible bottom.
+**Performance caveat**: `dvh` triggers layout recalculation on every address-bar animation. Do not put it on complex grids with many children — use it only on the specific element that must track the visible bottom.
 
 ## 3. Fluid Typography with `clamp()`
 
@@ -64,18 +57,13 @@ Replace breakpoint-stepped font sizes with a single fluid rule:
 <p  style={{ fontSize: 'clamp(0.95rem, 0.5vw + 0.85rem, 1.125rem)' }}>
 ```
 
-Formula: `clamp(min, preferred, max)` where `preferred` uses a `vw`-based
-value so the size scales smoothly between extremes. Always pair with
-`break-words` on headings — never `text-balance` (it breaks mid-syllable).
+Formula: `clamp(min, preferred, max)` where `preferred` uses a `vw`-based value so the size scales smoothly between extremes. Always pair with `break-words` on headings — never `text-balance` (it breaks mid-syllable).
 
-**Input rule**: never ship an input whose computed `font-size < 16px`. iOS
-Safari zooms on focus below 16px and re-lays out the whole page.
+**Input rule**: never ship an input whose computed `font-size < 16px`. iOS Safari zooms on focus below 16px and re-lays out the whole page.
 
 ## 4. Container Queries
 
-Media queries respond to the viewport. Container queries respond to the
-*parent element's* size — critical for components that appear in multiple
-contexts (sidebar vs. main, modal vs. page).
+Media queries respond to the viewport. Container queries respond to the *parent element's* size — critical for components that appear in multiple contexts (sidebar vs. main, modal vs. page).
 
 ```tsx
 // Tailwind (requires @tailwindcss/container-queries plugin)
@@ -96,8 +84,7 @@ Raw CSS fallback:
 }
 ```
 
-Rule of thumb: reach for a container query whenever you catch yourself
-writing `md:` rules for a component that could be placed in a narrow slot.
+Rule of thumb: reach for a container query whenever you catch yourself writing `md:` rules for a component that could be placed in a narrow slot.
 
 ## 5. Grid with `auto-fit` + `minmax()`
 
@@ -107,17 +94,13 @@ Eliminate manual grid breakpoints for card collections:
 <ul className='grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(18rem,1fr))]'>
 ```
 
-The grid reflows naturally — one column on phones, two on tablets, three on
-desktops — without any `md:grid-cols-*` ladder. Use for card grids where
-every card is the same width class.
+The grid reflows naturally — one column on phones, two on tablets, three on desktops — without any `md:grid-cols-*` ladder. Use for card grids where every card is the same width class.
 
-For asymmetric layouts, keep `grid-template-areas` + media queries so you
-can reassign hierarchy without changing DOM order.
+For asymmetric layouts, keep `grid-template-areas` + media queries so you can reassign hierarchy without changing DOM order.
 
 ## 6. Hover & Pointer Capability Queries
 
-Not every device supports hover. Gate hover-dependent styles behind
-`(hover: hover)` and give `(pointer: coarse)` devices larger targets:
+Not every device supports hover. Gate hover-dependent styles behind `(hover: hover)` and give `(pointer: coarse)` devices larger targets:
 
 ```css
 /* Tailwind: hover:* and pointer-coarse:* */
@@ -134,8 +117,7 @@ Not every device supports hover. Gate hover-dependent styles behind
 <button className='min-h-11 pointer-coarse:min-h-12 hover:shadow-lg'>
 ```
 
-`hover:` in Tailwind already maps to `(hover: hover)` — safe to use, but
-don't rely on hover to reveal critical information.
+`hover:` in Tailwind already maps to `(hover: hover)` — safe to use, but don't rely on hover to reveal critical information.
 
 ## 7. Safe-Area Insets (Notched Devices)
 
@@ -149,8 +131,7 @@ Respect the physical notch/home-indicator area on iOS:
 <nav className='fixed bottom-0 pb-[max(env(safe-area-inset-bottom),1rem)]'>
 ```
 
-Also required: `<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>`
-so the page extends into the safe area in the first place.
+Also required: `<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>` so the page extends into the safe area in the first place.
 
 ## 8. Spacing Scale
 
@@ -163,6 +144,4 @@ Progressive padding, never a single-step value:
 <h2      className='mb-3 sm:mb-4 md:mb-6'>    {/* headings */}
 ```
 
-Use `gap-*` on flex/grid containers rather than margins on children — it
-avoids the first/last-child margin-collapse bugs that show up on mobile
-when items wrap.
+Use `gap-*` on flex/grid containers rather than margins on children — it avoids the first/last-child margin-collapse bugs that show up on mobile when items wrap.

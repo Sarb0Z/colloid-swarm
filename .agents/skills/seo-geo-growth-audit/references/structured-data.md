@@ -84,11 +84,7 @@ export default function Page() {
 }
 ```
 
-Stripping tags in the builder (SD-06) and escaping `<` at injection guard
-different things: the first keeps markup out of text fields, the second keeps
-any value, a CMS field or a URL parameter included, from ending the script
-element. Never put visitor input (a search term, a query parameter) into
-JSON-LD at all.
+Stripping tags in the builder (SD-06) and escaping `<` at injection guard different things: the first keeps markup out of text fields, the second keeps any value, a CMS field or a URL parameter included, from ending the script element. Never put visitor input (a search term, a query parameter) into JSON-LD at all.
 
 ## Anti-patterns
 
@@ -102,8 +98,7 @@ JSON-LD at all.
 
 ## Sources
 
-Read 2026-12-03 unless noted. A statement older than six months is re-opened
-before it decides a blocking or serious finding (this skill's working rule).
+Read 2026-12-03 unless noted. A statement older than six months is re-opened before it decides a blocking or serious finding (this skill's working rule).
 
 - Retired and narrowed features: https://developers.google.com/search/updates (the changelog) and https://developers.google.com/search/blog/2025/06/simplifying-search-results
 - Search gallery: https://developers.google.com/search/docs/appearance/structured-data/search-gallery
