@@ -78,21 +78,27 @@ def relative(path, project):
     return path[len(project) + 1:] if path.startswith(project + "/") else path
 
 
-def added_lines(path, project):
-    """The lines this working tree adds to HEAD, or the whole file when new."""
-    rel = relative(path, project)
+def added_lines(path):
+    """The lines a file adds to HEAD, or the whole file when new.
+
+    Git runs in the file's own folder, so the working tree that holds the file
+    answers: the project's checkout ignores a worktree nested in it and would
+    call every file there new. An ignored file has no HEAD version to compare
+    with, so it reports nothing.
+    """
+    folder, name = os.path.split(path)
     try:
-        diff = subprocess.run(["git", "-C", project, "diff", "HEAD", "-U0", "--", rel],
+        diff = subprocess.run(["git", "-C", folder, "diff", "HEAD", "-U0", "--", name],
                               capture_output=True, text=True, timeout=10)
         if diff.returncode != 0:
             return []
         if diff.stdout.strip():
             return [line[1:] for line in diff.stdout.splitlines()
                     if line.startswith("+") and not line.startswith("+++")]
-        tracked = subprocess.run(
-            ["git", "-C", project, "ls-files", "--error-unmatch", "--", rel],
+        new = subprocess.run(
+            ["git", "-C", folder, "ls-files", "--others", "--exclude-standard", "--", name],
             capture_output=True, text=True, timeout=10)
-        if tracked.returncode != 0:           # untracked new file: scan it whole
+        if new.stdout.strip():                # untracked new file: scan it whole
             with open(path, encoding="utf-8", errors="replace") as handle:
                 return handle.read().splitlines()
     except (OSError, subprocess.SubprocessError):
@@ -106,7 +112,7 @@ def tombstones(files, project):
         if SKIP_NAMES.match(os.path.basename(path)) or SKIP_PATHS.search(relative(path, project)):
             continue
         is_doc = path.lower().endswith(DOC_EXT)
-        for line in added_lines(path, project):
+        for line in added_lines(path):
             if not (is_doc or CODE_COMMENT.search(line)):
                 continue
             if not TOMBSTONE_PHRASES.search(TOMBSTONE_QUOTED.sub(" ", line)):
@@ -121,7 +127,7 @@ def nullsafety(files, project):
     seen, hits = set(), []
     for path in files:
         rel = relative(path, project)
-        for line in added_lines(path, project):
+        for line in added_lines(path):
             stripped = line.strip()
             if stripped.startswith(("//", "*", "/*")):
                 continue

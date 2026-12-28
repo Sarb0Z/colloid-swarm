@@ -898,4 +898,31 @@ set -e
 grep -q 'removed-callers: failed' "$scratch/callers-err" || fail "--json must say why on stderr, got: $(cat "$scratch/callers-err")"
 ok "--json counts call and import sites, and a git failure exits non-zero instead of reading as none"
 
+# The added-line advisories compare a file with HEAD in the working tree that holds it,
+# so a file in a nested worktree shows its own additions and nothing older. An ignored
+# file has no HEAD to compare with and stays quiet.
+nest="$scratch/nested"
+mkdir -p "$nest"
+git -C "$nest" init -q -b main
+printf '.worktrees/\nnotes.local.md\n' > "$nest/.gitignore"
+printf 'The exporter no longer retries.\n' > "$nest/guide.md"
+git -C "$nest" add -A && git -C "$nest" -c user.name=t -c user.email=t@t commit -qm init
+nestproj="$(cd "$nest" && pwd -P)"
+lane_tree="$nestproj/.worktrees/lane"
+git -C "$nest" worktree add -q "$lane_tree" -b lane
+printf 'The importer was removed.\n' >> "$lane_tree/guide.md"
+printf 'The queue was renamed.\n' > "$lane_tree/fresh.md"
+printf 'The cache was removed.\n' > "$nest/notes.local.md"
+printf 'The parser was removed.\n' > "$nest/fresh.md"
+scan() { printf '%s\n' "$@" | python3 "$dir/.agents/hooks/lib/added-scan.py" tombstones "$nestproj"; }
+out="$(scan "$lane_tree/guide.md")"
+[[ "$out" == ".worktrees/lane/guide.md: The importer was removed." ]] \
+  || fail "a nested worktree's file must report the line it adds and no older one, got: $out"
+out="$(scan "$lane_tree/fresh.md" "$nestproj/fresh.md")"
+[[ "$out" == *"lane/fresh.md: The queue was renamed."* && "$out" == *"fresh.md: The parser was removed."* ]] \
+  || fail "a new file must be read whole in either tree, got: $out"
+out="$(scan "$nestproj/notes.local.md")"
+[[ -z "$out" ]] || fail "an ignored file must stay quiet, got: $out"
+ok "the added-line advisories read a nested worktree's file against its own HEAD, a new file whole, and no ignored file"
+
 printf '\nALL PASS\n'
