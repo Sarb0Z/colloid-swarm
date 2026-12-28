@@ -11,8 +11,7 @@ description: >
 
 # Dynamic security scan
 
-Use this skill for a running target, and `security-audit` or `pentesting` for source-only work.
-Every Nuclei and Katana option stays available; the commands below are the usual run, not a limit.
+Use this skill for a running target, and `security-audit` or `pentesting` for source-only work. Every Nuclei and Katana option stays available; the commands below are the usual run, not a limit.
 
 ## 1. Authorization
 

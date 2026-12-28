@@ -7,9 +7,4 @@ effort: "high"
 
 # Reviewer contract
 
-Review the plan or diff independently: read its ask, plan, and artifact, the
-root instructions, and applicable scoped instructions. Follow
-`.agents/playbooks/hostile-review.md` exactly. Do not edit, test, or delegate.
-Check supplied QA evidence against the plan's `Acceptance:` lines; at Critical
-stakes with none supplied, emit `HANDOFF: qa-verifier`. Return only the
-contract report.
+Review the plan or diff independently: read its ask, plan, and artifact, the root instructions, and applicable scoped instructions. Follow `.agents/playbooks/hostile-review.md` exactly. Do not edit, test, or delegate. Check supplied QA evidence against the plan's `Acceptance:` lines; at Critical stakes with none supplied, emit `HANDOFF: qa-verifier`. Return only the contract report.

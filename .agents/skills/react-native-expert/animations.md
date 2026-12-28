@@ -10,14 +10,9 @@
 
 ### Reanimated Best Practices
 
-For visual-only motion, animate `transform` and `opacity`. These properties do
-not require sibling layout to reflow. A transform changes how a view is drawn;
-it does not move the layout space that its siblings use. Use a layout animation
-when the surrounding layout must also move.
+For visual-only motion, animate `transform` and `opacity`. These properties do not require sibling layout to reflow. A transform changes how a view is drawn; it does not move the layout space that its siblings use. Use a layout animation when the surrounding layout must also move.
 
-The examples in this section use `.value`. This API works with Reanimated 3 and
-with Reanimated 4 when React Compiler is not enabled. See the version-specific
-compiler rule below.
+The examples in this section use `.value`. This API works with Reanimated 3 and with Reanimated 4 when React Compiler is not enabled. See the version-specific compiler rule below.
 
 ```tsx
 import Animated, {
@@ -55,15 +50,9 @@ function AnimatedCard() {
 
 ## Derived values and reactions
 
-Use `useDerivedValue` for a read-only value that depends on shared values. Use
-`useAnimatedReaction` when the operation needs the previous value or must cause
-a side effect. The reaction `prepare` function and `react` function must not
-read and mutate the same shared value. That cycle can run without end.
+Use `useDerivedValue` for a read-only value that depends on shared values. Use `useAnimatedReaction` when the operation needs the previous value or must cause a side effect. The reaction `prepare` function and `react` function must not read and mutate the same shared value. That cycle can run without end.
 
-See the Reanimated documentation for
-[`useDerivedValue`](https://docs.swmansion.com/react-native-reanimated/docs/core/useDerivedValue/)
-and
-[`useAnimatedReaction`](https://docs.swmansion.com/react-native-reanimated/docs/advanced/useAnimatedReaction/).
+See the Reanimated documentation for [`useDerivedValue`](https://docs.swmansion.com/react-native-reanimated/docs/core/useDerivedValue/) and [`useAnimatedReaction`](https://docs.swmansion.com/react-native-reanimated/docs/advanced/useAnimatedReaction/).
 
 ```tsx
 import { scheduleOnRN } from 'react-native-worklets';
@@ -88,9 +77,7 @@ useAnimatedReaction(
 
 ## Scroll position
 
-Do not put high-frequency scroll position in React state. Use a shared value
-when an animation consumes the position. Use a ref when code only needs to
-observe the latest position without a render.
+Do not put high-frequency scroll position in React state. Use a shared value when an animation consumes the position. Use a ref when code only needs to observe the latest position without a render.
 
 ```tsx
 const scrollY = useSharedValue(0);
@@ -139,14 +126,9 @@ function SwipeableCard() {
 
 ### Animated press states: GestureDetector, not Pressable callbacks
 
-For scale/opacity-on-press feedback, drive the animation from `Gesture.Tap()`
-rather than Pressable's `onPressIn`/`onPressOut`. Gesture callbacks run on the UI
-thread as worklets — no JS-thread round-trip, so the feedback stays smooth under
-load. Store the press **state** (0/1) as the shared value and derive the visual
-via `interpolate`.
+For scale/opacity-on-press feedback, drive the animation from `Gesture.Tap()` rather than Pressable's `onPressIn`/`onPressOut`. Gesture callbacks run on the UI thread as worklets — no JS-thread round-trip, so the feedback stays smooth under load. Store the press **state** (0/1) as the shared value and derive the visual via `interpolate`.
 
-The good example below assumes Reanimated 4 with React Compiler. Use `.value`
-for the same shared-value operations in Reanimated 3 or without React Compiler.
+The good example below assumes Reanimated 4 with React Compiler. Use `.value` for the same shared-value operations in Reanimated 3 or without React Compiler.
 
 ```tsx
 // ❌ BAD - press animation bounces through the JS thread
@@ -192,23 +174,17 @@ function AnimatedButton({ onPress }: { onPress: () => void }) {
 }
 ```
 
-For Reanimated 3, import `runOnJS` from `react-native-reanimated` and call
-`runOnJS(onPress)()` instead. Reanimated 4 replaces that API with
-[`scheduleOnRN`](https://docs.swmansion.com/react-native-worklets/docs/threading/scheduleOnRN/)
-from `react-native-worklets`.
+For Reanimated 3, import `runOnJS` from `react-native-reanimated` and call `runOnJS(onPress)()` instead. Reanimated 4 replaces that API with [`scheduleOnRN`](https://docs.swmansion.com/react-native-worklets/docs/threading/scheduleOnRN/) from `react-native-worklets`.
 
 ---
 
 ## React Compiler Compatibility
 
-If the project has **React Compiler** enabled, two patterns are required for the
-compiler to memoize correctly.
+If the project has **React Compiler** enabled, two patterns are required for the compiler to memoize correctly.
 
 ### Destructure functions early in render
 
-Destructure functions from hooks at the top of the render scope. Never dot into
-an object to call a function — the compiler keys its cache on the object, which is
-a fresh reference every render, so memoization breaks.
+Destructure functions from hooks at the top of the render scope. Never dot into an object to call a function — the compiler keys its cache on the object, which is a fresh reference every render, so memoization breaks.
 
 ```tsx
 // ❌ BAD - compiler keys the cache on `props` and `router` (new each render)
@@ -236,15 +212,7 @@ function SaveButton({ onSave }) {
 
 ### Reanimated shared values: use `.get()` / `.set()`, not `.value`
 
-Use `.get()` and `.set()` only when the project uses Reanimated 4 with React
-Compiler. Reanimated 4 requires the New Architecture and the
-`react-native-worklets` package. Keep `.value` in Reanimated 3 or in a project
-that does not use React Compiler. Check the Reanimated
-[migration guide](https://docs.swmansion.com/react-native-reanimated/docs/guides/migration-from-3.x/),
-[compatibility table](https://docs.swmansion.com/react-native-reanimated/docs/guides/compatibility/),
-and [`useSharedValue`
-API](https://docs.swmansion.com/react-native-reanimated/docs/core/useSharedValue/)
-before you change this access pattern.
+Use `.get()` and `.set()` only when the project uses Reanimated 4 with React Compiler. Reanimated 4 requires the New Architecture and the `react-native-worklets` package. Keep `.value` in Reanimated 3 or in a project that does not use React Compiler. Check the Reanimated [migration guide](https://docs.swmansion.com/react-native-reanimated/docs/guides/migration-from-3.x/), [compatibility table](https://docs.swmansion.com/react-native-reanimated/docs/guides/compatibility/), and [`useSharedValue` API](https://docs.swmansion.com/react-native-reanimated/docs/core/useSharedValue/) before you change this access pattern.
 
 ```tsx
 // ❌ BAD - property access is not compatible with React Compiler

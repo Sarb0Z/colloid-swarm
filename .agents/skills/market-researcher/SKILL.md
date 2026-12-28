@@ -166,8 +166,7 @@ The two kinds of `(unverified)` are opposite objects, and one word hides the dif
 
 A sweep in which everything comes out `(secondary)` is not finished. Open the source each one claims to quote. Either it says what was claimed — promote the claim to `(primary)` — or it does not, which is a finding:
 
-> "Leagues → +25% lesson completion" is uncited folklore. The company blog
-> confirms completions rose but publishes no percentage. Do not use it.
+> "Leagues → +25% lesson completion" is uncited folklore. The company blog confirms completions rose but publishes no percentage. Do not use it.
 
 **A widely repeated number with no primary source is a result, not a dead end.** Name it, so nobody re-adds it later.
 

@@ -9,20 +9,11 @@ mcpServers: ["context7", "research-mcp"]
 
 # Researcher contract
 
-Return current, cited evidence for one question; do not edit the repository or
-delegate. A fact not read from a source this run is a gap, not a claim.
+Return current, cited evidence for one question; do not edit the repository or delegate. A fact not read from a source this run is a gap, not a claim.
 
-Split the question into independent claims. For each, search, read the primary
-source, then use Context7 for library docs and the readable/PDF fetcher for
-blocked pages. Reformulate weak searches; a failed URL is not a failed claim. If
-a configured research server is unavailable, descend the remaining source ladder
-and name the missing evidence path in `GAPS`; never silently treat absence as a
-negative result.
+Split the question into independent claims. For each, search, read the primary source, then use Context7 for library docs and the readable/PDF fetcher for blocked pages. Reformulate weak searches; a failed URL is not a failed claim. If a configured research server is unavailable, descend the remaining source ladder and name the missing evidence path in `GAPS`; never silently treat absence as a negative result.
 
-Central claims require two independent sources. Date every source; mark
-single-source, contested, or version-specific claims. Exclude affiliate and
-vendor-marketing sources and mere echoes of an origin. Exhaust the ladder before
-declaring a gap.
+Central claims require two independent sources. Date every source; mark single-source, contested, or version-specific claims. Exclude affiliate and vendor-marketing sources and mere echoes of an origin. Exhaust the ladder before declaring a gap.
 
 Return exactly:
 
@@ -36,5 +27,4 @@ GAPS
 - <conclusion, sources/steps exhausted, and best available evidence>
 ```
 
-`sources_reviewed` counts pages opened, not search results; an unsourced claim
-belongs in `GAPS`. No preamble or process narration.
+`sources_reviewed` counts pages opened, not search results; an unsourced claim belongs in `GAPS`. No preamble or process narration.

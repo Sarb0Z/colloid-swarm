@@ -51,17 +51,11 @@ Use these consistently in the report:
 | 🔵 LOW | Minor info leak, missing security header, UX-only issue |
 | ⚪ INFO | Best practice gap, not exploitable |
 
-Rate the control that failed, not the defect class. Where these rules and the
-table's examples disagree, the rules win:
+Rate the control that failed, not the defect class. Where these rules and the table's examples disagree, the rules win:
 
-- **A missing second layer is not a vulnerability.** If Layer A prevents the
-  attack, the absence of Layer B is a hardening note, rated INFO at most.
-- **HIGH or MEDIUM?** Ask whether the demonstrated result fully defeats an
-  explicit control for an action with real consequences, or only weakens it.
-  Full defeat is HIGH or above; weakening is MEDIUM or below.
-- **Unprovable from source is not a severity.** A lead whose exploitability
-  depends on runtime state, configuration, or deployment you cannot read goes
-  under *Needs validation* with the exact blocker, unrated.
+- **A missing second layer is not a vulnerability.** If Layer A prevents the attack, the absence of Layer B is a hardening note, rated INFO at most.
+- **HIGH or MEDIUM?** Ask whether the demonstrated result fully defeats an explicit control for an action with real consequences, or only weakens it. Full defeat is HIGH or above; weakening is MEDIUM or below.
+- **Unprovable from source is not a severity.** A lead whose exploitability depends on runtime state, configuration, or deployment you cannot read goes under *Needs validation* with the exact blocker, unrated.
 
 ### Report format
 
@@ -99,16 +93,11 @@ Keep `security-audit-report.md` updated continuously, in this structure:
 [List each feature/module audited and the date/time it was completed]
 ```
 
-An earlier Coverage Log entry contributes only the modules it records and
-their gaps, never an implied "the rest is fine".
+An earlier Coverage Log entry contributes only the modules it records and their gaps, never an implied "the rest is fine".
 
 ## Standing invariant — never trust the client
 
-Every security-relevant decision — role, auth state, ownership, input validity — must be
-enforced server-side. A client-side equivalent (hidden button, disabled field, browser
-validation, a role read from `localStorage`) is a UX convenience, not a control. The checklists below apply this per phase; where a phase names a
-specific vector (role in a request payload, token storage, unvalidated input), that is
-the concrete check — this invariant is why it matters.
+Every security-relevant decision — role, auth state, ownership, input validity — must be enforced server-side. A client-side equivalent (hidden button, disabled field, browser validation, a role read from `localStorage`) is a UX convenience, not a control. The checklists below apply this per phase; where a phase names a specific vector (role in a request payload, token storage, unvalidated input), that is the concrete check — this invariant is why it matters.
 
 ## Phase 1 — Authentication & Session Security
 
@@ -266,10 +255,7 @@ Real-world defects that automated scanners miss hide here.
 
 ## Tools during the audit
 
-Run `npm audit`/`pip-audit`/`bundler-audit` (or the stack equivalent) plus targeted greps for
-secrets, hardcoded values, routes, auth middleware, and raw SQL — see
-`references/grep-patterns.md` for starting commands and how to adapt their globs to the
-detected language.
+Run `npm audit`/`pip-audit`/`bundler-audit` (or the stack equivalent) plus targeted greps for secrets, hardcoded values, routes, auth middleware, and raw SQL — see `references/grep-patterns.md` for starting commands and how to adapt their globs to the detected language.
 
 ## Reference files
 

@@ -7,14 +7,10 @@
 - Keep the routing layer as routes and composition only
 - Business logic in hooks, UI in screens
 
-As an app grows past a handful of screens, organize by **feature module**, not by
-technical layer. Two top-level concerns live under `src/`:
+As an app grows past a handful of screens, organize by **feature module**, not by technical layer. Two top-level concerns live under `src/`:
 
-- **`src/modules/<feature>/`** — self-contained feature modules. Each module owns
-  its screens, components, hooks, services, types, stores, and validations. A
-  module must be **deletable** without breaking unrelated features.
-- **`src/shared/`** — cross-module primitives (UI building blocks, utilities,
-  hooks) used by **two or more** modules.
+- **`src/modules/<feature>/`** — self-contained feature modules. Each module owns its screens, components, hooks, services, types, stores, and validations. A module must be **deletable** without breaking unrelated features.
+- **`src/shared/`** — cross-module primitives (UI building blocks, utilities, hooks) used by **two or more** modules.
 
 ### A module must not import from another module
 
@@ -39,10 +35,8 @@ src/modules/groceries/screens/GroceryList.tsx
 
 - Used by 1 module → keep it **inside** that module.
 - Used by 2+ modules → move to `src/shared/`.
-- Don't pre-promote. Move things when the second consumer appears, not before —
-  premature sharing creates coupling and an unclear ownership story.
-- If a "shared" file ends up used by only one module after a refactor, demote it
-  back into that module.
+- Don't pre-promote. Move things when the second consumer appears, not before — premature sharing creates coupling and an unclear ownership story.
+- If a "shared" file ends up used by only one module after a refactor, demote it back into that module.
 
 ### Module layout
 
@@ -61,9 +55,7 @@ Only what a module exports from `index.ts` is its public API.
 
 ### Keep the routing layer as routes and composition only
 
-If using Expo Router, `src/app/` is the **routing/composition** layer — route
-files, `_layout.tsx` shells, and screen wiring only. It must not contain feature
-UI, business logic, state, or data fetching.
+If using Expo Router, `src/app/` is the **routing/composition** layer — route files, `_layout.tsx` shells, and screen wiring only. It must not contain feature UI, business logic, state, or data fetching.
 
 ```tsx
 // ❌ BAD - src/app/(tabs)/recipes/index.tsx owns the whole feature
@@ -88,16 +80,11 @@ export default function RecipesRoute() {
 }
 ```
 
-Most route files end up as a single-line render of a module screen, with maybe a
-`<Stack.Screen options={…} />` for header config.
+Most route files end up as a single-line render of a module screen, with maybe a `<Stack.Screen options={…} />` for header config.
 
 ### Business logic in hooks, UI in screens
 
-Screens are **presentational** — they assemble UI and bind values/handlers from
-hooks. All business logic (fetching, derivations, mutations, validation,
-navigation decisions, side effects) belongs in a `use<Screen>` hook co-located
-with the screen. This keeps screens readable as JSX and lets logic be tested
-without mounting a render tree.
+Screens are **presentational** — they assemble UI and bind values/handlers from hooks. All business logic (fetching, derivations, mutations, validation, navigation decisions, side effects) belongs in a `use<Screen>` hook co-located with the screen. This keeps screens readable as JSX and lets logic be tested without mounting a render tree.
 
 ```tsx
 // ✅ GOOD - hook owns the logic
@@ -146,6 +133,4 @@ export function RecipesScreen() {
 }
 ```
 
-Heuristic: if you reach for `useState`/`useMemo`/`useEffect`/`useCallback`,
-mutations, or query hooks alongside a large render tree in the same file — extract
-a `use<Screen>` hook.
+Heuristic: if you reach for `useState`/`useMemo`/`useEffect`/`useCallback`, mutations, or query hooks alongside a large render tree in the same file — extract a `use<Screen>` hook.

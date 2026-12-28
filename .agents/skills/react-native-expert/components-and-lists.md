@@ -46,10 +46,7 @@ const ListItem = React.memo(function ListItem({ item, onPress }: Props) {
 });
 ```
 
-For a repeated row, pass the smallest stable interface that the row needs.
-Prefer an item ID and primitive display values when this reduces prop churn.
-Define the root action once and let it accept the item ID. Preserve the object
-identity of unchanged items when the parent builds a new data array.
+For a repeated row, pass the smallest stable interface that the row needs. Prefer an item ID and primitive display values when this reduces prop churn. Define the root action once and let it accept the item ID. Preserve the object identity of unchanged items when the parent builds a new data array.
 
 ```tsx
 const { push } = useRouter();
@@ -63,17 +60,11 @@ const ItemRow = memo(function ItemRow({ id, title, onPress }: RowProps) {
 });
 ```
 
-Do not rebuild every item object because an unrelated parent value changed.
-`map` and `filter` are valid when the data must change. Memoize the result when
-the transformation is expensive or when stable item references let memoized
-rows skip work.
+Do not rebuild every item object because an unrelated parent value changed. `map` and `filter` are valid when the data must change. Memoize the result when the transformation is expensive or when stable item references let memoized rows skip work.
 
 ### Pressable, never Touchable
 
-Never use `TouchableOpacity` or `TouchableHighlight` — use `Pressable`. Inside
-scrollable lists, use `Pressable` from `react-native-gesture-handler` for better
-gesture coordination (as long as the list's ScrollView is also from gesture
-handler).
+Never use `TouchableOpacity` or `TouchableHighlight` — use `Pressable`. Inside scrollable lists, use `Pressable` from `react-native-gesture-handler` for better gesture coordination (as long as the list's ScrollView is also from gesture handler).
 
 ```tsx
 // ❌ BAD - legacy Touchable
@@ -93,8 +84,7 @@ import { Pressable } from 'react-native';
 </Pressable>
 ```
 
-For **animated** press states (scale/opacity on press), reach for
-`GestureDetector` with `Gesture.Tap()` instead, covered in `animations.md`.
+For **animated** press states (scale/opacity on press), reach for `GestureDetector` with `Gesture.Tap()` instead, covered in `animations.md`.
 
 ---
 
@@ -102,10 +92,7 @@ For **animated** press states (scale/opacity on press), reach for
 
 ### Default to a virtualizer — even for short lists
 
-Prefer **LegendList** or **FlashList** over `FlatList`, and never render a list by
-mapping children inside a `ScrollView`. Virtualizers mount only visible items,
-cutting memory and mount time. A `ScrollView` with mapped children mounts
-everything upfront and gets expensive fast.
+Prefer **LegendList** or **FlashList** over `FlatList`, and never render a list by mapping children inside a `ScrollView`. Virtualizers mount only visible items, cutting memory and mount time. A `ScrollView` with mapped children mounts everything upfront and gets expensive fast.
 
 ```tsx
 // ❌ BAD - ScrollView mounts all 50 items even if 10 are visible
@@ -136,8 +123,7 @@ import { FlashList } from '@shopify/flash-list';
 
 ### Tuning an existing FlatList
 
-New lists should use LegendList/FlashList. When maintaining an existing
-`FlatList`, these props matter:
+New lists should use LegendList/FlashList. When maintaining an existing `FlatList`, these props matter:
 
 ```tsx
 // ✅ GOOD - stable, memoized callbacks are non-negotiable
@@ -169,14 +155,9 @@ const getItemLayout = useCallback((_data, index: number) => ({
 
 ### Keep rows cheap
 
-A row can mount many times during a fast scroll. Move repeated parsing,
-sorting, aggregation, and formatting out of the row. Do not start one network
-request for each mounted row when the screen can load or batch the data. A row
-may use context or a query when that ownership is correct, but the subscription
-must be narrow enough that unrelated changes do not render every visible row.
+A row can mount many times during a fast scroll. Move repeated parsing, sorting, aggregation, and formatting out of the row. Do not start one network request for each mounted row when the screen can load or batch the data. A row may use context or a query when that ownership is correct, but the subscription must be narrow enough that unrelated changes do not render every visible row.
 
-Create static `Intl` formatters once at module scope. If the formatter depends
-on the active locale or user options, memoize it from those inputs.
+Create static `Intl` formatters once at module scope. If the formatter depends on the active locale or user options, memoize it from those inputs.
 
 ```tsx
 const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -196,10 +177,7 @@ function LocalizedDate({ value, locale }: Props) {
 
 ### Describe heterogeneous item families
 
-Use a discriminated item type when one list renders materially different row
-families. Give FlashList or LegendList a fast `getItemType` callback so the
-virtualizer can recycle a compatible row. Do not use a type for cosmetic
-variants that share the same row structure.
+Use a discriminated item type when one list renders materially different row families. Give FlashList or LegendList a fast `getItemType` callback so the virtualizer can recycle a compatible row. Do not use a type for cosmetic variants that share the same row structure.
 
 ```tsx
 type FeedItem =
@@ -217,25 +195,17 @@ const keyExtractor = (item: FeedItem) => item.id;
 />
 ```
 
-Keys must be stable and unique for the data set. Virtualizers recycle row
-components. Reset item-specific local state when the item identity changes, or
-keep that state outside the recycled row. Check the current
-[FlashList usage guide](https://shopify.github.io/flash-list/docs/usage/),
-[LegendList API](https://legendapp.com/open-source/list/v3/api/), and
-[LegendList guides](https://legendapp.com/open-source/list/v3/guides/) for the
-installed library.
+Keys must be stable and unique for the data set. Virtualizers recycle row components. Reset item-specific local state when the item identity changes, or keep that state outside the recycled row. Check the current [FlashList usage guide](https://shopify.github.io/flash-list/docs/usage/), [LegendList API](https://legendapp.com/open-source/list/v3/api/), and [LegendList guides](https://legendapp.com/open-source/list/v3/guides/) for the installed library.
 
 ---
 
 ## Native UI Primitives
 
-Rely on native UI for low-level primitives — you get accessibility, platform-
-consistent UX, and performance for free.
+Rely on native UI for low-level primitives — you get accessibility, platform- consistent UX, and performance for free.
 
 ### Menus and context menus: Zeego
 
-Use [zeego](https://zeego.dev) for cross-platform native dropdown and context
-menus instead of a custom absolutely-positioned JS menu.
+Use [zeego](https://zeego.dev) for cross-platform native dropdown and context menus instead of a custom absolutely-positioned JS menu.
 
 ```tsx
 // ❌ BAD - custom JS menu, no accessibility, wrong platform feel
@@ -268,15 +238,11 @@ function RowMenu() {
 }
 ```
 
-Zeego also covers long-press context menus (`zeego/context-menu`), checkbox
-items, and submenus with the same component shape.
+Zeego also covers long-press context menus (`zeego/context-menu`), checkbox items, and submenus with the same component shape.
 
 ### Modals and bottom sheets: prefer native
 
-Use the native `<Modal>` with `presentationStyle="formSheet"` (or React
-Navigation v7's native form sheet) instead of a JS-based bottom-sheet library.
-Native modals bring swipe-to-dismiss, keyboard avoidance, and accessibility out
-of the box.
+Use the native `<Modal>` with `presentationStyle="formSheet"` (or React Navigation v7's native form sheet) instead of a JS-based bottom-sheet library. Native modals bring swipe-to-dismiss, keyboard avoidance, and accessibility out of the box.
 
 ```tsx
 // ✅ GOOD - native form sheet

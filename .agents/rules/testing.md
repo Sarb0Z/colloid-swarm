@@ -16,8 +16,7 @@ paths:
 
 # Testing Rules
 
-This rule governs test code in every stack. A stack pack's own testing lines
-add to it.
+This rule governs test code in every stack. A stack pack's own testing lines add to it.
 
 ## What to test
 
