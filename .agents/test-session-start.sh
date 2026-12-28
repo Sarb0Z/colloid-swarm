@@ -140,8 +140,11 @@ tt_context="$(context_of "$tt_output")"
 assert_not_contains "$tt_context" '[learning-output-style:v1]'
 assert_contains "$tt_context" 'fixture breadcrumb'
 assert_not_contains "$tt_context" 'TODO'
-# Decisions surface as headings only; .agents/knowledge/index.md is omitted at startup.
-assert_contains "$tt_context" '- fixture-decision'
+# The settled decisions are searched, not listed: one instruction, no entry.
+# .agents/knowledge/index.md is omitted at startup.
+search_decisions='search the settled decisions for it: `rg '
+assert_contains "$tt_context" "$search_decisions"
+assert_not_contains "$tt_context" 'fixture-decision'
 assert_not_contains "$tt_context" 'fixture decision body'
 assert_not_contains "$tt_context" 'Fixture subject'
 assert_not_contains "$tt_context" 'Knowledge index'
@@ -271,7 +274,7 @@ chmod +x "$scratch/lsp-bin/colloid-fixture-pyright"
 assert_not_contains "$(PATH="$scratch/lsp-bin:$PATH" context_of "$(PATH="$scratch/lsp-bin:$PATH" run_claude_adapter "$lsp")")" 'Code intelligence is off'
 rm "$lsp/.agents/hooks/lib/lsp-missing.py"
 lsp_broken="$(run_claude_adapter "$lsp" 2>"$scratch/lsp-stderr")"
-assert_contains "$(context_of "$lsp_broken")" 'fixture-decision'
+assert_contains "$(context_of "$lsp_broken")" "$search_decisions"
 assert_contains "$(cat "$scratch/lsp-stderr")" 'the code-intelligence check failed'
 printf 'ok: session start names a language whose server cannot start in Claude Code only, drops it once the server is on PATH, and survives the check crashing\n'
 
@@ -336,10 +339,15 @@ alone="$(make_fixture memory-alone)"
 write_config "$alone" true
 rm "$alone/.agents/breadcrumbs.md" "$alone/.agents/decisions.md" "$alone/.agents/knowledge/index.md"
 head -c 9000 /dev/zero | tr '\0' 'x' > "$alone/CLAUDE.local.md"
-assert_contains "$(context_of "$(run_policy "$alone")")" 'Memory files over 8 KB'
+alone_context="$(context_of "$(run_policy "$alone")")"
+assert_contains "$alone_context" 'Memory files over 8 KB'
+assert_not_contains "$alone_context" "$search_decisions"
+# Nor does a decisions file that holds no entry yet bring the instruction.
+printf '%s\n' '# Decisions' > "$alone/.agents/decisions.md"
+assert_not_contains "$(context_of "$(run_policy "$alone")")" "$search_decisions"
 rm "$mem/.agents/hooks/lib/memory_size.py"
 mem_broken="$(run_policy "$mem" 2>"$scratch/mem-stderr")"
-assert_contains "$(context_of "$mem_broken")" 'fixture-decision'
+assert_contains "$(context_of "$mem_broken")" "$search_decisions"
 assert_contains "$(cat "$scratch/mem-stderr")" 'the memory-file size check failed'
 printf 'ok: session start names a memory file over 8 KB in the repository or a folder above it below the home folder, stays quiet at the cap, and survives the check failing\n'
 

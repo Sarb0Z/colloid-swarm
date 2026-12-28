@@ -12,8 +12,10 @@
 #
 #   - .agents/breadcrumbs.md: every bullet under "## Open decisions" (each
 #     waits on the user), then the other bullets capped at the 5 most recent.
-#   - Settled decisions: the `### <id>` headings of .agents/decisions.md, so a
-#     declined idea is not re-proposed without opening the entry.
+#   - Settled decisions: one line telling the session to search
+#     .agents/decisions.md before it proposes a change, so a declined idea is
+#     not re-proposed. Never the entries' names: they grow with every decision,
+#     and Claude Code cuts a hook's text to a preview past 10,000 characters.
 #   - Registry MCP servers that are toggled off (compact name + short purpose),
 #     with the mcp.py enable command — progressive disclosure without upfront
 #     tool-schema cost.
@@ -171,10 +173,10 @@ if [[ "$session_start_enabled" == "yes" && -d "$proj/.agents" ]]; then
   find "$proj/.agents" -maxdepth 1 -name '.inbox-lead-*' -mtime +7 -delete 2>/dev/null || true
 fi
 
-decisions=""
+has_decisions=""
 decisions_file="$proj/.agents/decisions.md"
-if [[ "$session_start_enabled" == "yes" && -f "$decisions_file" ]]; then
-  decisions="$(grep -E '^### ' "$decisions_file" 2>/dev/null | sed 's/^### /- /' || true)"
+if [[ "$session_start_enabled" == "yes" && -f "$decisions_file" ]] && grep -q '^### ' "$decisions_file"; then
+  has_decisions="yes"
 fi
 
 # Surface disabled registry servers so the model can request only what it needs.
@@ -272,7 +274,7 @@ if [[ "$session_start_enabled" == "yes" && -f "$lib/readout.py" && -d "$proj/.ag
 fi
 
 # Nothing to surface.
-[[ -z "$open" && -z "$items" && -z "$decisions" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
+[[ -z "$open" && -z "$items" && -z "$has_decisions" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
 
 body="$(
   # One blank line between sections, none before the first.
@@ -402,10 +404,9 @@ EOF
     fi
   fi
 
-  if [[ -n "$decisions" ]]; then
+  if [[ -n "$has_decisions" ]]; then
     section
-    echo "Settled decisions in .agents/decisions.md (read an entry's reasoning before proposing what it declined):"
-    printf '%s\n' "$decisions"
+    echo "Before you propose or plan a change, search the settled decisions for it: \`rg -n -i --max-columns 200 --max-columns-preview '<word>|<word>' .agents/decisions.md\`. Then read in full each entry that touches it."
   fi
 
   if [[ -n "$mcp_off" ]]; then

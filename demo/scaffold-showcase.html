@@ -632,9 +632,9 @@ detect:
           <div class="hooks">
             <article class="hook" data-t="context">
               <div class="top"><span class="id">session-start</span><span class="badge context">context</span></div>
-              <p class="what">Hands the session what it would otherwise have to go and find: every open decision and the five newest breadcrumbs, the headings of settled decisions, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
+              <p class="what">Hands the session what it would otherwise have to go and find: every open decision and the five newest breadcrumbs, when to search the settled decisions, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
               <div class="io"><b>in</b> {source} &nbsp;→&nbsp; <b>out</b> additionalContext JSON &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 441 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 442 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: surface deferred work, and re-state the Discovered
 # Subprojects policy after compaction.
 #
@@ -648,8 +648,10 @@ detect:
 #
 #   - .agents/breadcrumbs.md: every bullet under &quot;## Open decisions&quot; (each
 #     waits on the user), then the other bullets capped at the 5 most recent.
-#   - Settled decisions: the `### &lt;id&gt;` headings of .agents/decisions.md, so a
-#     declined idea is not re-proposed without opening the entry.
+#   - Settled decisions: one line telling the session to search
+#     .agents/decisions.md before it proposes a change, so a declined idea is
+#     not re-proposed. Never the entries&#x27; names: they grow with every decision,
+#     and Claude Code cuts a hook&#x27;s text to a preview past 10,000 characters.
 #   - Registry MCP servers that are toggled off (compact name + short purpose),
 #     with the mcp.py enable command — progressive disclosure without upfront
 #     tool-schema cost.
@@ -807,10 +809,10 @@ if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -d &quot;
   find &quot;$proj/.agents&quot; -maxdepth 1 -name &#x27;.inbox-lead-*&#x27; -mtime +7 -delete 2&gt;/dev/null || true
 fi
 
-decisions=&quot;&quot;
+has_decisions=&quot;&quot;
 decisions_file=&quot;$proj/.agents/decisions.md&quot;
-if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -f &quot;$decisions_file&quot; ]]; then
-  decisions=&quot;$(grep -E &#x27;^### &#x27; &quot;$decisions_file&quot; 2&gt;/dev/null | sed &#x27;s/^### /- /&#x27; || true)&quot;
+if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -f &quot;$decisions_file&quot; ]] &amp;&amp; grep -q &#x27;^### &#x27; &quot;$decisions_file&quot;; then
+  has_decisions=&quot;yes&quot;
 fi
 
 # Surface disabled registry servers so the model can request only what it needs.
@@ -908,7 +910,7 @@ if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -f &quot;
 fi
 
 # Nothing to surface.
-[[ -z &quot;$open&quot; &amp;&amp; -z &quot;$items&quot; &amp;&amp; -z &quot;$decisions&quot; &amp;&amp; &quot;$is_compact&quot; != &quot;true&quot; &amp;&amp; -z &quot;$mcp_off&quot; &amp;&amp; -z &quot;$lsp_missing&quot; &amp;&amp; -z &quot;$workloop_digest&quot; &amp;&amp; -z &quot;$workloop_failure&quot; &amp;&amp; &quot;$worklog_status&quot; == &quot;off&quot; &amp;&amp; -z &quot;$style_drift&quot; &amp;&amp; -z &quot;$worktree_digest&quot; &amp;&amp; -z &quot;$readout_note&quot; &amp;&amp; -z &quot;$peer_notice&quot; &amp;&amp; -z &quot;$memory_big&quot; &amp;&amp; -z &quot;$quarantine_note&quot; ]] &amp;&amp; exit 0
+[[ -z &quot;$open&quot; &amp;&amp; -z &quot;$items&quot; &amp;&amp; -z &quot;$has_decisions&quot; &amp;&amp; &quot;$is_compact&quot; != &quot;true&quot; &amp;&amp; -z &quot;$mcp_off&quot; &amp;&amp; -z &quot;$lsp_missing&quot; &amp;&amp; -z &quot;$workloop_digest&quot; &amp;&amp; -z &quot;$workloop_failure&quot; &amp;&amp; &quot;$worklog_status&quot; == &quot;off&quot; &amp;&amp; -z &quot;$style_drift&quot; &amp;&amp; -z &quot;$worktree_digest&quot; &amp;&amp; -z &quot;$readout_note&quot; &amp;&amp; -z &quot;$peer_notice&quot; &amp;&amp; -z &quot;$memory_big&quot; &amp;&amp; -z &quot;$quarantine_note&quot; ]] &amp;&amp; exit 0
 
 body=&quot;$(
   # One blank line between sections, none before the first.
@@ -1038,10 +1040,9 @@ EOF
     fi
   fi
 
-  if [[ -n &quot;$decisions&quot; ]]; then
+  if [[ -n &quot;$has_decisions&quot; ]]; then
     section
-    echo &quot;Settled decisions in .agents/decisions.md (read an entry&#x27;s reasoning before proposing what it declined):&quot;
-    printf &#x27;%s\n&#x27; &quot;$decisions&quot;
+    echo &quot;Before you propose or plan a change, search the settled decisions for it: \`rg -n -i --max-columns 200 --max-columns-preview &#x27;&lt;word&gt;|&lt;word&gt;&#x27; .agents/decisions.md\`. Then read in full each entry that touches it.&quot;
   fi
 
   if [[ -n &quot;$mcp_off&quot; ]]; then
@@ -19578,7 +19579,7 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 
 ### scaffold-files-over-size-limits
 
-- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,652), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (928), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,920), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters), `worktree_heal.py` (400, `heal()` over 40), `parallel-writers-gate.sh` (595), `test-session-start.sh` (1,179), `test-session-end.sh` (1,091), `skills/workloop/SKILL.md` (498) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
+- **Condition** — these files or functions are past the structure thresholds: `run-checks.py` (1,097 lines, `main()` 91), `test-suite-runner.sh` (1,656), `test-workloop.sh` (2,652), `workloop_finish.py` `compose()` (73), `post-edit-check.sh` (710) and its test (928), `database-target.py` (786, `verdict()` with 11 parameters), `guard-publish.py` (1,403 lines, `rule_bash()` 81), `pkg_command.py` `parse()` (95) and `test-guard-publish.py` (1,920), `test-scrapling-launcher.sh` (718), `test-owed.sh` (650), `checkers.py` (449), `worktree_sweep.py` `settle` (58 lines, 9 parameters), `worktree_heal.py` (400, `heal()` over 40), `parallel-writers-gate.sh` (595), `test-session-start.sh` (1,187), `test-session-end.sh` (1,091), `skills/workloop/SKILL.md` (498) and `iterm/server/setup-remote.sh` (356). Acceptable: each has its own test rows, and a split alone changes no behavior.
 - **Trigger** — the next behavior change in one of them.
 - **Rework** — split that file by the job being changed, in its own commit before the change: the stop machinery out of the runner, the language sections out of the post-edit check, the install commands out of `checkers.py`, the tmux cutover out of `setup-remote.sh`, the `lint-suite` rows out of `test-owed.sh`.
 
@@ -19602,14 +19603,14 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 </code></pre></details>
             </article>
         <article class="card">
-          <div class="kicker">Ledger · headings at session start</div>
+          <div class="kicker">Ledger · searched before a change</div>
           <h3>decisions.md</h3>
-          <p>Settled decisions and what would reopen them: one entry per decision with what holds, why, and the observation that would justify revisiting. SessionStart shows the headings only, so a declined idea is not re-proposed before its entry is opened.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 14 lines</span></summary><div class="srcpath">.agents/decisions.md.example</div><pre><code># Decisions
+          <p>Settled decisions and what would reopen them: one entry per decision with what holds, why, and the observation that would justify revisiting. SessionStart tells each session to search the file before it proposes a change, so a declined idea is not proposed again. It lists no entry, so the message stays the same length as the file grows.</p>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/decisions.md.example</div><pre><code># Decisions
 
-Settled decisions and what would reopen them. Surfaced at session start by
-`session-start.sh` as headings only; open the entry for the why before
-proposing the alternative it declined.
+Settled decisions and what would reopen them. Searched, not loaded: `session-start.sh` tells each session to search this file before it proposes a change.
+
+Record a decision only when all three are true: it is hard to reverse, it is surprising without context, and it is the result of a real trade-off. Skip one that a rule, a check or a code comment already states; routine fixes, styling and dependency updates get no entry.
 
 One `### &lt;id&gt;` heading per entry (a kebab slug), with one line each for:
 
@@ -19617,14 +19618,13 @@ One `### &lt;id&gt;` heading per entry (a kebab slug), with one line each for:
 - **Why** — the evidence or constraint that settled it.
 - **Reopens when** — the observation that would justify revisiting.
 
-The file describes the present. When a decision changes, rewrite its entry;
-never append a second entry for the same question.
+The file describes the present. When a decision changes, rewrite its entry; never append a second entry for the same question.
 </code></pre></details>
             </article>
         <article class="card">
           <div class="kicker">Folder · observations</div>
           <h3>knowledge/</h3>
-          <p>Dated observations from outside the repository, such as a competitor&#x27;s pricing page or what a customer said, which an agent cannot rebuild from the code. <code>research/</code> holds graded summaries and <code>transcripts/</code> raw human material; SessionStart shows the index as date, kind and subject.</p>
+          <p>Dated observations from outside the repository, such as a competitor&#x27;s pricing page or what a customer said, which an agent cannot rebuild from the code. <code>research/</code> holds graded summaries and <code>transcripts/</code> raw human material; an index lists each as date, kind and subject.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 104 lines</span></summary><div class="srcpath">.agents/knowledge/README.md</div><pre><code># `knowledge/` — dated observations from outside the repository
 
 The knowledge store holds what an agent cannot re-derive by reading this

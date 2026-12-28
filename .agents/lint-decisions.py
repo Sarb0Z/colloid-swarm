@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Gate the shape of .agents/decisions.md.
 
-SessionStart pastes the headings only, so an entry is read in full exactly when
-someone is about to propose the alternative it declined. An entry missing its
-Why or Reopens-when line cannot answer that question.
+A session searches the file and reads an entry in full when it is about to
+propose a change the entry touches. An entry missing its Why or Reopens-when
+line cannot say whether the alternative it declined is still declined.
 
 Every `### <id>` entry carries one line each opening with `- **Decision** — `,
 `- **Why** — ` and `- **Reopens when** — `, in that order, once.
