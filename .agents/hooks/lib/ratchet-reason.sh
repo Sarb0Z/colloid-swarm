@@ -15,23 +15,12 @@ lead="${2:-This turn tied a provenance claim to a defect it is not fixing:}"
 
 printf '%s\n\n    %s\n\n' "$lead" "$claim"
 cat <<'EOF'
-Pre-existing, not yours, not introduced by this change: none of these is a
-disposition. The quality gate rises over time: a file you touch comes up to
-today's bar, whoever wrote it and whenever. A failing check in a suite you ran
-is yours the moment you saw it; "it fails without my changes too" disowns
-nothing.
+Pre-existing, not yours, not introduced by this change: none of these is a disposition. The quality gate rises over time: a file you touch comes up to today's bar, whoever wrote it and whenever. A failing check in a suite you ran is yours the moment you saw it; "it fails without my changes too" disowns nothing.
 
 Pick one, deliberately:
-  - A check you ran fails, or it sits in a file this change touches ->
-    fix it now, in this change, before anything ships.
-  - It is separate work -> file it (.agents/breadcrumbs.md for work,
-    .agents/debt-log.md for a standing trade-off) and name where you filed it.
+  - A check you ran fails, or it sits in a file this change touches -> fix it now, in this change, before anything ships.
+  - It is separate work -> file it (.agents/breadcrumbs.md for work, .agents/debt-log.md for a standing trade-off) and name where you filed it.
 Do not narrate the reasoning in a code comment.
 
-This gate fires on the claim by design: a silent punt is word-identical to an
-honest answer — "those tests are pre-existing" reads the same whether it dodges
-work or answers a question you were asked. The regex cannot tell which; you
-can. If it misread you — you were answering a direct
-question about blame, or the code is not yours to touch — say so in
-one line and carry on. That is expected and cheap, not a failure.
+This gate fires on the claim by design: a silent punt is word-identical to an honest answer — "those tests are pre-existing" reads the same whether it dodges work or answers a question you were asked. The regex cannot tell which; you can. If it misread you — you were answering a direct question about blame, or the code is not yours to touch — say so in one line and carry on. That is expected and cheap, not a failure.
 EOF

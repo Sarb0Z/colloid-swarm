@@ -7312,7 +7312,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">post-edit-check</span><span class="badge gate">gate</span></div>
               <p class="what">Runs on only the files just edited — scoped strictly to the tool's file list, never a repo-wide sweep — as two entries. <code>write</code> runs the fixers and formatters, then the advisory scans, including tombstone comments (see <a href="#tracking">Tracking</a>), and exits 0 with context. <code>check</code> runs the linters and typecheckers in the background and exits 2 with findings. A configured tool that is missing is reported once per session.</p>
               <div class="io"><b>in</b> {files[]} &nbsp;→&nbsp; <b>out</b> additionalContext (write) | exit 2 + findings (check)</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 710 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 694 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: lint / format / typecheck edited files.
 #
 # Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;files&quot;: [&quot;...&quot;, ...]}
@@ -7949,8 +7949,7 @@ if [[ &quot;$mode&quot; == &quot;check&quot; ]]; then
   checker_flush
   [[ -z &quot;$issues&quot; ]] &amp;&amp; exit 0
   cat &gt;&amp;2 &lt;&lt;EOF
-Post-edit checks failed — fix them before moving on. Each is scoped to the
-files you just edited; pre-existing failures elsewhere are suppressed.
+Post-edit checks failed — fix them before moving on. Each is scoped to the files you just edited; pre-existing failures elsewhere are suppressed.
 $issues
 EOF
   exit 2
@@ -7962,40 +7961,28 @@ fi
 advisories=&quot;&quot;
 
 if [[ -n &quot;$tombstones&quot; ]]; then
-  advisories+=&quot;Advisory — your additions may narrate history (tombstone comments). Comments
-and docs describe the code as it is; the diff already records the change. Move
-any standing rationale to .agents/debt-log.md, cite it inline as
-\`debt: &lt;id&gt;\`, and delete the narration. If a flagged line is
-legitimate present-tense prose, leave it and continue.
+  advisories+=&quot;Advisory — your additions may narrate history (tombstone comments). Comments and docs describe the code as it is; the diff already records the change. Move any standing rationale to .agents/debt-log.md, cite it inline as \`debt: &lt;id&gt;\`, and delete the narration. If a flagged line is legitimate present-tense prose, leave it and continue.
 $tombstones
 &quot;
 fi
 
 if [[ -n &quot;$nullsafety&quot; ]]; then
   advisories+=&quot;
-Advisory — possible null-safety gaps in your additions, invisible to tsc (a
-cast silences it; parsed JSON is \`any\`). Prefer validating the shape or
-narrowing the type to asserting it. If a flagged line is a deliberate,
-proven-safe assertion, leave it and continue.
+Advisory — possible null-safety gaps in your additions, invisible to tsc (a cast silences it; parsed JSON is \`any\`). Prefer validating the shape or narrowing the type to asserting it. If a flagged line is a deliberate, proven-safe assertion, leave it and continue.
 $nullsafety
 &quot;
 fi
 
 if [[ -n &quot;$fixer_failures&quot; ]]; then
   advisories+=&quot;
-Advisory — a fixer could not run to completion, so these files may be left
-unfixed or unformatted. The post-edit check does not block on this; fix the
-tool or its configuration.
+Advisory — a fixer could not run to completion, so these files may be left unfixed or unformatted. The post-edit check does not block on this; fix the tool or its configuration.
 $fixer_failures
 &quot;
 fi
 
 if [[ -n &quot;$reformatted&quot; ]]; then
   advisories+=&quot;
-Advisory — a formatter (ruff, prettier, dart format or eslint --fix) rewrote
-these files after your edit, so an Edit whose old_string predates the rewrite
-fails. Re-read the file before your next edit, read the diff before you
-describe it, and say so if the reformatting outweighs your own change.
+Advisory — a formatter (ruff, prettier, dart format or eslint --fix) rewrote these files after your edit, so an Edit whose old_string predates the rewrite fails. Re-read the file before your next edit, read the diff before you describe it, and say so if the reformatting outweighs your own change.
 $reformatted
 &quot;
 fi
@@ -8011,10 +7998,7 @@ if [[ -n &quot;$py_edited&quot; ]]; then
 fi
 if [[ -n &quot;$callers&quot; ]]; then
   advisories+=&quot;
-Advisory — you removed or renamed these Python definitions, and other files
-still call or import them; pyright here checks only the files you edit. Update
-each place, or restore the name. If you are editing them next, or a listed
-place uses a different function of the same name, leave it and continue.
+Advisory — you removed or renamed these Python definitions, and other files still call or import them; pyright here checks only the files you edit. Update each place, or restore the name. If you are editing them next, or a listed place uses a different function of the same name, leave it and continue.
 $callers
 &quot;
 fi
@@ -8451,7 +8435,7 @@ esac
               <div class="top"><span class="id">stop-investigate</span><span class="badge gate">gate</span></div>
               <p class="what">Blocks the hand-back when the last message hedges ("I can't"), declares work out of scope, or disclaims ownership of code it touched.</p>
               <div class="io"><b>in</b> {transcript} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 172 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: block end-of-turn when the last assistant
 # message hedges, declares the task out of scope, reports something unchecked
 # without naming what was tried, or disclaims ownership of code it touched.
@@ -8528,13 +8512,9 @@ unchecked_gate() {
   lines=&quot;$(printf &#x27;%s&#x27; &quot;$last_msg&quot; | python3 &quot;$lib/unchecked_lines.py&quot;)&quot;
   [[ -z &quot;$lines&quot; ]] &amp;&amp; return 0
   cat &gt;&amp;2 &lt;&lt;&#x27;EOF&#x27;
-Your last message reports something as unchecked without saying what was tried.
-Obtain it the cheapest way that works first: a tool in the session or on the
-machine, a public page in the browser, a short script, a package. Report what is
-still missing as one line, with every command or tool tried inside backticks:
+Your last message reports something as unchecked without saying what was tried. Obtain it the cheapest way that works first: a tool in the session or on the machine, a public page in the browser, a short script, a package. Report what is still missing as one line, with every command or tool tried inside backticks:
   not obtained: &lt;what&gt; — tried `&lt;command or tool&gt;` → &lt;its result&gt; — needs &lt;thing&gt;
-where &lt;thing&gt; is what only the operator holds (a login, a key, a payment, an
-approval), money, a vantage point this machine lacks, or a restart. The lines:
+where &lt;thing&gt; is what only the operator holds (a login, a key, a payment, an approval), money, a vantage point this machine lacks, or a restart. The lines:
 EOF
   printf &#x27;%s\n&#x27; &quot;$lines&quot; | sed &#x27;s/^/  /&#x27; &gt;&amp;2
   [[ -n &quot;$refused&quot; ]] &amp;&amp; : &gt; &quot;$refused&quot;
@@ -8577,15 +8557,9 @@ fi
 if printf &#x27;%s&#x27; &quot;$last_msg&quot; | grep -Eqi &quot;$gives_up&quot; \
    || { [[ &quot;$escalated&quot; == &quot;no&quot; ]] &amp;&amp; printf &#x27;%s&#x27; &quot;$last_msg&quot; | grep -Eqi &quot;$asks&quot;; }; then
   cat &gt;&amp;2 &lt;&lt;&#x27;EOF&#x27;
-Your last message hedged, handed investigation to the user, or declared the
-task out of scope. Re-read the principles: investigate, then act. Read the
-referenced files, trace the code path, run the read-only commands within
-reach, and reach a defensible conclusion. Escalate to the user only a decision
-that needs information or authority they alone hold. Continue the work now.
+Your last message hedged, handed investigation to the user, or declared the task out of scope. Re-read the principles: investigate, then act. Read the referenced files, trace the code path, run the read-only commands within reach, and reach a defensible conclusion. Escalate to the user only a decision that needs information or authority they alone hold. Continue the work now.
 
-If this is that escalation, it lacks what makes it one: carry what you found,
-the options, and your recommendation with its trade-offs, so the user can
-decide in one reply instead of asking what you would do.
+If this is that escalation, it lacks what makes it one: carry what you found, the options, and your recommendation with its trade-offs, so the user can decide in one reply instead of asking what you would do.
 EOF
   # A repository that declares systems in policy.json has told the agent what
   # it can read; &quot;I have no access&quot; is checked against that declaration.
@@ -8593,9 +8567,7 @@ EOF
        &quot;$repo/.agents/policy.json&quot; 2&gt;/dev/null; then
     cat &gt;&amp;2 &lt;&lt;&#x27;EOF&#x27;
 
-This repository declares systems you can read. Before saying you lack access,
-run `python3 .agents/access.py list` to see each system&#x27;s read and log
-commands, and `python3 .agents/access.py probe` to see which answer now.
+This repository declares systems you can read. Before saying you lack access, run `python3 .agents/access.py list` to see each system&#x27;s read and log commands, and `python3 .agents/access.py probe` to see which answer now.
 EOF
   fi
   exit 2

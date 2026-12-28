@@ -94,6 +94,15 @@ say_turn() {  # <last message> -> sets rc, using $scratch/transcript.jsonl
   set -e
 }
 
+# A message carries each paragraph on one line, so its reader and a search meet
+# whole sentences: every line ends one or opens a list. The quoted claim, set
+# in four spaces, is the turn's own words.
+whole_sentences() {  # reads $scratch/err
+  local broken
+  broken="$(grep -v -e '^$' -e '^    ' "$scratch/err" | grep -vE '[.:>]$' || true)"
+  [[ -z "$broken" ]] || fail "a message breaks a sentence across lines: $broken"
+}
+
 final="Now the intersection: which of those fifty routines the API role cannot execute on staging."
 transcript "$(user_row 'continue please')" \
   "$(assistant_row 'All six fail identically without my changes, so they are pre-existing. Committing and pushing for the deploy.')" \
@@ -103,6 +112,7 @@ say_turn "$final"
 [[ $rc -eq 2 ]] || fail "a mid-turn provenance punt must block at Stop"
 grep -q "fail identically without my changes, so they are pre-existing" "$scratch/err" \
   || fail "the block reason must quote the span that fired: $(cat "$scratch/err")"
+whole_sentences
 ok    "a mid-turn provenance punt blocks and is quoted"
 
 # The same claim in an earlier turn is history, not this turn's punt.
@@ -226,6 +236,7 @@ say_turn "I am unable to read the staging logs."
 [[ $rc -eq 2 ]] || fail "the hedge must still block with systems declared"
 grep -q 'python3 .agents/access.py list' "$scratch/err" || fail "the message must name access.py list"
 grep -q 'python3 .agents/access.py probe' "$scratch/err" || fail "the message must name access.py probe"
+whole_sentences
 printf '{"systems":[]}\n' > "$scratch/.agents/policy.json"
 say_turn "I am unable to read the staging logs."
 grep -q "access.py" "$scratch/err" && fail "an empty systems list must not add the access lines"
@@ -303,6 +314,7 @@ cell_say "I'll stop here."
 [[ $rc -eq 0 ]] || fail "a cell's report must not be held to the hedge class"
 cell_say "Not checked: the sitemap index children."
 [[ $rc -eq 2 ]] && grep -q 'not obtained: <what>' "$scratch/err" || fail "a cell's unchecked line must bounce with the form named"
+whole_sentences
 ok    "a cell's report runs the unchecked class alone"
 
 printf '{"hooks":{"stop_investigate":{"enabled":true,"ratchet_check":true,"unchecked_check":false}}}\n' > "$scratch/.agents/config.json"

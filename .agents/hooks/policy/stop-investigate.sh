@@ -75,13 +75,9 @@ unchecked_gate() {
   lines="$(printf '%s' "$last_msg" | python3 "$lib/unchecked_lines.py")"
   [[ -z "$lines" ]] && return 0
   cat >&2 <<'EOF'
-Your last message reports something as unchecked without saying what was tried.
-Obtain it the cheapest way that works first: a tool in the session or on the
-machine, a public page in the browser, a short script, a package. Report what is
-still missing as one line, with every command or tool tried inside backticks:
+Your last message reports something as unchecked without saying what was tried. Obtain it the cheapest way that works first: a tool in the session or on the machine, a public page in the browser, a short script, a package. Report what is still missing as one line, with every command or tool tried inside backticks:
   not obtained: <what> — tried `<command or tool>` → <its result> — needs <thing>
-where <thing> is what only the operator holds (a login, a key, a payment, an
-approval), money, a vantage point this machine lacks, or a restart. The lines:
+where <thing> is what only the operator holds (a login, a key, a payment, an approval), money, a vantage point this machine lacks, or a restart. The lines:
 EOF
   printf '%s\n' "$lines" | sed 's/^/  /' >&2
   [[ -n "$refused" ]] && : > "$refused"
@@ -124,15 +120,9 @@ fi
 if printf '%s' "$last_msg" | grep -Eqi "$gives_up" \
    || { [[ "$escalated" == "no" ]] && printf '%s' "$last_msg" | grep -Eqi "$asks"; }; then
   cat >&2 <<'EOF'
-Your last message hedged, handed investigation to the user, or declared the
-task out of scope. Re-read the principles: investigate, then act. Read the
-referenced files, trace the code path, run the read-only commands within
-reach, and reach a defensible conclusion. Escalate to the user only a decision
-that needs information or authority they alone hold. Continue the work now.
+Your last message hedged, handed investigation to the user, or declared the task out of scope. Re-read the principles: investigate, then act. Read the referenced files, trace the code path, run the read-only commands within reach, and reach a defensible conclusion. Escalate to the user only a decision that needs information or authority they alone hold. Continue the work now.
 
-If this is that escalation, it lacks what makes it one: carry what you found,
-the options, and your recommendation with its trade-offs, so the user can
-decide in one reply instead of asking what you would do.
+If this is that escalation, it lacks what makes it one: carry what you found, the options, and your recommendation with its trade-offs, so the user can decide in one reply instead of asking what you would do.
 EOF
   # A repository that declares systems in policy.json has told the agent what
   # it can read; "I have no access" is checked against that declaration.
@@ -140,9 +130,7 @@ EOF
        "$repo/.agents/policy.json" 2>/dev/null; then
     cat >&2 <<'EOF'
 
-This repository declares systems you can read. Before saying you lack access,
-run `python3 .agents/access.py list` to see each system's read and log
-commands, and `python3 .agents/access.py probe` to see which answer now.
+This repository declares systems you can read. Before saying you lack access, run `python3 .agents/access.py list` to see each system's read and log commands, and `python3 .agents/access.py probe` to see which answer now.
 EOF
   fi
   exit 2

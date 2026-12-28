@@ -635,8 +635,7 @@ if [[ "$mode" == "check" ]]; then
   checker_flush
   [[ -z "$issues" ]] && exit 0
   cat >&2 <<EOF
-Post-edit checks failed — fix them before moving on. Each is scoped to the
-files you just edited; pre-existing failures elsewhere are suppressed.
+Post-edit checks failed — fix them before moving on. Each is scoped to the files you just edited; pre-existing failures elsewhere are suppressed.
 $issues
 EOF
   exit 2
@@ -648,40 +647,28 @@ fi
 advisories=""
 
 if [[ -n "$tombstones" ]]; then
-  advisories+="Advisory — your additions may narrate history (tombstone comments). Comments
-and docs describe the code as it is; the diff already records the change. Move
-any standing rationale to .agents/debt-log.md, cite it inline as
-\`debt: <id>\`, and delete the narration. If a flagged line is
-legitimate present-tense prose, leave it and continue.
+  advisories+="Advisory — your additions may narrate history (tombstone comments). Comments and docs describe the code as it is; the diff already records the change. Move any standing rationale to .agents/debt-log.md, cite it inline as \`debt: <id>\`, and delete the narration. If a flagged line is legitimate present-tense prose, leave it and continue.
 $tombstones
 "
 fi
 
 if [[ -n "$nullsafety" ]]; then
   advisories+="
-Advisory — possible null-safety gaps in your additions, invisible to tsc (a
-cast silences it; parsed JSON is \`any\`). Prefer validating the shape or
-narrowing the type to asserting it. If a flagged line is a deliberate,
-proven-safe assertion, leave it and continue.
+Advisory — possible null-safety gaps in your additions, invisible to tsc (a cast silences it; parsed JSON is \`any\`). Prefer validating the shape or narrowing the type to asserting it. If a flagged line is a deliberate, proven-safe assertion, leave it and continue.
 $nullsafety
 "
 fi
 
 if [[ -n "$fixer_failures" ]]; then
   advisories+="
-Advisory — a fixer could not run to completion, so these files may be left
-unfixed or unformatted. The post-edit check does not block on this; fix the
-tool or its configuration.
+Advisory — a fixer could not run to completion, so these files may be left unfixed or unformatted. The post-edit check does not block on this; fix the tool or its configuration.
 $fixer_failures
 "
 fi
 
 if [[ -n "$reformatted" ]]; then
   advisories+="
-Advisory — a formatter (ruff, prettier, dart format or eslint --fix) rewrote
-these files after your edit, so an Edit whose old_string predates the rewrite
-fails. Re-read the file before your next edit, read the diff before you
-describe it, and say so if the reformatting outweighs your own change.
+Advisory — a formatter (ruff, prettier, dart format or eslint --fix) rewrote these files after your edit, so an Edit whose old_string predates the rewrite fails. Re-read the file before your next edit, read the diff before you describe it, and say so if the reformatting outweighs your own change.
 $reformatted
 "
 fi
@@ -697,10 +684,7 @@ if [[ -n "$py_edited" ]]; then
 fi
 if [[ -n "$callers" ]]; then
   advisories+="
-Advisory — you removed or renamed these Python definitions, and other files
-still call or import them; pyright here checks only the files you edit. Update
-each place, or restore the name. If you are editing them next, or a listed
-place uses a different function of the same name, leave it and continue.
+Advisory — you removed or renamed these Python definitions, and other files still call or import them; pyright here checks only the files you edit. Update each place, or restore the name. If you are editing them next, or a listed place uses a different function of the same name, leave it and continue.
 $callers
 "
 fi

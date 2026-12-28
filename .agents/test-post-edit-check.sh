@@ -881,6 +881,24 @@ callers_out '["lib.py"]'
 [[ "$out" == *"total_price"* ]] || fail "callers_check true must restore the advisory, got: $out"
 ok "callers_check false silences the callers advisory, and true restores it"
 
+# Each message is whole sentences on one line, its findings listed below it. One
+# edit draws all five advisories: a change told as history, a definition other
+# files still use, unchecked JSON, a fixer that fails and a formatter that rewrites.
+callersfix 13
+printf '[tool.ruff]\n' > "$fx/pyproject.toml"
+stub "$fx/.venv/bin/ruff" '[[ "$1" == check ]] && { echo "error: cannot parse" >&2; exit 2; }; printf "\n" >> "${@: -1}"'
+rename_total
+printf '# total_price was renamed.\n' >> "$fx/lib.py"
+printf 'export const a = JSON.parse("1");\n' > "$fx/src/a.ts"
+callers_out '["lib.py","src/a.ts"]'
+notes="$(printf '%s' "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])' | grep '^Advisory' || true)"
+[[ "$(grep -c . <<<"$notes")" == 5 ]] || fail "setup: the edit must draw all five advisories, got: $notes"
+broken="$(grep -v '\.$' <<<"$notes" || true)"
+[[ -z "$broken" ]] || fail "an advisory breaks a sentence across lines: $broken"
+fxrun check s1 '["lib.py"]'
+[[ $rc -eq 2 && "$(head -n 1 <<<"$err")" == "Post-edit checks failed"*"." ]] || fail "the failure header must be one line, got rc=$rc: $err"
+ok "each of the five advisories and the failure header is whole sentences on one line"
+
 # --json, as the callers readout reads it: names and sites, and a failure is no count.
 callersfix 12
 rename_total
