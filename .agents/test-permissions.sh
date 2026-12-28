@@ -60,6 +60,11 @@ REQUIRED_DENY = (
     "mcp__scrapling__browser_load_state",
 )
 
+# Built-in tools and agent types that sessions here do not use. A bare deny
+# takes one out of every request, so each is named: a deny of a tool that
+# sessions need fails instead of switching it off in silence.
+UNUSED_BUILTINS = ("ReportFindings", "Agent(claude-code-guide)", "Agent(statusline-setup)")
+
 ask_rules = permissions.get("ask")
 if not isinstance(ask_rules, list):
     raise SystemExit("settings.json has no permissions.ask list")
@@ -77,13 +82,13 @@ for rule in ask_rules:
     if re.fullmatch(r"mcp__[A-Za-z0-9*-]+(?:_[A-Za-z0-9*-]+)*(?:__[A-Za-z0-9*_-]+)?", rule) is None:
         raise SystemExit(f"malformed MCP permission rule: {rule!r}")
 
-# Deny rules use the one glob shape the host documents: a glob-free server
-# segment and a trailing star. A wildcard anywhere else is rejected, because
-# nothing documents a mid-pattern match and a glob that matches nothing fails
-# open in silence.
+# A deny rule names an unused built-in or an MCP tool. An MCP rule uses the one
+# glob shape the host documents: a glob-free server segment and a trailing
+# star. A wildcard anywhere else is rejected, because nothing documents a
+# mid-pattern match and a glob that matches nothing fails open in silence.
 for rule in deny_rules:
-    if re.fullmatch(r"mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+\*?", rule) is None:
-        raise SystemExit(f"malformed MCP deny rule: {rule!r}; use mcp__<server>__<prefix>*")
+    if rule not in UNUSED_BUILTINS and re.fullmatch(r"mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+\*?", rule) is None:
+        raise SystemExit(f"unknown deny rule: {rule!r}; use mcp__<server>__<prefix>*, or a name in UNUSED_BUILTINS")
 
 for rule in HOST_ASK:
     if rule not in ask_rules:

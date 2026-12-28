@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Hold test-permissions.sh's `preapproved` check to its refusals.
+"""Hold test-permissions.sh to its refusals.
 
-test-permissions.sh reads this repository's own registry, where no server
-lists `preapproved`, so its check never runs there. This test runs the shipped
-script on a scratch copy of the scaffold (symlinks to every file but the
-registry and the settings) with a fixture outward server: one valid pair must
-pass, and each mutation of it must fail with its own message.
+test-permissions.sh reads this repository's own settings and registry, where no
+server lists `preapproved` and every deny rule is well formed, so these
+refusals never run there. This test runs the shipped script on a scratch copy
+of the scaffold (symlinks to every file but the registry and the settings) with
+a fixture outward server: one valid pair must pass, and each mutation of it must
+fail with its own message.
 
 Misses: a write tool that is in no list passes by design, so the author takes
 the ask rules from the server's live tool list (`.agents/README.md`).
@@ -95,5 +96,11 @@ run("a deny rule over a pre-approved tool is refused",
     lambda permissions, server: permissions["deny"].append("mcp__fx__move_card"), "overrides")
 run("a missing archive deny is refused",
     lambda permissions, server: drop(permissions["deny"], "mcp__fx__archive*"), "archive*")
+run("an unused built-in may be denied",
+    lambda permissions, server: permissions["deny"].append("ReportFindings"), None)
+run("a deny of a built-in that sessions need is refused",
+    lambda permissions, server: permissions["deny"].append("Read"), "unknown deny rule: 'Read'")
+run("a malformed MCP deny rule is refused",
+    lambda permissions, server: permissions["deny"].append("mcp_fx__delete*"), "unknown deny rule: 'mcp_fx__delete*'")
 
 sys.exit(1 if fails else 0)

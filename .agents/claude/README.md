@@ -69,6 +69,17 @@ look correct on one machine and be silently ungated everywhere else.
 
 A server can mark its tools to load up front all the same, as `context7` does. `"alwaysLoad": false` on its entry in `.agents/mcp.json` puts them behind `ToolSearch` with the rest.
 
+## Skills by name, and tools switched off
+
+`skillOverrides` in `settings.json` lists most skills to Claude by name only (`"name-only"`): every repository skill but the workflow skills, `implement-and-test` and `workloop`, and the built-in ones. Their descriptions cost about 8,000 tokens in every opening. In 40 fresh sessions on 20 everyday requests, one run each, Claude loaded a fitting skill 17 of 20 times with descriptions and 16 of 20 with names (2026-12-28).
+
+- A skill in no `skillOverrides` shows its description, so a new one does until someone adds it.
+- To show a description again, delete the line, or set the skill to `"on"` in `.claude/settings.local.json`. The `/skills` menu writes that file. Do it when a session misses a skill because the name alone does not tell what it is for.
+
+`permissions.deny` also names one built-in tool and two built-in agent types, `ReportFindings`, `Agent(claude-code-guide)` and `Agent(statusline-setup)`: 0, 4 and 0 of 364 sessions used them in 60 days, and a bare deny takes the definition out of every request. `test-permissions.sh` admits no other built-in.
+
+What only one operator's machine needs goes in `.claude/settings.local.json` the same way: personal skills, and tools or skills that machine cannot use. A `ScheduleWakeup` deny belongs there too, since `/loop` without an interval needs that tool.
+
 ## Gating outward mutations
 
 Two layers enforce `AGENTS.md` §External actions.
@@ -133,7 +144,7 @@ MCP path: it would run on every documentation lookup and browser read to gate a
 handful of calls, and the settings layer already outranks the rule it would race.
 
 A registry server whose tools write to a remote system carries `"outward": true`
-in `.agents/mcp.json`, and `test-mcp.sh` fails when one has no matching rule.
+in `.agents/mcp.json`, and `test-permissions.sh` fails when one has no matching rule.
 That keeps `python3 .agents/mcp.py enable <name>` from outrunning the gate.
 Plugin and connector servers are not in the registry, so their rules are written
 by hand. The Vercel, Slack and Google Drive rules were copied from tool names
@@ -142,7 +153,7 @@ observed in a live session. The three Expo rules (`mcp__expo__*`,
 patterns, but no Expo server was seen in a session, and `test-permissions.sh`
 holds them. Check a new one against a live session: a rule naming no known tool
 normally warns at startup, but that check exempts names containing an
-underscore, so every MCP rule is exempt and a typo is silent. `test-mcp.sh`
+underscore, so every MCP rule is exempt and a typo is silent. `test-permissions.sh`
 validates rule shape, which catches a wrong separator but not a well-formed
 wrong name.
 
@@ -152,8 +163,8 @@ server. Deny evaluates first and removes the tool from the model's context
 along with its reason text; the capability survives on the shell route,
 where `vercel rm` meets `permissions.ask` and `guard-destructive.sh`.
 
-Every deny rule uses the one glob shape the host documents: a glob-free server
-segment and a trailing star. `test-mcp.sh` rejects a wildcard anywhere else,
+Every MCP deny rule uses the one glob shape the host documents: a glob-free server
+segment and a trailing star. `test-permissions.sh` rejects a wildcard anywhere else,
 because nothing documents a mid-pattern match and a glob that matches nothing
 fails open in silence. It also fails when a rule would match a read tool (a failure a deny cannot announce; `drop` as a verb would take
 `browser_drop` with it).

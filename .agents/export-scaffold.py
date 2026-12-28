@@ -61,6 +61,7 @@ DROPPED_POLICIES = ("genome-inject.sh",)
 
 DROPPED_KEYS = {
     ".agents/config.json.example": ("swarm", "hooks.genome_inject", "stack_packs"),
+    ".agents/claude/settings.json": ("skillOverrides.panspermia-mutation",),
 }
 
 SUBSTITUTIONS = {

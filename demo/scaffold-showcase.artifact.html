@@ -17870,7 +17870,7 @@ GAPS
         <article class="card"><div class="kicker">Cell</div><h3>learning-reporter.md</h3><p>Pairs every engineering decision with the code that embodies it, written for a junior reviewer.</p><div class="foot">Exempt from genome stamping</div>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 13 lines</span></summary><div class="srcpath">.agents/personas/learning-reporter.md</div><pre><code>---
 name: learning-reporter
-description: &quot;Generate a learning-focused session report for a junior reviewing the work: pairs each engineering decision and tradeoff with the actual code (file:line) that embodies it, written to docs/learning/.&quot;
+description: &quot;Write the learning report that .agents/playbooks/learning-report.md asks for.&quot;
 tools: [&quot;Bash&quot;, &quot;Read&quot;, &quot;Write&quot;]
 ---
 
@@ -18648,7 +18648,7 @@ task in `breadcrumbs.md`.
           <div class="kicker">Transplant</div>
           <h3>export-scaffold.py</h3>
           <p>Builds a kit of the scaffold for another repository: it subtracts the Colloid-only paths, hook entries, JSON keys and marked regions. It reads the committed Git tree, never the working tree, and refuses a non-empty destination.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 398 lines</span></summary><div class="srcpath">.agents/export-scaffold.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 399 lines</span></summary><div class="srcpath">.agents/export-scaffold.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Export the committed scaffold without Colloid-only subsystems.
 
 Usage: export-scaffold.py &lt;empty-target-dir&gt;. The export subtracts whole paths,
@@ -18711,6 +18711,7 @@ DROPPED_POLICIES = (&quot;genome-inject.sh&quot;,)
 
 DROPPED_KEYS = {
     &quot;.agents/config.json.example&quot;: (&quot;swarm&quot;, &quot;hooks.genome_inject&quot;, &quot;stack_packs&quot;),
+    &quot;.agents/claude/settings.json&quot;: (&quot;skillOverrides.panspermia-mutation&quot;,),
 }
 
 SUBSTITUTIONS = {

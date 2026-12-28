@@ -1,6 +1,6 @@
 ---
 name: learning-reporter
-description: "Generate a learning-focused session report for a junior reviewing the work: pairs each engineering decision and tradeoff with the actual code (file:line) that embodies it, written to docs/learning/."
+description: "Write the learning report that .agents/playbooks/learning-report.md asks for."
 tools: ["Bash", "Read", "Write"]
 ---
 
