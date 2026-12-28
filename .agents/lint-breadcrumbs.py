@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Gate the shape of .agents/breadcrumbs.md.
 
-The file is a queue, and SessionStart pastes ten of it into every session. Two
-properties keep that affordable for whoever reads it next, model or person:
+The file is a queue. SessionStart shows its open decisions and counts the rest,
+which each session searches for its own files and subject. Two properties keep
+it usable for whoever reads it next, model or person:
 
-  - One entry, one line, opening with a bolded subject. session-start.sh emits
-    each `- ` match as one item, so a wrapped entry arrives as several; and an
-    entry that opens with prose has to be read in full before its topic is
-    known, ten times a session.
+  - One entry, one line, opening with a bolded subject. A search prints the
+    lines that match and session-start.sh takes each `- ` line as one item, so a
+    wrapped entry arrives in pieces; and an entry that opens with prose has to
+    be read in full before its topic is known.
   - A word ceiling. Over it, the note is not deferred work — it is a standing
     tradeoff (debt-log.md), an external observation (knowledge/), or a plan
     (docs/handoff/). The cap is what routes it there instead of here.

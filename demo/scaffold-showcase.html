@@ -632,9 +632,9 @@ detect:
           <div class="hooks">
             <article class="hook" data-t="context">
               <div class="top"><span class="id">session-start</span><span class="badge context">context</span></div>
-              <p class="what">Hands the session what it would otherwise have to go and find: every open decision and the five newest breadcrumbs, when to search the settled decisions, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
+              <p class="what">Hands the session what it would otherwise have to go and find: every open decision, how many other breadcrumbs wait and how to search them, when to search the settled decisions, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
               <div class="io"><b>in</b> {source} &nbsp;→&nbsp; <b>out</b> additionalContext JSON &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 429 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 418 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: surface deferred work, and re-state the Discovered
 # Subprojects policy after compaction.
 #
@@ -647,7 +647,9 @@ detect:
 #   context policy, never a gate (no exit 2).
 #
 #   - .agents/breadcrumbs.md: every bullet under &quot;## Open decisions&quot; (each
-#     waits on the user), then the other bullets capped at the 5 most recent.
+#     waits on the user), then how many other to-dos it holds and the command
+#     that searches them. Never the newest few: 5 of 189 sessions here finished
+#     one they were shown (2026-12-28).
 #   - Settled decisions: one line telling the session to search
 #     .agents/decisions.md before it proposes a change, so a declined idea is
 #     not re-proposed. Never the entries&#x27; names: they grow with every decision,
@@ -795,14 +797,14 @@ if [[ &quot;$teardown_enabled&quot; == &quot;yes&quot; &amp;&amp; -f &quot;$lib/
     || echo &quot;session-start: the worktree sweep failed; what it did before failing is in the digest, and the rest waits for the next start&quot; &gt;&amp;2
 fi
 
-items=&quot;&quot;
+todos=0
 open=&quot;&quot;
 crumbs=&quot;$proj/.agents/breadcrumbs.md&quot;
 if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -f &quot;$crumbs&quot; ]]; then
   # Bullets under &quot;## Open decisions&quot; wait on the user, so every one surfaces;
-  # every other bullet is deferred work and takes the cap below.
+  # every other bullet is deferred work, counted here and searched on demand.
   open=&quot;$(awk &#x27;/^## Open decisions/{f=1; next} /^## /{f=0} f &amp;&amp; /^[[:space:]]*-[[:space:]]/&#x27; &quot;$crumbs&quot; 2&gt;/dev/null || true)&quot;
-  items=&quot;$(awk &#x27;/^## Open decisions/{f=1; next} /^## /{f=0} !f &amp;&amp; /^[[:space:]]*-[[:space:]]/&#x27; &quot;$crumbs&quot; 2&gt;/dev/null || true)&quot;
+  todos=&quot;$(awk &#x27;/^## Open decisions/{f=1; next} /^## /{f=0} !f &amp;&amp; /^[[:space:]]*-[[:space:]]/{n++} END{print n+0}&#x27; &quot;$crumbs&quot;)&quot; || todos=0
 fi
 
 if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -d &quot;$proj/.agents&quot; ]]; then
@@ -910,7 +912,7 @@ if [[ &quot;$session_start_enabled&quot; == &quot;yes&quot; &amp;&amp; -f &quot;
 fi
 
 # Nothing to surface.
-[[ -z &quot;$open&quot; &amp;&amp; -z &quot;$items&quot; &amp;&amp; -z &quot;$has_decisions&quot; &amp;&amp; &quot;$is_compact&quot; != &quot;true&quot; &amp;&amp; -z &quot;$mcp_off&quot; &amp;&amp; -z &quot;$lsp_missing&quot; &amp;&amp; -z &quot;$workloop_digest&quot; &amp;&amp; -z &quot;$workloop_failure&quot; &amp;&amp; &quot;$worklog_status&quot; == &quot;off&quot; &amp;&amp; -z &quot;$style_drift&quot; &amp;&amp; -z &quot;$worktree_digest&quot; &amp;&amp; -z &quot;$readout_note&quot; &amp;&amp; -z &quot;$peer_notice&quot; &amp;&amp; -z &quot;$memory_big&quot; &amp;&amp; -z &quot;$quarantine_note&quot; ]] &amp;&amp; exit 0
+[[ -z &quot;$open&quot; &amp;&amp; &quot;$todos&quot; == 0 &amp;&amp; -z &quot;$has_decisions&quot; &amp;&amp; &quot;$is_compact&quot; != &quot;true&quot; &amp;&amp; -z &quot;$mcp_off&quot; &amp;&amp; -z &quot;$lsp_missing&quot; &amp;&amp; -z &quot;$workloop_digest&quot; &amp;&amp; -z &quot;$workloop_failure&quot; &amp;&amp; &quot;$worklog_status&quot; == &quot;off&quot; &amp;&amp; -z &quot;$style_drift&quot; &amp;&amp; -z &quot;$worktree_digest&quot; &amp;&amp; -z &quot;$readout_note&quot; &amp;&amp; -z &quot;$peer_notice&quot; &amp;&amp; -z &quot;$memory_big&quot; &amp;&amp; -z &quot;$quarantine_note&quot; ]] &amp;&amp; exit 0
 
 body=&quot;$(
   # One blank line between sections, none before the first.
@@ -1009,22 +1011,9 @@ EOF
     printf &#x27;%s\n&#x27; &quot;$open&quot;
   fi
 
-  if [[ -n &quot;$items&quot; ]]; then
+  if (( todos &gt; 0 )); then
     section
-    count=&quot;$(printf &#x27;%s\n&#x27; &quot;$items&quot; | wc -l | tr -d &#x27; &#x27;)&quot;
-    echo &quot;Unaddressed breadcrumbs in .agents/breadcrumbs.md (deferred non-blocking work — act on each, or delete the line):&quot;
-    if (( count &gt; 5 )); then
-      # The newest, not the oldest. Items are appended, so the tail is what
-      # recent sessions found and deferred, and it is the most likely to
-      # intersect the work in hand. An item that has sat unhandled through many
-      # sessions is evidence of low value, not of neglect — those wait for a
-      # maintenance pass, which reads the file directly rather than through
-      # this cap.
-      echo &quot;  (5 most recent of $count — prune the file)&quot;
-      printf &#x27;%s\n&#x27; &quot;$items&quot; | tail -n 5
-    else
-      printf &#x27;%s\n&#x27; &quot;$items&quot;
-    fi
+    echo &quot;Deferred to-dos in .agents/breadcrumbs.md: $todos. Search them for the files and subject of your task: \`rg -n -i &#x27;&lt;word&gt;|&lt;word&gt;&#x27; .agents/breadcrumbs.md\`. Fix one that is trivial and in a file you already have open, and delete its line; leave the rest.&quot;
   fi
 
   if [[ -n &quot;$has_decisions&quot; ]]; then
@@ -18223,18 +18212,18 @@ remaining escalation question at the end of the message.
       </div>
       <div class="grid">
         <article class="card">
-          <div class="kicker">Queue · auto-surfaced</div>
+          <div class="kicker">Queue · searched by task</div>
           <h3>breadcrumbs.md</h3>
-          <p>Deferred <b>work</b>. One line each, 40 words at most. The SessionStart hook surfaces every open decision and the five newest entries at the start of every session — act on the line, or delete it. Nothing rots silently.</p>
+          <p>Deferred <b>work</b>. One line each, 40 words at most. The SessionStart hook shows every open decision and counts the rest, and each session searches those for the files and subject of its task. Act on a line, or delete it.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 20 lines</span></summary><div class="srcpath">.agents/breadcrumbs.md.example</div><pre><code># Breadcrumbs
 
 Deferred non-blocking work. Act on an entry, or delete the line.
-Surfaced at session start by `session-start.sh`: every open decision, and the
-five newest work items.
+`session-start.sh` shows every open decision and counts the rest. Each session
+searches those for the files and subject of its task.
 
 Shape: one entry, one line — `**&lt;path, script, or decision&gt;** — what is wrong.
-The one next action.` The subject leads so the topic is legible before the
-sentence is read.
+The one next action.` The subject leads, so a search for the file finds the
+entry and its topic is legible before the sentence is read.
 
 Over 40 words it is not a breadcrumb: a standing tradeoff belongs in
 `debt-log.md`, a settled decision in `decisions.md`, an external observation in

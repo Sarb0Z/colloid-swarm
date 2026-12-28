@@ -111,7 +111,7 @@ and focused behavior suites via `.agents/check-all.sh`.
 
 ## Deferred work and evidence
 
-- `.agents/breadcrumbs.md`: deferred work, surfaced at SessionStart.
+- `.agents/breadcrumbs.md`: deferred work. SessionStart shows the open decisions and counts the rest.
 - `.agents/debt-log.md`: standing tradeoffs referenced as `debt: <id>`.
 - `.agents/knowledge/`: dated external observations indexed on demand.
 

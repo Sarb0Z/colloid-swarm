@@ -51,7 +51,7 @@ build_template() {
   cp "$repo/.agents/workloop_docker.py" "$dir/.agents/"
   cp "$repo/.agents/playbooks/worklog.md" "$dir/.agents/playbooks/"
   cp "$repo/.agents/claude/adapter.sh" "$repo/.agents/claude/normalize-hook.py" "$dir/.agents/claude/"
-  printf '%s\n' '- fixture breadcrumb' > "$dir/.agents/breadcrumbs.md"
+  printf '%s\n' '## Open decisions' '' '- fixture breadcrumb' > "$dir/.agents/breadcrumbs.md"
   printf '%s\n' '# Decisions' '' '### fixture-decision' '' '- **Decision** — fixture decision body' \
     > "$dir/.agents/decisions.md"
   mkdir -p "$dir/.agents/knowledge"
@@ -180,48 +180,29 @@ assert_not_contains "$ro_none" 'Unit readouts'
 cp "$repo/.agents/hooks/lib/readout.py" "$tt/.agents/hooks/lib/readout.py"
 printf 'ok: no readout folder starts no reader, and says nothing\n'
 
-write_crumbs() {
-  local dir="$1"
-  local last="$2"
-  local i
-  : > "$dir/.agents/breadcrumbs.md"
-  for i in $(seq -w 1 "$last"); do
-    printf -- '- crumb-%s\n' "$i" >> "$dir/.agents/breadcrumbs.md"
-  done
-}
-
-# Past the cap the hook shows the newest items. They are appended, so the tail
-# is what recent sessions found and deferred; older items wait for a maintenance
-# pass that reads the file directly.
-cap="$(make_fixture breadcrumb-cap)"
-write_config "$cap" true
-write_crumbs "$cap" 12
-cap_context="$(context_of "$(run_policy "$cap")")"
-assert_contains "$cap_context" '(5 most recent of 12 — prune the file)'
-assert_contains "$cap_context" '- crumb-12'
-assert_contains "$cap_context" '- crumb-08'
-assert_not_contains "$cap_context" '- crumb-07'
-assert_not_contains "$cap_context" '- crumb-01'
-
-# A sectioned file: every bullet under "## Open decisions" surfaces regardless
-# of the cap, and only the other bullets are counted and capped.
-sectioned="$(make_fixture breadcrumb-sections)"
-write_config "$sectioned" true
+# An open decision waits on the operator, so each one shows in full. The other
+# to-dos show as a count and the command that searches them, never as entries: a
+# session needs the few that touch its task, and the newest are seldom those.
+todos="$(make_fixture to-dos)"
+write_config "$todos" true
 {
   printf '%s\n' '# Breadcrumbs' '' '## Open decisions' ''
   for i in 1 2 3; do printf -- '- open-%s\n' "$i"; done
   printf '%s\n' '' '## Work' ''
-  for i in $(seq -w 1 12); do printf -- '- crumb-%s\n' "$i"; done
-} > "$sectioned/.agents/breadcrumbs.md"
-sectioned_context="$(context_of "$(run_policy "$sectioned")")"
-assert_contains "$sectioned_context" 'Open decisions in .agents/breadcrumbs.md'
-assert_contains "$sectioned_context" '- open-1'
-assert_contains "$sectioned_context" '- open-3'
-assert_contains "$sectioned_context" '(5 most recent of 12 — prune the file)'
-assert_contains "$sectioned_context" '- crumb-12'
-assert_contains "$sectioned_context" '- crumb-08'
-assert_not_contains "$sectioned_context" '- crumb-07'
-assert_not_contains "$sectioned_context" '- crumb-01'
+  for i in $(seq -w 1 12); do printf -- '- work-%s\n' "$i"; done
+} > "$todos/.agents/breadcrumbs.md"
+todos_context="$(context_of "$(run_policy "$todos")")"
+assert_contains "$todos_context" 'Open decisions in .agents/breadcrumbs.md'
+for i in 1 2 3; do assert_contains "$todos_context" "- open-$i"; done
+assert_contains "$todos_context" 'Deferred to-dos in .agents/breadcrumbs.md: 12.'
+assert_contains "$todos_context" "\`rg -n -i '<word>|<word>' .agents/breadcrumbs.md\`"
+assert_not_contains "$todos_context" '- work-'
+# A file with no sections holds to-dos only.
+printf '%s\n' '- work-1' '- work-2' > "$todos/.agents/breadcrumbs.md"
+assert_contains "$(context_of "$(run_policy "$todos")")" 'Deferred to-dos in .agents/breadcrumbs.md: 2.'
+# With open decisions alone, nothing is said about to-dos.
+assert_not_contains "$tt_context" 'Deferred to-dos'
+printf 'ok: open decisions show in full, and the other to-dos as a count and a search command\n'
 
 # Each switched-off server shows by name and short purpose with the enable
 # command, and a server that is on does not. The registry is the fixture's own,
@@ -351,24 +332,6 @@ mem_broken="$(run_policy "$mem" 2>"$scratch/mem-stderr")"
 assert_contains "$(context_of "$mem_broken")" "$search_decisions"
 assert_contains "$(cat "$scratch/mem-stderr")" 'the memory-file size check failed'
 printf 'ok: session start names a memory file over 8 KB in the repository or a folder above it below the home folder, stays quiet at the cap, and survives the check failing\n'
-
-# At the cap exactly, every item shows and no truncation notice appears.
-exact="$(make_fixture breadcrumb-exact)"
-write_config "$exact" true
-write_crumbs "$exact" 5
-exact_context="$(context_of "$(run_policy "$exact")")"
-assert_contains "$exact_context" '- crumb-1'
-assert_contains "$exact_context" '- crumb-5'
-assert_not_contains "$exact_context" 'prune the file'
-
-# One past the cap truncates.
-over="$(make_fixture breadcrumb-over)"
-write_config "$over" true
-write_crumbs "$over" 6
-over_context="$(context_of "$(run_policy "$over")")"
-assert_contains "$over_context" '(5 most recent of 6 — prune the file)'
-assert_contains "$over_context" '- crumb-6'
-assert_not_contains "$over_context" '- crumb-1'
 
 # Session start enabled seeds wrap state.
 assert_wrap_state "$tt"

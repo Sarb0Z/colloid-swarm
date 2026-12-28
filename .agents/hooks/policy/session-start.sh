@@ -11,7 +11,9 @@
 #   context policy, never a gate (no exit 2).
 #
 #   - .agents/breadcrumbs.md: every bullet under "## Open decisions" (each
-#     waits on the user), then the other bullets capped at the 5 most recent.
+#     waits on the user), then how many other to-dos it holds and the command
+#     that searches them. Never the newest few: 5 of 189 sessions here finished
+#     one they were shown (2026-12-28).
 #   - Settled decisions: one line telling the session to search
 #     .agents/decisions.md before it proposes a change, so a declined idea is
 #     not re-proposed. Never the entries' names: they grow with every decision,
@@ -159,14 +161,14 @@ if [[ "$teardown_enabled" == "yes" && -f "$lib/worktree_sweep.py" ]] && git -C "
     || echo "session-start: the worktree sweep failed; what it did before failing is in the digest, and the rest waits for the next start" >&2
 fi
 
-items=""
+todos=0
 open=""
 crumbs="$proj/.agents/breadcrumbs.md"
 if [[ "$session_start_enabled" == "yes" && -f "$crumbs" ]]; then
   # Bullets under "## Open decisions" wait on the user, so every one surfaces;
-  # every other bullet is deferred work and takes the cap below.
+  # every other bullet is deferred work, counted here and searched on demand.
   open="$(awk '/^## Open decisions/{f=1; next} /^## /{f=0} f && /^[[:space:]]*-[[:space:]]/' "$crumbs" 2>/dev/null || true)"
-  items="$(awk '/^## Open decisions/{f=1; next} /^## /{f=0} !f && /^[[:space:]]*-[[:space:]]/' "$crumbs" 2>/dev/null || true)"
+  todos="$(awk '/^## Open decisions/{f=1; next} /^## /{f=0} !f && /^[[:space:]]*-[[:space:]]/{n++} END{print n+0}' "$crumbs")" || todos=0
 fi
 
 if [[ "$session_start_enabled" == "yes" && -d "$proj/.agents" ]]; then
@@ -274,7 +276,7 @@ if [[ "$session_start_enabled" == "yes" && -f "$lib/readout.py" && -d "$proj/.ag
 fi
 
 # Nothing to surface.
-[[ -z "$open" && -z "$items" && -z "$has_decisions" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
+[[ -z "$open" && "$todos" == 0 && -z "$has_decisions" && "$is_compact" != "true" && -z "$mcp_off" && -z "$lsp_missing" && -z "$workloop_digest" && -z "$workloop_failure" && "$worklog_status" == "off" && -z "$style_drift" && -z "$worktree_digest" && -z "$readout_note" && -z "$peer_notice" && -z "$memory_big" && -z "$quarantine_note" ]] && exit 0
 
 body="$(
   # One blank line between sections, none before the first.
@@ -373,22 +375,9 @@ EOF
     printf '%s\n' "$open"
   fi
 
-  if [[ -n "$items" ]]; then
+  if (( todos > 0 )); then
     section
-    count="$(printf '%s\n' "$items" | wc -l | tr -d ' ')"
-    echo "Unaddressed breadcrumbs in .agents/breadcrumbs.md (deferred non-blocking work — act on each, or delete the line):"
-    if (( count > 5 )); then
-      # The newest, not the oldest. Items are appended, so the tail is what
-      # recent sessions found and deferred, and it is the most likely to
-      # intersect the work in hand. An item that has sat unhandled through many
-      # sessions is evidence of low value, not of neglect — those wait for a
-      # maintenance pass, which reads the file directly rather than through
-      # this cap.
-      echo "  (5 most recent of $count — prune the file)"
-      printf '%s\n' "$items" | tail -n 5
-    else
-      printf '%s\n' "$items"
-    fi
+    echo "Deferred to-dos in .agents/breadcrumbs.md: $todos. Search them for the files and subject of your task: \`rg -n -i '<word>|<word>' .agents/breadcrumbs.md\`. Fix one that is trivial and in a file you already have open, and delete its line; leave the rest."
   fi
 
   if [[ -n "$has_decisions" ]]; then
