@@ -273,6 +273,38 @@ will keep it.
   the pinned dev requirements: a venv without `ruff` skips the check
   silently, and exit 0 reads as a pass. Let CI install that pin from the file
   rather than restate it.
+- **Code shape** (the product's own linter config): turn on the rules that hold
+  Shape in `.agents/rules/code.md`, all at `error`, for new code only. Change
+  no product source, and leave out generated code (a FlutterFlow app).
+  - ESLint 9: `max-depth` 4, `complexity` 15 with `variant: "modified"`,
+    `max-lines` 300 outside tests, `no-nested-ternary`, `no-else-return`, and
+    `no-restricted-syntax` for a failure turned into nothing: an empty
+    `.catch(() => {})`, and `[]` or `{}` returned from a `catch`, with a
+    message that says to throw or return an error:
+
+    ```text
+    CallExpression[callee.property.name='catch'] > ArrowFunctionExpression > BlockStatement[body.length=0]
+    CatchClause ReturnStatement > ArrayExpression[elements.length=0]
+    CatchClause ReturnStatement > ObjectExpression[properties.length=0]
+    ```
+
+    Add those selectors to the product's existing `no-restricted-syntax` list:
+    a second block replaces the first, and one product keeps a data-leak ban
+    there. Then run
+    `eslint --suppress-all .` once and commit `eslint-suppressions.json`, which
+    keeps today's violations quiet; the post-edit hook takes fixed ones off it.
+    Give the lint script `--pass-on-unpruned-suppressions`, so that a fix made
+    without the hook does not turn CI red.
+  - Ruff: `C901` with `lint.mccabe.max-complexity = 15`, `RET505`, and
+    `PLR1702` with `lint.pylint.max-nested-blocks = 4`. `PLR1702` is a preview
+    rule: set `preview = true` and `explicit-preview-rules = true` under
+    `[lint]`, or the other groups bring in preview rules too. Ruff has no
+    baseline, so name each file that has a violation today in
+    `per-file-ignores`.
+  - Prove it: the lint command passes on the tree as it is, and fails on a
+    scratch file with a nested `? :` (Python: five nested blocks).
+  - What it does not hold: a file already over 300 lines may still grow, and
+    Python files named in `per-file-ignores` are exempt from that rule.
 - **Instructions**: the authored `AGENTS.md` carries the kit's contract plus one
   `## <Repository>` section right after the intro, in the root's format of
   headers and short bullets and in the repository's own words, for what

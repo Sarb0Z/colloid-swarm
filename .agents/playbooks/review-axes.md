@@ -17,5 +17,5 @@ Hostile review inspects source and intent; QA executes scenarios. Skip axes the 
 ## 3. System shape
 
 - **Cost and ceilings**: pagination, loops, N+1 queries, accidental O(N²), memory/queue/connection growth, event-loop or UI blocking, reservoirs, provider quotas, and per-run blast radius carry explicit bounds or a finding.
-- **Structure**: dependencies point inward, each fact has one owner, duplication stays justified below three callers, and abstractions match code behavior.
+- **Structure**: dependencies point inward, each fact has one owner, a function copied into a second file is shared while a few similar lines may repeat, abstractions match code behavior, and code follows Shape in `.agents/rules/code.md`.
 - **Operability**: changes leave a diagnosable failure path, a rollback or containment boundary for broad mutations, and an executable QA target or explicit coverage gap.
