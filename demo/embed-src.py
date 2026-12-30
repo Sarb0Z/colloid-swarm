@@ -61,6 +61,7 @@ MANIFEST = {
     "proxy-file-guard":  ".agents/hooks/policy/proxy-file-guard.sh",
     "audit-keys-guard":  ".agents/hooks/policy/audit-keys-guard.sh",
     "untrusted-content": ".agents/hooks/policy/untrusted-content.sh",
+    "command-time":      ".agents/hooks/lib/command_time.py",
     # skills (SKILL.md only)
     "workflow-answer":                    ".agents/skills/workflow-answer/SKILL.md",
     "workflow-ship":                      ".agents/skills/workflow-ship/SKILL.md",

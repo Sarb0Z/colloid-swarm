@@ -286,13 +286,13 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-four enforcement hooks, thirty-seven skills, and an evidence trail —
+      A hostile-review workflow, thirty-five enforcement hooks, thirty-seven skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, projected into Antigravity (<code>agy</code>), and pointed to via <code>AGENTS.md</code> and <code>.agents/HOSTS.md</code> on other hosts.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 7 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">34 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 8 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">35 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Five deliberate designs.</span><span class="m-n">5 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">37 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
@@ -8097,6 +8097,75 @@ print(json.dumps({&quot;hookSpecificOutput&quot;: {&quot;hookEventName&quot;: ev
 &#x27;
 </code></pre></details>
             </article>
+            <article class="hook" data-t="context">
+              <div class="top"><span class="id">command-time</span><span class="badge context">context</span></div>
+              <p class="what">After a foreground shell command of 60 seconds or longer, passed or failed, tells the agent how long it took and what time it is, and asks for a shorter way before it runs again: a narrower check, steps side by side, or the background with a time limit. A command still running in the background gets nothing, because its duration is not its length.</p>
+              <div class="io"><b>in</b> {event, duration_ms, background} &nbsp;→&nbsp; <b>out</b> additionalContext | ∅ &nbsp;·&nbsp; exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 63 lines</span></summary><div class="srcpath">.agents/hooks/lib/command_time.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Tell the agent how long a slow command took, and what time it is now.
+
+Usage: command_time.py &lt;config.json&gt;
+Input  (stdin JSON): {&quot;event&quot;: &quot;PostToolUse&quot;|&quot;PostToolUseFailure&quot;,
+                      &quot;duration_ms&quot;: &lt;number or null&gt;, &quot;background&quot;: bool}
+Output: one additionalContext object for a command that held the agent for
+hooks.command_time.seconds (60) or longer; nothing otherwise.
+
+Claude Code leaves approval waits out of `duration_ms`. A command launched in,
+or moved to, the background is still running when its call returns, so its
+`duration_ms` is not how long it took, and it gets no note.
+&quot;&quot;&quot;
+
+import json
+import sys
+from datetime import datetime
+
+import config
+
+DEFAULT_SECONDS = 60
+
+
+def length(seconds: float) -&gt; str:
+    &quot;&quot;&quot;`45 s`, `4 min 12 s`, `1 h 4 min`.&quot;&quot;&quot;
+    whole = int(seconds)
+    if whole &lt; 60:
+        return f&quot;{whole} s&quot;
+    if whole &lt; 3600:
+        return f&quot;{whole // 60} min {whole % 60} s&quot;
+    return f&quot;{whole // 3600} h {whole % 3600 // 60} min&quot;
+
+
+def number(value) -&gt; bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def note(payload: dict, limit: float, now: datetime) -&gt; str | None:
+    took = payload.get(&quot;duration_ms&quot;)
+    if payload.get(&quot;background&quot;) or not number(took) or took &lt; limit * 1000:
+        return None
+    return (f&quot;That command took {length(took / 1000)}; it is now {now:%H:%M} on {now:%a} {now.day} {now:%b}. &quot;
+            &quot;Before running it again, find a shorter way: a narrower check, steps side by side, &quot;
+            &quot;or the background with a time limit.&quot;)
+
+
+def main(argv: list[str]) -&gt; None:
+    if len(argv) != 1:
+        sys.exit(&quot;usage: command_time.py &lt;config.json&gt;  (a normalized payload on stdin)&quot;)
+    settings = config.load(argv[0])
+    if not config.read(settings, &quot;hooks.command_time.enabled&quot;, True):
+        return
+    limit = config.read(settings, &quot;hooks.command_time.seconds&quot;, DEFAULT_SECONDS)
+    if not number(limit) or limit &lt;= 0:
+        raise ValueError(f&quot;hooks.command_time.seconds is {limit!r}, not a number of seconds above 0&quot;)
+    payload = json.load(sys.stdin)
+    text = note(payload, limit, datetime.now())
+    if text:
+        print(json.dumps({&quot;hookSpecificOutput&quot;: {&quot;hookEventName&quot;: payload[&quot;event&quot;], &quot;additionalContext&quot;: text}}))
+
+
+if __name__ == &quot;__main__&quot;:
+    main(sys.argv[1:])
+</code></pre></details>
+            </article>
             <article class="hook" data-t="trail">
               <div class="top"><span class="id">sources-capture</span><span class="badge trail">trail</span></div>
               <p class="what">Logs every web search, fetch, or browse — the main agent's and any researcher cell's — as one row in the sources evidence ledger.</p>
@@ -15587,7 +15656,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 131 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 132 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -15694,6 +15763,7 @@ python3 .agents/test-redden.py
 python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
 .agents/test-untrusted-content.sh
+.agents/test-command-time.sh
 .agents/test-python-floor.sh
 .agents/test-review-contract.sh
 python3 .agents/skills/research-claims/scripts/test-claims.py
@@ -19295,7 +19365,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 157 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;genome_stamping&quot;: true,
     &quot;default_register&quot;: &quot;panspermia&quot;,
@@ -19392,6 +19462,10 @@ if __name__ == &quot;__main__&quot;:
     },
     &quot;untrusted_content&quot;: {
       &quot;enabled&quot;: true
+    },
+    &quot;command_time&quot;: {
+      &quot;enabled&quot;: true,
+      &quot;seconds&quot;: 60
     },
     &quot;teardown_gate&quot;: {
       &quot;enabled&quot;: true

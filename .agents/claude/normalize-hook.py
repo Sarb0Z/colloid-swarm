@@ -312,6 +312,14 @@ def normalize(payload, policy, repo):
         if not isinstance(url, str) or not url:
             url = tool_input.get("uri")
         out["url"] = url if isinstance(url, str) else ""
+    elif policy == "command-time.sh":
+        # A command still running in the background, launched there or moved
+        # there at its timeout, has a duration that is not its length.
+        out["event"] = payload.get("hook_event_name", "")
+        out["duration_ms"] = payload.get("duration_ms")
+        response = payload.get("tool_response")
+        out["background"] = bool(tool_input.get("run_in_background")) \
+            or bool(isinstance(response, dict) and response.get("backgroundTaskId"))
     elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh"):
         out["tool_name"] = payload.get("tool_name") or ""
         for key in ("file_path", "path", "command", "output_mode"):

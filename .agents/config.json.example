@@ -96,6 +96,10 @@
     "untrusted_content": {
       "enabled": true
     },
+    "command_time": {
+      "enabled": true,
+      "seconds": 60
+    },
     "teardown_gate": {
       "enabled": true
     },

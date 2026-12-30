@@ -277,6 +277,16 @@ a longer command, a capped poll in its own call for a condition, and `gh run
 watch` for CI. Calls the host already runs in the background pass. The
 toggle is `hooks.wait_gate.enabled`.
 
+`command-time.sh` tells any agent, after a foreground Bash call that took 60
+seconds or longer, how long it took and what time it is, and asks it to find a
+shorter way before running it again. It reads Claude Code's `duration_ms`,
+which leaves out approval waits, after a call that passed or failed. A command
+launched in, or moved to, the background gets no note, because Claude Code
+reports no length when it ends. The hook never blocks. `hooks.command_time.enabled`
+turns it off and `hooks.command_time.seconds` moves the limit; a limit under 10
+seconds counts as 10. A faster call pays for the adapter and its normalizer, as
+for every hook, and one short script, but not for a second Python.
+
 `agent-waits.sh` records, on Claude Code's `PermissionRequest`, a background
 agent whose permission prompt just opened: such an agent is alive and silent,
 and nothing else Claude Code writes names it. The record, in the ignored
