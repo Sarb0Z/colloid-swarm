@@ -290,21 +290,38 @@ will keep it.
 
     Add those selectors to the product's existing `no-restricted-syntax` list:
     a second block replaces the first, and one product keeps a data-leak ban
-    there. Then run
-    `eslint --suppress-all .` once and commit `eslint-suppressions.json`, which
-    keeps today's violations quiet; the post-edit hook takes fixed ones off it.
-    Give the lint script `--pass-on-unpruned-suppressions`, so that a fix made
-    without the hook does not turn CI red.
+    there. A block that sets the rule to `off` for some files switches the
+    selectors off there too. Then, in each folder that holds an ESLint config,
+    run `eslint --suppress-all` once with the lint script's own file
+    arguments, and commit the `eslint-suppressions.json` it writes there. It
+    keeps today's violations quiet. Keep that name and place: the post-edit
+    hook reads the list from the config's folder and takes fixed violations
+    off it. Give the lint script `--pass-on-unpruned-suppressions`, so that a
+    fix made without the hook does not turn CI red, and run
+    `eslint --prune-suppressions` at each sync. These options need ESLint
+    9.28; on an older one, set the rules to `warn` with no baseline, and name
+    the upgrade as open work.
   - Ruff: `C901` with `lint.mccabe.max-complexity = 15`, `RET505`, and
-    `PLR1702` with `lint.pylint.max-nested-blocks = 4`. `PLR1702` is a preview
-    rule: set `preview = true` and `explicit-preview-rules = true` under
-    `[lint]`, or the other groups bring in preview rules too. Ruff has no
-    baseline, so name each file that has a violation today in
-    `per-file-ignores`.
+    `PLR1702` with `lint.pylint.max-nested-blocks = 4`, added to the existing
+    `select`. `PLR1702` is a preview rule: set `preview = true` and
+    `explicit-preview-rules = true` under `[lint]`, or the other groups bring
+    in preview rules too. Ruff has no baseline, so name each file that has a
+    violation today in `per-file-ignores`.
+  - Go: golangci-lint 2 with `cyclop` (`max-complexity: 15`), `errcheck`,
+    `nilerr`, and `revive`'s `max-control-nesting` 4, `early-return`,
+    `indent-error-flow`, `superfluous-else` and `file-length-limit` 300, with
+    `cyclop` and `revive` excluded from `_test.go`. `issues.new-from-rev`,
+    set to the commit the transplant lands on, keeps older code quiet and
+    needs no list. Run it from the repository's real path (`cd "$(pwd -P)"`):
+    through a symlinked folder it reports nothing and exits 0. It carries `staticcheck`, `exhaustive`, `govet` and
+    `gofmt`, so it can take the place of separate runs of those.
   - Prove it: the lint command passes on the tree as it is, and fails on a
-    scratch file with a nested `? :` (Python: five nested blocks).
-  - What it does not hold: a file already over 300 lines may still grow, and
-    Python files named in `per-file-ignores` are exempt from that rule.
+    scratch file with one case of each rule. Where a baseline exists, edit a
+    file that has an old violation and read the post-edit hook's output: it
+    says nothing about that violation.
+  - What it does not hold: a file already over 300 lines may still grow, Go
+    reports a function only when its first line changed, and Python files
+    named in `per-file-ignores` are exempt from that rule.
 - **Instructions**: the authored `AGENTS.md` carries the kit's contract plus one
   `## <Repository>` section right after the intro, in the root's format of
   headers and short bullets and in the repository's own words, for what

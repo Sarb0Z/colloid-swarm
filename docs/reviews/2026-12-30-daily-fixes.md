@@ -26,6 +26,28 @@ Reviewer: `reviewer` on opus (verbatim `.agents/playbooks/hostile-review.md` con
 
 The fixes were folded into the two commits and got no second round: finding 1 was not blocking. The wording commits after them, `fadf8ede..3658047f`, carry the texts reviewed in the plan; two lines were reworded afterwards because their first wording failed in fresh sessions.
 
+## Code: the wording, the lint step and the baseline fix
+
+Covers: 1f7e0ba5..d88827c9
+
+`reviewer` on sonnet (verbatim contract). CONFORMANCE: no. EFFECTS: none. Zero blocking, 1 serious, 10 minor. The fixes follow in the commit after `d88827c9`.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | The lint step does not say in which folder the ESLint baseline is made; made elsewhere, the post-edit hook never reads it and reports every old violation | Fix: in each folder that holds a config, with the lint script's arguments and the default name, proved on a file with an old violation |
+| 2 | minor | The output style's "Are you sure you want X?" gives a subagent no exit; the root does | Fix. The sentence stays in both: the style also reaches projects without this root |
+| 3 | minor | The step says "ESLint 9"; its options need 9.12, 9.24 and 9.28 | Fix: 9.28, with an exit for older ones |
+| 4 | minor | An `off` block also silences the new selectors, Ruff's `select` is replaced in the same way, and the proof tries one rule | Fix |
+| 5 | minor | With `--pass-on-unpruned-suppressions` a stale count lets old violations grow back | Fix: prune at each sync |
+| 6 | minor | The reviewer contract reports a third copy, `review-axes.md` shares a copied function at the second file | Accept: the contract's list is what a reviewer reports, not the rule |
+| 7 | minor | "Steps sit below it" cannot hold where a name must be defined first | Fix |
+| 8 | minor | The finish-time line has no exit where `CronCreate` is missing | Decline: the two test sessions were headless and had it |
+| 9 | minor | "A published paper is not proof" is in none of the quoted asks | Decline: it is in the plan the operator approved (`docs/notes/2026-12-30-daily-fixes-plan.md:95`) |
+| 10 | minor | The root is 8 bytes under `agy`'s cut | Accept: `lint-contract.py` warns past it (decision `contract-size-warns-not-fails`) |
+| 11 | minor | No review record covers this range | Fix: this section |
+
+`redden.py f26453af`: the new row in `test-post-edit-check.sh` fails without the hook change.
+
 ## Live runs
 
 On Claude Code 2.1.341, `claude-haiku`:
