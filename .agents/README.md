@@ -33,6 +33,7 @@ Personas are common paths, not a dispatch allowlist:
 - `explorer` and `mechanic`: Haiku / `flash_lite`
 - `implementer`, `qa-verifier`, and `researcher`: Claude Sonnet 5 / `flash`
 - `reviewer`: Claude Opus 5 / `inherit`
+- `pruner`: Claude Opus 5 / `inherit`; only deletes (tests, guards, dead code)
 - `learning-reporter`: caller-selected; no dispatch default
 
 Persona configuration lives in each persona's YAML frontmatter (linked into

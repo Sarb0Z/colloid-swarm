@@ -24,6 +24,7 @@ claude_models = {
     "implementer": "sonnet",
     "learning-reporter": None,
     "mechanic": "haiku",
+    "pruner": "opus",
     "qa-verifier": "sonnet",
     "researcher": "sonnet",
     "reviewer": None,

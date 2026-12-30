@@ -29,7 +29,7 @@ The root `AGENTS.md` names four capability tiers; `mcp_agy.py` maps persona mode
 | --- | --- | --- | --- |
 | `light` | `haiku` | `flash_lite` | `explorer`, `mechanic` |
 | `medium` | `sonnet` | `flash` | `implementer`, `qa-verifier`, `researcher` |
-| `heavy` | `opus` or omitted | `inherit` | `learning-reporter`, `reviewer` |
+| `heavy` | `opus` or omitted | `inherit` | `learning-reporter`, `pruner`, `reviewer` |
 | `frontier` | `fable` | `pro` | Selected at dispatch for critical reviews or architecture |
 
 Claude tool grants translate mechanically: `Read`/`Glob`/`Grep`/`LSP` -> `read_file`, `Edit`/`MultiEdit`/`NotebookEdit` -> `edit_file`, `Write` -> `write_file`, `Bash` -> `run_command` and `manage_task`, `TaskStop` -> `manage_task`, `WebSearch`/`WebFetch` -> `search_web`, `Task`/`Agent` -> `invoke_subagent`, `Skill` -> dropped (skills load natively), and `mcp__*` -> sets `inheritMcp: true` instead of emitting Claude tool names into `tools:` (Antigravity's subagent tool registry only accepts core tool names and rejects `mcp__*` at launch). Non-MCP `disallowedTools` are subtracted from `tools:`; exact `mcp__<server>__<tool>` denies in `.agents/claude/settings.json` (such as `mcp__playwright__browser_run_code_unsafe`) are enforced via `disabledTools` on the server entry in `mcp_config.json`. Claude's string-list `mcpServers`, `permissionMode`, `disallowedTools`, and `effort` frontmatter keys are omitted because `agy 1.5.18` agent frontmatter either rejects string-list `mcpServers` or ignores the remaining keys (reasoning effort is set per session via `agy --effort`).
