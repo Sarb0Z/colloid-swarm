@@ -2,7 +2,8 @@
 
 The kit is a reviewed snapshot, not an installer. Merge it into the target's
 current branch after inspecting that repository's stack, existing instructions,
-dirty state, host configuration, and tracked symlinks.
+dirty state, host configuration, and tracked symlinks. A tool for one person, or
+an internal one, takes a small hand-picked part instead: `light.md`.
 
 ## Preserve first
 
