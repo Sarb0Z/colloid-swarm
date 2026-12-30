@@ -16,7 +16,7 @@ description: "Spec workflow: specifications, plans, prior-art and market researc
 | Step | Disposable | Standard | Critical |
 |---|---|---|---|
 | Grill and model the domain (`grill-me`) | — | — | Yes |
-| Ground every external claim: `search-and-cite` for a lookup, `market-researcher` for competitors, demand, and gaps | Yes | Yes | Yes |
+| Ground every external claim: `search-and-cite` for a lookup, `market-researcher` for competitors, demand, and gaps. For a goal with no settled method here, first research how the best practitioners do it, then adapt that to agents that do not tire and can run side by side | Yes | Yes | Yes |
 | Ground every claim about the existing code and systems in a findings table (`.agents/playbooks/plan-research.md`), and state as fact only rows marked `observed` | — | Yes, by the lead | Yes, by a fresh read-only cell |
 | **Delegate** independent research questions to researcher cells in parallel; keep the synthesis | — | When there are two or more questions | Yes |
 | Write the spec: scope, the decisions with their alternatives, the open questions, an `Acceptance:` block of numbered observable behaviours with expected values that QA reproduces when it is built; at Standard and Critical, a `Lenses:` block gives one line to each of the root's Plan lenses that the spec can exhibit and `n/a` to the rest, and a `Build vs. adopt:` table or its `none` line follows the root's Normal first rule, both before the decisions settle | Yes | Yes | Yes |
