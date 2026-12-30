@@ -7321,7 +7321,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">post-edit-check</span><span class="badge gate">gate</span></div>
               <p class="what">Runs on only the files just edited — scoped strictly to the tool's file list, never a repo-wide sweep — as two entries. <code>write</code> runs the fixers and formatters, then the advisory scans, including tombstone comments (see <a href="#tracking">Tracking</a>), and exits 0 with context. <code>check</code> runs the linters and typecheckers in the background and exits 2 with findings. A configured tool that is missing is reported once per session.</p>
               <div class="io"><b>in</b> {files[]} &nbsp;→&nbsp; <b>out</b> additionalContext (write) | exit 2 + findings (check)</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 694 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 700 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: lint / format / typecheck edited files.
 #
 # Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;files&quot;: [&quot;...&quot;, ...]}
@@ -7477,7 +7477,13 @@ fixer() {  # &lt;lowest failing exit status&gt; &lt;label&gt; &lt;command...&gt;
   [[ $rc -ge $floor ]] &amp;&amp; fixer_failures+=&quot;[$label] exited $rc: ${out%%$&#x27;\n&#x27;*}&quot;$&#x27;\n&#x27;
   return 0
 }
-eslint_fix() { (cd &quot;$1&quot; &amp;&amp; &quot;$2&quot; --fix &quot;${@:3}&quot;); }
+# A project may keep a baseline of old violations. ESLint exits 2 once an edit has fixed one that
+# the baseline still lists, so the fix takes it off the list.
+eslint_fix() {  # &lt;folder&gt; &lt;eslint&gt; &lt;file&gt;...
+  local prune=()
+  [[ -f &quot;$1/eslint-suppressions.json&quot; ]] &amp;&amp; prune=(--prune-suppressions)
+  (cd &quot;$1&quot; &amp;&amp; &quot;$2&quot; --fix ${prune[@]+&quot;${prune[@]}&quot;} &quot;${@:3}&quot;)
+}
 
 # The missing and ran requests are collected and answered by one checkers.py
 # process at the end (checker_flush), since starting Python is most of their cost.

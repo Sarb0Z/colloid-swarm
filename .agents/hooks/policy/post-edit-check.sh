@@ -154,7 +154,13 @@ fixer() {  # <lowest failing exit status> <label> <command...>
   [[ $rc -ge $floor ]] && fixer_failures+="[$label] exited $rc: ${out%%$'\n'*}"$'\n'
   return 0
 }
-eslint_fix() { (cd "$1" && "$2" --fix "${@:3}"); }
+# A project may keep a baseline of old violations. ESLint exits 2 once an edit has fixed one that
+# the baseline still lists, so the fix takes it off the list.
+eslint_fix() {  # <folder> <eslint> <file>...
+  local prune=()
+  [[ -f "$1/eslint-suppressions.json" ]] && prune=(--prune-suppressions)
+  (cd "$1" && "$2" --fix ${prune[@]+"${prune[@]}"} "${@:3}")
+}
 
 # The missing and ran requests are collected and answered by one checkers.py
 # process at the end (checker_flush), since starting Python is most of their cost.

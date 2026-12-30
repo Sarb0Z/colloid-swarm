@@ -600,6 +600,17 @@ fxrun check s1 '["src/a.js"]'
 [[ $rc -eq 0 && -z "$err" ]] || fail "an installed ESLint with no config in reach must not block the edit, got rc=$rc: $err"
 ok "STUB eslint: installed with no configuration in reach, it does not run and does not block"
 
+# --- a fixed violation leaves the project's baseline of old ones -------------
+newfix baseline
+printf 'export default [];\n' > "$fx/eslint.config.mjs"; printf 'export const a = 1;\n' > "$fx/src/a.js"
+stub "$fx/node_modules/.bin/eslint" 'echo "$*" >> eslint.log'
+fxrun write s1 '["src/a.js"]'
+printf '{}\n' > "$fx/eslint-suppressions.json"
+fxrun write s1 '["src/a.js"]'
+[[ "$(cat "$fx/eslint.log")" == "--fix $fxproj/src/a.js"$'\n'"--fix --prune-suppressions $fxproj/src/a.js" ]] \
+  || fail "eslint --fix must prune the baseline only where the project has one, got: $(cat "$fx/eslint.log")"
+ok "STUB eslint: --fix prunes the project's baseline of old violations"
+
 # --- a fixer that fails in write mode is an advisory --------------------------
 newfix fixerfails
 printf '[tool.ruff]\n' > "$fx/pyproject.toml"; printf 'x = 1\n' > "$fx/src/a.py"
