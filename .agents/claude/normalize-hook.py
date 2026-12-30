@@ -312,6 +312,16 @@ def normalize(payload, policy, repo):
         if not isinstance(url, str) or not url:
             url = tool_input.get("uri")
         out["url"] = url if isinstance(url, str) else ""
+    elif policy == "stall-watch.sh":
+        # What still runs as the turn ends, and the turn's last message, which
+        # the transcript may receive only after the hook has started.
+        out["event"] = payload.get("hook_event_name") or ""
+        out["session_id"] = payload.get("session_id") or ""
+        out["transcript_path"] = payload.get("transcript_path") or ""
+        message = payload.get("last_assistant_message")
+        out["last_assistant_message"] = message if isinstance(message, str) else ""
+        tasks = payload.get("background_tasks")
+        out["background_tasks"] = tasks if isinstance(tasks, list) else []
     elif policy == "command-time.sh":
         # A command still running in the background, launched there or moved
         # there at its timeout, has a duration that is not its length.

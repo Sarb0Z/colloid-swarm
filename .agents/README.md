@@ -302,6 +302,28 @@ whose agent waits as waiting on the operator, not silent. The hook never
 answers the prompt, skips the lead's own, and runs under Claude only; a
 session started before it was registered shows nothing.
 
+`stall-watch.sh` starts when the lead's turn ends with agents or commands still
+running, waits beside the idle session, and wakes it once for each agent whose
+transcript had no new message for 10 minutes and each command that has run for
+10 minutes, with a request to look at it and tell the user when it will finish.
+Claude Code runs it in the background (`asyncRewake`), so the turn's end never
+waits for it. It leaves out an agent whose permission prompt `agent-waits.sh`
+recorded and a command line that waits on a server or watcher, such as `npm run
+dev` or `tail -f`; `hooks/lib/server_command.py` decides that from the line's
+commands, so `npm start & npm test`, which gets past its server, is watched. A
+command that a running agent started is left to that agent, whose silence covers
+it. Once the agent ends its turn to wait for the command, Claude Code lists only
+the command, so then the command is watched. A headless run (`claude -p`) is not
+watched, because it does not exit before its hooks have. The hook ends without a
+word when anyone speaks in the session, when a newer turn's waiter takes over,
+when the session ends (`/clear` included) or Claude Code is gone, or after 2
+hours. A look that fails is tried again; after four in a row the watch ends with
+the reason on stderr, which Claude Code shows nobody. Its record in the ignored
+`.agents/.readout/.stall-watch-<session>` passes from one waiter to the next, so
+a user who types every few minutes does not restart an agent's silence or a
+command's age. The time counts only while the machine is awake. The toggle is
+`hooks.stall_watch.enabled`, the limit `hooks.stall_watch.minutes`.
+
 `keychain-notice.sh` names the agent's shell command that is about to read
 the macOS login keychain. The keychain dialog names only the program, such as
 `supabase`, and never the command or the session that ran it. The hook posts a

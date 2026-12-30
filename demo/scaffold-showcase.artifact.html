@@ -278,13 +278,13 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-five enforcement hooks, thirty-seven skills, and an evidence trail —
+      A hostile-review workflow, thirty-six enforcement hooks, thirty-seven skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, projected into Antigravity (<code>agy</code>), and pointed to via <code>AGENTS.md</code> and <code>.agents/HOSTS.md</code> on other hosts.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 8 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">35 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 9 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">36 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Five deliberate designs.</span><span class="m-n">5 designs</span></a>
       <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">37 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
@@ -10645,6 +10645,290 @@ if __name__ == &quot;__main__&quot;:
     sys.exit(main(sys.argv))
 </code></pre></details>
             </article>
+            <article class="hook" data-t="context">
+              <div class="top"><span class="id">stall-watch</span><span class="badge context">context</span></div>
+              <p class="what">When a turn ends with agents or commands still running, waits beside the idle session and wakes it once for each agent silent for 10 minutes and each command running past 10, asking it to look and say when the work will finish. Servers, watchers and an agent waiting on a permission prompt are left out. Runs in the background, never holds the turn&rsquo;s end, and leaves without a word when anyone speaks, a newer turn&rsquo;s waiter takes over, or Claude Code is gone.</p>
+              <div class="io"><b>in</b> {session_id, transcript_path, background_tasks} &nbsp;→&nbsp; <b>out</b> exit 2 + wake-up text | exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 278 lines</span></summary><div class="srcpath">.agents/hooks/lib/stall_watch.py</div><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Wait beside an idle session and wake it once for each agent that went silent
+and each background command that runs too long.
+
+Usage: stall_watch.py &lt;config.json&gt; &lt;adapter pid&gt; &lt;seconds between looks&gt;
+Input  (stdin JSON): {&quot;event&quot;: &quot;Stop&quot;|&quot;SessionEnd&quot;, &quot;project_dir&quot;, &quot;session_id&quot;,
+                      &quot;transcript_path&quot;, &quot;last_assistant_message&quot;, &quot;background_tasks&quot;}
+Output: exit WAKE with the text for the session on stderr; exit 0 with nothing
+to say. `hooks/policy/stall-watch.sh` turns WAKE into the exit 2 that Claude
+Code&#x27;s `asyncRewake` reads as &quot;wake this session&quot;.
+
+One look every POLL seconds, until the session becomes active, another waiter
+takes over, the session or Claude Code ends, or MAX_SECONDS pass. SessionEnd,
+which `/clear` fires too while Claude Code lives on, takes the session from its
+waiter. A look that fails is tried again:
+
+* An agent is silent once its own transcript has had no new message for
+  `hooks.stall_watch.minutes`; an agent waiting on the operator (agent_waits.py)
+  is not. A command is overdue that long after a waiter first saw it, since the
+  Stop payload gives no start time. A line that waits on a server
+  (server_command.py) is left out.
+* All of it is counted on `time.monotonic()`, which every process of one boot
+  shares and which stands still while the machine sleeps. An agent&#x27;s silence
+  runs from the first look that saw its newest message, so what passed before
+  any waiter ran is not counted.
+* An idle session keeps writing to its own transcript, so only a user or
+  assistant message or a queued prompt (a task notification is one) stamped
+  after this waiter&#x27;s start is activity, and the ended turn&#x27;s own last message,
+  which may be written late, is not.
+* A headless run (`claude -p`) is not watched: nobody sits idle beside it, and it
+  does not exit before its hooks have, so a waiter would hold it open.
+
+`.agents/.readout/.stall-watch-&lt;session&gt;` holds {&quot;owner&quot;, &quot;items&quot;: {task id:
+{&quot;at&quot;, &quot;record&quot;, &quot;told&quot;}}}, replaced whole under a lock as agent_waits.py&#x27;s
+record is. A new waiter takes the ownership and keeps the items, so neither an
+agent&#x27;s silence nor a command&#x27;s age starts again when the operator types. An
+item is marked told before the session is woken, and is not named again until a
+turn has ended without it.
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import agent_effects
+import agent_records
+import agent_sessions
+import agent_waits
+import config
+from agent_activity import clean as clean_name
+from server_command import waits_on_server
+
+WAKE = 10
+DEFAULT_MINUTES = 10
+MAX_SECONDS = 2 * 3600
+PS_SECONDS = 5
+FAILED_LOOKS = 3  # this many in a row are let pass; the next one ends the watch
+
+OPENING = &quot;From your own stall-watch hook (.agents/hooks/policy/stall-watch.sh):&quot;
+REQUEST = (&quot;Look at it now and tell the user in one or two lines what it is doing and the clock time you expect it &quot;
+           &quot;to finish. If it is stuck, or a faster way exists, stop it and take that way, but only when you started &quot;
+           &quot;it and it can be rerun without losing work. Otherwise leave it running and ask.&quot;)
+
+
+def transcript_of(agent: str, session_transcript: str) -&gt; bytes:
+    &quot;&quot;&quot;The agent&#x27;s transcript, empty before its first message.&quot;&quot;&quot;
+    try:
+        return Path(agent_waits.agent_transcript(session_transcript, agent)).read_bytes()
+    except FileNotFoundError:
+        return b&quot;&quot;
+
+
+def watched(tasks: list, session_transcript: str) -&gt; dict[str, dict]:
+    &quot;&quot;&quot;The running agents and commands to watch of a Stop payload&#x27;s `background_tasks`, {id: task}.
+
+    The payload lists the agents&#x27; commands beside the lead&#x27;s and names no owner. A command is left
+    to its agent while that agent runs, since the agent&#x27;s silence covers it. An agent that ended its
+    turn to wait for its own command is no longer listed, so then the command is all there is to see.&quot;&quot;&quot;
+    running = [task for task in tasks if task.get(&quot;status&quot;) == &quot;running&quot;]
+    agents = [task for task in running if task[&quot;type&quot;] == &quot;subagent&quot;]
+    commands = [task for task in running if task[&quot;type&quot;] == &quot;shell&quot; and not waits_on_server(task.get(&quot;command&quot;) or &quot;&quot;)]
+    spoken = b&quot;&quot;.join(transcript_of(agent[&quot;id&quot;], session_transcript) for agent in agents) if commands else b&quot;&quot;
+    return {task[&quot;id&quot;]: task for task in [*agents, *(task for task in commands if task[&quot;id&quot;].encode() not in spoken)]}
+
+
+class Session:
+    &quot;&quot;&quot;The session&#x27;s transcript from this waiter&#x27;s start on.&quot;&quot;&quot;
+
+    def __init__(self, transcript: Path, last_message: str) -&gt; None:
+        self.path, self.last_message = transcript, last_message.strip()
+        # The size is read first, so no record stamped after `started` lies before it.
+        self.offset = transcript.stat().st_size
+        self.started = time.time()
+
+    def _own_last(self, record: dict) -&gt; bool:
+        # Claude Code writes one record per block, so the message&#x27;s thinking comes as a record of
+        # its own. A new turn is never thinking alone: its prompt is written first.
+        return all(block[&quot;type&quot;] in (&quot;thinking&quot;, &quot;redacted_thinking&quot;)
+                   or block[&quot;type&quot;] == &quot;text&quot; and block[&quot;text&quot;].strip() in self.last_message
+                   for block in record[&quot;message&quot;][&quot;content&quot;])
+
+    def _counts(self, record: dict) -&gt; bool:
+        kind = record.get(&quot;type&quot;)
+        if kind == &quot;queue-operation&quot;:
+            wanted = record.get(&quot;operation&quot;) == &quot;enqueue&quot;
+        else:
+            wanted = kind == &quot;user&quot; or (kind == &quot;assistant&quot; and not self._own_last(record))
+        return wanted and datetime.fromisoformat(record[&quot;timestamp&quot;]).timestamp() &gt; self.started
+
+    def active(self) -&gt; bool:
+        &quot;&quot;&quot;Whether anyone has spoken since the last call; the last line may still be being written.&quot;&quot;&quot;
+        with open(self.path, &quot;rb&quot;) as stream:
+            stream.seek(self.offset)
+            data = stream.read()
+        end = data.rfind(b&quot;\n&quot;) + 1
+        spoken = any(self._counts(json.loads(line)) for line in data[:end].splitlines() if line.strip())
+        self.offset += end  # only now, so a line that could not be read is read again
+        return spoken
+
+
+class Ledger:
+    &quot;&quot;&quot;The session&#x27;s state file, read, changed and replaced whole under its lock.&quot;&quot;&quot;
+
+    def __init__(self, agents_dir: Path, session: str) -&gt; None:
+        self.path = agents_dir / &quot;.readout&quot; / f&quot;.stall-watch-{clean_name(session)}&quot;
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    @contextlib.contextmanager
+    def held(self):
+        &quot;&quot;&quot;The state, written back when the block ends without an error.&quot;&quot;&quot;
+        with open(self.path.with_name(self.path.name + &quot;.lock&quot;), &quot;a&quot;) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                state = json.loads(self.path.read_text())
+            except FileNotFoundError:
+                state = {&quot;owner&quot;: &quot;&quot;, &quot;items&quot;: {}}
+            yield state
+            agent_effects.write_atomic(self.path, json.dumps(state, separators=(&quot;,&quot;, &quot;:&quot;)))
+
+
+def newest_messages(tasks: dict[str, dict], transcript: str) -&gt; dict[str, float | None]:
+    &quot;&quot;&quot;When each watched agent last wrote a message; None before its first.&quot;&quot;&quot;
+    found = {}
+    for task_id, task in tasks.items():
+        if task[&quot;type&quot;] == &quot;subagent&quot;:
+            try:
+                found[task_id] = agent_records.how_it_ends(Path(agent_waits.agent_transcript(transcript, task_id)))[&quot;newest&quot;]
+            except FileNotFoundError:
+                found[task_id] = None
+    return found
+
+
+def observe(items: dict, tasks: dict[str, dict], newest: dict[str, float | None], waiting: set[str], now: float) -&gt; None:
+    &quot;&quot;&quot;Bring the ledger&#x27;s items up to this look: `at` is where an item&#x27;s silence or age counts from.&quot;&quot;&quot;
+    for task_id in tasks:
+        item = items.setdefault(task_id, {&quot;at&quot;: now, &quot;record&quot;: newest.get(task_id), &quot;told&quot;: False})
+        if task_id in waiting or newest.get(task_id) != item[&quot;record&quot;]:
+            item.update(at=now, record=newest.get(task_id))
+
+
+def describe(task: dict, minutes: float) -&gt; str:
+    name = agent_waits.clean(task.get(&quot;description&quot;) or task.get(&quot;command&quot;) or task[&quot;id&quot;])
+    if task[&quot;type&quot;] == &quot;subagent&quot;:
+        return f&quot;{name} has shown no activity for {minutes:g} minutes.&quot;
+    return f&quot;{name} has been running for over {minutes:g} minutes.&quot;
+
+
+def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], bool],
+          operator_waits: Callable[[Path], set[str]]) -&gt; str | None:
+    &quot;&quot;&quot;The text to wake the session with, or None when there is nothing to wake it for.&quot;&quot;&quot;
+    tasks, agents_dir = watched(payload[&quot;background_tasks&quot;], payload[&quot;transcript_path&quot;]), Path(payload[&quot;project_dir&quot;]) / &quot;.agents&quot;
+    ledger = Ledger(agents_dir, payload[&quot;session_id&quot;])
+    if not tasks and not ledger.path.exists():
+        return None
+    session = Session(Path(payload[&quot;transcript_path&quot;]), payload[&quot;last_assistant_message&quot;])
+    me, ends, agents = uuid.uuid4().hex, time.monotonic() + MAX_SECONDS, any(task[&quot;type&quot;] == &quot;subagent&quot; for task in tasks.values())
+
+    def look(first: bool) -&gt; list[str] | None:
+        &quot;&quot;&quot;The items to wake the session for now, or None when this waiter is to leave.&quot;&quot;&quot;
+        if not first and (not host_alive() or time.monotonic() &gt; ends):
+            return None
+        newest = newest_messages(tasks, payload[&quot;transcript_path&quot;])
+        waiting = operator_waits(agents_dir) if agents else set()
+        with ledger.held() as state:
+            if first:
+                state[&quot;owner&quot;] = me
+                # An item the turn ended without is over: an agent resumed later starts afresh.
+                state[&quot;items&quot;] = {task_id: item for task_id, item in state[&quot;items&quot;].items() if task_id in tasks}
+            elif state[&quot;owner&quot;] != me:
+                return None
+            now = time.monotonic()
+            observe(state[&quot;items&quot;], tasks, newest, waiting, now)
+            untold = [task_id for task_id in tasks if not state[&quot;items&quot;][task_id][&quot;told&quot;]]
+            if not untold or session.active():
+                return None
+            # Not on the first look: the turn that just ended has told the user where things stand.
+            due = [] if first else [task_id for task_id in untold if now - state[&quot;items&quot;][task_id][&quot;at&quot;] &gt;= minutes * 60]
+            for task_id in due:
+                state[&quot;items&quot;][task_id][&quot;told&quot;] = True
+        return due
+
+    first, failed = True, 0
+    while True:
+        try:
+            due = look(first)
+        except Exception:  # whatever made a look fail may pass; what does not is raised below and reported
+            failed += 1
+            if failed &gt; FAILED_LOOKS:
+                raise
+        else:
+            if due is None:
+                return None
+            if due:
+                return &quot; &quot;.join([OPENING, *(describe(tasks[task_id], minutes) for task_id in due), REQUEST])
+            first, failed = False, 0
+        time.sleep(poll)
+
+
+def release(payload: dict) -&gt; None:
+    &quot;&quot;&quot;Take the ended session from its waiter, which leaves at its next look.&quot;&quot;&quot;
+    ledger = Ledger(Path(payload[&quot;project_dir&quot;]) / &quot;.agents&quot;, payload[&quot;session_id&quot;])
+    if ledger.path.exists():
+        with ledger.held() as state:
+            state[&quot;owner&quot;] = &quot;&quot;
+
+
+def waiting_on_operator(agents_dir: Path) -&gt; set[str]:
+    &quot;&quot;&quot;The agents of this checkout whose permission prompt is open.&quot;&quot;&quot;
+    dirs = agent_records.config_dirs(Path.home(), os.environ.get(&quot;CLAUDE_CONFIG_DIR&quot;, &quot;&quot;))
+    entries, _ = agent_sessions.registry(dirs)
+    return set(agent_waits.open_waits(agents_dir, *agent_effects.liveness(entries)))
+
+
+def parent_of(pid: int) -&gt; str:
+    &quot;&quot;&quot;The pid of the process&#x27;s parent, &quot;&quot; when the process is gone.&quot;&quot;&quot;
+    return subprocess.run([&quot;ps&quot;, &quot;-o&quot;, &quot;ppid=&quot;, &quot;-p&quot;, str(pid)], capture_output=True, text=True, timeout=PS_SECONDS).stdout.strip()
+
+
+def main(argv: list[str]) -&gt; int:
+    if len(argv) != 3:
+        print(&quot;usage: stall_watch.py &lt;config.json&gt; &lt;adapter pid&gt; &lt;seconds between looks&gt;&quot;, file=sys.stderr)
+        return 1
+    settings, adapter, poll = config.load(argv[0]), int(argv[1]), float(argv[2])
+    headless = os.environ.get(&quot;CLAUDE_CODE_ENTRYPOINT&quot;, &quot;&quot;).startswith(&quot;sdk&quot;)
+    if headless or not config.read(settings, &quot;hooks.stall_watch.enabled&quot;, True):
+        return 0
+    minutes = config.read(settings, &quot;hooks.stall_watch.minutes&quot;, DEFAULT_MINUTES)
+    if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes &lt;= 0:
+        raise ValueError(f&quot;hooks.stall_watch.minutes is {minutes!r}, not a number of minutes above 0&quot;)
+    payload = json.load(sys.stdin)
+    if payload[&quot;event&quot;] == &quot;SessionEnd&quot;:
+        release(payload)
+        return 0
+    # Claude Code starts the adapter itself; when it dies, the adapter gets another parent.
+    claude = parent_of(adapter)
+    # The readers&#x27; own warnings must not stand in front of the text the session is woken with.
+    warnings, text = io.StringIO(), None
+    try:
+        with contextlib.redirect_stderr(warnings):
+            text = watch(payload, minutes, poll, lambda: parent_of(adapter) == claude, waiting_on_operator)
+    finally:
+        print(text or warnings.getvalue(), end=&quot;&quot;, file=sys.stderr)
+    return WAKE if text else 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main(sys.argv[1:]))
+</code></pre></details>
+            </article>
             <article class="hook" data-t="trail">
               <div class="top"><span class="id">task-readouts</span><span class="badge trail">trail</span></div>
               <p class="what">Writes this task&rsquo;s test state and open callers to the status strip. A Bash call that runs a test runner, in a position where its exit status ends the command, writes <code>tests pass</code> or <code>tests fail</code>. An interrupted, timed-out or background run writes nothing. A later code edit by any agent in this checkout turns the readout into <code>tests stale</code>. At the end of a turn, the Python definitions the session removed that are still called or imported show as <code>N callers open</code>. Async; switched off with the strip.</p>
@@ -13129,7 +13413,7 @@ In a supervised run, a reviewer or peer sends a compact, referenced message to t
 .agents/workloop.py watch persist-claims --stale-seconds 900
 ```
 
-Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears its host agent id at start and each unread message for its lane once between tool calls, and the lead hears at every prompt, except one that only delivers a background task&#x27;s result, which lanes await review, carry attention, are stale or broken or growing past their size, and each run&#x27;s next closing step: `integrate`, QA, or `land`, and a lane whose worktree is gone (`resume`). The same hook stamps each background lane and cell with the time and its last tool call, at most once a minute, so `status` shows every agent&#x27;s time out, its silence and its last action without the agent reporting anything. A hook cannot wake an idle lead, so when agents are still out as your turn ends, schedule the loop: `/loop 10m .agents/workloop.py watch &lt;run&gt;`. Each pass, post `.agents/workloop.py digest &lt;run&gt;` when it differs from the last one you posted, and end the loop when `.agents/workloop.py check &lt;run&gt; --recorded` passes. On hosts without hooks the manual `inbox` stands.
+Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears its host agent id at start and each unread message for its lane once between tool calls, and the lead hears at every prompt, except one that only delivers a background task&#x27;s result, which lanes await review, carry attention, are stale or broken or growing past their size, and each run&#x27;s next closing step: `integrate`, QA, or `land`, and a lane whose worktree is gone (`resume`). The same hook stamps each background lane and cell with the time and its last tool call, at most once a minute, so `status` shows every agent&#x27;s time out, its silence and its last action without the agent reporting anything. The stall-watch hook wakes an idle lead only for an agent gone silent or a command running past 10 minutes, never for a lane&#x27;s state, so when agents are still out as your turn ends, schedule the loop: `/loop 10m .agents/workloop.py watch &lt;run&gt;`. Each pass, post `.agents/workloop.py digest &lt;run&gt;` when it differs from the last one you posted, and end the loop when `.agents/workloop.py check &lt;run&gt; --recorded` passes. On hosts without hooks the manual `inbox` stands.
 
 `watch` is read-only and reports O(lanes + cells + messages) work. It and the loop serve any run, supervised or not. Its restart request must be delivered by a native host adapter or a lead; it never claims to restart or interrupt an agent itself. A run retains at most 128 messages by default. Archive acknowledgement-free status and evidence-ready chatter before that ceiling. An acknowledged finding is dropped once the lane it addresses is reviewed; one awaiting acknowledgement is never archived, and it blocks completion until the claimant answers it.
 
@@ -15648,7 +15932,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 132 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 133 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -15756,6 +16040,7 @@ python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
 .agents/test-untrusted-content.sh
 .agents/test-command-time.sh
+.agents/test-stall-watch.sh
 .agents/test-python-floor.sh
 .agents/test-review-contract.sh
 python3 .agents/skills/research-claims/scripts/test-claims.py
@@ -17272,7 +17557,7 @@ The root `AGENTS.md` states delegation in host-neutral capability tiers; this fi
 | frontier | `fable` |
 
 - Pick the delegation shape from the `workloop` skill&#x27;s six questions (file writes, single-writer feasibility, disjoint paths, producer/consumer interface, multi-attempt value, per-cell tier). **One writer** is the default, editing the main tree with read-only cells around it via five controller commands (`init … --lane`, `submit`, `review`, `qa`, `land`). Each lane owns one behaviour and merges within about a day. A **read-only fan-out** uses three cells by default (up to ten for broad research); standalone read-only cells record under `fanout-&lt;session&gt;`. `land` verifies and fast-forwards the source branch (re-composing if it moved); `park` saves uncommitted lane work on its wip ref and frees the worktree, and `resume` restores both. **Parallel slices** use up to three writers, one lane each. A **contract-first split** commits the interface before lanes start. A **bake-off** runs two or three attempts with a pre-set selection rule, preferring read-only design cells since every attempt pays full token cost. Each extra writer adds a worktree, install, review, and merge.
-- Schedule the supervision loop from `workloop` (&quot;Peer messages and supervision&quot;) whenever background agents outlive your turn.
+- When a turn ends with agents or a command still running, say, before the closing lines, what is running and the clock time you expect it to finish. A hook wakes you when an agent goes silent or a command runs past 10 minutes. For a workloop run, also schedule the loop from `workloop` (&quot;Peer messages and supervision&quot;).
 - Writing and QA cells follow `.agents/skills/workloop/working-practice.md` (testing, servers, waiting, editing); writing cells also follow `implement-and-test` (evidence, test seams, and test budget). `brief` writes what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt to paste unchanged; `implementer` and `qa-verifier` include it, and the lead pastes it into generic cell prompts.
 - Generic cells use `general-purpose` with an explicit model; use a named persona when effort must also be pinned (`reviewer` leaves model selection to dispatch).
 - Constrain each generic cell&#x27;s handoff and sandbox boundary. Prefix read-only generic prompts with `READ-ONLY` so the gate blocks Edit, Write, MultiEdit, and NotebookEdit. Prefix product-folder note writers with `NOTES-ONLY` (allowed only when `config.json` enables `hooks.product_folder.enabled`, excluding `.py`, `.sh`, `.js`, `.mjs` files and `tools`, `backups`, `node_modules`, `__pycache__` folders). Cells return reports in their reply and omit `REPORT`, `SUMMARY`, `FINDINGS`, or `ANALYSIS` `.md` files, which Claude Code blocks; product conventions name any other note file.
@@ -19357,7 +19642,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 165 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;genome_stamping&quot;: true,
     &quot;default_register&quot;: &quot;panspermia&quot;,
@@ -19454,6 +19739,10 @@ if __name__ == &quot;__main__&quot;:
     },
     &quot;untrusted_content&quot;: {
       &quot;enabled&quot;: true
+    },
+    &quot;stall_watch&quot;: {
+      &quot;enabled&quot;: true,
+      &quot;minutes&quot;: 10
     },
     &quot;command_time&quot;: {
       &quot;enabled&quot;: true,

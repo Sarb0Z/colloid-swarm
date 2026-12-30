@@ -62,6 +62,7 @@ MANIFEST = {
     "audit-keys-guard":  ".agents/hooks/policy/audit-keys-guard.sh",
     "untrusted-content": ".agents/hooks/policy/untrusted-content.sh",
     "command-time":      ".agents/hooks/lib/command_time.py",
+    "stall-watch":       ".agents/hooks/lib/stall_watch.py",
     # skills (SKILL.md only)
     "workflow-answer":                    ".agents/skills/workflow-answer/SKILL.md",
     "workflow-ship":                      ".agents/skills/workflow-ship/SKILL.md",

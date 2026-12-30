@@ -96,6 +96,10 @@
     "untrusted_content": {
       "enabled": true
     },
+    "stall_watch": {
+      "enabled": true,
+      "minutes": 10
+    },
     "command_time": {
       "enabled": true,
       "seconds": 60
