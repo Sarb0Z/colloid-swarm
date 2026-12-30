@@ -20,17 +20,14 @@ This rule governs test code in every stack. A stack pack's own testing lines add
 
 ## What to test
 
-The `implement-and-test` skill carries the budget rule ("Tests are a budget, not a goal"). Its lists in full:
-
-- **Write a test** for a bug just reproduced; branching business logic you can state as a one-sentence requirement; data crossing a boundary such as a database, HTTP or files; legacy code about to change; and, for a tool agents can easily break by accident, one end-to-end check they run to learn whether they broke it.
-- **Do not write a test** for trivial code; an error a type or schema could make impossible; which internal calls ran; behaviour a pure refactor would change; anything a constant implementation passes; or a requirement you cannot name.
-- **Order of preference:** make the bad state impossible in the type; then test pure logic with plain values; then test at the boundary against the real dependency; mock only outgoing effects (an email sent, a payment charged), never what the code reads.
-- Never special-case a test, weaken an assertion, or edit what a test runs against to make it pass. A test that looks wrong is a reason to stop and say so.
+- **The default is no test.** `.agents/rules/code.md` ("Nothing on speculation") says what earns one: damage that is real and quiet. One test per such rule, nearest the real use, not one per input and not one per layer. A tool that agents can easily break by accident gets one end-to-end check.
+- **How:** make the bad state impossible in the type; otherwise test pure logic with plain values, or the boundary against the real dependency; mock only outgoing effects (an email sent, a payment charged), never what the code reads.
+- Never special-case a test, weaken an assertion, or edit what a test runs against to make it pass. Delete a disposable one that guards nothing real; a sanctioned one that looks wrong is a reason to stop and say so.
 
 ## Sanctioned and disposable tests
 
 - A **sanctioned test** is one the operator approved as encoding behaviour they care about; `tests.sanctioned` in `.agents/policy.json` lists it with what it depends on (fixtures, setup files, runner and test-selection files). Its failure is always a defect. Change or delete one only with the operator's OK: name the change and its reason to the operator in your reply. A hook warns when you touch one. The publish-approval dialog names the protected changes a push carries, and the operator's yes to that push is the approval; run `git push` as its own command, since the guard refuses a push chained to other commands where tests are sanctioned. Never add an entry yourself; propose candidates at `workflow-build`'s feedback checkpoint.
-- A **disposable test** is every other test. Change or delete one when it pins behaviour the change replaced on purpose, checks what a type already guarantees, or tests glue. A failing disposable test is not a veto, but one that shows a real regression gets the code fixed, not the test.
+- A **disposable test** is every other test. Delete one whenever it stops no real and quiet damage; `pruner` does it on every finished unit. A failing disposable test is not a veto, but one that shows a real regression gets the code fixed, not the test.
 - **A flaky sanctioned test** is a defect too: never retry it to green or skip it. One rerun on the same commit is evidence for the report, not a pass. Only the operator quarantines one, as a `tests.quarantine` entry with an expiry date and a breadcrumb; it keeps running and reporting, and fails the suite again after the date.
 
 ## Test form

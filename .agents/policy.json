@@ -62,10 +62,7 @@
       "**/*.py": "python3 {path}"
     },
     "sanctioned": [],
-    "quarantine": [],
-    "formatter_commits": [],
-    "generated": ["**/__snapshots__/**", "**/*.snap"],
-    "mutation_command": ""
+    "quarantine": []
   },
   "qa": {
     "state_paths": []

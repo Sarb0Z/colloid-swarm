@@ -376,11 +376,10 @@ will keep it.
   cases, and the first matching glob in file order wins; for example
   `"**/*.test.js": {"command": "npx vitest run {path}", "inconclusive": "^Error: Cannot find module"}`), an empty `tests.sanctioned` list, and
   `qa.state_paths` (the fixtures, seed files and saved state a QA run could
-  touch). Without `tests.files`, `.agents/redden.py` and
-  `.agents/churn-report.py` refuse with "not configured" instead of reporting;
-  with empty `qa.state_paths` every QA dispatch reports that state was not
-  fingerprinted. Sanctioned entries and quarantine wiring come later, from the
-  operator-started `.agents/playbooks/test-cleanup.md`.
+  touch). Without `tests.files`, `.agents/redden.py` refuses with
+  "not configured" instead of reporting; with empty `qa.state_paths` every QA
+  dispatch reports that state was not fingerprinted. The operator adds sanctioned
+  entries by naming them; `.agents/playbooks/test-cleanup.md` thins a heavy suite.
 
 ## Materialize host state
 

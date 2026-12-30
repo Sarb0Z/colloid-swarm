@@ -2,8 +2,8 @@
 """Read the `tests` and `qa` keys of a tree's tracked `.agents/policy.json`.
 
 The one reader of the testing settings: the edit-time warning, the reddening
-check, the churn script, quarantine in `run-checks.py` and the QA fingerprint
-all ask it, so they agree on what a test file and a protected path are.
+check, quarantine in `run-checks.py` and the QA fingerprint all ask it, so they
+agree on what a test file and a protected path are.
 
 These keys are read from `policy.json` alone, never from `config.json`: which
 tests the operator sanctioned is a repository decision, as `dry_run_commands`
@@ -101,7 +101,7 @@ def read_document(text):
     return doc
 
 
-LIST_KEYS = ("files", "exclude", "support", "formatter_commits", "generated")
+LIST_KEYS = ("files", "exclude", "support")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 

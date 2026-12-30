@@ -41,7 +41,7 @@ Never argue from what one item costs. "It only takes 0.01 seconds" is how ten th
 5. At the end, once, run what is left. A failure that only means "the deleted thing is gone" is yours to finish by deleting; fix nothing else.
 6. Write your MISSED MOST list, then read it once more: when the damage is real and quiet, put that cut back before you return.
 
-Leave alone the files whose change `AGENTS.md` keeps for the operator's yes, and name what you would cut there.
+Leave alone a test listed under `tests.sanctioned` in `.agents/policy.json`, and the files whose change `AGENTS.md` keeps for the operator's yes; name what you would cut there.
 
 Return only:
 

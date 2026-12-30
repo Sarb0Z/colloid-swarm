@@ -3,7 +3,7 @@
 Read before any commit, fixup, or rebase. Commit timing is governed by the output style, or by repository instructions when they override it. Because Claude Code's built-in git section is disabled (`includeGitInstructions: false`), its remaining rules live here:
 
 - Format subjects as `type(scope): what changed` (`feat`, `fix`, `docs`, `test`, `chore`) in plain words, stating observable effect before mechanism so a reader outside the session can follow it.
-- A commit that deletes or rewrites a test file names each such file in its message with a one-line reason: the behaviour it pinned was replaced, a type now guarantees it, or it tested glue (`.agents/rules/testing.md`).
+- A commit that deletes or rewrites a test file names each such file in its message with a one-line reason. A `chore(prune)` commit names the kind of thing removed instead.
 - Omit interactive flags (`git rebase -i`, `git add -i`).
 - Use `gh` for GitHub pull requests, issues, and API calls.
 - Put non-recipient `@name` tokens (`@reviewer`, `@types/node`) in backticks so GitHub notifies only intended logins.

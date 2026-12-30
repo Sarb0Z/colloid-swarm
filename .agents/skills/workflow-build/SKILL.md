@@ -24,6 +24,7 @@ metadata:
 | Stop and report: no code in the unit before the operator's OK on its plan | — | — | Yes |
 | **Delegate** implementation and tests to medium cells, one writer per tree; research to researcher cells | — | When the unit is large | Yes |
 | Implement and test (the `implement-and-test` skill) | Run it once, for real | Yes | Yes |
+| Prune: start `pruner` on what the unit added, before the code review. It deletes the tests, guards and code not worth keeping and adds nothing. Put a cut back only when it guarded real and quiet damage | — | Yes | Yes |
 | Copy that speaks for the user or the product (headlines, landing and onboarding text, customer messages) is theirs to approve: a placeholder such as `[Hero headline: offer, one line]` holds its place in the code, and one question shows a draft of each | — | Yes | Yes |
 | QA beside the code review, from the `Acceptance:` block; where none was written, as in a Fix, the lead writes numbered acceptance from the reproduced defect into the QA brief; rerun it when a lane tip it ran on moves (`qa:stale`) or a review fix lands after it | — | When behavior is observable | Yes |
 | Code review of each delivered scope, over all its chunks, with `.agents/redden.py` run on its new and changed tests; a chunk gets no reviewer of its own | — | One reviewer | One reviewer reading the scope whole and its boundaries with the rest of the system, then the disprove pass (`.agents/playbooks/hostile-review.md`), as one round; several reviewers, one axis each, only for work designed from first principles |

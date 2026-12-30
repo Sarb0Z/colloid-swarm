@@ -11601,7 +11601,7 @@ exit 0
       </div>
       <div class="grid">
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-build</h3><p>Feature work, step by step and weighted by stakes: a findings table, a plan with its <code>Acceptance:</code> and <code>Lenses:</code> blocks, hostile review of the plan, the operator&#x27;s OK at Critical, then implementation, QA beside the code review, and commits along seams. The plan answers the contract&#x27;s Plan lenses; the skill carries the Feedback checkpoint and requires <code>implement-and-test</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 41 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 42 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre class="prose"><code>---
 name: workflow-build
 description: &quot;Build workflow: feature work. Load before its first step.&quot;
 metadata:
@@ -11627,6 +11627,7 @@ metadata:
 | Stop and report: no code in the unit before the operator&#x27;s OK on its plan | — | — | Yes |
 | **Delegate** implementation and tests to medium cells, one writer per tree; research to researcher cells | — | When the unit is large | Yes |
 | Implement and test (the `implement-and-test` skill) | Run it once, for real | Yes | Yes |
+| Prune: start `pruner` on what the unit added, before the code review. It deletes the tests, guards and code not worth keeping and adds nothing. Put a cut back only when it guarded real and quiet damage | — | Yes | Yes |
 | Copy that speaks for the user or the product (headlines, landing and onboarding text, customer messages) is theirs to approve: a placeholder such as `[Hero headline: offer, one line]` holds its place in the code, and one question shows a draft of each | — | Yes | Yes |
 | QA beside the code review, from the `Acceptance:` block; where none was written, as in a Fix, the lead writes numbered acceptance from the reproduced defect into the QA brief; rerun it when a lane tip it ran on moves (`qa:stale`) or a review fix lands after it | — | When behavior is observable | Yes |
 | Code review of each delivered scope, over all its chunks, with `.agents/redden.py` run on its new and changed tests; a chunk gets no reviewer of its own | — | One reviewer | One reviewer reading the scope whole and its boundaries with the rest of the system, then the disprove pass (`.agents/playbooks/hostile-review.md`), as one round; several reviewers, one axis each, only for work designed from first principles |
@@ -11645,9 +11646,9 @@ metadata:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>implement-and-test</h3><p>How whoever writes the change implements and tests it: re-open findings whose files moved, name each seam under test with what it catches and misses, build in vertical slices, and spend tests as a budget. The one source for the lead and for every writing cell: the <code>implementer</code> persona preloads it and a writer&#x27;s lane brief carries its body.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre class="prose"><code>---
 name: implement-and-test
-description: &quot;How a writer implements and tests a change: evidence, seams, the test budget. Load before the first code edit.&quot;
+description: &quot;How a writer implements a change, and what earns a test or a guard. Load before the first code edit.&quot;
 ---
 
 # Implement and test
@@ -11663,16 +11664,17 @@ At Disposable stakes, run the change once, for real. At Standard and Critical, e
 
 - **Stale findings.** First re-open each findings row whose file changed since the table was read (`git diff --stat &lt;commit&gt; -- &lt;paths&gt;`).
 - **Documented procedure.** Before writing your own method for a step, open the project&#x27;s README, Makefile and scripts and the framework&#x27;s docs for the documented way, and use it; skip or replace one of its steps only after it fails or a constraint observed here rules it out, and say so.
-- **Seams.** Name the seams under test, each with one line on what it catches and what it misses, in the plan or the lane brief before writing tests, or as a line of the Fix report, and build in vertical slices: one test and its implementation at a time.
+- **One piece at a time.** Build one behaviour, run it for real, then start the next. Try the direct version first and let it break: git undoes it.
+- **The default is no test.** The same goes for a guard, a lint, a fallback, a retry and a setting. Ask what happens if it is not there and the thing breaks. Someone would see it and fix it in minutes: add nothing, and do not offer it. Add one only where the damage is real and quiet: money is wrong, data is lost, one customer sees another&#x27;s, something goes out that nobody approved, or a number is false. Then one test per such rule, nearest the real use, not one per input and not one per layer.
+- **Judge the pile, never the item.** &quot;It only takes 0.01 seconds&quot; is how a proof comes to take twenty minutes.
+- **Data is checked once,** where it comes in. Code after that trusts it.
 - **Lines the user will write.** When the user says they will write a part, or you will offer them one (the root&#x27;s Contributions rule), write a working default there first and run it, never a stub that raises; then give them its 5–10 lines to replace.
-- **The test budget.** Tests are a budget, not a goal. Write a test only where a silent regression would be expensive or the behaviour is subtle enough that a plausible edit could break it without anyone noticing (dedup keys, ordering, cancellation, share/penalty maths, anything the spec pins with a number); do not test what a type or the compiler already guarantees, and do not test glue. Aim for a small suite where every test failing means something real is broken. A tool agents can easily break by accident gets one end-to-end check they run.
-- **What to test, in order.** Make a bad state impossible in the type before testing it; then test pure logic with plain values, then the boundary against the real dependency, mocking only outgoing effects; give a one-line getter or wrapper no test of its own, since its callers&#x27; tests cover it, and skip a test that checks which internal calls ran, that a constant implementation passes, or whose requirement you cannot name.
 
 The root `AGENTS.md` holds the rest of how a change is tested, for every workflow: its Tests, Evidence for a fix, Regressions, Verification and Orchestration rules.
 
 ## Done when
 
-- The change has run for real; at Standard and Critical, each named seam also has its test, or none by the budget above, and each slice&#x27;s test passes beside its implementation.
+- The change has run for real, and each test you added names the quiet damage it stops.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-fix</h3><p>Debugging and incidents: one command that goes red on the defect before any edit, both the root and the proximate cause reported, every caller of the changed function grepped, and the root cause fixed once where the callers share it. Then Build&#x27;s rows from implementation onward, so it requires <code>workflow-build</code>.</p>
@@ -15946,7 +15948,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 133 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 132 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16050,7 +16052,6 @@ python3 .agents/test-browser-sync.py
 .agents/test-permissions.sh
 python3 .agents/test-preapproved.py
 python3 .agents/test-redden.py
-python3 .agents/test-churn-report.py
 python3 .agents/test-wait-gate.py
 .agents/test-untrusted-content.sh
 .agents/test-command-time.sh
@@ -17574,7 +17575,7 @@ The root `AGENTS.md` states delegation in host-neutral capability tiers; this fi
 - When a turn ends with agents or a command still running, say, before the closing lines, what is running and the clock time you expect it to finish, and set a one-time check for that time (`CronCreate`, `recurring: false`): if the work is still out then, tell the user it is late and why. A hook wakes you when an agent goes silent or a command runs past 10 minutes. For a workloop run, also schedule the loop from `workloop` (&quot;Peer messages and supervision&quot;).
 - **Broad searches go to Haiku.** When a question needs many files read (&quot;every script that …&quot;, &quot;everywhere we …&quot;, &quot;how does X flow through …&quot;), your first step is one or more `explorer` cells, split by folder, and you work from what they return. Re-find in the source each quote or count you act on. Look up a single name, file or line yourself.
 - Print only the failures of a long test suite; one that takes over 10 minutes runs in the background.
-- Writing and QA cells follow `.agents/skills/workloop/working-practice.md` (testing, servers, waiting, editing); writing cells also follow `implement-and-test` (evidence, test seams, and test budget). `brief` writes what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt to paste unchanged; `implementer` and `qa-verifier` include it, and the lead pastes it into generic cell prompts.
+- Writing and QA cells follow `.agents/skills/workloop/working-practice.md` (testing, servers, waiting, editing); writing cells also follow `implement-and-test` (what earns a test). `brief` writes what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt to paste unchanged; `implementer` and `qa-verifier` include it, and the lead pastes it into generic cell prompts.
 - Generic cells use `general-purpose` with an explicit model; use a named persona when effort must also be pinned (`reviewer` leaves model selection to dispatch).
 - Constrain each generic cell&#x27;s handoff and sandbox boundary. Prefix read-only generic prompts with `READ-ONLY` so the gate blocks Edit, Write, MultiEdit, and NotebookEdit. Prefix product-folder note writers with `NOTES-ONLY` (allowed only when `config.json` enables `hooks.product_folder.enabled`, excluding `.py`, `.sh`, `.js`, `.mjs` files and `tools`, `backups`, `node_modules`, `__pycache__` folders). Cells return reports in their reply and omit `REPORT`, `SUMMARY`, `FINDINGS`, or `ANALYSIS` `.md` files, which Claude Code blocks; product conventions name any other note file.
 - Route two or more concurrent writers in one checkout through `workloop` (`parallel-writers-gate.sh` blocks uncoordinated writers and prints the commands). A writer targeting an external non-clone directory prefixes its prompt with `WORKSPACE: &lt;absolute path&gt;` and writes only outside this checkout.
@@ -18229,7 +18230,7 @@ Read in order: applicable `AGENTS.md`; stated ask; plan; artifact claims. Lower 
 
 ## Static sweep
 
-Read `.agents/playbooks/review-axes.md` and the Review lenses in `.agents/lenses.md`, stopping to report a blocker if either is unavailable. Work every applicable group and lens. Report every defect you find; the lead dispositions each one. Inspect contract, state, security, scale, and structure statically without claiming unexecuted runtime behavior. Emit `HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
+Read `.agents/playbooks/review-axes.md` and the Review lenses in `.agents/lenses.md`, stopping to report a blocker if either is unavailable. Work every applicable group and lens. Report every defect you find; the lead dispositions each one. A missing test, guard, fallback or retry is not a defect by itself: report the real and quiet damage it lets through, or nothing. Code, tests and guards that could be deleted are findings. Inspect contract, state, security, scale, and structure statically without claiming unexecuted runtime behavior. Emit `HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
 
 Report threshold crossings: file &gt;300 lines; function &gt;40 lines; nesting &gt;4; signature &gt;4 parameters; module &gt;12 public entries; third copy of behavior. For loop work, report N, per-item cost, and runs/day, flagging any missing value as a finding.
 
@@ -18258,7 +18259,7 @@ HANDOFF: scalability-audit — &lt;unresolved system-scale trigger&gt;
 Omit `AMBIGUITY:` when none exists. Emit `HANDOFF: scalability-audit` only when the diff exposes an unresolved live-data question. Ask for a user verdict only when the user must decide, and keep approval for the current fix separate from any later live, privileged, destructive, or scarce operation.
 ````
 
-The lead dispositions every finding: adopt, decline with checkable evidence (file, line, or recorded ruling; bare &quot;intentional&quot; is invalid), file a breadcrumb, log accepted debt, check any verifiable fact directly, or escalate to the user when neither lead nor reviewer can check a needed fact. Re-dispatch or report any reviewer that errors, stops early, or omits a report (never counting it as `FINDINGS: none`). File external observations in `knowledge/` only. Record each round in one ledger at `docs/reviews/&lt;date&gt;-&lt;slug&gt;.md` with `Covers: &lt;base&gt;..&lt;tip&gt;` per lane using &gt;=7-hex commit hashes (`owed.py` ignores `HEAD`, branch names, unresolved hashes, and ranges that did not touch the file); create no second ledger. Advance `tip` after folding serious or minor fixes; open a new round and ledger for a blocking fix. Cite current rounds, Git history, breadcrumbs, or debt for recurrence, or write `not-found` (naming sources) or `unknown` (omitting &quot;first occurrence&quot;). Checkable-decline and failed-reviewer rules adapt Google&#x27;s `elephant-goldfish-model` (Apache-2.0; see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
+The lead dispositions every finding: adopt, decline by price (&quot;someone would see it and fix it in minutes&quot; needs no further evidence, unless the damage is real and quiet: wrong money, lost data, one customer seeing another&#x27;s, something sent unapproved, a false number), decline with checkable evidence (file, line, or recorded ruling; bare &quot;intentional&quot; is invalid), file a breadcrumb, log accepted debt, check any verifiable fact directly, or escalate to the user when neither lead nor reviewer can check a needed fact. Re-dispatch or report any reviewer that errors, stops early, or omits a report (never counting it as `FINDINGS: none`). File external observations in `knowledge/` only. Record each round in one ledger at `docs/reviews/&lt;date&gt;-&lt;slug&gt;.md` with `Covers: &lt;base&gt;..&lt;tip&gt;` per lane using &gt;=7-hex commit hashes (`owed.py` ignores `HEAD`, branch names, unresolved hashes, and ranges that did not touch the file); create no second ledger. Advance `tip` after folding serious or minor fixes; open a new round and ledger for a blocking fix. Cite current rounds, Git history, breadcrumbs, or debt for recurrence, or write `not-found` (naming sources) or `unknown` (omitting &quot;first occurrence&quot;). Checkable-decline and failed-reviewer rules adapt Google&#x27;s `elephant-goldfish-model` (Apache-2.0; see `.agents/licenses/elephant-goldfish-model-APACHE-2.0.md`).
 
 Do not re-review an unchanged ask, plan, and artifact once all findings are dispositioned; changed artifacts or new evidence reopen review. Review each slice once. Re-enter review only when a fix resolves a blocking finding or touches an unreviewed subsystem (minor fixes do not reopen a round). Plan and spec hostile review is capped at two rounds: round 1 is the full review, and round 2 verifies fixes; if blocking findings remain after round 2, stop revising and escalate to the operator. In code review, when a defect class recurs, weigh subsystem redesign against cumulative patches and separate short-term containment from long-term structure; after three rounds with the same recurring shape, stop patching and escalate to the user.
 

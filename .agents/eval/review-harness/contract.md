@@ -6,7 +6,7 @@ Read in order: applicable `AGENTS.md`; stated ask; plan; artifact claims. Lower 
 
 ## Static sweep
 
-Read `.agents/playbooks/review-axes.md` and the Review lenses in `.agents/lenses.md`, stopping to report a blocker if either is unavailable. Work every applicable group and lens. Report every defect you find; the lead dispositions each one. Inspect contract, state, security, scale, and structure statically without claiming unexecuted runtime behavior. Emit `HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
+Read `.agents/playbooks/review-axes.md` and the Review lenses in `.agents/lenses.md`, stopping to report a blocker if either is unavailable. Work every applicable group and lens. Report every defect you find; the lead dispositions each one. A missing test, guard, fallback or retry is not a defect by itself: report the real and quiet damage it lets through, or nothing. Code, tests and guards that could be deleted are findings. Inspect contract, state, security, scale, and structure statically without claiming unexecuted runtime behavior. Emit `HANDOFF: qa-verifier` when QA evidence is absent at Critical stakes.
 
 Report threshold crossings: file >300 lines; function >40 lines; nesting >4; signature >4 parameters; module >12 public entries; third copy of behavior. For loop work, report N, per-item cost, and runs/day, flagging any missing value as a finding.
 
