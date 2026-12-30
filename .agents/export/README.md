@@ -310,7 +310,9 @@ will keep it.
   - Go: golangci-lint 2 with `cyclop` (`max-complexity: 15`), `errcheck`,
     `nilerr`, and `revive`'s `max-control-nesting` 4, `early-return`,
     `indent-error-flow`, `superfluous-else` and `file-length-limit` 300, with
-    `cyclop` and `revive` excluded from `_test.go`. `issues.new-from-rev`,
+    `cyclop` and `revive` excluded from `_test.go`. Add
+    `linters.exclusions.presets: [std-error-handling]`, or `errcheck` fails
+    every `fmt.Fprintln` and `defer f.Close()`. `issues.new-from-rev`,
     set to the commit the transplant lands on, keeps older code quiet and
     needs no list. Run it from the repository's real path (`cd "$(pwd -P)"`):
     through a symlinked folder it reports nothing and exits 0. It carries `staticcheck`, `exhaustive`, `govet` and
