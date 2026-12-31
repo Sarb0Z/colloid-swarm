@@ -24,7 +24,7 @@ Objective: the reports page exports its current rows as CSV, so finance can
 reconcile without copying by hand.
 Owns: apps/web/src/pages/reports/**, its tests. Must not touch: the API.
 Acceptance: pnpm vitest run apps/web/src/pages/reports
-Returns: RESULT / ACCEPTANCE / BOUNDARY.
+Returns: RESULT / ACCEPTANCE / BOUNDARY / DECISIONS.
 Stop and report if: the export needs a new API field.
 <working-practice.md>
 <the implement-and-test skill's body>
@@ -118,7 +118,7 @@ git commit -m 'feat(contracts): claim summary shape for the API and the web app'
 ```text
 Contract: packages/contracts/claim-summary.ts and fixtures/claim-summary.json,
 committed at the run's base. Build against it; never edit it.
-Returns: RESULT / ACCEPTANCE / BOUNDARY.
+Returns: RESULT / ACCEPTANCE / BOUNDARY / DECISIONS.
 Stop and report if: the contract cannot carry what this lane needs.
 ```
 

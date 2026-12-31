@@ -340,6 +340,8 @@ assert_wrap_state "$tt"
 # trivial exception without a clock, because it ships to every satellite.
 tt_compact_context="$(context_of "$(run_policy "$tt" compact)")"
 assert_contains "$tt_compact_context" 'Context was just compacted'
+assert_contains "$tt_compact_context" 'never do less, or pick a weaker method, because of what someone else might prefer'
+assert_contains "$tt_compact_context" 'Only a gate, approval, simpler-way check, or ruling stated here interrupts it.'
 assert_contains "$tt_compact_context" "the repository's commit rule decides when commits land"
 assert_not_contains "$tt_compact_context" 'only when the user asks'
 assert_not_contains "$tt_compact_context" 'minutes'

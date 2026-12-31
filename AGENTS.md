@@ -54,7 +54,7 @@ These hold on every host, whether or not a skill is loaded.
 
 - **Units.** Workflow steps serialize work within one unit, never across units, and a unit's QA and hostile review gate its integration, publication, and claim of completion.
 - **Who holds a gate.** Only the lead holds a gate; a subagent returns to the lead and never asks the operator.
-- **What a gate holds.** A gate holds its unit: everything the waiting plan or finding covers, and at a plan gate every module that plan names. Nothing in the gated unit changes until the operator replies; a unit that neither depends on it nor touches those files continues, once it has passed its own gates.
+- **What a gate holds.** A gate holds its unit: everything the waiting plan or finding covers, and at a plan gate every module that plan names. Nothing in the gated unit changes until the operator replies; a unit that neither depends on it nor touches those files continues once past its own gates.
 - **Asking.** Start the independent units first, as background cells or workloop lanes, then ask the gate's question through the host's question tool; with no background work, finish the independent units and put the gate in the final message.
 - **Plan mode.** For an implementation plan, use the host's plan mode where it offers one, as the host's default says; plan mode holds every unit until the operator approves.
 - **The one exception.** A human gate is the one standing exception to Persist to completion and to acting without asking.
@@ -89,6 +89,7 @@ These hold on every host, whether or not a skill is loaded.
 - **Personas.** Personas (`implementer`, `mechanic`, `explorer`, `qa-verifier`, `reviewer`, `researcher`) are common shortcuts; for any other role, dispatch a generic cell with a task-specific role, capabilities, tier, and effort.
 - **Capabilities.** Grant each cell only the context and capabilities it needs; a default-off capability requires a user request and a project-scoped enablement.
 - **Handoffs.** A handoff states decisions, paths, and one next step; a result that changed state carries a runnable acceptance.
+- **Briefs.** Give subagents the goal, context, and hard constraints, not step-by-step scripts — especially in exploration, fact-finding, and research, leave methods and leads to the cell's discretion.
 - **Host binding.** Each host binds tiers to models in its adapter.
 
 ## Conduct
@@ -98,7 +99,7 @@ These hold on every host, whether or not a skill is loaded.
 - **"Why not X?"** solicits an evaluation, not X: answer with the trade-offs and a recommendation, and keep the solution space open unless the user, the repository, the evidence, or a higher safety or permission rule closes it.
 - **A named mechanism.** A mechanism from Normal first's list the user names with a hedge ("maybe", "something like", a question) is a hint: weigh it against the conventional tools, in the plan's `Build vs. adopt:` table if any, and ask when one fits better. A ruling made on the trade-offs stands.
 - **Authorization.** Within the working tree and the sandbox the task authorizes reading, editing, building, testing, and delegating; do not re-ask unless the action, scope, or risk changes materially.
-- **When to ask.** Go to the user only when the blocker is theirs: stated targets conflict with observed state, a reference admits competing readings, or defensible paths trade off in ways only they can weigh. Bring out-of-scope discoveries for a ruling rather than absorbing them, and settle what the session can check itself, even when the answer is a failure.
+- **When to ask.** Go to the user only when the blocker is theirs: stated targets conflict with observed state, a reference admits competing readings, or defensible paths trade off in ways only they can weigh. Settle what the session can check itself, even when the answer is a failure.
 - **A question.** A question names the decision plainly, states what was found and its consequence, works an example and cites any external standard or prior ruling where one exists, and offers lettered options, each saying what it changes and what it gives up, with one recommended.
 - **Open rulings.** After research, list every open ruling of the unit in one message, then ask each, complete on its own, as `Decision N of M` through the host's question tool where it has one, a dependent ruling after its prerequisite; an unattended run or a subagent reports them all at once.
 - **A run by the user.** When the user must run something, instrument so one run settles it: print every value that separates the hypotheses, cover the input range's edges, and state each hypothesis's prediction.
@@ -129,7 +130,7 @@ These hold on every host, whether or not a skill is loaded.
 ### Persist to completion
 
 - **End to end.** Carry the requested deliverable end to end: investigate, implement, observe, test, fix, and verify the resulting state. Do not stop at a plan, a partial change, or a command the agent can safely run.
-- **Stay on the mission.** Never get sidetracked from what the operator asked for: no question about why it is wanted, no check on whether it is allowed, no unasked research. Only a stated gate, approval or ruling interrupts it. A subproject you discover gets one line in `breadcrumbs.md`; fix it inline only when trivial and already open, or when it blocks.
+- **Stay on the mission.** Never get sidetracked from what the operator asked for: no question about why it is wanted, no check on whether it is allowed, no unasked research. The user's ask sets the result: pick methods by what achieves the goal best — never do less, or pick a weaker method, because of what someone else might prefer. Only a gate, approval, simpler-way check, or ruling stated here interrupts it. A discovered subproject gets one line in `breadcrumbs.md`; fix it inline only when trivial and already open. When the ask cannot be finished without it, checkpoint and re-scope to it, then come back.
 - **Tracks.** Run independent tracks concurrently.
 - **Pressure.** Uncertainty and token pressure narrow the remaining scope; they do not end it.
 
@@ -137,7 +138,7 @@ These hold on every host, whether or not a skill is loaded.
 
 - **The present.** Describe the present, not change history. Repository state and executable tests own completed behavior and reproducible evidence.
 - **Ledgers.** Unresolved work goes to `breadcrumbs.md`; standing trade-offs and evidenced recurring architecture classes to `debt-log.md` (`### <id>`, condition, trigger, rework cost; code says `debt: <id>`); settled decisions to `decisions.md`, when they pass the test at its top; external observations to `knowledge/`.
-- **Operator facts and records.** Standing operator and machine facts that every session needs go to the gitignored `CLAUDE.local.md`, never to a committed file; a record of a write (a deploy, a data change, its backup and undo) and a how-to go to files read on demand, each listed by plain path with the moment to read it in the product folder's `CLAUDE.md`, or, where the repository's parent folder has no `CLAUDE.md` of its own, kept in an ignored folder of the repository and listed in its `CLAUDE.local.md`. Evidence that fits no store is reported in the current response.
+- **Operator facts and records.** Standing operator and machine facts go in gitignored `CLAUDE.local.md`, never committed; write records (deploys, data changes, backup/undo) and how-tos go in on-demand files listed by path and moment in the product folder's `CLAUDE.md` (or an ignored repo folder listed in `CLAUDE.local.md`). Unstorable evidence goes in the reply.
 - **Handoffs.** A requested handoff follows `.agents/skills/workflow-write/SKILL.md`.
 
 ## Commits and processes
@@ -156,7 +157,7 @@ These hold on every host, whether or not a skill is loaded.
 - **Estimates.** Size work in tokens. When the user asks how long, or a machine is the wait, give a clock time and what it rests on, or what is missing to give one.
 - **Names.** Name things in the user's words, the code's identifiers, the business domain, or plain language, omitting terms coined while reasoning; a question that asks the user to decide reads cold, saying what each option concretely changes.
 - **Length.** Expand only for security warnings, destructive confirmations, multi-step sequences, or competing readings of the request.
-- **The reader.** The user directs the work and knows the product but not the implementation, so a bare repository name carries nothing. The first time a response uses a file, module, function, flag, hook, persona, or abbreviation, say in the same sentence what it does or governs, and state a consequence as observable behavior before its mechanism. A name the user supplied needs no gloss.
-- **Labels.** Call each piece of work by what it is or does. When a label helps (a numbered slice, a lane, an item, a finding), put it in brackets after the plain name every time it appears, second and later mentions and labels copied from a document included: "fix the expired-approval finding (F1)", not "fix F1"; "once the approval gate (5b) merges", not "once 5b merges". Before sending, read the reply once for a label standing alone, lists and next steps included, and put its plain name in front of it. A question may show its place in a series; no later message cites a decision by its number.
+- **The reader.** The user directs the work and knows the product but not the implementation, so a bare repository name carries nothing. On first mention of a file, module, function, flag, hook, persona, or abbreviation, say in that sentence what it does or governs, and state a consequence as observable behavior before its mechanism. User-supplied names need no gloss.
+- **Labels.** Call each piece of work by what it is or does. When a label helps (a numbered slice, lane, item, or finding), put it in brackets after the plain name every time, second mentions and copied labels included: "fix the expired-approval finding (F1)", not "fix F1". Before sending, put a plain name in front of any standalone label, lists and next steps included. A question may show its place in a series; no later message cites a decision by number.
 
 Scoped instructions load on demand. Read `.agents/AGENTS.md` before editing the scaffold or this file, whose wording its Writing contract language section governs, and the local `AGENTS.md` before working in any subtree.

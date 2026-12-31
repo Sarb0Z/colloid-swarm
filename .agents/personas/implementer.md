@@ -22,6 +22,7 @@ Work by `.agents/skills/workloop/working-practice.md`; in short: iterate on the 
 RESULT: <what changed>
 ACCEPTANCE: <command> — <result>
 BOUNDARY: <what that command does not prove, or none>
+DECISIONS: <taste, design and approach decisions not in the prompt, each with other options considered, or none>
 ```
 
 If intent and repository rules conflict, stop with the exact conflict; if the user must decide something new, state the two options and let them choose.
