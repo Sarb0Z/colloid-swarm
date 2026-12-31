@@ -91,7 +91,7 @@ fi
 
 # Two hedge classes, because only one of them can be legitimate. Giving up on
 # capability, scope, or ownership never is. Asking the user a question is
-# MANDATED by AGENTS.md § "Verify with user" when the blocker is genuinely
+# MANDATED by `.agents/rules/conduct.md` § "Verify with user" when the blocker is genuinely
 # theirs — and a mandated escalation is word-identical to a punt, so blocking
 # every question-shaped sentence bans the behavior the rules require and leaves
 # AskUserQuestion as the only legal way to ask.

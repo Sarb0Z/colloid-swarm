@@ -82,7 +82,7 @@ What only one operator's machine needs goes in `.claude/settings.local.json` the
 
 ## Gating outward mutations
 
-Two layers enforce `AGENTS.md` §External actions.
+Two layers enforce `.agents/rules/conduct.md` §External actions (anchored in `AGENTS.md`).
 
 `guard-publish.sh` parses the shell command. It catches shapes that a prefix
 rule cannot state, such as `git -C dir push`, `npx -p vercel vercel --prod`,

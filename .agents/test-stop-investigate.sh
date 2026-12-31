@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Firing tests for the stop-investigate hedge gate. The load-bearing case is the
-# split between giving up and asking: AGENTS.md § "Verify with user" mandates
+# split between giving up and asking: `.agents/rules/conduct.md` § "Verify with user" mandates
 # escalating when the blocker is the user's, and that escalation is
 # word-identical to a punt. A recommendation is what tells them apart.
 set -euo pipefail

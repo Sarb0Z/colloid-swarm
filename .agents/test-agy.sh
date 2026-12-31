@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive the Antigravity (`agy`) renderer, scoped rules, and plugin validator.
+# Drive the Antigravity (`agy`) renderer and plugin validator.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -269,5 +269,5 @@ if fails:
 print("ALL PASS")
 # On GitHub the suite runner forwards this line to the run page as a notice.
 if shutil.which("agy") is None and os.environ.get("GITHUB_ACTIONS") == "true":
-    print("::notice title=Antigravity validator skipped::agy is not on PATH; static renderer and rule checks still ran.")
+    print("::notice title=Antigravity validator skipped::agy is not on PATH; static renderer checks still ran.")
 PY

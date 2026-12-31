@@ -4,7 +4,7 @@
 Usage: python3 .agents/lint-contract.py
 
 Size. Every session loads root `AGENTS.md`, `.agents/AGENTS.md`, any always-on
-`.agents/rules/*.md` (`trigger: always_on`, or frontmatterless files which
+`.agents/rules/*.md` (`trigger: always_on`, or rules without `paths:` which
 Claude Code loads unconditionally), and `.agents/claude/output-style.md`'s body.
 `agy` silently cuts any single rule file at 24,000 bytes and demotes always-on
 rules when the aggregate passes its 20,000-token budget. Each always-on file is
@@ -29,6 +29,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / ".agents" / "hooks" / "lib"))
 import config  # noqa: E402
+import output_style  # noqa: E402
 import rule_frontmatter  # noqa: E402
 
 DEFAULT_BUDGET = 24_000
@@ -46,18 +47,22 @@ def flat(text):
     return WHITESPACE.sub(" ", text).strip()
 
 
-def _policy_int(key, default):
-    """Read a positive integer `contract.<key>` from policy.json only."""
+def _policy_budgets():
+    """Read `(budget, aggregate_budget)` from policy.json only."""
     document = config.read_json(str(REPO / ".agents" / "policy.json"))
     contract = document.get("contract") if isinstance(document, dict) else None
-    value = contract.get(key) if isinstance(contract, dict) else None
-    if value is None:
-        return default
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        print(f"lint-contract: policy.json contract.{key} is {value!r}, not a positive whole "
-              f"number; using {default}", file=sys.stderr)
-        return default
-    return value
+    out = []
+    for key, default in (("budget", DEFAULT_BUDGET), ("aggregate_budget", DEFAULT_AGGREGATE_BUDGET)):
+        value = contract.get(key) if isinstance(contract, dict) else None
+        if value is None:
+            out.append(default)
+        elif isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            print(f"lint-contract: policy.json contract.{key} is {value!r}, not a positive whole "
+                  f"number; using {default}", file=sys.stderr)
+            out.append(default)
+        else:
+            out.append(value)
+    return out[0], out[1]
 
 
 def _warn(file_rel, message):
@@ -66,15 +71,8 @@ def _warn(file_rel, message):
     print(f"lint-contract: warning: {message}", file=sys.stderr)
 
 
-def style_body_bytes(path):
-    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-    if text.startswith("---\n") and "\n---\n" in text[4:]:
-        text = text.split("\n---\n", 1)[1]
-    return len(text.strip().encode("utf-8"))
-
-
 def always_on_rule_files(errors):
-    """Return sorted repo-relative paths of always-on (or frontmatterless) rules."""
+    """Return sorted repo-relative paths of always-on (or unconditional) rules."""
     found = []
     for path in sorted((REPO / RULES_DIR).glob("*.md")):
         rel = path.relative_to(REPO).as_posix()
@@ -86,48 +84,39 @@ def always_on_rule_files(errors):
     return found
 
 
-def report_sizes(always_on_rules):
-    per_file = _policy_int("budget", DEFAULT_BUDGET)
-    agg_limit = _policy_int("aggregate_budget", DEFAULT_AGGREGATE_BUDGET)
+def _collect_always_on_sizes(always_on_rules):
     items = []
-    root = REPO / ROOT
-    if root.is_file():
-        root_size = len(root.read_bytes())
-        items.append((ROOT, root_size))
-        print(f"lint-contract: {ROOT} {root_size}/{per_file} bytes")
-        if root_size > per_file:
-            _warn(
-                ROOT,
-                f"{ROOT} is {root_size} bytes, over the {per_file}-byte budget. "
-                "agy cuts each instruction file at 24,000 bytes and drops the "
-                "rest silently. Move sections into `.agents/rules/*.md` (`trigger: always_on`) or a skill.",
-            )
-    scaffold = REPO / SCAFFOLD_ROOT
-    if scaffold.is_file():
-        items.append((SCAFFOLD_ROOT, len(scaffold.read_bytes())))
-    for rel in always_on_rules:
-        items.append((rel, len((REPO / rel).read_bytes())))
+    for rel in (ROOT, SCAFFOLD_ROOT, *always_on_rules):
+        path = REPO / rel
+        if path.is_file():
+            items.append((rel, len(path.read_bytes())))
     style = REPO / STYLE
     if style.is_file():
-        items.append((STYLE, style_body_bytes(style)))
+        body = output_style.body(str(style))
+        items.append((STYLE, len((body + "\n").encode("utf-8")) if body else 0))
+    return items
 
-    for rel, size in items[1:]:
-        if size > per_file:
-            _warn(
-                rel,
-                f"{rel} is {size} bytes, over the {per_file}-byte per-file budget. "
-                "agy cuts each instruction file at 24,000 bytes and drops the rest silently.",
-            )
+
+def report_sizes(always_on_rules):
+    per_file, agg_limit = _policy_budgets()
+    items = _collect_always_on_sizes(always_on_rules)
+    for rel, size in items:
+        if rel == ROOT:
+            print(f"lint-contract: {ROOT} {size}/{per_file} bytes")
+            if size > per_file:
+                _warn(ROOT, f"{ROOT} is {size} bytes, over the {per_file}-byte budget. "
+                            "agy cuts each instruction file at 24,000 bytes and drops the "
+                            "rest silently. Move sections into `.agents/rules/*.md` (`trigger: always_on`) or a skill.")
+        elif size > per_file:
+            _warn(rel, f"{rel} is {size} bytes, over the {per_file}-byte per-file budget. "
+                       "agy cuts each instruction file at 24,000 bytes and drops the rest silently.")
     if len(items) > 1:
         total = sum(size for _, size in items)
         print(f"lint-contract: always-on total {total}/{agg_limit} bytes ({len(items)} files)")
         if total > agg_limit:
-            _warn(
-                ROOT,
-                f"always-on rules total {total} bytes across {len(items)} files, over the "
-                f"{agg_limit}-byte aggregate budget (leaving headroom below agy's 20,000-token "
-                "aggregate demotion limit).",
-            )
+            _warn(ROOT, f"always-on rules total {total} bytes across {len(items)} files, over the "
+                        f"{agg_limit}-byte aggregate budget (leaving headroom below agy's 20,000-token "
+                        "aggregate demotion limit).")
 
 
 def entries(relative, errors):

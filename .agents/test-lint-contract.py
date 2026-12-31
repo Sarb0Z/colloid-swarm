@@ -14,6 +14,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = HERE / "lint-contract.py"
 CONFIG = HERE / "hooks" / "lib" / "config.py"
+OUTPUT_STYLE = HERE / "hooks" / "lib" / "output_style.py"
 FRONTMATTER = HERE / "hooks" / "lib" / "rule_frontmatter.py"
 
 ROOT_TEXT = (
@@ -45,6 +46,7 @@ def fixture(base, name, root=ROOT_TEXT, pins=PINS, files=None):
     (repo / ".agents" / "hooks" / "lib").mkdir(parents=True)
     shutil.copy(SCRIPT, repo / ".agents" / "lint-contract.py")
     shutil.copy(CONFIG, repo / ".agents" / "hooks" / "lib" / "config.py")
+    shutil.copy(OUTPUT_STYLE, repo / ".agents" / "hooks" / "lib" / "output_style.py")
     shutil.copy(FRONTMATTER, repo / ".agents" / "hooks" / "lib" / "rule_frontmatter.py")
     (repo / "AGENTS.md").write_text(root, encoding="utf-8")
     if pins is not None:
@@ -152,16 +154,20 @@ with tempfile.TemporaryDirectory() as scratch:
 
     rc, out, err = run(fixture(base, "malformed-rule-fm", files={
         ".agents/rules/broken.md": "---\ntrigger: always_on\ndescription: \"No close\"\nBody.\n",
+        ".agents/rules/badline.md": "---\ntrigger always_on\n---\nBody.\n",
     }))
     check("malformed rule frontmatter: exit 1", rc == 1, f"rc={rc}")
-    check("malformed rule frontmatter: names broken file", ".agents/rules/broken.md" in err, err)
+    check("malformed rule frontmatter: names unclosed and bad-line files",
+          ".agents/rules/broken.md" in err and ".agents/rules/badline.md" in err, err)
 
     rc, out, err = run(fixture(base, "cross-file-resurrection", root=gone, files={
         ".agents/overrides.txt": "!AGENTS.md\tNever special-case a test\n",
         ".agents/rules/conduct.md": "---\ntrigger: always_on\ndescription: \"Conduct.\"\n---\nNever special-case a test.\n",
+        ".agents/rules/nopaths.md": "---\ntrigger: model_decision\ndescription: \"Unconditional on Claude.\"\n---\nNever special-case a test.\n",
     }))
     check("cross-file !AGENTS.md resurrection: exit 1", rc == 1, f"rc={rc}")
-    check("cross-file !AGENTS.md resurrection: names rule file and override",
-          ".agents/rules/conduct.md holds deleted text that .agents/overrides.txt:1 keeps out of AGENTS.md" in err, err)
+    check("cross-file !AGENTS.md resurrection: catches always_on and no-paths rules",
+          ".agents/rules/conduct.md holds deleted text that .agents/overrides.txt:1 keeps out of AGENTS.md" in err
+          and ".agents/rules/nopaths.md holds deleted text that .agents/overrides.txt:1 keeps out of AGENTS.md" in err, err)
 
 sys.exit(1 if failures else 0)

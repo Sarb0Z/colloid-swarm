@@ -25,7 +25,9 @@ def check(label, ok, detail=""):
         print(f"FAIL  {label}" + (f": {detail}" if detail else ""))
 
 
-for rule in sorted((REPO / ".agents" / "rules").glob("*.md")):
+rules = sorted((REPO / ".agents" / "rules").glob("*.md"))
+check("rules directory has rule files", len(rules) > 0)
+for rule in rules:
     ok, reason = rule_frontmatter.validate(rule)
     check(f"repo rule {rule.name} has valid frontmatter", ok, reason)
 
@@ -36,6 +38,8 @@ invalid_cases = [
     ("always_on with inline paths", "---\ntrigger: always_on\ndescription: \"x\"\npaths: ['**/*.py']\n---\nBody.\n"),
     ("always_on with globs", "---\ntrigger: always_on\ndescription: \"x\"\nglobs: '**/*.py'\n---\nBody.\n"),
     ("model_decision rejected", "---\ntrigger: model_decision\ndescription: \"x\"\n---\nBody.\n"),
+    ("closed malformed line", "---\ntrigger always_on\n---\nBody.\n"),
+    ("block scalar rejected", "---\ntrigger: always_on\ndescription: |\n  Multi\n---\nBody.\n"),
 ]
 
 with tempfile.TemporaryDirectory() as scratch:

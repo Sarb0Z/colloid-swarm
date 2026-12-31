@@ -58,7 +58,7 @@ Read the nearest `AGENTS.md` before editing a subtree. Canonical scoped files ca
 | Scaffold | `.agents/AGENTS.md` |
 | Claude adapter | `.agents/claude/AGENTS.md` |
 | Skill (optional) | `.agents/skills/<name>/AGENTS.md` |
-| Path or stack rule | `.agents/rules/<name>.md` |
+| Always-on, path, or stack rule | `.agents/rules/<name>.md` |
 
 <!-- colloid-only -->
 | Scope | Canonical |
@@ -68,7 +68,7 @@ Read the nearest `AGENTS.md` before editing a subtree. Canonical scoped files ca
 
 Fan-out is by symlink for Claude: layer `CLAUDE.md` to sibling `AGENTS.md`, and `.claude/skills/*`, `.claude/agents/*`, and `.claude/rules/*` to `.agents/`. Other hosts read `AGENTS.md` directly (see `.agents/HOSTS.md`).
 
-A skill's `AGENTS.md` governs editing it and its `SKILL.md` governs using it; `rules/*.md` governs matching product code.
+A skill's `AGENTS.md` governs editing it and its `SKILL.md` governs using it; `rules/*.md` holds always-on split rules and path-scoped product rules.
 
 ## Verification
 

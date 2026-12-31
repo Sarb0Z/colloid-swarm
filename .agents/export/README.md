@@ -440,6 +440,7 @@ python3 .agents/test-guard-publish.py
 python3 .agents/test-hosted-scripts.py
 .agents/test-mcp.sh
 .agents/test-agy.sh
+python3 .agents/test-rule-frontmatter.py
 ```
 
 `check-stack-packs.py` keeps a pack on a `detect:` file match or a

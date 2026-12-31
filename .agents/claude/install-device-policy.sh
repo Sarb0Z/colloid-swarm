@@ -3,7 +3,7 @@
 # system prompt, and the outward-mutation ask rules, for every session on this
 # machine regardless of which repository it starts in.
 #
-# `AGENTS.md` §External actions governs what the policy enforces. This script
+# `.agents/rules/conduct.md` §External actions governs what the policy enforces. This script
 # writes to a machine-level path and needs sudo, so it is never run as part of
 # a task. The operator runs it deliberately, in a terminal that can prompt.
 #

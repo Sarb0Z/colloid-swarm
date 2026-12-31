@@ -7,13 +7,18 @@ how always-on and path-scoped rules are recognized across Claude Code and `agy`.
 
 from pathlib import Path
 
+_BLOCK_SCALARS = ("|", ">")
+
 
 class FrontmatterError(ValueError):
-    pass
+    """Raised when a rule file cannot be read or carries malformed YAML frontmatter."""
 
 
 def parse(path: Path) -> tuple[bool, dict[str, str], dict[str, list[str]]]:
-    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    try:
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as error:
+        raise FrontmatterError(f"{path}: unreadable ({error})") from error
     lines = text.split("\n")
     if lines[0] != "---":
         return False, {}, {}
@@ -23,34 +28,41 @@ def parse(path: Path) -> tuple[bool, dict[str, str], dict[str, list[str]]]:
     scalars: dict[str, str] = {}
     lists: dict[str, list[str]] = {}
     current_list: str | None = None
-    for line in lines[1:close]:
+    for idx, line in enumerate(lines[1:close], 2):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if stripped.startswith("- ") and current_list is not None:
+        if stripped.startswith("- "):
+            if current_list is None:
+                raise FrontmatterError(f"{path}:{idx}: list item outside a list key")
             lists[current_list].append(stripped[2:].strip().strip("'\""))
             continue
         current_list = None
         key, sep, val = line.partition(":")
-        if not sep:
-            continue
+        if not sep or not key.strip():
+            raise FrontmatterError(f"{path}:{idx}: malformed frontmatter line {line!r}")
         key, val = key.strip(), val.strip()
         if not val:
             lists[key] = []
             current_list = key
         else:
+            if val[0] in _BLOCK_SCALARS or " #" in val:
+                raise FrontmatterError(f"{path}:{idx}: unsupported YAML scalar form {val!r}")
             scalars[key] = val.strip("'\"")
     return True, scalars, lists
 
 
 def is_always_on(path: Path) -> bool:
-    """True for `trigger: always_on` or frontmatterless rules (Claude loads both unconditionally)."""
-    has_fm, scalars, _ = parse(path)
-    return (not has_fm) or scalars.get("trigger") == "always_on"
+    """True when Claude Code or `agy` loads this rule file unconditionally."""
+    has_fm, scalars, lists = parse(path)
+    if not has_fm:
+        return True
+    if scalars.get("trigger") == "always_on":
+        return True
+    return "paths" not in scalars and "paths" not in lists
 
 
 def validate(path: Path) -> tuple[bool, str]:
-    """Validate one `.agents/rules/*.md` file's cross-host frontmatter schema."""
     try:
         has_fm, scalars, lists = parse(path)
     except FrontmatterError as error:
