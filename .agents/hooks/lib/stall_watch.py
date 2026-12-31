@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Wait beside an idle session and wake it once for each agent that went silent
-and each background command that runs too long.
+or runs too long, and each background command that runs too long.
 
 Usage: stall_watch.py <config.json> <adapter pid> <seconds between looks>
 Input  (stdin JSON): {"event": "Stop"|"SessionEnd", "project_dir", "session_id",
@@ -19,6 +19,9 @@ waiter. A look that fails is tried again:
   is not. A command is overdue that long after a waiter first saw it, since the
   Stop payload gives no start time. A line that waits on a server
   (server_command.py) is left out.
+* An agent runs too long at AGENT_LIMITS times that limit after a waiter first
+  saw it, however busy it looks: one that retries or polls in short steps is
+  never silent.
 * All of it is counted on `time.monotonic()`, which every process of one boot
   shares and which stands still while the machine sleeps. An agent's silence
   runs from the first look that saw its newest message, so what passed before
@@ -31,9 +34,9 @@ waiter. A look that fails is tried again:
   does not exit before its hooks have, so a waiter would hold it open.
 
 `.agents/.readout/.stall-watch-<session>` holds {"owner", "items": {task id:
-{"at", "record", "told"}}}, replaced whole under a lock as agent_waits.py's
+{"since", "at", "record", "told"}}}, replaced whole under a lock as agent_waits.py's
 record is. A new waiter takes the ownership and keeps the items, so neither an
-agent's silence nor a command's age starts again when the operator types. An
+agent's silence nor any item's age starts again when the operator types. An
 item is marked told before the session is woken, and is not named again until a
 turn has ended without it.
 """
@@ -63,6 +66,7 @@ from server_command import waits_on_server
 
 WAKE = 10
 DEFAULT_MINUTES = 10
+AGENT_LIMITS = 3
 MAX_SECONDS = 2 * 3600
 PS_SECONDS = 5
 FAILED_LOOKS = 3  # this many in a row are let pass; the next one ends the watch
@@ -162,18 +166,29 @@ def newest_messages(tasks: dict[str, dict], transcript: str) -> dict[str, float 
 
 
 def observe(items: dict, tasks: dict[str, dict], newest: dict[str, float | None], waiting: set[str], now: float) -> None:
-    """Bring the ledger's items up to this look: `at` is where an item's silence or age counts from."""
+    """Bring the ledger's items up to this look: `since` is when an item was first seen, and `at` is
+    where its silence counts from (for a command, which writes no messages, the two are one). Both
+    start again while the agent waits on the operator, whose time is not the agent's."""
     for task_id in tasks:
-        item = items.setdefault(task_id, {"at": now, "record": newest.get(task_id), "told": False})
-        if task_id in waiting or newest.get(task_id) != item["record"]:
+        item = items.setdefault(task_id, {"since": now, "at": now, "record": newest.get(task_id), "told": False})
+        if task_id in waiting:
+            item.update(since=now, at=now)
+        elif newest.get(task_id) != item["record"]:
             item.update(at=now, record=newest.get(task_id))
 
 
-def describe(task: dict, minutes: float) -> str:
+def complaint(task: dict, item: dict, minutes: float, now: float) -> str | None:
+    """What to tell the session about this item, or None while it is within its limits."""
     name = agent_waits.clean(task.get("description") or task.get("command") or task["id"])
-    if task["type"] == "subagent":
+    stalled = now - item["at"] >= minutes * 60
+    if task["type"] != "subagent":
+        return f"{name} has been running for over {minutes:g} minutes." if stalled else None
+    if stalled:
         return f"{name} has shown no activity for {minutes:g} minutes."
-    return f"{name} has been running for over {minutes:g} minutes."
+    if now - item["since"] >= AGENT_LIMITS * minutes * 60:
+        return (f"{name} has been running for over {AGENT_LIMITS * minutes:g} minutes: "
+                "read its last steps for what it keeps waiting on or retrying.")
+    return None
 
 
 def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], bool],
@@ -187,7 +202,7 @@ def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], b
     me, ends, agents = uuid.uuid4().hex, time.monotonic() + MAX_SECONDS, any(task["type"] == "subagent" for task in tasks.values())
 
     def look(first: bool) -> list[str] | None:
-        """The items to wake the session for now, or None when this waiter is to leave."""
+        """What to wake the session with now, or None when this waiter is to leave."""
         if not first and (not host_alive() or time.monotonic() > ends):
             return None
         newest = newest_messages(tasks, payload["transcript_path"])
@@ -205,10 +220,13 @@ def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], b
             if not untold or session.active():
                 return None
             # Not on the first look: the turn that just ended has told the user where things stand.
-            due = [] if first else [task_id for task_id in untold if now - state["items"][task_id]["at"] >= minutes * 60]
+            if first:
+                return []
+            complaints = {task_id: complaint(tasks[task_id], state["items"][task_id], minutes, now) for task_id in untold}
+            due = {task_id: text for task_id, text in complaints.items() if text}
             for task_id in due:
                 state["items"][task_id]["told"] = True
-        return due
+        return list(due.values())
 
     first, failed = True, 0
     while True:
@@ -222,7 +240,7 @@ def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], b
             if due is None:
                 return None
             if due:
-                return " ".join([OPENING, *(describe(tasks[task_id], minutes) for task_id in due), REQUEST])
+                return " ".join([OPENING, *due, REQUEST])
             first, failed = False, 0
         time.sleep(poll)
 

@@ -307,9 +307,10 @@ session started before it was registered shows nothing.
 
 `stall-watch.sh` starts when the lead's turn ends with agents or commands still
 running, waits beside the idle session, and wakes it once for each agent whose
-transcript had no new message for 10 minutes and each command that has run for
-10 minutes, with a request to look at it and tell the user when it will finish.
-Claude Code runs it in the background (`asyncRewake`), so the turn's end never
+transcript had no new message for 10 minutes, each command that has run for 10
+minutes and each agent that has run for 30, however busy, with a request to look
+at it and tell the user when it will finish. An item's age counts from the first
+turn that ended with it running. Claude Code runs it in the background (`asyncRewake`), so the turn's end never
 waits for it. It leaves out an agent whose permission prompt `agent-waits.sh`
 recorded and a command line that waits on a server or watcher, such as `npm run
 dev` or `tail -f`; `hooks/lib/server_command.py` decides that from the line's
@@ -323,9 +324,10 @@ when the session ends (`/clear` included) or Claude Code is gone, or after 2
 hours. A look that fails is tried again; after four in a row the watch ends with
 the reason on stderr, which Claude Code shows nobody. Its record in the ignored
 `.agents/.readout/.stall-watch-<session>` passes from one waiter to the next, so
-a user who types every few minutes does not restart an agent's silence or a
-command's age. The time counts only while the machine is awake. The toggle is
-`hooks.stall_watch.enabled`, the limit `hooks.stall_watch.minutes`.
+a user who types every few minutes does not restart an agent's silence or an
+agent's or command's age. The time counts only while the machine is awake. The
+toggle is `hooks.stall_watch.enabled`, the limit `hooks.stall_watch.minutes`; an
+agent's age limit is three times that.
 
 `keychain-notice.sh` names the agent's shell command that is about to read
 the macOS login keychain. The keychain dialog names only the program, such as

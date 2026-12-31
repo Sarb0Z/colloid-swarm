@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Firing test for the hook that wakes an idle session once for each stalled agent
-# or overdue command (hooks/lib/stall_watch.py), through the Stop command
+# Firing test for the hook that wakes an idle session once for each stalled or
+# overlong agent or overdue command (hooks/lib/stall_watch.py), through the Stop command
 # settings.json registers. "Ten minutes" is LIMIT seconds here and a look comes
 # every half second. The scenarios run side by side, each in its own session.
 # It misses a change in Claude Code's real payload or records, and whether its
@@ -101,6 +101,8 @@ echo "ok    a silent agent wakes the session once; so does the command of an age
 while (( SECONDS - began < 2 * LIMIT + 1 )); do sleep 0.2; done
 [[ ! -s "$scratch/busy.rc" && ! -s "$scratch/asks.rc" ]] || fail "a busy agent or one asking for permission ended its watch: $(cat "$scratch"/{busy,asks}.err)"
 echo "ok    a busy agent, its own command and an agent asking for permission wake nobody"
+woke busy "Agent a3 has been running for over"
+echo "ok    a busy agent that runs three times the limit wakes the session"
 
 watching() { pgrep -f "stall_watch.py $host/" >/dev/null; }
 watching || fail "the watch ended while its Claude Code process ran"

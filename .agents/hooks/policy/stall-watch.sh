@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Policy: when a turn ends with agents or commands still running, wait beside
 # the idle session and wake it once for each agent that went silent and each
-# command that ran past hooks.stall_watch.minutes (10).
+# command that ran past hooks.stall_watch.minutes (10), and each agent that ran
+# past three times that.
 #
 # Events: Claude Code's Stop, main agent only, registered with `asyncRewake`: the
 # hook runs in the background, never holds the turn's end, and its exit 2 wakes
