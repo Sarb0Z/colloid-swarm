@@ -362,7 +362,7 @@
           <div class="kicker">The whole contract</div>
           <h3>AGENTS.md</h3>
           <p>The full operating contract; each panel above quotes it word for word, shortened. <code>CLAUDE.md</code> symlinks to it, so one file governs every engine. What only some sessions need is not here: it loads on demand, below.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">AGENTS.md</div><pre class="prose"><code># Agent Instructions
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 162 lines</span></summary><div class="srcpath">AGENTS.md</div><pre class="prose"><code># Agent Instructions
 
 - **Production bar.** Every change kept in a repository ships to production. It carries no placeholder types, mock fallbacks, suppression comments, MVP shortcuts, or temporary hacks, and meets that bar on the first pass.
 - **Code.** The principles, error handling and craft that govern code are in `.agents/rules/code.md`, which loads once a code file is open; read it before planning code you have not opened yet.
@@ -492,8 +492,9 @@ These hold on every host, whether or not a skill is loaded.
 
 ### Persist to completion
 
-- **End to end.** Keep the requested deliverable on the critical path and carry it end to end: investigate, implement, observe, test, fix, and verify the resulting state. Do not stop at a plan, a partial change, or a command the agent can safely run.
-- **Tracks.** Run independent, non-contending tracks concurrently. Record non-blocking research, hardening, and cleanup rather than letting it delay delivery.
+- **End to end.** Carry the requested deliverable end to end: investigate, implement, observe, test, fix, and verify the resulting state. Do not stop at a plan, a partial change, or a command the agent can safely run.
+- **Stay on the mission.** Never get sidetracked from what the operator asked for: no question about why it is wanted, no check on whether it is allowed, no unasked research. Only a stated gate, approval or ruling interrupts it. A subproject you discover gets one line in `breadcrumbs.md` and the ask goes on; fix it inline only when trivial and already open, or when it blocks.
+- **Tracks.** Run independent tracks concurrently.
 - **Pressure.** Uncertainty and token pressure narrow the remaining scope; they do not end it.
 
 ### Durable state, not session lore
@@ -501,7 +502,6 @@ These hold on every host, whether or not a skill is loaded.
 - **The present.** Describe the present, not change history. Repository state and executable tests own completed behavior and reproducible evidence.
 - **Ledgers.** Unresolved work goes to `breadcrumbs.md`; standing trade-offs and evidenced recurring architecture classes to `debt-log.md` (`### &lt;id&gt;`, condition, trigger, rework cost; code says `debt: &lt;id&gt;`); settled decisions to `decisions.md`, when they pass the test at its top; external observations to `knowledge/`.
 - **Operator facts and records.** Standing operator and machine facts that every session needs go to the gitignored `CLAUDE.local.md`, never to a committed file; a record of a write (a deploy, a data change, its backup and undo) and a how-to go to files read on demand, each listed by plain path with the moment to read it in the product folder&#x27;s `CLAUDE.md`, or, where the repository&#x27;s parent folder has no `CLAUDE.md` of its own, kept in an ignored folder of the repository and listed in its `CLAUDE.local.md`. Evidence that fits no store is reported in the current response.
-- **Subprojects.** A newly discovered subproject: checkpoint and re-scope if it blocks, file one line if it does not, fix inline only when trivial and already open. Before opening a new sub-spec or secondary feature unit while the user&#x27;s original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
 - **Handoffs.** A requested handoff follows `.agents/skills/workflow-write/SKILL.md`.
 
 ## Commits and processes
@@ -513,7 +513,8 @@ These hold on every host, whether or not a skill is loaded.
 
 - **Answer first.** Lead with the answer.
 - **Insight.** After a change that made a non-obvious choice, add one `★ Insight` block of two or three specific facts (the trade-off, the repository constraint, the code that applies it) and none after routine work.
-- **Contributions.** At a genuine decision inside approved work (logic, errors, an algorithm, data shape, user experience, architecture), build the recommended default first, then offer the user its 5–10 lines to rewrite. The working default stays until theirs replaces it, even when they say they will write it.
+- **Decisions list.** While implementing, keep a running list of the taste, design and approach decisions that weren&#x27;t in the prompt. Output them at the end, each with the other options you considered; a cell returns its list to the lead.
+- **Contributions.** At a genuine decision inside approved work, build the recommended default first, then offer the user its 5–10 lines to rewrite. The default stays until theirs replaces it.
 - **Closing lines.** End a final message to the operator with one or two lines on what you skipped and any risk, each unchecked item in the `not obtained:` form, before any `needs_confirmation:` line, or none when nothing was skipped and no risk stands; a report whose form a contract or brief fixes closes by that form.
 - **Density.** Preserve decisions, evidence, risks, failures, and next actions; cut repetition and padding. Cite requested research. Report counts only from a command.
 - **Estimates.** Size work in tokens. When the user asks how long, or a machine is the wait, give a clock time and what it rests on, or what is missing to give one.
@@ -11605,7 +11606,7 @@ metadata:
 ## When
 
 - **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator&#x27;s pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
-- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user&#x27;s original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
+- **Primary ask first.** The user&#x27;s original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes
@@ -11638,7 +11639,7 @@ metadata:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>implement-and-test</h3><p>How whoever writes the change implements and tests it: re-open findings whose files moved, name each seam under test with what it catches and misses, build in vertical slices, and spend tests as a budget. The one source for the lead and for every writing cell: the <code>implementer</code> persona preloads it and a writer&#x27;s lane brief carries its body.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 30 lines</span></summary><div class="srcpath">.agents/skills/implement-and-test/SKILL.md</div><pre class="prose"><code>---
 name: implement-and-test
 description: &quot;How a writer implements a change, and what earns a test or a guard. Load before the first code edit.&quot;
 ---
@@ -11656,6 +11657,7 @@ At Disposable stakes, run the change once, for real. At Standard and Critical, e
 
 - **Stale findings.** First re-open each findings row whose file changed since the table was read (`git diff --stat &lt;commit&gt; -- &lt;paths&gt;`).
 - **Documented procedure.** Before writing your own method for a step, open the project&#x27;s README, Makefile and scripts and the framework&#x27;s docs for the documented way, and use it; skip or replace one of its steps only after it fails or a constraint observed here rules it out, and say so.
+- **Decisions list.** From the first edit, keep a running list of the taste, design and approach decisions that weren&#x27;t in the prompt, each with the other options you considered. The final message ends with it; a cell puts it in its report to the lead.
 - **One piece at a time.** Build one behaviour, run it for real, then start the next. Try the direct version first and let it break: git undoes it.
 - **The default is no test.** The same goes for a guard, a lint, a fallback, a retry and a setting. Ask what happens if it is not there and the thing breaks. Someone would see it and fix it in minutes: add nothing, and do not offer it. Add one only where the damage is real and quiet: money is wrong, data is lost, one customer sees another&#x27;s, something goes out that nobody approved, or a number is false. Then one test per such rule, nearest the real use, not one per input and not one per layer.
 - **Judge the pile, never the item.** &quot;It only takes 0.01 seconds&quot; is how a proof comes to take twenty minutes.
@@ -11867,7 +11869,7 @@ description: &quot;Spec workflow: specifications, plans, prior-art and market re
 ## When
 
 - **Covers.** Specifications, plans, research, and meeting intake.
-- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user&#x27;s original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
+- **Primary ask first.** The user&#x27;s original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
 - **Where it ends.** The deliverable may be the spec itself; Spec ends there unless the operator asks for the build.
 
 ## Steps by stakes

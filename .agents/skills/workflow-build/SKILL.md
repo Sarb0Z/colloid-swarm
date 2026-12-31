@@ -10,7 +10,7 @@ metadata:
 ## When
 
 - **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator's pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
-- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user's original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
+- **Primary ask first.** The user's original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes

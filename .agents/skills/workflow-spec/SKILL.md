@@ -8,7 +8,7 @@ description: "Spec workflow: specifications, plans, prior-art and market researc
 ## When
 
 - **Covers.** Specifications, plans, research, and meeting intake.
-- **Primary-ask drift.** Before opening a new sub-spec or secondary feature unit while the user's original ask has not yet run end-to-end, pause and ask the user whether to deliver the primary ask first or expand scope.
+- **Primary ask first.** The user's original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
 - **Where it ends.** The deliverable may be the spec itself; Spec ends there unless the operator asks for the build.
 
 ## Steps by stakes
