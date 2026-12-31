@@ -51,7 +51,7 @@ detect-deps:
 
 ### Any data store
 - A migration that has been applied anywhere is never edited. A change is a new migration. Enforce it with a checksum ledger where the runner supports one, or a test that pins every applied revision by digest.
-- A hosted (staging or production) schema or data write needs the user's yes (root `AGENTS.md`, External actions); a deploy that applies migrations is one.
+- A hosted (staging or production) schema or data write needs the user's yes (`.agents/rules/conduct.md`, External actions); a deploy that applies migrations is one.
 - Name the database a command will hit before running it. Local env files point at local; the default target is never production; production needs an explicit flag or a typed confirmation.
 - A bulk writer rehearses by default: a dry run or plan is the default and the write takes an explicit flag. Never append `--dry-run` to a script that does not implement it.
 - Before a data write, back up the affected rows, check a precondition, read the result back, and keep the undo. A backup directory is never overwritten.
@@ -94,7 +94,7 @@ detect-deps:
 - Emulator rules: the repository rules and the live rules can differ, so an emulator running the wrong set misleads.
 
 ## Out of Scope
-- Do not restate the hosted-write approval mechanism. Root `AGENTS.md`, External actions, owns it.
+- Do not restate the hosted-write approval mechanism. `.agents/rules/conduct.md`, External actions, owns it.
 - Do not add MongoDB or MySQL specific rules; the core rules cover them.
 - Do not duplicate Rails' `db/schema.rb` rule; `stack-rails.md` owns it for Rails.
 - ORM query and model design belongs to the language pack.

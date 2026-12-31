@@ -11,7 +11,7 @@ second model registry.
 | root `AGENTS.md` | `CLAUDE.md` link | native |
 | `personas/*.md` | `.claude/agents/*.md` links | `.agents/plugins/agy/agents/*.md` |
 | `skills/*` | `.claude/skills/*` links | native discovery |
-| `rules/*.md` | `.claude/rules/*` links | `trigger: glob` / `globs:` |
+| `rules/*.md` | `.claude/rules/*` links | `trigger: always_on` or `trigger: glob` / `globs:` |
 | `hooks/policy/*` | Claude adapter | none (`.agents/agy/README.md`) |
 | `mcp.json` | `.mcp.json` | `.agents/plugins/agy/mcp_config.json` |
 | `claude/plugins/code-intelligence` | plugin link | none |

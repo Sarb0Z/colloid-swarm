@@ -1,6 +1,6 @@
 # Infrastructure as code
 
-Read before changing hosted, production, or staging state (`AGENTS.md` §Changes live in the repository).
+Read before changing hosted, production, or staging state (`.agents/rules/conduct.md`, Changes live in the repository).
 
 Declare hosting settings, environment variables, auth config, secret names, DNS, schemas, and seed data in the repository and apply them via committed code (CI workflow or idempotent plan/apply tool that reports drift before mutating) so state stays reproducible, auditable, and comparable across environments.
 

@@ -25,9 +25,9 @@ Verified source hashes:
 
 Repository adaptation:
 
-- The adapted text is two bullets of the root `AGENTS.md`'s Communication
-  section, Insight and Contributions, loaded in every session with no switch and
-  no hook.
+- The adapted text is two bullets of `.agents/rules/communication.md`
+  (split from root `AGENTS.md`), Insight and Contributions, loaded in every
+  session with no switch and no hook.
 - It asks for one `★ Insight` block after a non-obvious change, none after
   routine work, and after the answer rather than before it.
 - It offers a contribution only at a meaningful decision inside approved work,

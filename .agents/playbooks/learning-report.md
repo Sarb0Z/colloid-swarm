@@ -11,7 +11,7 @@ Pair each engineering decision from the session with the lines of code that impl
 - **Pattern**: the reusable pattern name ("fail-open guard", "session-keyed throttle").
 - **Recognition cue**: one line ("When you next see X, reach for Y.").
 
-Lead each section with its bold decision; place decisions with no code excerpt under "Open for discussion" and never fabricate an excerpt. Keep live teaching (`★ Insight` blocks and 5–10 line contribution offers from `AGENTS.md` §Communication) separate from this post-hoc report.
+Lead each section with its bold decision; place decisions with no code excerpt under "Open for discussion" and never fabricate an excerpt. Keep live teaching (`★ Insight` blocks and 5–10 line contribution offers from `.agents/rules/communication.md`) separate from this post-hoc report.
 
 Write no file unless the user asks to save the report under `docs/learning/`, in which case delegate:
 

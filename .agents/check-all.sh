@@ -112,6 +112,7 @@ python3 .agents/skills/research-claims/scripts/test-claims.py
 .agents/test-lint-skills.sh
 .agents/lint-skills.sh
 .agents/test-agy.sh
+python3 .agents/test-rule-frontmatter.py
 python3 .agents/test-sources-matcher.py
 python3 .agents/test-relink-sessions.py
 python3 .agents/test-proxy-names.py

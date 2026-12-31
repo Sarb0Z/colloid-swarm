@@ -29,30 +29,6 @@ def check(label, ok, detail=""):
         fails += 1
 
 
-def parse_rule_frontmatter(path):
-    text = path.read_text(encoding="utf-8")
-    assert text.startswith("---\n"), path
-    end = text.find("\n---\n", 4)
-    assert end > 0, path
-    scalars, lists, current_list = {}, {}, None
-    for line in text[4:end].splitlines():
-        stripped = line.strip()
-        if stripped.startswith("- ") and current_list is not None:
-            lists[current_list].append(stripped[2:].strip().strip("'\""))
-            continue
-        current_list = None
-        key, sep, val = line.partition(":")
-        if not sep:
-            continue
-        key, val = key.strip(), val.strip()
-        if not val:
-            lists[key] = []
-            current_list = key
-        else:
-            scalars[key] = val.strip("'\"")
-    return scalars, lists
-
-
 def validate_plugin(directory, label):
     if shutil.which("agy") is None:
         return None
@@ -231,25 +207,7 @@ try:
 finally:
     shutil.rmtree(scratch)
 
-# --- 2. Scoped rules frontmatter check --------------------------------------
-
-rule_files = sorted((source / ".agents/rules").glob("*.md"))
-check("rules directory has rule files", len(rule_files) > 0)
-for rule in rule_files:
-    scalars, lists = parse_rule_frontmatter(rule)
-    globs = [item.strip() for item in scalars.get("globs", "").split(",") if item.strip()]
-    paths = lists.get("paths", [])
-    covered = bool(paths) and all((p in globs or f"**/{p}" in globs) for p in paths)
-    ok = (
-        scalars.get("trigger") == "glob"
-        and bool(globs)
-        and all(g.startswith("**/") and "{" not in g and "}" not in g for g in globs)
-        and covered
-    )
-    check(f"rule {rule.name} has valid agy trigger: glob and globs:", ok,
-          f"trigger={scalars.get('trigger')!r} paths={len(paths)} globs={globs!r}")
-
-# --- 3. Carrier sources and live generated parity ---------------------------
+# --- 2. Carrier sources and live generated parity ---------------------------
 
 raw_registry = (source / ".agents/mcp.json").read_text().replace("${REPO_ROOT}", str(source.resolve()))
 registry = json.loads(raw_registry)["mcpServers"]

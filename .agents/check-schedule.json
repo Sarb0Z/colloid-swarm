@@ -112,6 +112,7 @@
     ".agents/test-lint-skills.sh": ["@scaffold"],
     ".agents/lint-skills.sh": ["@scaffold"],
     ".agents/test-agy.sh": ["@scaffold"],
+    "python3 .agents/test-rule-frontmatter.py": ["@scaffold"],
     "python3 .agents/test-sources-matcher.py": ["@scaffold"],
     "python3 .agents/test-relink-sessions.py": ["@scaffold"],
     "python3 .agents/test-proxy-names.py": ["@scaffold"],

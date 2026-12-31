@@ -16,8 +16,8 @@ Splitting keyed servers into `.agents/plugins/agy-keyed/` keeps `.agents/plugins
 
 ## What `agy` reads without generation
 
-- Root `AGENTS.md` (24,000-byte per-file cap) and `.agents/AGENTS.md`.
-- `.agents/rules/*.md` via `trigger: glob` and comma-separated `globs:` frontmatter (with `**/` prefixes).
+- Root `AGENTS.md` and `.agents/AGENTS.md` (both always-on; 24,000-byte per-file cap, sharing the 20,000-token aggregate always-on rules budget).
+- `.agents/rules/*.md` via `trigger: always_on` (with `description:` and no `paths:`/`globs:`, such as `conduct.md` and `communication.md`) or `trigger: glob` and comma-separated `globs:` frontmatter (with `**/` prefixes). Task-triggered progressive disclosure lives in `.agents/skills/*/SKILL.md` rather than `trigger: model_decision` in `.agents/rules/`, because Claude Code loads `.claude/rules/*.md` without `paths:` unconditionally.
 - `.agents/skills/*/SKILL.md`, including `disable-model-invocation: true`.
 - `.agents/playbooks/*.md` on demand.
 
@@ -36,7 +36,7 @@ Claude tool grants translate mechanically: `Read`/`Glob`/`Grep`/`LSP` -> `read_f
 
 ## Verification
 
-Run `.agents/test-agy.sh`. When `agy` is on `PATH`, it validates both fixture plugins and the repository's generated `.agents/plugins/agy/` with `agy plugin validate --strict --json`.
+Run `.agents/test-agy.sh` and `python3 .agents/test-rule-frontmatter.py`. When `agy` is on `PATH`, `test-agy.sh` validates both fixture plugins and the repository's generated `.agents/plugins/agy/` with `agy plugin validate --strict --json`.
 
 ## Known gaps
 

@@ -20,7 +20,7 @@ If one of these hosts is picked up again, map it from the canonical sources in `
 | --- | --- |
 | MCP server registry | `.agents/mcp.json` (`mcp.py`, `mcp_hosts.py`) |
 | Subagent personas | `.agents/personas/*.md` |
-| Path & stack rules | `.agents/rules/*.md` (`paths:` / `globs:`) |
+| Always-on, path & stack rules | `.agents/rules/*.md` (`trigger: always_on` or `paths:` / `globs:`) |
 | Skills & workflows | `.agents/skills/*/SKILL.md` |
 | Hook policies & libraries | `.agents/hooks/policy/*.sh`, `.agents/hooks/lib/*.py` |
 | Output style / host counter-pressure | `.agents/claude/output-style.md` |

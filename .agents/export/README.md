@@ -145,8 +145,10 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    | Old heading | New home |
    |---|---|
    | `## Workflow` (six steps) | `## Routing` and `## Rules for every workflow`; a target paragraph there moves under `## Routing` as its own `### <Repository> workflow` |
-   | `## Behavior` | `## Conduct`; a target `###` under it stays under `## Conduct` |
-   | `### Fixes live in the repository` (older kits) | `### Changes live in the repository` |
+   | `## Behavior` | `.agents/rules/conduct.md` (was `## Conduct`); a target `###` under it moves to `.agents/rules/conduct.md` or `.agents/rules/<repo>.md` |
+   | `### Fixes live in the repository` (older kits) | `.agents/rules/conduct.md` (`## Changes live in the repository`) |
+   | `## Conduct` (kits before 2026-12-31) | `.agents/rules/conduct.md` (`trigger: always_on`, symlinked into `.claude/rules/conduct.md`); root `AGENTS.md` keeps a concise convention anchor |
+   | `## Communication` (kits before 2026-12-31) | `.agents/rules/communication.md` (`trigger: always_on`, symlinked into `.claude/rules/communication.md`) |
    | `### Comments and documentation`, `### Tooling for agent development`, `### No backwards compatibility`, `### Latest stable by default`, `### Estimate in tokens, not time` | `### Craft`, one bullet each |
    | `### Long-running work`, `### Tear down what you start` | `## Commits and processes`, detail in `.agents/playbooks/processes.md` |
    | `### Commits split along seams` | `## Commits and processes`, detail in `.agents/playbooks/commits.md` |
@@ -155,7 +157,15 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
 
    Every other kit heading keeps its title. A target rule that restates a moved
    paragraph (a satellite's "commit and push only when asked") stays the
-   target's: it outranks the output style there.
+   target's: it outranks the output style there. When syncing across the
+   2026-12-31 Conduct/Communication split, migrate any satellite edits from
+   those root sections into `.agents/rules/conduct.md`,
+   `.agents/rules/communication.md`, or `.agents/rules/<repo>.md`, repoint any
+   matching `.agents/overrides.txt` lines (including `!AGENTS.md` deletions,
+   which `lint-contract.py` checks across always-on rules so deleted text
+   cannot silently return), and add `.agents/rules/conduct.md` and
+   `.agents/rules/communication.md` to `owed.critical_paths` in the satellite's
+   `.agents/policy.json` (since the export omits `policy.json`).
 4. Delete every `stack-*.md` whose `detect:` markers the target does not have,
    with its `.claude/rules/` link. A pack that
    also declares `detect-deps:` (dependency names, `npm:`/`pypi:`/`gem:`
@@ -200,14 +210,24 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
 Each item is a decision for this repository, recorded where the repository
 will keep it.
 
-- **Rules** (`.agents/rules/<repo>.md`, `paths:`, and for `agy`
-  `trigger: glob` + `globs:` frontmatter, linked into `.claude/rules/`): the things an
-  agent gets wrong here without being told, each verifiable from the code:
-  which directory is the product, which file is the real gate, what the linter
-  makes an error and why, what a test marker means, what a loader does when it
-  is killed, what deploys and what never must. Scope the globs to every path a
-  bullet governs, including the lint config and `.github/`, or the rule does
-  not load at the moment it matters. Do not restate what a README or a runbook
+- **Rules** (`.agents/rules/<repo>.md`, linked into `.claude/rules/`): use
+  three cross-host tiers so root `AGENTS.md` stays well under `agy`'s 24,000-byte
+  per-file cap and total always-on rules stay below `agy`'s 20,000-token
+  aggregate budget:
+  - Always-on repository invariants: `.agents/rules/<repo>.md` with
+    `trigger: always_on`, a concise `description:`, and no `paths:`/`globs:`
+    (auto-loaded at session start on both Claude Code and `agy`).
+  - File-scoped elaborations: `.agents/rules/<area>.md` with `paths:` and
+    `trigger: glob` + `globs:` (zero always-on bytes; scope globs to every path
+    a bullet governs, including lint config and `.github/`).
+  - Task- or topic-triggered elaborations: `.agents/skills/<name>/SKILL.md`
+    (progressive disclosure on both Claude Code and `agy`; never use
+    `trigger: model_decision` in `.agents/rules/`, because Claude Code loads
+    `.claude/rules/*.md` without `paths:` unconditionally).
+  Record only the things an agent gets wrong here without being told, each
+  verifiable from the code: which directory is the product, which file is the
+  real gate, what the linter makes an error and why, what a test marker means,
+  what deploys and what never must. Do not restate what a README or a runbook
   already owns; point at it.
 - **Policy** (`.agents/policy.json`, tracked): hooks the repository runs
   without (the browser UI gate in a repository with no browser surface, and
@@ -251,12 +271,16 @@ will keep it.
   the open-gates line, and one phrase of each rule that holds for every
   workflow. A target that overrides a pinned phrase edits that phrase's line
   in `contract-pins.txt`, which the sync merges three ways.
-- **Contract budget** (`contract.budget` in `.agents/policy.json`, tracked):
-  the root `AGENTS.md`'s size in bytes past which `lint-contract.py` warns;
-  it prints the size on every run and never fails on it. The lint reads the
-  key from `policy.json` only, never from an operator's `config.json`. Leave
-  it unset for the default, 24,000, the size at which agy cuts each
-  instruction file; raise it only in a repository no agy session reads.
+- **Contract budget** (`contract.budget` and `contract.aggregate_budget` in
+  `.agents/policy.json`, tracked): `contract.budget` (default `24,000`) is the
+  per-file byte ceiling for each always-on file (`AGENTS.md`,
+  `.agents/AGENTS.md`, always-on `.agents/rules/*.md`, and
+  `.agents/claude/output-style.md` body), matching `agy`'s silent 24,000-byte
+  cut; `contract.aggregate_budget` (default `56,000`) is the combined byte
+  ceiling across those files, keeping headroom below `agy`'s 20,000-token
+  aggregate demotion limit. `lint-contract.py` warns past either and never
+  fails on size, reading both keys from `policy.json` only (never
+  `config.json`). Raise them only in a repository no `agy` session reads.
 - **Servers** (`.agents/mcp.json`): `context7` and `research-mcp` on
   everywhere; `playwright` on where there is a browser surface; the rest
   registered and off until a task turns one on. A satellite receives each
@@ -356,7 +380,9 @@ will keep it.
     each that answers with `python3 .agents/mcp.py enable <name>`.
 - **Owed work** (`owed` in `.agents/policy.json`, tracked): the satellite
   declares its own `critical_paths`, the globs whose files need a review record
-  (its contract, its workflow skills and playbooks, its hooks), and its own
+  (its contract — `AGENTS.md`, `.agents/AGENTS.md`, `.agents/rules/conduct.md`,
+  `.agents/rules/communication.md` — its workflow skills and playbooks, its
+  hooks), and its own
   `suite`, the one command that runs its checks; `.agents/suite.sh` runs that command and
   records the tree it passed on. It runs the command from a copy of the
   tracked and unignored files under a temporary home, without the gitignored

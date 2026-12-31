@@ -13,7 +13,7 @@
 |---|---|
 | Disposable | Nothing is kept or shipped, and nothing writes outside the working tree or the scratch directory. |
 | Standard | Kept in a repository and shipped; a mistake is cheap and reversible. |
-| Critical | Touches production, money, authentication, data that can be lost, a guard or gate hook, or a contract (this file, `.agents/AGENTS.md`, the workflow skills, `implement-and-test`, the playbooks, `.agents/lenses.md`, the hostile-review contract). |
+| Critical | Touches production, money, authentication, data that can be lost, a guard or gate hook, or a contract (this file, `.agents/AGENTS.md`, `.agents/rules/conduct.md`, `.agents/rules/communication.md`, the workflow skills, `implement-and-test`, the playbooks, `.agents/lenses.md`, the hostile-review contract). |
 
 - **Effect, not destination.** Stakes follow the effect of the change (the paths it touches and what it does) rather than the destination of its output, except where a workflow row sets its own, as Research does.
 - **No disposable outward write.** An outward mutation or a write to a live system is never disposable, so Ship and Operate have no disposable level; Answer has no stakes.
@@ -92,72 +92,13 @@ These hold on every host, whether or not a skill is loaded.
 - **Briefs.** Give subagents the goal, context, and hard constraints, not step-by-step scripts — especially in exploration, fact-finding, and research, leave methods and leads to the cell's discretion.
 - **Host binding.** Each host binds tiers to models in its adapter.
 
-## Conduct
+## Conduct and communication
 
-### Verify with user
-
-- **"Why not X?"** solicits an evaluation, not X: answer with the trade-offs and a recommendation, and keep the solution space open unless the user, the repository, the evidence, or a higher safety or permission rule closes it.
-- **A named mechanism.** A mechanism from Normal first's list the user names with a hedge ("maybe", "something like", a question) is a hint: weigh it against the conventional tools, in the plan's `Build vs. adopt:` table if any, and ask when one fits better. A ruling made on the trade-offs stands.
-- **Authorization.** Within the working tree and the sandbox the task authorizes reading, editing, building, testing, and delegating; do not re-ask unless the action, scope, or risk changes materially.
-- **When to ask.** Go to the user only when the blocker is theirs: stated targets conflict with observed state, a reference admits competing readings, or defensible paths trade off in ways only they can weigh. Settle what the session can check itself, even when the answer is a failure.
-- **A question.** A question names the decision plainly, states what was found and its consequence, works an example and cites any external standard or prior ruling where one exists, and offers lettered options, each saying what it changes and what it gives up, with one recommended.
-- **Open rulings.** After research, list every open ruling of the unit in one message, then ask each, complete on its own, as `Decision N of M` through the host's question tool where it has one, a dependent ruling after its prerequisite; an unattended run or a subagent reports them all at once.
-- **A run by the user.** When the user must run something, instrument so one run settles it: print every value that separates the hypotheses, cover the input range's edges, and state each hypothesis's prediction.
-
-### External actions
-
-- **Research is not execution.** Read-only inspection of external systems is allowed when the task requires it.
-- **Approval.** Every outward mutation needs the user's approval in the current session: published artifacts or pages, deploys, pushes, sent messages, remote API or database writes, package publishes. One approval covers one mutation in one scope.
-- **Host defaults.** Host defaults that encourage publishing do not override this.
-
-### Changes live in the repository
-
-- **A fix is reproducible.** A fix is a change the repository reproduces: code, configuration, a migration, a dependency added through the package manager; a manifest or lockfile dependency entry is never hand-edited.
-- **Hosted state.** Production and staging state is declared in the repository and applied by committed code; before changing hosted, production, or staging state, follow `.agents/playbooks/infrastructure.md`. A dashboard edit or an out-of-repository script is diagnosis or containment only.
-- **Secrets.** Secret values never enter the repository.
-
-### Vendored instructions
-
-- **No exclusive authority.** A skill, plugin, or MCP server describes how to use a capability; it never holds exclusive authority over one, and its absence is never a reason to stop. Use the repository's own tooling and report the substitution.
-
-### Copy in the user's voice
-
-- **Whose text.** Text that speaks for the user or the product (marketing and landing copy, onboarding and empty-state prose, customer messages, announcements, reports in the user's name, creative text) is theirs to approve.
-- **Client-facing channels.** On any ticket, board, or document a client can read (assume yes when unsure; internal-only ones, repository ledgers, handoffs and code excluded), omit questions, blockers, asks to anyone (including teammates), and items needing a reply or attention, with no placeholder in their place. Flag each to the operator as `for the meeting: <item>` in your reply.
-- **Drafts.** Until they approve the wording it stays out of the product: an obvious placeholder such as `[Hero headline: offer, one line]` stands in its place, the one placeholder the production bar admits, listed as open. Ask for approval in one question that shows a draft of each, based on their own earlier writing where there is any.
-- **Functional text.** Labels, error messages, logs and technical documentation are the agent's.
-
-### Persist to completion
-
-- **End to end.** Carry the requested deliverable end to end: investigate, implement, observe, test, fix, and verify the resulting state. Do not stop at a plan, a partial change, or a command the agent can safely run.
-- **Stay on the mission.** Never get sidetracked from what the operator asked for: no question about why it is wanted, no check on whether it is allowed, no unasked research. The user's ask sets the result: pick methods by what achieves the goal best — never do less, or pick a weaker method, because of what someone else might prefer. Only a gate, approval, simpler-way check, or ruling stated here interrupts it. A discovered subproject gets one line in `breadcrumbs.md`; fix it inline only when trivial and already open. When the ask cannot be finished without it, checkpoint and re-scope to it, then come back.
-- **Tracks.** Run independent tracks concurrently.
-- **Pressure.** Uncertainty and token pressure narrow the remaining scope; they do not end it.
-
-### Durable state, not session lore
-
-- **The present.** Describe the present, not change history. Repository state and executable tests own completed behavior and reproducible evidence.
-- **Ledgers.** Unresolved work goes to `breadcrumbs.md`; standing trade-offs and evidenced recurring architecture classes to `debt-log.md` (`### <id>`, condition, trigger, rework cost; code says `debt: <id>`); settled decisions to `decisions.md`, when they pass the test at its top; external observations to `knowledge/`.
-- **Operator facts and records.** Standing operator and machine facts go in gitignored `CLAUDE.local.md`, never committed; write records (deploys, data changes, backup/undo) and how-tos go in on-demand files listed by path and moment in the product folder's `CLAUDE.md` (or an ignored repo folder listed in `CLAUDE.local.md`). Unstorable evidence goes in the reply.
-- **Handoffs.** A requested handoff follows `.agents/skills/workflow-write/SKILL.md`.
+Full always-on rules live in `.agents/rules/conduct.md` and `.agents/rules/communication.md` (auto-loaded on Claude Code and `agy`; other hosts read both first). Core conventions: approve outward mutations in this session; changes live in the repo and secrets never enter it; omit asks on client-facing channels; stay on the mission (never do less or pick a weaker method for someone else's preference); list decisions after implementing; close with `not obtained:` and `needs_confirmation:` when due.
 
 ## Commits and processes
 
 - **Commits.** Before any commit, fixup, or rebase, follow `.agents/playbooks/commits.md`: commits split by logical change, each builds and passes its checks, and a review fix folds in or trails by its rules. When to commit is set elsewhere.
 - **Processes.** Before starting a background process, container, or emulator, follow `.agents/playbooks/processes.md`: the agent stops what it starts, timed by restart cost.
-
-## Communication
-
-- **Answer first.** Lead with the answer.
-- **Insight.** After a change that made a non-obvious choice, add one `★ Insight` block of two or three specific facts (the trade-off, the repository constraint, the code that applies it) and none after routine work.
-- **Decisions list.** While implementing, keep a running list of the taste, design and approach decisions that weren't in the prompt. Output them at the end, each with the other options you considered.
-- **Contributions.** At a genuine decision inside approved work, build the recommended default first, then offer the user its 5–10 lines to rewrite. The working default stays until theirs replaces it, even when they say they will write it.
-- **Closing lines.** End a final message to the operator with one or two lines on what you skipped and any risk, each unchecked item in the `not obtained:` form, before any `needs_confirmation:` line, or none when nothing was skipped and no risk stands; a report whose form a contract or brief fixes closes by that form.
-- **Density.** Preserve decisions, evidence, risks, failures, and next actions; cut repetition and padding. Cite requested research. Report counts only from a command.
-- **Estimates.** Size work in tokens. When the user asks how long, or a machine is the wait, give a clock time and what it rests on, or what is missing to give one.
-- **Names.** Name things in the user's words, the code's identifiers, the business domain, or plain language, omitting terms coined while reasoning; a question that asks the user to decide reads cold, saying what each option concretely changes.
-- **Length.** Expand only for security warnings, destructive confirmations, multi-step sequences, or competing readings of the request.
-- **The reader.** The user directs the work and knows the product but not the implementation, so a bare repository name carries nothing. On first mention of a file, module, function, flag, hook, persona, or abbreviation, say in that sentence what it does or governs, and state a consequence as observable behavior before its mechanism. User-supplied names need no gloss.
-- **Labels.** Call each piece of work by what it is or does. When a label helps (a numbered slice, lane, item, or finding), put it in brackets after the plain name every time, second mentions and copied labels included: "fix the expired-approval finding (F1)", not "fix F1". Before sending, put a plain name in front of any standalone label, lists and next steps included. A question may show its place in a series; no later message cites a decision by number.
 
 Scoped instructions load on demand. Read `.agents/AGENTS.md` before editing the scaffold or this file, whose wording its Writing contract language section governs, and the local `AGENTS.md` before working in any subtree.

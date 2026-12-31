@@ -14,6 +14,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = HERE / "lint-contract.py"
 CONFIG = HERE / "hooks" / "lib" / "config.py"
+FRONTMATTER = HERE / "hooks" / "lib" / "rule_frontmatter.py"
 
 ROOT_TEXT = (
     "# Contract\n\n"
@@ -44,6 +45,7 @@ def fixture(base, name, root=ROOT_TEXT, pins=PINS, files=None):
     (repo / ".agents" / "hooks" / "lib").mkdir(parents=True)
     shutil.copy(SCRIPT, repo / ".agents" / "lint-contract.py")
     shutil.copy(CONFIG, repo / ".agents" / "hooks" / "lib" / "config.py")
+    shutil.copy(FRONTMATTER, repo / ".agents" / "hooks" / "lib" / "rule_frontmatter.py")
     (repo / "AGENTS.md").write_text(root, encoding="utf-8")
     if pins is not None:
         (repo / ".agents" / "contract-pins.txt").write_bytes(pins.encode("utf-8"))
@@ -127,5 +129,39 @@ with tempfile.TemporaryDirectory() as scratch:
     rc, out, err = run(fixture(base, "bad-budget", files={".agents/policy.json": json.dumps({"contract": {"budget": "big"}})}))
     check("budget not a number: the default, said on stderr",
           rc == 0 and f"/24000 bytes" in out and "not a positive whole number" in err, f"rc={rc} {out} {err}")
+
+    big_rule = "---\ntrigger: always_on\ndescription: \"Big.\"\n---\n" + ("x" * 200)
+    scoped_rule = "---\npaths:\n  - '**/*.py'\ntrigger: glob\nglobs: '**/*.py'\n---\n" + ("y" * 500)
+    rc, out, err = run(fixture(base, "always-on-per-file", files={
+        ".agents/policy.json": json.dumps({"contract": {"budget": 180, "aggregate_budget": 1000}}),
+        ".agents/rules/conduct.md": big_rule,
+        ".agents/rules/scoped.md": scoped_rule,
+    }))
+    check("always_on per-file over budget: exit 0", rc == 0, f"rc={rc} {err}")
+    check("always_on per-file over budget: names rule file",
+          ".agents/rules/conduct.md is" in err and "over the 180-byte per-file budget" in err, err)
+    check("glob rule excluded from always-on total", "always-on total" in out and "(2 files)" in out, out)
+
+    rc, out, err = run(fixture(base, "aggregate-over", files={
+        ".agents/policy.json": json.dumps({"contract": {"budget": 1000, "aggregate_budget": 200}}),
+        ".agents/AGENTS.md": "Scaffold rules " + ("z" * 100),
+        ".agents/rules/plain.md": "Frontmatterless rule loaded by Claude " + ("w" * 100),
+    }))
+    check("aggregate over budget: exit 0 and warns",
+          rc == 0 and "over the 200-byte aggregate budget" in err and "(3 files)" in out, f"rc={rc} {out} {err}")
+
+    rc, out, err = run(fixture(base, "malformed-rule-fm", files={
+        ".agents/rules/broken.md": "---\ntrigger: always_on\ndescription: \"No close\"\nBody.\n",
+    }))
+    check("malformed rule frontmatter: exit 1", rc == 1, f"rc={rc}")
+    check("malformed rule frontmatter: names broken file", ".agents/rules/broken.md" in err, err)
+
+    rc, out, err = run(fixture(base, "cross-file-resurrection", root=gone, files={
+        ".agents/overrides.txt": "!AGENTS.md\tNever special-case a test\n",
+        ".agents/rules/conduct.md": "---\ntrigger: always_on\ndescription: \"Conduct.\"\n---\nNever special-case a test.\n",
+    }))
+    check("cross-file !AGENTS.md resurrection: exit 1", rc == 1, f"rc={rc}")
+    check("cross-file !AGENTS.md resurrection: names rule file and override",
+          ".agents/rules/conduct.md holds deleted text that .agents/overrides.txt:1 keeps out of AGENTS.md" in err, err)
 
 sys.exit(1 if failures else 0)

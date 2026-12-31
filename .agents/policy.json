@@ -10,6 +10,8 @@
     "critical_paths": [
       "AGENTS.md",
       ".agents/AGENTS.md",
+      ".agents/rules/conduct.md",
+      ".agents/rules/communication.md",
       ".agents/playbooks/**",
       ".agents/skills/workflow-*/**",
       ".agents/skills/implement-and-test/**",
