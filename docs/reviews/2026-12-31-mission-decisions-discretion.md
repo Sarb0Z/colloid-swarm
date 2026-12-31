@@ -19,6 +19,24 @@ Verdict at review time: `CONFORMANCE: no` (6 findings: 1 blocking, 4 serious, 1 
 6. **Minor — Stale header comments in `.agents/hooks/policy/session-start.sh:2-3,32-34`**
    - Disposition: **Adopted inline** while fixing finding 2.
 
+## The two commits before these
+
+Covers: e61cb140..56b0afc0
+
+`reviewer` on opus (verbatim contract), on `e61cb140..4ad62185`. CONFORMANCE: no. EFFECTS: none. Zero blocking, 3 serious, 6 minor. The fixes are in `4817dc29`; `56b0afc0` carries the output-style sentence that commit aligned with the root.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | serious | The rewrite lost the blocking case: "fix it inline when it blocks" at any size, while the compaction text says to scope it as its own unit | Fix: "When the ask cannot be finished without it, checkpoint and re-scope to it, then come back" |
+| 2 | serious | A helper's fixed report form has no place for its decisions, so the operator never sees them | Fix: `DECISIONS:` in the implementer's form and in both examples in `shapes.md` |
+| 3 | serious | No fresh session tested the mission order or the change from asking to filing a line | Fix: four Opus 5.6 sessions on `AGENTS.md` alone. The two with a side problem finished the ask, left it alone and reported it, one of them also in `breadcrumbs.md`. The two with a planted terms file did the job with no question or detour, and named the file in one closing line, as the output style's rule on site terms asks |
+| 4 | minor | The full suite had not run | Fix: 102 of 102 on `4817dc29` |
+| 5 | minor | "The final message ends with it" competes with the closing lines and open gates | Fix: just before the closing lines |
+| 6 | minor | "Bring out-of-scope discoveries for a ruling" keeps the interruption alive | Fix: clause removed |
+| 7 | minor | `Primary ask first` in two skills repeats the root and has no exit | Decline: finding 3 above restored both; the root is always loaded and carries the exit |
+| 8 | minor | The showcase's subproject panel no longer matched | None needed once 1 was fixed |
+| 9 | minor | The message of `4ad62185` credits one phrase with a result measured on the whole wording | Accept |
+
 ## Verification summary on `4817dc29`
 
 - `.agents/suite.sh`: 102/102 checks passed.
