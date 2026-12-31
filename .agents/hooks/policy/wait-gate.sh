@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Engine-agnostic policy: refuse a shell command that waits blind — a sleep that
+# Engine-agnostic policy: refuse a shell command that waits blind — a loop that
+# waits on the load average (in the background too), a sleep that
 # polls a host task's output, a sleep whose length is unreadable, a sleep over
 # 5 s, a sleep in a loop under a raised timeout, or a bare `&` background.
 #

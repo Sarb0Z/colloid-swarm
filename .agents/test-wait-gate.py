@@ -83,6 +83,7 @@ ALLOW = [
     "",
 ]
 
+LOAD_WAIT = """timeout 420 sh -c 'until [ "$(sysctl -n vm.loadavg | awk "{print int(\\$2)}")" -lt 20 ]; do sleep 10; done'; uptime"""
 POLL_LOOP = "for i in $(seq 1 115); do [ -f /tmp/x/final-done.txt ] && break; sleep 5; done"
 
 for command in BLOCK:
@@ -203,6 +204,8 @@ check("the policy exits 2 with the reason on stderr", blocked.returncode == 2 an
       f"{blocked.returncode} {blocked.stderr!r}")
 background = run(here.parent, {"command": "sleep 300", "run_in_background": True})
 check("a command the host runs in the background passes", background.returncode == 0)
+load_wait = run(here.parent, {"command": LOAD_WAIT, "run_in_background": True})
+check("a wait for load does not", load_wait.returncode == 2 and "load to change" in load_wait.stderr, load_wait.stderr)
 garbage = subprocess.run(["bash", str(policy)], input="not json", capture_output=True, text=True)
 check("an unreadable payload passes", garbage.returncode == 0)
 

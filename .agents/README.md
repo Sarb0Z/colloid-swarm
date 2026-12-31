@@ -265,18 +265,20 @@ window or never exits declares no log command.
 `wait-gate.sh` refuses a Bash call, under Claude only, that waits blind. Every
 agent, lead or spawned cell, gets the same rules, because a cell ends its turn
 and is woken by its own background call or child agent as the lead is. The gate
-refuses, in this order: any sleep in a command that reads a background task's
-output file; a sleep whose length it cannot read (`sleep $s`); sleeps longer
-than 5 s, summed at the top level or any one inside a loop; a sleep inside a
-loop when Bash's `timeout` parameter, which the normalizer passes through as
-`timeout` in milliseconds, is above the 2-minute default; and a process
-started with a bare `&` and never waited for. A sleep of 5 s or less passes,
+refuses, in this order: a sleeping loop that reads the load average to decide
+when to go on (one that only prints it passes); any sleep in a command that
+reads a background task's output file; a sleep whose length it cannot read
+(`sleep $s`); sleeps longer than 5 s, summed at the top level or any one inside
+a loop; a sleep inside a loop when Bash's `timeout` parameter, which the
+normalizer passes through as `timeout` in milliseconds, is above the 2-minute
+default; and a process started with a bare `&` and never waited for. A sleep of
+5 s or less passes,
 as does a short polling loop under the default limit. The denial names the wait
 that ends when the thing happens: end the turn for a background call or agent,
 a foreground call with `timeout` for up to 10 minutes, `run_in_background` for
 a longer command, a capped poll in its own call for a condition, and `gh run
-watch` for CI. Calls the host already runs in the background pass. The
-toggle is `hooks.wait_gate.enabled`.
+watch` for CI. A call the host runs in the background passes, unless it waits
+for load. The toggle is `hooks.wait_gate.enabled`.
 
 `command-time.sh` tells any agent, after a foreground Bash call that took 60
 seconds or longer, how long it took and what time it is, and asks it to find a
