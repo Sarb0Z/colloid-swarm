@@ -19,6 +19,7 @@ metadata:
 - **Callers.** After the red command and before the first edit, grep every caller of the function you will change, then fix the root cause once in the code they share, since one fix there is a smaller diff than one per caller, or fix the one caller that must differ and say so.
 - **Then Build.** Then run `workflow-build` from its "Implement and test" row onward at the same stakes.
 - **Delegate.** **Delegate** reproduction and instrumentation to a cell when the defect spans systems, and independent review to a reviewer cell.
+- **Guard fixes.** A fix to a guard or gate hook does not wait for a satellite sync: it ends with the `Port:` line of `workflow-scaffold`, naming every satellite whose registration or copy of that hook still lacks the fix and the file to change there.
 - **Critical.** Critical adds containment before diagnosis, the operator's OK before the fix, and the critical Build reviews.
 
 ## Done when

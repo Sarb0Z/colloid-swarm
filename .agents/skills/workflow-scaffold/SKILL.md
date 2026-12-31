@@ -20,7 +20,8 @@ metadata:
 | **Delegate** independent surfaces to `workloop` lanes; a single writer edits the main tree | When two or more writers run at once | When two or more writers run at once |
 | Run the full scaffold Verification list (`.agents/AGENTS.md`) on the landed tree | Yes | Yes |
 | A guard or gate change ships with a firing test that fails without it | Yes | Yes |
-| Propagate to satellites last, by `.agents/export/README.md`: sync first, adaptation after, on the branch each satellite is on | When asked | When asked |
+| A guard or gate fix does not wait for a sync: read each satellite's registration and copy of that hook, and end the final message with a `Port:` line naming every satellite still without the fix and the file to change there. Port it to those the operator says yes to, one small commit each | — | Yes |
+| Propagate the rest to satellites last, by `.agents/export/README.md`: sync first, adaptation after, on the branch each satellite is on | When asked | When asked |
 
 ## Done when
 
