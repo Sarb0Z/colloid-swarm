@@ -3759,9 +3759,9 @@ sys.exit(0)
             </article>
             <article class="hook" data-t="gate">
               <div class="top"><span class="id">wait-gate</span><span class="badge gate">gate</span></div>
-              <p class="what">No blind waiting, for the lead and every cell alike. Refuses a <code>sleep</code> over 5&nbsp;s, a sleep whose length it cannot read, a sleep that polls a background task&rsquo;s output, a loop sleep under a raised Bash timeout, and a process started with a bare <code>&amp;</code>; the denial names the wait that ends when the thing happens.</p>
+              <p class="what">No blind waiting, for the lead and every cell alike. Refuses a <code>sleep</code> over 5&nbsp;s, a sleep whose length it cannot read, a sleep that polls a background task&rsquo;s output, a loop sleep under a raised Bash timeout, a process started with a bare <code>&amp;</code>, and a loop that waits on <code>loadavg</code>, even in the background; the denial names the wait that ends when the thing happens.</p>
               <div class="io"><b>in</b> {command, run_in_background} &nbsp;→&nbsp; <b>out</b> exit 2 + remedy | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 262 lines</span></summary><div class="srcpath">.agents/hooks/lib/wait-gate.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 293 lines</span></summary><div class="srcpath">.agents/hooks/lib/wait-gate.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a shell command waits blind, and say what to do instead.
 
 Input  (stdin JSON): {&quot;command&quot;: &quot;&lt;shell command&gt;&quot;, &quot;run_in_background&quot;: bool,
@@ -3773,6 +3773,8 @@ process the host cannot see, so nothing reports when it ends and the agent
 falls back to sleeping and tailing its log. Every agent, lead or spawned cell,
 gets the same rules, checked in this order:
 
+* a sleeping loop that waits for the machine&#x27;s load to change, which is refused
+  in the background too; a loop that only prints the load passes;
 * any sleep in a command that reads a host task&#x27;s output file, which the host
   already reports on completion;
 * a sleep whose length cannot be read (`sleep $s`);
@@ -3803,6 +3805,9 @@ SCALE = {&quot;&quot;: 1, &quot;s&quot;: 1, &quot;m&quot;: 60, &quot;h&quot;: 36
 WRAPPERS = {&quot;timeout&quot;, &quot;gtimeout&quot;, &quot;nice&quot;, &quot;stdbuf&quot;}
 PREFIXES = {&quot;if&quot;, &quot;then&quot;, &quot;else&quot;, &quot;elif&quot;, &quot;{&quot;, &quot;}&quot;, &quot;!&quot;, &quot;time&quot;, &quot;nohup&quot;, &quot;command&quot;, &quot;builtin&quot;, &quot;exec&quot;}
 
+LOAD_VALUE = re.compile(r&quot;\$\([^)]*loadavg&quot;)
+PRINTERS = {&quot;echo&quot;, &quot;printf&quot;}
+
 DEFAULT_TIMEOUT_MS = 120000  # Claude Code&#x27;s Bash default when no timeout is given
 MAX_TIMEOUT_MS = 600000  # the host&#x27;s ceiling on Bash&#x27;s timeout parameter
 
@@ -3813,6 +3818,10 @@ WAIT = &quot;&quot;&quot;Pick the wait that ends with the event:
 - A short poll before long work (a build, a test run): split it, the poll in one call and the work in the next.
 - CI or a deploy: gh run watch &lt;id&gt; --exit-status with run_in_background: true.
 A sleep of 5 s or less, written as a number, passes, except inside a loop under a raised time limit.&quot;&quot;&quot;
+
+LOAD_WAIT = &quot;&quot;&quot;Blocked: this waits for the machine&#x27;s load to change. That load is other work, it may never drop, and a high number does not mean your step will fail.
+Run the step now, with a time limit. If it fails or times out, report that with the load beside it and go on to the next step.
+For a timing, compare CPU seconds (user + sys from /usr/bin/time -p), which load moves far less than elapsed time.&quot;&quot;&quot;
 
 
 def load(name, file):
@@ -3882,11 +3891,11 @@ def note_sleep(found, words, looped):
     &quot;&quot;&quot;Record one `sleep` word list in `found`.&quot;&quot;&quot;
     length = seconds(words)
     found[&quot;slept&quot;] = True
+    found[&quot;looped&quot;] = found[&quot;looped&quot;] or looped
     if length is None:
         found[&quot;unreadable&quot;] = True
         return
     if looped:
-        found[&quot;looped&quot;] = True
         found[&quot;inner&quot;] = max(found[&quot;inner&quot;], length)
     else:
         found[&quot;top&quot;] += length
@@ -3898,7 +3907,7 @@ def merge(found, payload):
     The payload runs in sequence with its parent, so its top-level sleeps add.&quot;&quot;&quot;
     found[&quot;top&quot;] += payload[&quot;top&quot;]
     found[&quot;inner&quot;] = max(found[&quot;inner&quot;], payload[&quot;inner&quot;])
-    for key in (&quot;slept&quot;, &quot;unreadable&quot;, &quot;looped&quot;):
+    for key in (&quot;slept&quot;, &quot;unreadable&quot;, &quot;looped&quot;, &quot;load&quot;):
         found[key] = found[key] or payload[key]
 
 
@@ -3926,18 +3935,29 @@ def enter(stack, words):
     return words
 
 
+def decides_on_load(code, frame):
+    &quot;&quot;&quot;Whether loop code reads the load to act on it: in the loop&#x27;s condition, or as a value nothing prints.&quot;&quot;&quot;
+    if &quot;loadavg&quot; not in code:
+        return False
+    first = next((word for word in code.split() if word != &quot;do&quot; and word not in PREFIXES), &quot;&quot;)
+    return frame == &quot;cond&quot; or (bool(LOAD_VALUE.search(code)) and first not in PRINTERS)
+
+
 def scan(text):
     &quot;&quot;&quot;What a command&#x27;s sleeps and backgrounding look like, as a dict.
 
     Keys: top (summed top-level sleep seconds), inner (longest sleep in a loop),
     looped (any sleep there, at any length), slept (any sleep at all),
-    unreadable (a sleep length the gate cannot read), background, waits.&quot;&quot;&quot;
+    unreadable (a sleep length the gate cannot read), load (a loop acts on the
+    machine&#x27;s load), background, waits.&quot;&quot;&quot;
     found = {&quot;top&quot;: 0.0, &quot;inner&quot;: 0.0, &quot;looped&quot;: False, &quot;slept&quot;: False,
-             &quot;unreadable&quot;: False, &quot;background&quot;: [], &quot;waits&quot;: False}
-    stack = []
+             &quot;unreadable&quot;: False, &quot;load&quot;: False, &quot;background&quot;: [], &quot;waits&quot;: False}
+    stack, opened = [], &quot;&quot;
     # Comment text is prose; an `&amp;` in it is not an operator.
     code = strip_comments(parser.strip_heredocs(text))
     for segment, operator in parser.split_operators(code):
+        # The splitter cuts an unquoted `x=$(cmd)` at its parenthesis.
+        whole, opened = opened + segment, segment + &quot;(&quot; if operator.endswith(&quot;(&quot;) else &quot;&quot;
         try:
             words = shlex.split(segment, comments=True)
         except ValueError:
@@ -3947,6 +3967,8 @@ def scan(text):
         if words and words[0] == &quot;done&quot;:
             stack = stack[:-1]
             words = words[1:]
+        looped = any(frame != &quot;head&quot; for frame in stack)
+        found[&quot;load&quot;] = found[&quot;load&quot;] or (looped and decides_on_load(whole, stack[-1]))
         # `( ... ) &amp;` leaves an empty segment between the `)` and the `&amp;`.
         if operator.startswith(&quot;&amp;&quot;) and not operator.startswith(&quot;&amp;&amp;&quot;):
             found[&quot;background&quot;].append(segment or &quot;( ... )&quot;)
@@ -3956,7 +3978,7 @@ def scan(text):
         name = os.path.basename(words[0])
         found[&quot;waits&quot;] = found[&quot;waits&quot;] or name == &quot;wait&quot;
         if name == &quot;sleep&quot;:
-            note_sleep(found, words, any(frame != &quot;head&quot; for frame in stack))
+            note_sleep(found, words, looped)
         body = parser.shell_body(words[1:]) if name in parser.SHELLS else None
         if body is not None:
             merge(found, scan(body))
@@ -3970,11 +3992,19 @@ def limit_ms(timeout):
     return min(timeout, MAX_TIMEOUT_MS) if usable else DEFAULT_TIMEOUT_MS
 
 
+def background_verdict(command):
+    &quot;&quot;&quot;The reason to block a command the host runs in the background, or None.&quot;&quot;&quot;
+    found = scan(command)
+    return LOAD_WAIT if found[&quot;load&quot;] and found[&quot;looped&quot;] else None
+
+
 def verdict(command, timeout):
     &quot;&quot;&quot;The reason to block, or None. `timeout` is Bash&#x27;s parameter in ms.&quot;&quot;&quot;
     if &quot;sleep&quot; not in command and &quot;&amp;&quot; not in command:
         return None
     found = scan(command)
+    if found[&quot;load&quot;] and found[&quot;looped&quot;]:
+        return LOAD_WAIT
     if found[&quot;slept&quot;] and TASK_OUTPUT.search(command):
         return (&quot;Blocked: this sleeps and then reads a background task&#x27;s output file. &quot;
                 &quot;The harness notifies you when that task finishes; end your turn and read the file then.&quot;)
@@ -4009,12 +4039,13 @@ def main():
         payload = json.loads(sys.stdin.read() or &quot;{}&quot;)
     except json.JSONDecodeError:
         return 0
-    if not isinstance(payload, dict) or payload.get(&quot;run_in_background&quot;):
+    if not isinstance(payload, dict):
         return 0
     command = payload.get(&quot;command&quot;)
     if not isinstance(command, str) or not command.strip():
         return 0
-    reason = verdict(command, payload.get(&quot;timeout&quot;))
+    in_background = payload.get(&quot;run_in_background&quot;)
+    reason = background_verdict(command) if in_background else verdict(command, payload.get(&quot;timeout&quot;))
     if not reason:
         return 0
     print(reason, file=sys.stderr)
@@ -10598,11 +10629,11 @@ if __name__ == &quot;__main__&quot;:
             </article>
             <article class="hook" data-t="context">
               <div class="top"><span class="id">stall-watch</span><span class="badge context">context</span></div>
-              <p class="what">When a turn ends with agents or commands still running, waits beside the idle session and wakes it once for each agent silent for 10 minutes and each command running past 10, asking it to look and say when the work will finish. Servers, watchers and an agent waiting on a permission prompt are left out. Runs in the background, never holds the turn&rsquo;s end, and leaves without a word when anyone speaks, a newer turn&rsquo;s waiter takes over, or Claude Code is gone.</p>
+              <p class="what">When a turn ends with agents or commands still running, waits beside the idle session and wakes it once for each agent silent for 10 minutes, each command running past 10 and each agent running past 30, asking it to look and say when the work will finish. Servers, watchers and an agent waiting on a permission prompt are left out. Runs in the background, never holds the turn&rsquo;s end, and leaves without a word when anyone speaks, a newer turn&rsquo;s waiter takes over, or Claude Code is gone.</p>
               <div class="io"><b>in</b> {session_id, transcript_path, background_tasks} &nbsp;→&nbsp; <b>out</b> exit 2 + wake-up text | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 278 lines</span></summary><div class="srcpath">.agents/hooks/lib/stall_watch.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 296 lines</span></summary><div class="srcpath">.agents/hooks/lib/stall_watch.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Wait beside an idle session and wake it once for each agent that went silent
-and each background command that runs too long.
+or runs too long, and each background command that runs too long.
 
 Usage: stall_watch.py &lt;config.json&gt; &lt;adapter pid&gt; &lt;seconds between looks&gt;
 Input  (stdin JSON): {&quot;event&quot;: &quot;Stop&quot;|&quot;SessionEnd&quot;, &quot;project_dir&quot;, &quot;session_id&quot;,
@@ -10621,6 +10652,9 @@ waiter. A look that fails is tried again:
   is not. A command is overdue that long after a waiter first saw it, since the
   Stop payload gives no start time. A line that waits on a server
   (server_command.py) is left out.
+* An agent runs too long at AGENT_LIMITS times that limit after a waiter first
+  saw it, however busy it looks: one that retries or polls in short steps is
+  never silent.
 * All of it is counted on `time.monotonic()`, which every process of one boot
   shares and which stands still while the machine sleeps. An agent&#x27;s silence
   runs from the first look that saw its newest message, so what passed before
@@ -10633,9 +10667,9 @@ waiter. A look that fails is tried again:
   does not exit before its hooks have, so a waiter would hold it open.
 
 `.agents/.readout/.stall-watch-&lt;session&gt;` holds {&quot;owner&quot;, &quot;items&quot;: {task id:
-{&quot;at&quot;, &quot;record&quot;, &quot;told&quot;}}}, replaced whole under a lock as agent_waits.py&#x27;s
+{&quot;since&quot;, &quot;at&quot;, &quot;record&quot;, &quot;told&quot;}}}, replaced whole under a lock as agent_waits.py&#x27;s
 record is. A new waiter takes the ownership and keeps the items, so neither an
-agent&#x27;s silence nor a command&#x27;s age starts again when the operator types. An
+agent&#x27;s silence nor any item&#x27;s age starts again when the operator types. An
 item is marked told before the session is woken, and is not named again until a
 turn has ended without it.
 &quot;&quot;&quot;
@@ -10665,6 +10699,7 @@ from server_command import waits_on_server
 
 WAKE = 10
 DEFAULT_MINUTES = 10
+AGENT_LIMITS = 3
 MAX_SECONDS = 2 * 3600
 PS_SECONDS = 5
 FAILED_LOOKS = 3  # this many in a row are let pass; the next one ends the watch
@@ -10764,18 +10799,29 @@ def newest_messages(tasks: dict[str, dict], transcript: str) -&gt; dict[str, flo
 
 
 def observe(items: dict, tasks: dict[str, dict], newest: dict[str, float | None], waiting: set[str], now: float) -&gt; None:
-    &quot;&quot;&quot;Bring the ledger&#x27;s items up to this look: `at` is where an item&#x27;s silence or age counts from.&quot;&quot;&quot;
+    &quot;&quot;&quot;Bring the ledger&#x27;s items up to this look: `since` is when an item was first seen, and `at` is
+    where its silence counts from (for a command, which writes no messages, the two are one). Both
+    start again while the agent waits on the operator, whose time is not the agent&#x27;s.&quot;&quot;&quot;
     for task_id in tasks:
-        item = items.setdefault(task_id, {&quot;at&quot;: now, &quot;record&quot;: newest.get(task_id), &quot;told&quot;: False})
-        if task_id in waiting or newest.get(task_id) != item[&quot;record&quot;]:
+        item = items.setdefault(task_id, {&quot;since&quot;: now, &quot;at&quot;: now, &quot;record&quot;: newest.get(task_id), &quot;told&quot;: False})
+        if task_id in waiting:
+            item.update(since=now, at=now)
+        elif newest.get(task_id) != item[&quot;record&quot;]:
             item.update(at=now, record=newest.get(task_id))
 
 
-def describe(task: dict, minutes: float) -&gt; str:
+def complaint(task: dict, item: dict, minutes: float, now: float) -&gt; str | None:
+    &quot;&quot;&quot;What to tell the session about this item, or None while it is within its limits.&quot;&quot;&quot;
     name = agent_waits.clean(task.get(&quot;description&quot;) or task.get(&quot;command&quot;) or task[&quot;id&quot;])
-    if task[&quot;type&quot;] == &quot;subagent&quot;:
+    stalled = now - item[&quot;at&quot;] &gt;= minutes * 60
+    if task[&quot;type&quot;] != &quot;subagent&quot;:
+        return f&quot;{name} has been running for over {minutes:g} minutes.&quot; if stalled else None
+    if stalled:
         return f&quot;{name} has shown no activity for {minutes:g} minutes.&quot;
-    return f&quot;{name} has been running for over {minutes:g} minutes.&quot;
+    if now - item[&quot;since&quot;] &gt;= AGENT_LIMITS * minutes * 60:
+        return (f&quot;{name} has been running for over {AGENT_LIMITS * minutes:g} minutes: &quot;
+                &quot;read its last steps for what it keeps waiting on or retrying.&quot;)
+    return None
 
 
 def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], bool],
@@ -10789,7 +10835,7 @@ def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], b
     me, ends, agents = uuid.uuid4().hex, time.monotonic() + MAX_SECONDS, any(task[&quot;type&quot;] == &quot;subagent&quot; for task in tasks.values())
 
     def look(first: bool) -&gt; list[str] | None:
-        &quot;&quot;&quot;The items to wake the session for now, or None when this waiter is to leave.&quot;&quot;&quot;
+        &quot;&quot;&quot;What to wake the session with now, or None when this waiter is to leave.&quot;&quot;&quot;
         if not first and (not host_alive() or time.monotonic() &gt; ends):
             return None
         newest = newest_messages(tasks, payload[&quot;transcript_path&quot;])
@@ -10807,10 +10853,13 @@ def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], b
             if not untold or session.active():
                 return None
             # Not on the first look: the turn that just ended has told the user where things stand.
-            due = [] if first else [task_id for task_id in untold if now - state[&quot;items&quot;][task_id][&quot;at&quot;] &gt;= minutes * 60]
+            if first:
+                return []
+            complaints = {task_id: complaint(tasks[task_id], state[&quot;items&quot;][task_id], minutes, now) for task_id in untold}
+            due = {task_id: text for task_id, text in complaints.items() if text}
             for task_id in due:
                 state[&quot;items&quot;][task_id][&quot;told&quot;] = True
-        return due
+        return list(due.values())
 
     first, failed = True, 0
     while True:
@@ -10824,7 +10873,7 @@ def watch(payload: dict, minutes: float, poll: float, host_alive: Callable[[], b
             if due is None:
                 return None
             if due:
-                return &quot; &quot;.join([OPENING, *(describe(tasks[task_id], minutes) for task_id in due), REQUEST])
+                return &quot; &quot;.join([OPENING, *due, REQUEST])
             first, failed = False, 0
         time.sleep(poll)
 
@@ -11616,7 +11665,7 @@ The root `AGENTS.md` holds the rest of how a change is tested, for every workflo
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-fix</h3><p>Debugging and incidents: one command that goes red on the defect before any edit, both the root and the proximate cause reported, every caller of the changed function grepped, and the root cause fixed once where the callers share it. Then Build&#x27;s rows from implementation onward, so it requires <code>workflow-build</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 26 lines</span></summary><div class="srcpath">.agents/skills/workflow-fix/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/workflow-fix/SKILL.md</div><pre class="prose"><code>---
 name: workflow-fix
 description: &quot;Fix workflow: debugging, incidents, a UI defect from a screenshot. Load before its first step.&quot;
 metadata:
@@ -11637,6 +11686,7 @@ metadata:
 - **Callers.** After the red command and before the first edit, grep every caller of the function you will change, then fix the root cause once in the code they share, since one fix there is a smaller diff than one per caller, or fix the one caller that must differ and say so.
 - **Then Build.** Then run `workflow-build` from its &quot;Implement and test&quot; row onward at the same stakes.
 - **Delegate.** **Delegate** reproduction and instrumentation to a cell when the defect spans systems, and independent review to a reviewer cell.
+- **Guard fixes.** A fix to a guard or gate hook does not wait for a satellite sync: it ends with the `Port:` line of `workflow-scaffold`, naming every satellite whose registration or copy of that hook still lacks the fix and the file to change there.
 - **Critical.** Critical adds containment before diagnosis, the operator&#x27;s OK before the fix, and the critical Build reviews.
 
 ## Done when
@@ -11836,7 +11886,7 @@ description: &quot;Spec workflow: specifications, plans, prior-art and market re
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-scaffold</h3><p>Edits to this scaffold and transplants into satellites: Build at the scaffold&#x27;s own stakes, the whole Verification list on the landed tree, a firing test with every guard or gate change, and satellites last. Requires <code>workflow-build</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/workflow-scaffold/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 28 lines</span></summary><div class="srcpath">.agents/skills/workflow-scaffold/SKILL.md</div><pre class="prose"><code>---
 name: workflow-scaffold
 description: &quot;Scaffold workflow: scaffold edits and transplants. Load before its first step.&quot;
 metadata:
@@ -11858,7 +11908,8 @@ metadata:
 | **Delegate** independent surfaces to `workloop` lanes; a single writer edits the main tree | When two or more writers run at once | When two or more writers run at once |
 | Run the full scaffold Verification list (`.agents/AGENTS.md`) on the landed tree | Yes | Yes |
 | A guard or gate change ships with a firing test that fails without it | Yes | Yes |
-| Propagate to satellites last, by `.agents/export/README.md`: sync first, adaptation after, on the branch each satellite is on | When asked | When asked |
+| A guard or gate fix does not wait for a sync: read each satellite&#x27;s registration and copy of that hook, and end the final message with a `Port:` line naming every satellite still without the fix and the file to change there. Port it to those the operator says yes to, one small commit each | — | Yes |
+| Propagate the rest to satellites last, by `.agents/export/README.md`: sync first, adaptation after, on the branch each satellite is on | When asked | When asked |
 
 ## Done when
 
@@ -13369,7 +13420,7 @@ In a supervised run, a reviewer or peer sends a compact, referenced message to t
 .agents/workloop.py watch persist-claims --stale-seconds 900
 ```
 
-Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears its host agent id at start and each unread message for its lane once between tool calls, and the lead hears at every prompt, except one that only delivers a background task&#x27;s result, which lanes await review, carry attention, are stale or broken or growing past their size, and each run&#x27;s next closing step: `integrate`, QA, or `land`, and a lane whose worktree is gone (`resume`). The same hook stamps each background lane and cell with the time and its last tool call, at most once a minute, so `status` shows every agent&#x27;s time out, its silence and its last action without the agent reporting anything. The stall-watch hook wakes an idle lead only for an agent gone silent or a command running past 10 minutes, never for a lane&#x27;s state, so when agents are still out as your turn ends, schedule the loop: `/loop 10m .agents/workloop.py watch &lt;run&gt;`. Each pass, post `.agents/workloop.py digest &lt;run&gt;` when it differs from the last one you posted, and end the loop when `.agents/workloop.py check &lt;run&gt; --recorded` passes. On hosts without hooks the manual `inbox` stands.
+Under Claude, `workloop-inbox.sh` delivers these without polling: a cell hears its host agent id at start and each unread message for its lane once between tool calls, and the lead hears at every prompt, except one that only delivers a background task&#x27;s result, which lanes await review, carry attention, are stale or broken or growing past their size, and each run&#x27;s next closing step: `integrate`, QA, or `land`, and a lane whose worktree is gone (`resume`). The same hook stamps each background lane and cell with the time and its last tool call, at most once a minute, so `status` shows every agent&#x27;s time out, its silence and its last action without the agent reporting anything. The stall-watch hook wakes an idle lead only for an agent gone silent or a command running past 10 minutes, or an agent running past 30, never for a lane&#x27;s state, so when agents are still out as your turn ends, schedule the loop: `/loop 10m .agents/workloop.py watch &lt;run&gt;`. Each pass, post `.agents/workloop.py digest &lt;run&gt;` when it differs from the last one you posted, and end the loop when `.agents/workloop.py check &lt;run&gt; --recorded` passes. On hosts without hooks the manual `inbox` stands.
 
 `watch` is read-only and reports O(lanes + cells + messages) work. It and the loop serve any run, supervised or not. Its restart request must be delivered by a native host adapter or a lead; it never claims to restart or interrupt an agent itself. A run retains at most 128 messages by default. Archive acknowledgement-free status and evidence-ready chatter before that ceiling. An acknowledged finding is dropped once the lane it addresses is reviewed; one awaiting acknowledgement is never archived, and it blocks completion until the claimant answers it.
 
