@@ -34,7 +34,7 @@ exempt="$(python3 "$lib/genome-exempt.py" "$cfg_path")"
 # condense as different selves. A failure here emits nothing rather than a
 # half-formed personality: genome.sh already fails closed on a malformed
 # genomes.md, and a cell with no stamp beats a cell with a broken one.
-stamp="$("$repo/.agents/genome.sh" 2>/dev/null)" || exit 0
+stamp="$("$repo/.agents/genome.sh" --register none 2>/dev/null)" || exit 0
 [[ -z "$stamp" ]] && exit 0
 
 printf '%s' "$stamp" | python3 "$lib/emit-context.py" SubagentStart

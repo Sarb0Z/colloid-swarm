@@ -36,9 +36,9 @@ A cell like any other, it takes the **Mycelium** as its natural genome (trace ev
 ```
 <!-- /colloid-only -->
 
-### Claude Code — use the native researcher agent (Claude Sonnet 5)
+### Claude Code — use the native researcher agent (`sonnet`)
 
-Under Claude Code, delegate research to the dedicated `researcher` agent, so it runs on **Claude Sonnet 5** instead of inheriting the parent model:
+Under Claude Code, delegate research to the dedicated `researcher` agent, so it runs on `sonnet` instead of inheriting the parent model:
 
 ```
 Task(
@@ -55,7 +55,7 @@ Claude Code stamps the cell on `SubagentStart`; a second stamp gives it two pers
 
 ### Other engines — `agy` and generic dispatch
 
-Under `agy`, dispatch `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[your research question]')` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
+Under `agy`, dispatch `invoke_subagent(TypeName='researcher', Model='flash', Prompt='[your research question]')` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell uses web search, primary-source fetch, `context7` for library docs, and `research-mcp` for articles, PDFs, and open-access copies (pages needing a live browser return to the lead or a Playwright-equipped generic cell), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
 <!-- colloid-only -->
 
 On `agy`, prepend the genome stamp here too — `[genome stamp] + [.agents/personas/researcher.md] + [your research question]`; Claude Code injects it.
@@ -64,7 +64,7 @@ On `agy`, prepend the genome stamp here too — `[genome stamp] + [.agents/perso
 ## Carry the sources through
 
 The researcher's `SOURCES` become the answer's sources. When writing it:
-- Every external fact you repeat must trace to a URL the researcher returned (or one fetched inline). A fact tied to no source is not stated as fact: downgrade it ("likely, but unverified") or drop it.
+- Every external fact you repeat must trace to a URL the researcher returned (or one fetched inline). A fact tied to no source is never stated as fact: obtain a source, drop it, or report it as ``not obtained: <what> — tried `<command or tool>` → <its result> — needs <thing>``.
 - End an answer that rests on external facts with a **Sources** list of the URLs it used (`WebSearch`'s own contract asks for this; honour it).
 - **Relay a GAP as a conclusion, never a hedge.** Say *"research found no authoritative source for Z; best available is W, low confidence"* — a finding. Not *"I'm unable to verify Z without more info"* — that reads as a stalled investigation and trips the session's investigate-then-act guard. The researcher hands gaps back already in conclusion shape; keep them that way, and route around the guard's trip-wires: *"unable to determine"*, *"cannot determine whether"*, *"without more context"*, *"you'll need to check"*. State what the search found, not what you could not do.
 
@@ -84,4 +84,4 @@ You file, never the cell: it answers one angle, and only you hold the question t
 
 ## On other engines
 
-`researcher.md` and this skill are engine-neutral, working wherever the engine has web tools. The hook adapters map each host's observable tool names into one shared source trail and wire the prompt-submit reminder. Hosted calls outside a host's hook path remain an explicit coverage gap; the rule against stating the unverified does not depend on the ledger.
+`researcher.md` and this skill are engine-neutral, working wherever the engine has web tools. The hook adapters map each host's observable tool names into one shared source trail. Hosted calls outside a host's hook path remain an explicit coverage gap; the rule against stating the unverified does not depend on the ledger.

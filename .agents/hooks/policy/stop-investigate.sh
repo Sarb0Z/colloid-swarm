@@ -41,21 +41,34 @@ unchecked="$(printf '%s\n' "$toggles" | sed -n '3p')"
 # One interpreter for every field. The message goes last because it is the one
 # field that may span lines. `cell` is set when the payload is a spawned cell's
 # SubagentStop, whose transcript the normalizer has already swapped in.
-parsed="$(python3 "$lib/payload.py" stop_hook_active=false cell=false handback=false agent_id transcript_path last_assistant_message)"
+parsed="$(python3 "$lib/payload.py" stop_hook_active=false cell=false handback=false agent_id agent_type transcript_path last_assistant_message)"
 stop_active="$(printf '%s\n' "$parsed" | sed -n '1p')"
 cell="$(printf '%s\n' "$parsed" | sed -n '2p')"
 handback="$(printf '%s\n' "$parsed" | sed -n '3p')"
 agent_id="$(printf '%s\n' "$parsed" | sed -n '4p')"
-transcript="$(printf '%s\n' "$parsed" | sed -n '5p')"
-last_msg="$(printf '%s\n' "$parsed" | tail -n +6)"
+agent_type="$(printf '%s\n' "$parsed" | sed -n '5p')"
+transcript="$(printf '%s\n' "$parsed" | sed -n '6p')"
+last_msg="$(printf '%s\n' "$parsed" | tail -n +7)"
 
 [[ "$stop_active" == "yes" ]] && exit 0
+# The reviewer role runs read-only static review; its findings often describe
+# missing checks in product code ("signature is not verified"), not skipped
+# verification by the reviewer.
+if [[ "$cell" == "yes" && "$agent_type" == "reviewer" ]]; then
+  exit 0
+fi
 # A handback is refused once per cell, as a Stop bounces once: the marker plays
 # the part stop_hook_active plays there, so a resent report goes through.
 refused=""
 if [[ "$handback" == "yes" ]]; then
   refused="$repo/.agents/.handback-refused-${agent_id//[^A-Za-z0-9_-]/}"
   [[ -f "$refused" ]] && exit 0
+elif [[ "$cell" == "yes" && -n "$transcript" && -f "$transcript" ]]; then
+  # When a cell already completed a clean SubagentHandback in this turn, its
+  # report was judged at PreToolUse; skip re-judging its SubagentStop summary.
+  if [[ "$(python3 "$lib/turn-text.py" --handback-done "$transcript")" == "yes" ]]; then
+    exit 0
+  fi
 fi
 if [[ -z "$last_msg" && -n "$transcript" && -f "$transcript" ]]; then
   last_msg="$(python3 "$lib/last-message.py" "$transcript")"
@@ -72,7 +85,9 @@ fi
 unchecked_gate() {
   [[ "$unchecked" == "no" ]] && return 0
   local lines
-  lines="$(printf '%s' "$last_msg" | python3 "$lib/unchecked_lines.py")"
+  local -a args=()
+  [[ "$cell" == "yes" ]] && args=(--cell)
+  lines="$(printf '%s' "$last_msg" | python3 "$lib/unchecked_lines.py" "${args[@]}")"
   [[ -z "$lines" ]] && return 0
   cat >&2 <<'EOF'
 Your last message reports something as unchecked without saying what was tried. Obtain it the cheapest way that works first: a tool in the session or on the machine, a public page in the browser, a short script, a package. Report what is still missing as one line, with every command or tool tried inside backticks:

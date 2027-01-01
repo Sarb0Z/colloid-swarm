@@ -46,7 +46,7 @@ The tracing cell joins the same run, before the writer starts; its printed promp
 .agents/workloop.py returned export trace --result reply   # when it comes back
 ```
 
-After the writer submits: `brief export csv --role reviewer` for the reviewer and `brief export csv --role qa` for QA, dispatched together, then `qa` once QA is back, `check` (it runs `--verify` once at the accepted commit), `teardown`.
+After the writer submits: `brief export csv --role reviewer` for the reviewer and `brief export csv --role qa` for QA, dispatched together, then `qa` once QA is back, and `land` (which verifies `--verify` at the accepted commit and closes the run).
 
 ## Read-only fan-out
 
@@ -96,7 +96,7 @@ Once all three are back, `check queue` passes and `teardown queue` closes the ru
 .agents/workloop.py brief audit accounts --role worker
 ```
 
-Dispatch each printed prompt as its cell's prompt, then review both lanes in one round with the QA cell dispatched beside the reviewer, `qa`, `integrate`, `check`, `teardown`.
+Dispatch each printed prompt as its cell's prompt, then review both lanes in one round with the QA cell dispatched beside the reviewer, `qa`, and `land` (which integrates, runs `--verify`, and tears down).
 
 ## Contract-first split
 

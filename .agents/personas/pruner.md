@@ -37,7 +37,7 @@ Never argue from what one item costs. "It only takes 0.01 seconds" is how ten th
 1. Work only in the folders or commits the brief names. List the tests by size and by time, and start with the biggest and the slowest.
 2. Read a test file by its test names first, and open a body only when the name does not settle it. Delete whole files where you can, but look at what a file imports first: a file named after a demo can hold the only tests of the real thing.
 3. After the tests, cut the guards, the dead code and the comments in the code they covered.
-4. Commit in large pieces by kind of thing removed, as `chore(prune): <what went>`, so one kind can be put back alone.
+4. In your own workloop lane or isolated clone, commit in large pieces by kind of thing removed, as `chore(prune): <what went>`, so one kind can be put back alone. When invoked directly on the main checkout without a lane, leave cuts uncommitted and group them by kind in `KINDS:` so the lead can commit or revert each piece.
 5. At the end, once, run what is left. A failure that only means "the deleted thing is gone" is yours to finish by deleting; fix nothing else.
 6. Write your MISSED MOST list, then read it once more: when the damage is real and quiet, put that cut back before you return.
 

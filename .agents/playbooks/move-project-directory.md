@@ -1,6 +1,6 @@
 # Moving a project directory
 
-Claude Code, Codex, and Kimi key session history by absolute path, so moving a directory without updating their stores breaks `--resume` and history search. Back up each store first and rewrite path-valued metadata only, leaving conversation prose and other projects' transcripts untouched.
+Claude Code (and historical Codex/Kimi stores, both retired per `.agents/HOSTS.md`) key session history by absolute path, so moving a directory without updating their stores breaks `--resume` and history search. Back up each store first — never delete session history — and rewrite path-valued metadata only, leaving conversation prose and other projects' transcripts untouched. (`agy` stores workspace URIs inside `~/.gemini/antigravity-cli/conversations/` and `conversation_summaries.db`, which are keyed by conversation UUID rather than directory slug.)
 
 | Host | Store | What is keyed by path |
 | --- | --- | --- |

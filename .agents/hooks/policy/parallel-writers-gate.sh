@@ -528,7 +528,7 @@ case "$event" in
           || { echo "parallel-writers-gate: could not check for other sessions in this checkout." >&2; peer=""; }
         peer="${peer//$'\n'/; }"
       fi
-      PEER="Another session is working in this checkout: ${peer}. Its edits and yours land in one tree; take a worktree for this session's work (EnterWorktree) unless the operator says to share it."
+      PEER="Another session is working in this checkout: ${peer}. Its edits and yours land in one tree; take a worktree for this session's work (\`git worktree add\` or a \`workloop\` lane) unless the operator says to share it."
       if ! { (( $(live_count) >= 1 )) || [[ -n "$(grown)" ]] || has_foreign; }; then
         [[ -z "$peer" ]] || warn "$PEER"
         exit 0
@@ -543,7 +543,7 @@ case "$event" in
       # Ruling R7: another session's writer leaves this lead's edits allowed, with a warning.
       others="$(foreign_names)"
       if [[ -n "$others" ]]; then
-        warn "Another session has a writer cell live in this checkout: ${others}. This edit is allowed, but that cell may be editing the same files; check \`git status\` before you commit, or take a worktree for this session's work (EnterWorktree).${peer:+ $PEER}"
+        warn "Another session has a writer cell live in this checkout: ${others}. This edit is allowed, but that cell may be editing the same files; check \`git status\` before you commit, or take a worktree for this session's work (\`git worktree add\` or a \`workloop\` lane).${peer:+ $PEER}"
       elif [[ -n "$peer" ]]; then
         warn "$PEER"
       fi

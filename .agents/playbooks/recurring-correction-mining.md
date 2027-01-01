@@ -2,7 +2,7 @@
 
 An operator who types the same correction twice has found a defect the scaffold let through. Prose that failed once fails again: the 2026-08-21 corpus (`knowledge/research/2026-08-21-session-corrections-mined.md`) found eleven of thirteen correction classes already covered by a written rule, with corrections continuing through every one. This playbook mines transcripts and encodes each recurring finding at the lowest layer that holds.
 
-Run it as a standalone unit when the operator asks or when the same complaint arrives in a third session. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21, 119 verified corrections in 13 classes, which produced `done-prime.sh`, `ui-gate.sh` and six contract edits.
+Run it as a standalone unit when the operator asks or when the same complaint arrives in a third session. Track record: 2026-07, 10 corrections mined, 5 adopted; 2026-08-21, 119 verified corrections in 13 classes, which produced `ui-gate.sh`, the stop/wrap checks (originally `done-prime.sh`, since folded into `stop-investigate.sh`), and six contract edits.
 
 ## Gather the inputs
 

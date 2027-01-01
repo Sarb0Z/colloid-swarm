@@ -128,8 +128,59 @@ def read_turn(path, newest_only=False, skip_prompt=None):
     return turn_id, texts, prompt
 
 
+def handback_done(path):
+    """Return True when the current turn in a cell's transcript already ended
+    in a SubagentHandback call whose tool_result was not an error.
+
+    Reads a cell's own transcript, so sidechain rows are kept.
+    """
+    errored = set()
+    for raw in lines_reversed(path):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("type") not in TURN_ROWS:
+            continue
+        if row.get("isMeta"):
+            continue
+        message = row.get("message") or {}
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        if role == "user" and typed_by_user(message):
+            break
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        if role == "user":
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error") is True:
+                    tid = block.get("tool_use_id")
+                    if isinstance(tid, str):
+                        errored.add(tid)
+        elif role == "assistant":
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "SubagentHandback":
+                    tid = block.get("id")
+                    if not (isinstance(tid, str) and tid in errored):
+                        return True
+    return False
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--handback-done"]:
+        if len(args) != 2:
+            raise SystemExit("turn-text.py: usage: turn-text.py --handback-done <transcript-path>")
+        try:
+            print("yes" if handback_done(args[1]) else "no")
+        except OSError:
+            print("no")
+        return 0
     with_id = args[:1] == ["--turn-id"]
     if with_id:
         args = args[1:]

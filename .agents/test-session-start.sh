@@ -458,12 +458,12 @@ printf 'fixture-session\tw0\timplementer\tp0\npeer-2\tw9\timplementer\tp1\n' > "
 peers_out="$(printf '{"project_dir":"%s","source":"startup","session_id":"fixture-session","transcript_path":"%s/fixture-session.jsonl"}\n' "$peers" "$tx" |
   bash "$peers/.agents/hooks/policy/session-start.sh")"
 peers_context="$(context_of "$peers_out")"
-[[ "$peers_context" == *"session peer-1 committed here 2 min ago"* && "$peers_context" == *EnterWorktree* ]] \
-  || fail "row 31: a peer that committed 2 minutes ago was not named with EnterWorktree: $peers_context"
+[[ "$peers_context" == *"session peer-1 committed here 2 min ago"* && "$peers_context" == *"git worktree add"* ]] \
+  || fail "row 31: a peer that committed 2 minutes ago was not named with a worktree remedy: $peers_context"
 [[ "$peers_context" == *"session peer-2 has writer cell w9 (implementer) live in this checkout"* ]] || fail "5.2: a peer's live writer was not named: $peers_context"
 [[ "$peers_context" != *quiet-peer* && "$peers_context" != *"session fixture-session"* ]] || fail "5.2: a quiet session or this session was named as a peer: $peers_context"
 [[ "$(cat "$peers/.agents/.writers-live")" == $'peer-2\tw9\timplementer\tp1' ]] || fail "3.1: the start did not drop only its own live lines: $(cat "$peers/.agents/.writers-live")"
-printf 'ok: a start names another session that committed here in the last 10 minutes or has a writer live, with EnterWorktree, and drops only its own live lines\n'
+printf 'ok: a start names another session that committed here in the last 10 minutes or has a writer live, with a worktree remedy, and drops only its own live lines\n'
 
 
 # A run in flight is surfaced at session start; a torn-down one is not.

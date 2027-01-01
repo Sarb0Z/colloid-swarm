@@ -1142,7 +1142,8 @@ APPROVAL = (" AGENTS.md §External actions: outward mutations need in-session "
 UNPROMPTED = (
     " This session's permission mode ({mode}) shows the user no approval "
     "prompt, so the call is denied instead of asked. Do not retry "
-    "or work around it. Report what you want to run and why, then stop: the "
+    "or work around it. Leave this step, finish any work that does not depend "
+    "on it, and report what you want to run and why: the "
     "user approves either by switching to default mode (Shift+Tab) and "
     "answering the prompt when you rerun the command, or by running it "
     "themselves with the ! prefix.")

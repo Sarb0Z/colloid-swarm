@@ -493,10 +493,10 @@ paths:
 - Render and inspect the output itself at desktop and mobile widths before presenting it, in both default and stressed states (all optional columns/toggles enabled, menus/popovers/drawers opened). Fix collisions, clipping, crushed columns, and readability first.
 - When the user supplies a reference or competitor, click through every interactive surface (menus, popovers, row actions, settings, and live result states) rather than relying on a static landing screenshot, and match its usability bar before showing yours.
 - Nothing internal reaches a user surface: no raw ids, fixture or test-vendor values, seed or loader names, or codenames. The one visible placeholder is the user&#x27;s copy (`.agents/rules/conduct.md`, Copy in the user&#x27;s voice).
-- Playwright MCP is the only browser surface. Route every browser task through it (local dev server, static file, or public page) along with layout inspection, screenshots, responsive checks, interaction tests, and any page `WebFetch` cannot parse.
+- Playwright is the browser surface: route browser checks (local dev server, static file, or public page) along with layout inspection, responsive checks, interaction tests, and any page `WebFetch` cannot parse through Playwright MCP for short checks and the UI gate&#x27;s `browser_take_screenshot`, or a Playwright Node script for multi-step flows (`.agents/knowledge/research/2026-10-15-playwright-mcp-vs-scripts.md`).
 
 ## Abnormal Cases and Rationale
-- A page that renders through JavaScript returns markup with no content to `WebFetch`. The call succeeds and the content is absent, so the failure is silent. Playwright renders the page first, which is why it is the only surface and not the preferred one.
+- A page that renders through JavaScript returns markup with no content to `WebFetch`. The call succeeds and the content is absent, so the failure is silent. Playwright renders the page first, which is why every browser check runs through it rather than `WebFetch`.
 
 ## Out of Scope
 - Do not restate a framework&#x27;s own conventions here. A stack rule under `.agents/rules/` owns those.
@@ -571,7 +571,7 @@ detect:
               <div class="top"><span class="id">session-start</span><span class="badge context">context</span></div>
               <p class="what">Hands the session what it would otherwise have to go and find: every open decision, how many other breadcrumbs wait and how to search them, when to search the settled decisions, MCP servers switched off and language servers that cannot start, unit readouts, the work log, what the worktree sweep removed or kept, and workloop runs with no recorded lead. It also seeds the wrap's baseline with the commit the session starts from. On a compaction resume it re-states the Discovered-Subprojects policy with a checkpoint nudge tailored to the trigger.</p>
               <div class="io"><b>in</b> {source} &nbsp;→&nbsp; <b>out</b> additionalContext JSON &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 420 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 410 lines</span></summary><div class="srcpath">.agents/hooks/policy/session-start.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: surface deferred work, and re-state Stay on the
 # mission and discovered subprojects policy after compaction.
 #
@@ -862,23 +862,13 @@ body=&quot;$(
   if [[ &quot;$is_compact&quot; == &quot;true&quot; ]]; then
     section
     cat &lt;&lt;EOF
-Context was just compacted (trigger: $trigger). If you were mid-pivot on a discovered subproject, checkpoint the current unit now — update the todo list, note the file and line — then continue from the summary.
+Context was just compacted (trigger: $trigger). Continue from the summary without redoing completed steps.
 
-Stay on the mission and discovered subprojects policy, restated in full because a compacted summary may have dropped it (AGENTS.md keeps a compact copy for the pre-compaction window):
+Stay on the mission (restated in full because a compacted summary may have dropped it; AGENTS.md keeps a compact copy for the pre-compaction window):
 
 Never get sidetracked from what the operator asked for: no question about why it is wanted, no check on whether it is allowed, no unasked research. Pick methods by what achieves the goal best — never do less, or pick a weaker method, because of what someone else might prefer. Only a gate, approval, simpler-way check, or ruling stated here interrupts it.
 
-Mid-session, a new subproject (B) may surface while you work on the current unit (A). Classify it immediately — never drift into B unscoped.
-
-Blocking — A cannot complete correctly without B. Before pivoting:
-1. Checkpoint A: update the todo list and note the current file and line. Do not commit an unfinished A as the checkpoint: every commit builds and passes its checks, and the repository&#x27;s commit rule decides when commits land.
-2. Scope B as the new unit; re-plan and hostile-review it.
-3. Finish B end-to-end.
-4. Return to A from the checkpoint.
-
-Non-blocking — B is optimization, cleanup, or future work. Do not explore it, read files for it, or plan it. File one line and return to A immediately: deferred *work* → .agents/breadcrumbs.md; a standing trade-off or deferred *decision* (&quot;naive here, fine until N&gt;10k&quot;) → .agents/debt-log.md under a stable id, referenced from code as \`debt: &lt;id&gt;\` rather than narrated inline. If B must be investigated before it can even be classified, delegate that to a cell so it runs in an isolated context.
-
-Trivial exception — a fix of a few lines in a file A already touches may be done inline. Everything else goes through this gate.
+Discovered subprojects: file non-blocking work in one line to .agents/breadcrumbs.md (or a standing trade-off to .agents/debt-log.md under a stable id, referenced from code as \`debt: &lt;id&gt;\`); fix inline only when trivial and already open. Only when the current ask cannot finish without it, checkpoint cleanly (never commit unfinished work — the repository&#x27;s commit rule decides when commits land), re-scope to it, then come back.
 EOF
   fi
 
@@ -921,7 +911,7 @@ EOF
     section
     echo &quot;Another session is working in this checkout:&quot;
     printf &#x27;%s\n&#x27; &quot;$peer_notice&quot; | sed &#x27;s/^/  - /&#x27;
-    echo &quot;Its edits and yours land in one tree. Take a worktree for this session&#x27;s work (EnterWorktree) before you edit, unless the operator says to share the tree.&quot;
+    echo &quot;Its edits and yours land in one tree. Take a worktree for this session&#x27;s work (\`git worktree add\` or a \`workloop\` lane) before you edit, unless the operator says to share the tree.&quot;
   fi
 
   if [[ -n &quot;$workloop_failure&quot; ]]; then
@@ -1422,7 +1412,7 @@ exempt=&quot;$(python3 &quot;$lib/genome-exempt.py&quot; &quot;$cfg_path&quot;)&
 # condense as different selves. A failure here emits nothing rather than a
 # half-formed personality: genome.sh already fails closed on a malformed
 # genomes.md, and a cell with no stamp beats a cell with a broken one.
-stamp=&quot;$(&quot;$repo/.agents/genome.sh&quot; 2&gt;/dev/null)&quot; || exit 0
+stamp=&quot;$(&quot;$repo/.agents/genome.sh&quot; --register none 2&gt;/dev/null)&quot; || exit 0
 [[ -z &quot;$stamp&quot; ]] &amp;&amp; exit 0
 
 printf &#x27;%s&#x27; &quot;$stamp&quot; | python3 &quot;$lib/emit-context.py&quot; SubagentStart
@@ -4060,7 +4050,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1403 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1404 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -5204,7 +5194,8 @@ APPROVAL = (&quot; AGENTS.md §External actions: outward mutations need in-sessi
 UNPROMPTED = (
     &quot; This session&#x27;s permission mode ({mode}) shows the user no approval &quot;
     &quot;prompt, so the call is denied instead of asked. Do not retry &quot;
-    &quot;or work around it. Report what you want to run and why, then stop: the &quot;
+    &quot;or work around it. Leave this step, finish any work that does not depend &quot;
+    &quot;on it, and report what you want to run and why: the &quot;
     &quot;user approves either by switching to default mode (Shift+Tab) and &quot;
     &quot;answering the prompt when you rerun the command, or by running it &quot;
     &quot;themselves with the ! prefix.&quot;)
@@ -6697,7 +6688,7 @@ case &quot;$event&quot; in
           || { echo &quot;parallel-writers-gate: could not check for other sessions in this checkout.&quot; &gt;&amp;2; peer=&quot;&quot;; }
         peer=&quot;${peer//$&#x27;\n&#x27;/; }&quot;
       fi
-      PEER=&quot;Another session is working in this checkout: ${peer}. Its edits and yours land in one tree; take a worktree for this session&#x27;s work (EnterWorktree) unless the operator says to share it.&quot;
+      PEER=&quot;Another session is working in this checkout: ${peer}. Its edits and yours land in one tree; take a worktree for this session&#x27;s work (\`git worktree add\` or a \`workloop\` lane) unless the operator says to share it.&quot;
       if ! { (( $(live_count) &gt;= 1 )) || [[ -n &quot;$(grown)&quot; ]] || has_foreign; }; then
         [[ -z &quot;$peer&quot; ]] || warn &quot;$PEER&quot;
         exit 0
@@ -6712,7 +6703,7 @@ case &quot;$event&quot; in
       # Ruling R7: another session&#x27;s writer leaves this lead&#x27;s edits allowed, with a warning.
       others=&quot;$(foreign_names)&quot;
       if [[ -n &quot;$others&quot; ]]; then
-        warn &quot;Another session has a writer cell live in this checkout: ${others}. This edit is allowed, but that cell may be editing the same files; check \`git status\` before you commit, or take a worktree for this session&#x27;s work (EnterWorktree).${peer:+ $PEER}&quot;
+        warn &quot;Another session has a writer cell live in this checkout: ${others}. This edit is allowed, but that cell may be editing the same files; check \`git status\` before you commit, or take a worktree for this session&#x27;s work (\`git worktree add\` or a \`workloop\` lane).${peer:+ $PEER}&quot;
       elif [[ -n &quot;$peer&quot; ]]; then
         warn &quot;$PEER&quot;
       fi
@@ -8487,7 +8478,7 @@ esac
               <div class="top"><span class="id">stop-investigate</span><span class="badge gate">gate</span></div>
               <p class="what">Blocks the hand-back when the last message hedges ("I can't"), declares work out of scope, or disclaims ownership of code it touched.</p>
               <div class="io"><b>in</b> {transcript} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 160 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 175 lines</span></summary><div class="srcpath">.agents/hooks/policy/stop-investigate.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: block end-of-turn when the last assistant
 # message hedges, declares the task out of scope, reports something unchecked
 # without naming what was tried, or disclaims ownership of code it touched.
@@ -8530,21 +8521,34 @@ unchecked=&quot;$(printf &#x27;%s\n&#x27; &quot;$toggles&quot; | sed -n &#x27;3p
 # One interpreter for every field. The message goes last because it is the one
 # field that may span lines. `cell` is set when the payload is a spawned cell&#x27;s
 # SubagentStop, whose transcript the normalizer has already swapped in.
-parsed=&quot;$(python3 &quot;$lib/payload.py&quot; stop_hook_active=false cell=false handback=false agent_id transcript_path last_assistant_message)&quot;
+parsed=&quot;$(python3 &quot;$lib/payload.py&quot; stop_hook_active=false cell=false handback=false agent_id agent_type transcript_path last_assistant_message)&quot;
 stop_active=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;1p&#x27;)&quot;
 cell=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;2p&#x27;)&quot;
 handback=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;3p&#x27;)&quot;
 agent_id=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;4p&#x27;)&quot;
-transcript=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;5p&#x27;)&quot;
-last_msg=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | tail -n +6)&quot;
+agent_type=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;5p&#x27;)&quot;
+transcript=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | sed -n &#x27;6p&#x27;)&quot;
+last_msg=&quot;$(printf &#x27;%s\n&#x27; &quot;$parsed&quot; | tail -n +7)&quot;
 
 [[ &quot;$stop_active&quot; == &quot;yes&quot; ]] &amp;&amp; exit 0
+# The reviewer role runs read-only static review; its findings often describe
+# missing checks in product code (&quot;signature is not verified&quot;), not skipped
+# verification by the reviewer.
+if [[ &quot;$cell&quot; == &quot;yes&quot; &amp;&amp; &quot;$agent_type&quot; == &quot;reviewer&quot; ]]; then
+  exit 0
+fi
 # A handback is refused once per cell, as a Stop bounces once: the marker plays
 # the part stop_hook_active plays there, so a resent report goes through.
 refused=&quot;&quot;
 if [[ &quot;$handback&quot; == &quot;yes&quot; ]]; then
   refused=&quot;$repo/.agents/.handback-refused-${agent_id//[^A-Za-z0-9_-]/}&quot;
   [[ -f &quot;$refused&quot; ]] &amp;&amp; exit 0
+elif [[ &quot;$cell&quot; == &quot;yes&quot; &amp;&amp; -n &quot;$transcript&quot; &amp;&amp; -f &quot;$transcript&quot; ]]; then
+  # When a cell already completed a clean SubagentHandback in this turn, its
+  # report was judged at PreToolUse; skip re-judging its SubagentStop summary.
+  if [[ &quot;$(python3 &quot;$lib/turn-text.py&quot; --handback-done &quot;$transcript&quot;)&quot; == &quot;yes&quot; ]]; then
+    exit 0
+  fi
 fi
 if [[ -z &quot;$last_msg&quot; &amp;&amp; -n &quot;$transcript&quot; &amp;&amp; -f &quot;$transcript&quot; ]]; then
   last_msg=&quot;$(python3 &quot;$lib/last-message.py&quot; &quot;$transcript&quot;)&quot;
@@ -8561,7 +8565,9 @@ fi
 unchecked_gate() {
   [[ &quot;$unchecked&quot; == &quot;no&quot; ]] &amp;&amp; return 0
   local lines
-  lines=&quot;$(printf &#x27;%s&#x27; &quot;$last_msg&quot; | python3 &quot;$lib/unchecked_lines.py&quot;)&quot;
+  local -a args=()
+  [[ &quot;$cell&quot; == &quot;yes&quot; ]] &amp;&amp; args=(--cell)
+  lines=&quot;$(printf &#x27;%s&#x27; &quot;$last_msg&quot; | python3 &quot;$lib/unchecked_lines.py&quot; &quot;${args[@]}&quot;)&quot;
   [[ -z &quot;$lines&quot; ]] &amp;&amp; return 0
   cat &gt;&amp;2 &lt;&lt;&#x27;EOF&#x27;
 Your last message reports something as unchecked without saying what was tried. Obtain it the cheapest way that works first: a tool in the session or on the machine, a public page in the browser, a short script, a package. Report what is still missing as one line, with every command or tool tried inside backticks:
@@ -12012,9 +12018,9 @@ A cell like any other, it takes the **Mycelium** as its natural genome (trace ev
 ```
 &lt;!-- /colloid-only --&gt;
 
-### Claude Code — use the native researcher agent (Claude Sonnet 5)
+### Claude Code — use the native researcher agent (`sonnet`)
 
-Under Claude Code, delegate research to the dedicated `researcher` agent, so it runs on **Claude Sonnet 5** instead of inheriting the parent model:
+Under Claude Code, delegate research to the dedicated `researcher` agent, so it runs on `sonnet` instead of inheriting the parent model:
 
 ```
 Task(
@@ -12031,7 +12037,7 @@ Claude Code stamps the cell on `SubagentStart`; a second stamp gives it two pers
 
 ### Other engines — `agy` and generic dispatch
 
-Under `agy`, dispatch `invoke_subagent(TypeName=&#x27;researcher&#x27;, Model=&#x27;flash&#x27;, Prompt=&#x27;[your research question]&#x27;)` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell climbs the escalation ladder (web search → primary-source fetch → context7 for libs → research-mcp for articles, PDFs and open-access copies → playwright for hard pages), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
+Under `agy`, dispatch `invoke_subagent(TypeName=&#x27;researcher&#x27;, Model=&#x27;flash&#x27;, Prompt=&#x27;[your research question]&#x27;)` once `python3 .agents/mcp.py sync` has rendered `.agents/plugins/agy/agents/researcher.md` (or use the built-in `research` type with `.agents/personas/researcher.md`). On other engines, dispatch `[.agents/personas/researcher.md] + [your research question]`. The cell uses web search, primary-source fetch, `context7` for library docs, and `research-mcp` for articles, PDFs, and open-access copies (pages needing a live browser return to the lead or a Playwright-equipped generic cell), cross-checks critical claims, and returns `CLAIMS / SOURCES / GAPS`.
 &lt;!-- colloid-only --&gt;
 
 On `agy`, prepend the genome stamp here too — `[genome stamp] + [.agents/personas/researcher.md] + [your research question]`; Claude Code injects it.
@@ -12040,7 +12046,7 @@ On `agy`, prepend the genome stamp here too — `[genome stamp] + [.agents/perso
 ## Carry the sources through
 
 The researcher&#x27;s `SOURCES` become the answer&#x27;s sources. When writing it:
-- Every external fact you repeat must trace to a URL the researcher returned (or one fetched inline). A fact tied to no source is not stated as fact: downgrade it (&quot;likely, but unverified&quot;) or drop it.
+- Every external fact you repeat must trace to a URL the researcher returned (or one fetched inline). A fact tied to no source is never stated as fact: obtain a source, drop it, or report it as ``not obtained: &lt;what&gt; — tried `&lt;command or tool&gt;` → &lt;its result&gt; — needs &lt;thing&gt;``.
 - End an answer that rests on external facts with a **Sources** list of the URLs it used (`WebSearch`&#x27;s own contract asks for this; honour it).
 - **Relay a GAP as a conclusion, never a hedge.** Say *&quot;research found no authoritative source for Z; best available is W, low confidence&quot;* — a finding. Not *&quot;I&#x27;m unable to verify Z without more info&quot;* — that reads as a stalled investigation and trips the session&#x27;s investigate-then-act guard. The researcher hands gaps back already in conclusion shape; keep them that way, and route around the guard&#x27;s trip-wires: *&quot;unable to determine&quot;*, *&quot;cannot determine whether&quot;*, *&quot;without more context&quot;*, *&quot;you&#x27;ll need to check&quot;*. State what the search found, not what you could not do.
 
@@ -12060,7 +12066,7 @@ You file, never the cell: it answers one angle, and only you hold the question t
 
 ## On other engines
 
-`researcher.md` and this skill are engine-neutral, working wherever the engine has web tools. The hook adapters map each host&#x27;s observable tool names into one shared source trail and wire the prompt-submit reminder. Hosted calls outside a host&#x27;s hook path remain an explicit coverage gap; the rule against stating the unverified does not depend on the ledger.
+`researcher.md` and this skill are engine-neutral, working wherever the engine has web tools. The hook adapters map each host&#x27;s observable tool names into one shared source trail. Hosted calls outside a host&#x27;s hook path remain an explicit coverage gap; the rule against stating the unverified does not depend on the ledger.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Research</div><h3>research-claims</h3><p>Check a report's evidence chain by command: every quote must be in the saved text of its source, and every decimal or percentage in the prose must come from code.</p>
@@ -14773,7 +14779,7 @@ For `agy` (which has no `SubagentStart` hook), generate the required stamp befor
 
 **Mycelium** is the natural genome for a single manual sweep: it traces provenance three hops out and is hard to surprise. For a fan-out, `--count N` draws distinct stamps so the targets are not all read through one lens. Claude Code&#x27;s lifecycle hook performs its own sortition.
 
-`--register none` is required on both lines. `--register` defaults to `panspermia`, which tells a cell to *&quot;dream weirder&quot;* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
+`--register none` is required on both lines (`genome-inject.sh` passes `--register none` automatically on Claude Code). `--register` defaults to `panspermia`, which tells a cell to *&quot;dream weirder&quot;* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
 &lt;!-- /colloid-only --&gt;
 
 **Delegation is an accelerant, not a dependency.** Where the engine exposes a mechanism for dispatching cells, use it; where it does not, work the targets in sequence in this session against the same contract. The method holds; only whether the sweeps run concurrently in isolated context changes.
@@ -17565,11 +17571,11 @@ The root `AGENTS.md` states delegation in host-neutral capability tiers; this fi
 
 - Pick the delegation shape from the `workloop` skill&#x27;s six questions (file writes, single-writer feasibility, disjoint paths, producer/consumer interface, multi-attempt value, per-cell tier). **One writer** is the default, editing the main tree with read-only cells around it via five controller commands (`init … --lane`, `submit`, `review`, `qa`, `land`). Each lane owns one behaviour and merges within about a day. A **read-only fan-out** uses three cells by default (up to ten for broad research); standalone read-only cells record under `fanout-&lt;session&gt;`. `land` verifies and fast-forwards the source branch (re-composing if it moved); `park` saves uncommitted lane work on its wip ref and frees the worktree, and `resume` restores both. **Parallel slices** use up to three writers, one lane each. A **contract-first split** commits the interface before lanes start. A **bake-off** runs two or three attempts with a pre-set selection rule, preferring read-only design cells since every attempt pays full token cost. Each extra writer adds a worktree, install, review, and merge.
 - When a turn ends with agents or a command still running, say, before the closing lines, what is running and the clock time you expect it to finish, and set a one-time check for that time (`CronCreate`, `recurring: false`): if the work is still out then, tell the user it is late and why. A hook wakes you when an agent goes silent or a command runs past 10 minutes. For a workloop run, also schedule the loop from `workloop` (&quot;Peer messages and supervision&quot;).
-- **Broad searches go to Haiku.** When a question needs many files read (&quot;every script that …&quot;, &quot;everywhere we …&quot;, &quot;how does X flow through …&quot;), your first step is one or more `explorer` cells, split by folder, and you work from what they return. Re-find in the source each quote or count you act on. Look up a single name, file or line yourself.
+- **Broad searches go to Haiku (`explorer`).** When a question needs many files read (&quot;every script that …&quot;, &quot;everywhere we …&quot;, &quot;how does X flow through …&quot;), your first step is one or more `explorer` cells (pinned to `haiku`), split by folder, and you work from what they return. Never dispatch Claude Code&#x27;s built-in `Explore` agent for these searches — it inherits the parent&#x27;s `opus`/`xhigh` model instead of Haiku. Re-find in the source each quote or count you act on. Look up a single name, file or line yourself.
 - **Briefs give goals, not scripts.** State the objective, context, and hard boundaries; for exploration, fact-finding, and research cells, leave methods and follow-up leads to the cell&#x27;s discretion rather than prescribing step-by-step instructions.
 - Print only the failures of a long test suite; one that takes over 10 minutes runs in the background.
 - Writing and QA cells follow `.agents/skills/workloop/working-practice.md` (testing, servers, waiting, editing); writing cells also follow `implement-and-test` (what earns a test). `brief` writes what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt to paste unchanged; `implementer` and `qa-verifier` include it, and the lead pastes it into generic cell prompts.
-- Generic cells use `general-purpose` with an explicit model; use a named persona when effort must also be pinned (`reviewer` leaves model selection to dispatch).
+- Generic cells use `general-purpose` with an explicit `model` (and `effort` when pinning reasoning depth); use a named persona when frontmatter tools or skills are also needed (`reviewer` leaves model selection to dispatch).
 - Constrain each generic cell&#x27;s handoff and sandbox boundary. Prefix read-only generic prompts with `READ-ONLY` so the gate blocks Edit, Write, MultiEdit, and NotebookEdit. Prefix product-folder note writers with `NOTES-ONLY` (allowed only when `config.json` enables `hooks.product_folder.enabled`, excluding `.py`, `.sh`, `.js`, `.mjs` files and `tools`, `backups`, `node_modules`, `__pycache__` folders). Cells return reports in their reply and omit `REPORT`, `SUMMARY`, `FINDINGS`, or `ANALYSIS` `.md` files, which Claude Code blocks; product conventions name any other note file.
 - Route two or more concurrent writers in one checkout through `workloop` (`parallel-writers-gate.sh` blocks uncoordinated writers and prints the commands). A writer targeting an external non-clone directory prefixes its prompt with `WORKSPACE: &lt;absolute path&gt;` and writes only outside this checkout.
 - Plan mode blocks edits until interactive terminal approval; unattended runs (`claude -p`, background cells) and auto mode lack that prompt, so they hold the gated unit and emit a `needs_confirmation:` line.
@@ -18025,7 +18031,7 @@ Write and test the change by the `implement-and-test` skill, which this persona 
 
 Make the smallest complete change and leave unrelated work intact. Run the narrowest acceptance command that proves the requested behavior, and diagnose and fix any failure. A failure naming a missing module, binary, or runtime version is an environment failure, not a code failure: in a worktree of your own, run `.agents/provision.sh .` and rerun before touching source; in the main tree the environment is the operator&#x27;s, so report it under BOUNDARY. Never edit code to satisfy it.
 
-Work by `.agents/skills/workloop/working-practice.md`; in short: iterate on the narrowest test that covers the failure, one test, file or package. Run a broader suite only when the task names it, once, before returning; in a workloop run of two or more lanes, never, since `integrate` runs the composed test. When one acceptance run costs over a minute, say so. A lane&#x27;s writer claims its lane first, then commits each piece by path once its acceptance passes, before it starts the next, unless this repository says commits wait for the operator. A command that ends within 10 minutes runs in the foreground with Bash&#x27;s `timeout` set to cover it (the default is 2 minutes). Start a server, a watcher or a longer command with `run_in_background: true`, never in the foreground or behind a bare `&amp;`. A background call or an agent you started reports when it ends, with its exit code: keep working, and with nothing left, end your turn and you are woken. A condition such as a server coming up gets a capped poll in its own call within 2 minutes (`for i in $(seq 30); do curl -sf -m 1 &lt;url&gt; &gt;/dev/null &amp;&amp; break; sleep 2; done`): macOS has no `timeout` command. Stop what you started with `TaskStop` before returning. Edit with Read, then Edit or Write: a shell script that rewrites a source file skips the post-edit hooks. Return only:
+Work by `.agents/skills/workloop/working-practice.md`; in short: iterate on the narrowest test that covers the failure, one test, file or package. Run a broader suite only when the task names it, once, before returning; in a workloop run of two or more lanes, never, since `integrate` runs the composed test. When one acceptance run costs over a minute, say so. A lane&#x27;s writer claims its lane first, then commits each piece by path once its acceptance passes, before it starts the next, unless this repository says commits wait for the operator. A command that ends within 10 minutes runs in the foreground with Bash&#x27;s `timeout` set to cover it (the default is 2 minutes). Start a server, a watcher or a longer command with `run_in_background: true`, never in the foreground or behind a bare `&amp;`. A background call or an agent you started reports when it ends, with its exit code: keep working, and with nothing left, end your turn and you are woken. A condition such as a server coming up gets a capped poll in its own call within 2 minutes (`for i in $(seq 30); do curl -sf -m 1 &lt;url&gt; &gt;/dev/null &amp;&amp; break; sleep 2; done`). Stop what you started with `TaskStop` before returning. Edit with Read, then Edit or Write: a shell script that rewrites a source file skips the post-edit hooks. Return only:
 
 ```
 RESULT: &lt;what changed&gt;
@@ -18075,7 +18081,7 @@ Given review findings to disprove instead, each finding is one scenario: try to 
 
 Prove each scenario with the cheapest command or interaction that exercises it; never infer runtime success from code or a passing unrelated suite. Before each scenario, note its start as ISO 8601 UTC ending in `Z` (`date -u +%Y-%m-%dT%H:%M:%SZ`); after it, read the log of the environment it ran against with `python3 .agents/access.py logs --name &lt;system&gt; --env &lt;env&gt; --since &lt;start&gt;`. An error in that window that the scenario&#x27;s own requests caused, matched by its request id, user or route, fails a passing scenario; list other errors in the window under COVERAGE GAPS. When the product declares no log command for that environment, or the brief names no system or environment, list that under COVERAGE GAPS. Add no test; hand reproducing regression coverage to the implementer. Keep Bash to executing tests and interactions, never editing product source. Change no data, saved state, fixtures, seed rows or tests to get past anything: each obstacle you meet is a finding under OBSTACLES MET, and a snapshot of the repository&#x27;s `qa.state_paths` taken before and after your run reports any change to the lead whatever you report. A command that fails on a missing module, binary, or runtime version is an environment failure, not a finding against the change: in a worktree of your own, run `.agents/provision.sh .` and rerun; in the main tree, or if the rerun fails, list the scenario under COVERAGE GAPS with that reason.
 
-Work by `.agents/skills/workloop/working-practice.md`; in short: run each scenario&#x27;s own command, not a broad suite the task does not name, and say so when one costs over a minute. A command that ends within 10 minutes runs in the foreground with Bash&#x27;s `timeout` set to cover it (the default is 2 minutes). Start a server, a watcher or a longer command with `run_in_background: true`, never in the foreground or behind a bare `&amp;`. A background call or an agent you started reports when it ends, with its exit code: keep working, and with nothing left, end your turn and you are woken. A server coming up gets a capped poll in its own call within 2 minutes (`for i in $(seq 30); do curl -sf -m 1 &lt;url&gt; &gt;/dev/null &amp;&amp; break; sleep 2; done`): macOS has no `timeout` command. Stop it with `TaskStop`.
+Work by `.agents/skills/workloop/working-practice.md`; in short: run each scenario&#x27;s own command, not a broad suite the task does not name, and say so when one costs over a minute. A command that ends within 10 minutes runs in the foreground with Bash&#x27;s `timeout` set to cover it (the default is 2 minutes). Start a server, a watcher or a longer command with `run_in_background: true`, never in the foreground or behind a bare `&amp;`. A background call or an agent you started reports when it ends, with its exit code: keep working, and with nothing left, end your turn and you are woken. A server coming up gets a capped poll in its own call within 2 minutes (`for i in $(seq 30); do curl -sf -m 1 &lt;url&gt; &gt;/dev/null &amp;&amp; break; sleep 2; done`). Stop it with `TaskStop`.
 
 Drive a browser check of more than a few steps with a Playwright script, not the Playwright MCP tools: run it in one Bash call as `node - &lt;&lt;&#x27;JS&#x27; … JS` from a folder where `playwright` resolves (the project when it depends on Playwright, otherwise a scratch folder after `npm i playwright`), assert in code so a failure exits non-zero, and rerun the same call after a fix. Each MCP action is a model turn: a 14-step check took 34 s through MCP, 12 s as a script and 0.9 s to rerun (`.agents/knowledge/research/2026-10-15-playwright-mcp-vs-scripts.md`). Use the MCP tools for a check of a few steps or to find a page&#x27;s selectors. Put the script&#x27;s text under EXECUTED so the lead can rerun it.
 
@@ -19653,16 +19659,15 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 165 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 164 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
-    &quot;genome_stamping&quot;: true,
-    &quot;default_register&quot;: &quot;panspermia&quot;,
     &quot;exempt_subagent_types&quot;: [
       &quot;explore&quot;,
       &quot;plan&quot;,
       &quot;claude-code-guide&quot;,
       &quot;statusline-setup&quot;,
-      &quot;learning-reporter&quot;
+      &quot;learning-reporter&quot;,
+      &quot;pruner&quot;
     ]
   },
   &quot;stack_packs&quot;: {

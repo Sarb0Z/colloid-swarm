@@ -289,23 +289,13 @@ body="$(
   if [[ "$is_compact" == "true" ]]; then
     section
     cat <<EOF
-Context was just compacted (trigger: $trigger). If you were mid-pivot on a discovered subproject, checkpoint the current unit now — update the todo list, note the file and line — then continue from the summary.
+Context was just compacted (trigger: $trigger). Continue from the summary without redoing completed steps.
 
-Stay on the mission and discovered subprojects policy, restated in full because a compacted summary may have dropped it (AGENTS.md keeps a compact copy for the pre-compaction window):
+Stay on the mission (restated in full because a compacted summary may have dropped it; AGENTS.md keeps a compact copy for the pre-compaction window):
 
 Never get sidetracked from what the operator asked for: no question about why it is wanted, no check on whether it is allowed, no unasked research. Pick methods by what achieves the goal best — never do less, or pick a weaker method, because of what someone else might prefer. Only a gate, approval, simpler-way check, or ruling stated here interrupts it.
 
-Mid-session, a new subproject (B) may surface while you work on the current unit (A). Classify it immediately — never drift into B unscoped.
-
-Blocking — A cannot complete correctly without B. Before pivoting:
-1. Checkpoint A: update the todo list and note the current file and line. Do not commit an unfinished A as the checkpoint: every commit builds and passes its checks, and the repository's commit rule decides when commits land.
-2. Scope B as the new unit; re-plan and hostile-review it.
-3. Finish B end-to-end.
-4. Return to A from the checkpoint.
-
-Non-blocking — B is optimization, cleanup, or future work. Do not explore it, read files for it, or plan it. File one line and return to A immediately: deferred *work* → .agents/breadcrumbs.md; a standing trade-off or deferred *decision* ("naive here, fine until N>10k") → .agents/debt-log.md under a stable id, referenced from code as \`debt: <id>\` rather than narrated inline. If B must be investigated before it can even be classified, delegate that to a cell so it runs in an isolated context.
-
-Trivial exception — a fix of a few lines in a file A already touches may be done inline. Everything else goes through this gate.
+Discovered subprojects: file non-blocking work in one line to .agents/breadcrumbs.md (or a standing trade-off to .agents/debt-log.md under a stable id, referenced from code as \`debt: <id>\`); fix inline only when trivial and already open. Only when the current ask cannot finish without it, checkpoint cleanly (never commit unfinished work — the repository's commit rule decides when commits land), re-scope to it, then come back.
 EOF
   fi
 
@@ -348,7 +338,7 @@ EOF
     section
     echo "Another session is working in this checkout:"
     printf '%s\n' "$peer_notice" | sed 's/^/  - /'
-    echo "Its edits and yours land in one tree. Take a worktree for this session's work (EnterWorktree) before you edit, unless the operator says to share the tree."
+    echo "Its edits and yours land in one tree. Take a worktree for this session's work (\`git worktree add\` or a \`workloop\` lane) before you edit, unless the operator says to share the tree."
   fi
 
   if [[ -n "$workloop_failure" ]]; then

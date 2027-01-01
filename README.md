@@ -45,10 +45,10 @@ checks committed links without generating or pruning files.
 
 | Work | Claude | `agy` |
 | --- | --- | --- |
-| Mechanical or bounded exploration | Haiku | `flash_lite` |
-| Implementation, QA, research | Claude Sonnet 5 | `flash` / medium |
-| Well-specified work too broad for medium; the lead | Claude Opus 5 | `inherit` / high |
-| Complex or critical work | Claude Fable 5.1 | `pro` |
+| Mechanical or bounded exploration | `haiku` | `flash_lite` |
+| Implementation, QA, research | `sonnet` | `flash` / medium |
+| Well-specified work too broad for medium; the lead | `opus` | `inherit` / high |
+| Complex or critical work | `fable` | `pro` |
 
 The cached personas cover common work but do not restrict generic delegation.
 The Opus lead sends well-specified work to the cheapest tier that can solve and

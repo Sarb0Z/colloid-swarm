@@ -235,6 +235,8 @@ def normalize(payload, policy, repo):
         out["handback"] = True
         agent_id = payload.get("agent_id")
         out["agent_id"] = agent_id if isinstance(agent_id, str) else ""
+        agent_type = payload.get("agent_type")
+        out["agent_type"] = agent_type if isinstance(agent_type, str) else ""
         out["stop_hook_active"] = False
         out["transcript_path"] = ""
         out["last_assistant_message"] = message if isinstance(message, str) else ""
@@ -243,6 +245,8 @@ def normalize(payload, policy, repo):
         # A cell's SubagentStop names the lead's session in `transcript_path`
         # and its own in `agent_transcript_path`; the cell is judged on its own.
         out["cell"] = bool((payload.get("agent_id") or "").strip())
+        agent_type = payload.get("agent_type")
+        out["agent_type"] = agent_type if isinstance(agent_type, str) else ""
         out["transcript_path"] = (payload.get("agent_transcript_path") if out["cell"] else None) \
             or payload.get("transcript_path", "")
         message = payload.get("last_assistant_message")

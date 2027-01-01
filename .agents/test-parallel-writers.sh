@@ -908,11 +908,11 @@ peer_ledger="$nf/.agents/.wrap-commits-$(printf '%s' peer-1 | cksum | tr -d ' ')
 : > "$peer_ledger"; python3 -c 'import os,sys,time; t=time.time()-120; os.utime(sys.argv[1], (t, t))' "$peer_ledger"
 nfire_first() { nfire event=PreToolUse tool_name=Edit prompt_id=p90 file_path="$nf/src/x.py" transcript_path="$transcripts/s2.jsonl"; }
 out="$(nfire_first)"
-warned "$out" && [[ "$out" == *"session peer-1 committed here 2 min ago"* && "$out" == *EnterWorktree* ]] \
+warned "$out" && [[ "$out" == *"session peer-1 committed here 2 min ago"* && "$out" == *"git worktree add"* ]] \
   || fail "5.2: the first edit did not name the peer that committed 2 minutes ago ($out)"
 [[ -z "$(nfire_first)" ]] || fail "5.2: the peer was named again at the second edit"
 rm -f "$peer_ledger" "$nf/.agents/".writers-told-*
-ok "a session's first edit names another session that committed here in the last 10 minutes, with EnterWorktree, and later edits do not"
+ok "a session's first edit names another session that committed here in the last 10 minutes, with a worktree remedy, and later edits do not"
 
 # disabled
 printf '{"hooks":{"parallel_writers":{"enabled":false}}}\n' > "$dir/.agents/config.json"

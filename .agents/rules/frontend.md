@@ -22,10 +22,10 @@ paths:
 - Render and inspect the output itself at desktop and mobile widths before presenting it, in both default and stressed states (all optional columns/toggles enabled, menus/popovers/drawers opened). Fix collisions, clipping, crushed columns, and readability first.
 - When the user supplies a reference or competitor, click through every interactive surface (menus, popovers, row actions, settings, and live result states) rather than relying on a static landing screenshot, and match its usability bar before showing yours.
 - Nothing internal reaches a user surface: no raw ids, fixture or test-vendor values, seed or loader names, or codenames. The one visible placeholder is the user's copy (`.agents/rules/conduct.md`, Copy in the user's voice).
-- Playwright MCP is the only browser surface. Route every browser task through it (local dev server, static file, or public page) along with layout inspection, screenshots, responsive checks, interaction tests, and any page `WebFetch` cannot parse.
+- Playwright is the browser surface: route browser checks (local dev server, static file, or public page) along with layout inspection, responsive checks, interaction tests, and any page `WebFetch` cannot parse through Playwright MCP for short checks and the UI gate's `browser_take_screenshot`, or a Playwright Node script for multi-step flows (`.agents/knowledge/research/2026-10-15-playwright-mcp-vs-scripts.md`).
 
 ## Abnormal Cases and Rationale
-- A page that renders through JavaScript returns markup with no content to `WebFetch`. The call succeeds and the content is absent, so the failure is silent. Playwright renders the page first, which is why it is the only surface and not the preferred one.
+- A page that renders through JavaScript returns markup with no content to `WebFetch`. The call succeeds and the content is absent, so the failure is silent. Playwright renders the page first, which is why every browser check runs through it rather than `WebFetch`.
 
 ## Out of Scope
 - Do not restate a framework's own conventions here. A stack rule under `.agents/rules/` owns those.

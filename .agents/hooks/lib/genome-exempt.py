@@ -15,7 +15,7 @@ treatment the layer exists to apply.
 import json
 import sys
 
-EXEMPT = ["explore", "plan", "claude-code-guide", "statusline-setup", "learning-reporter"]
+EXEMPT = ["explore", "plan", "claude-code-guide", "statusline-setup", "learning-reporter", "pruner"]
 TYPE_ALIASES = {"explorer": "explore"}
 
 

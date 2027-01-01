@@ -245,7 +245,7 @@ For `agy` (which has no `SubagentStart` hook), generate the required stamp befor
 
 **Mycelium** is the natural genome for a single manual sweep: it traces provenance three hops out and is hard to surprise. For a fan-out, `--count N` draws distinct stamps so the targets are not all read through one lens. Claude Code's lifecycle hook performs its own sortition.
 
-`--register none` is required on both lines. `--register` defaults to `panspermia`, which tells a cell to *"dream weirder"* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
+`--register none` is required on both lines (`genome-inject.sh` passes `--register none` automatically on Claude Code). `--register` defaults to `panspermia`, which tells a cell to *"dream weirder"* and prefer conjecture over a grounded answer, conflicting with a contract whose first rule is never to assert what it did not read in a source this run.
 <!-- /colloid-only -->
 
 **Delegation is an accelerant, not a dependency.** Where the engine exposes a mechanism for dispatching cells, use it; where it does not, work the targets in sequence in this session against the same contract. The method holds; only whether the sweeps run concurrently in isolated context changes.

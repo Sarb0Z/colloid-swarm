@@ -386,4 +386,45 @@ blocks "3 unchecked endpoints remain"
 blocks "needs_confirmation: deploy — schema migration is unverified"
 ok    "unchecked_lines passes attributive domain noun phrases and blocks status/engineering/unverified reports"
 
+# Subagent contract headings (GAPS, BOUNDARY) and single-line ALL-CAPS headings
+# closing a gaps block (e.g., DECISIONS: none).
+passes "$(printf 'RESULT: done\nBOUNDARY: full integration suite not verified here\nDECISIONS: none')"
+blocks "$(printf 'BOUNDARY: full suite not verified here\nDECISIONS: none; cache is still unverified')"
+passes "$(printf 'CLAIMS\n- X\nGAPS\n- pricing for enterprise tier is unknown whether it changed\nSOURCES\n- https://example.com')"
+ok    "GAPS and BOUNDARY headings exempt gaps lines and single-line headings close the block"
+
+# Cell mode omits bare "not run" / "not tested" while keeping main session strict
+# and keeping "not checked" / "not verified" blocked on cells.
+cell_say "Full e2e suite not run; narrow unit tests passed."
+[[ $rc -eq 0 ]] || fail "cell: bare 'not run' must pass on cell reports: exit $rc, $(<"$scratch/err")"
+cell_say "Browser flow not tested in this lane."
+[[ $rc -eq 0 ]] || fail "cell: bare 'not tested' must pass on cell reports: exit $rc, $(<"$scratch/err")"
+blocks "The deploy was not run; \`make deploy\` is the command."
+ok    "cell mode exempts bare 'not run'/'not tested' while main session keeps blocking"
+
+# Reviewer role runs read-only static review: findings describe missing checks
+# in product code and must not bounce on SubagentHandback or SubagentStop.
+set +e
+jq -nc --arg lead "$scratch/lead.jsonl" \
+  '{hook_event_name:"PreToolUse",agent_id:"r1",agent_type:"reviewer",transcript_path:$lead,tool_name:"SubagentHandback",tool_input:{message:"FINDING: webhook signature is not verified in api/hook.ts:12."},tool_use_id:"t1"}' \
+  | bash "$scratch/.agents/claude/adapter.sh" --agent subagent stop-investigate.sh >/dev/null 2>"$scratch/err"
+rc=$?
+set -e
+[[ $rc -eq 0 ]] || fail "adapter: reviewer SubagentHandback must pass: exit $rc, $(<"$scratch/err")"
+ok    "adapter: reviewer role exempt from unchecked bounce"
+
+# SubagentStop skips re-checking when the cell already completed a clean
+# SubagentHandback in the current turn, but still checks when the only
+# SubagentHandback errored.
+handback_ok_row()  { printf '{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"tool_use","id":"hb1","name":"SubagentHandback","input":{"message":"done"}}]}}'; }
+handback_res_ok()  { printf '{"type":"user","isSidechain":true,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"hb1","content":"ok","is_error":false}]}}'; }
+handback_res_err() { printf '{"type":"user","isSidechain":true,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"hb1","content":"refused","is_error":true}]}}'; }
+printf '%s\n%s\n%s\n' "$(handback_ok_row)" "$(handback_res_ok)" "$(assistant_row 'Not checked: staging.')" > "$scratch/cell-hb-ok.jsonl"
+subagent_stop "$scratch/cell-hb-ok.jsonl" subagent
+[[ $rc -eq 0 ]] || fail "adapter: SubagentStop after clean SubagentHandback must pass: exit $rc, $(<"$scratch/err")"
+printf '%s\n%s\n%s\n' "$(handback_ok_row)" "$(handback_res_err)" "$(assistant_row 'Not checked: staging.')" > "$scratch/cell-hb-err.jsonl"
+subagent_stop "$scratch/cell-hb-err.jsonl" subagent
+[[ $rc -eq 2 ]] || fail "adapter: SubagentStop after errored SubagentHandback must still check: exit $rc"
+ok    "adapter: SubagentStop skips only after a clean SubagentHandback"
+
 printf '\nALL PASS\n'

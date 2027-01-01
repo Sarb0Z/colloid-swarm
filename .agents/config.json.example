@@ -1,13 +1,12 @@
 {
   "swarm": {
-    "genome_stamping": true,
-    "default_register": "panspermia",
     "exempt_subagent_types": [
       "explore",
       "plan",
       "claude-code-guide",
       "statusline-setup",
-      "learning-reporter"
+      "learning-reporter",
+      "pruner"
     ]
   },
   "stack_packs": {
