@@ -74,6 +74,7 @@
     ".agents/test-provenance-gate.sh": ["@scaffold"],
     ".agents/test-proxy-file-guard.sh": ["@scaffold"],
     ".agents/test-audit-keys-guard.sh": ["@scaffold"],
+    ".agents/test-heldout-data-guard.sh": ["@scaffold"],
     ".agents/test-worktree-provision.sh": ["@scaffold"],
     ".agents/test-product-folder.sh": ["@scaffold"],
     ".agents/test-statusline.sh": ["@scaffold"],

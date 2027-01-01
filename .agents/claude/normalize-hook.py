@@ -357,8 +357,9 @@ def normalize(payload, policy, repo):
         response = payload.get("tool_response")
         out["background"] = bool(tool_input.get("run_in_background")) \
             or bool(isinstance(response, dict) and response.get("backgroundTaskId"))
-    elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh"):
+    elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh", "heldout-data-guard.sh"):
         out["tool_name"] = payload.get("tool_name") or ""
+        out["cwd"] = payload.get("cwd") if isinstance(payload.get("cwd"), str) else ""
         for key in ("file_path", "path", "command", "output_mode"):
             out[key] = tool_input.get(key) if isinstance(tool_input.get(key), str) else ""
     elif policy == "pre-compact.sh":

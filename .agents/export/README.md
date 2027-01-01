@@ -403,7 +403,7 @@ will keep it.
   each line of a failing run's output; a match makes `redden.py` print
   `inconclusive` for a run that could not judge, in addition to its built-in
   cases, and the first matching glob in file order wins; for example
-  `"**/*.test.js": {"command": "npx vitest run {path}", "inconclusive": "^Error: Cannot find module"}`), an empty `tests.sanctioned` list, and
+  `"**/*.test.js": {"command": "npx vitest run {path}", "inconclusive": "^Error: Cannot find module"}`), an empty `tests.sanctioned` list, optional `tests.heldout_paths` (a list of local directories or files guarded by `heldout-data-guard.sh` alongside the default `/var/colloid-vault`), and
   `qa.state_paths` (the fixtures, seed files and saved state a QA run could
   touch). Without `tests.files`, `.agents/redden.py` refuses with
   "not configured" instead of reporting; with empty `qa.state_paths` every QA

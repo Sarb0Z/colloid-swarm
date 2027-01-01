@@ -58,6 +58,7 @@ An invariant of a design rather than of code (retries, idempotency, ordering) is
 - A test that never fails is as useless as one that always fails. Before calling a new test done, invert one condition it covers (drop a negation, swap `&&` for `||`), run it, see it fail, then restore the file from a copy. A mutation that stays green means a test case is missing. At review, the lead's `.agents/redden.py` checks the same from the other side: each new test must fail once the change it was written for is reverted.
 - Prefer a self-contained test that reads like a specification over shared helpers the reader must trace. In tests, descriptive repetition beats DRY.
 - Avoid a snapshot test unless every change to the snapshot gets reviewed; an unreviewed snapshot is a tautology recorded once.
+- **Held-out operator data:** Tests that validate against model-inaccessible fixtures read `HELDOUT_TEST_DATA_DIR` (skipping cleanly with a printed count when unset, failing loudly when set and unreadable). Never read `/var/colloid-vault`, invoke `colloid-vault`, or probe any directory listed in `tests.heldout_paths` in `.agents/policy.json`.
 
 ## Abnormal Cases and Rationale
 - `**/test-*` and `**/test/**` also match a few non-test paths, such as a `test-data/` fixture folder. Loading this rule there costs a few lines of context and changes nothing.

@@ -160,6 +160,9 @@
     },
     "audit_keys_guard": {
       "enabled": true
+    },
+    "heldout_data_guard": {
+      "enabled": true
     }
   }
 }

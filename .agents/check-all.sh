@@ -72,6 +72,7 @@ python3 .agents/lint-contract.py
 .agents/test-provenance-gate.sh
 .agents/test-proxy-file-guard.sh
 .agents/test-audit-keys-guard.sh
+.agents/test-heldout-data-guard.sh
 .agents/test-worktree-provision.sh
 .agents/test-product-folder.sh
 .agents/test-statusline.sh

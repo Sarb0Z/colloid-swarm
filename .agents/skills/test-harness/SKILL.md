@@ -55,6 +55,12 @@ Before changing a harness, write the audit table in your reply, one row per numb
 
 2.6 **A teardown that fails makes a loud failure**, or the test passes and poisons the next one. Track the processes a test starts by pid file, never by `pgrep -f <pattern>`: two copies of a test running at once killed each other's children that way.
 
+2.7 **Held-out test data stays unreadable to the model.** When a suite validates parsers, billing, ML, or business rules against operator-only fixtures the agent must never see or overfit to:
+
+- Point held-out tests at `HELDOUT_TEST_DATA_DIR`. When the variable is unset (ordinary agent runs and public CI), skip only the held-out tests, printing and counting each skip by name (1.4) without weakening visible tests. When `HELDOUT_TEST_DATA_DIR` is set but missing or unreadable, fail loudly so a broken vault path never passes silently.
+- Keep held-out fixtures outside agent read scope — on macOS, inside the kernel-isolated vault `/private/var/colloid-vault/<project>` (owned `root:_colloidvault`, `0750`/`0640`, so `mac`-owned agent processes receive kernel `EACCES` and untrusted test runs executed as `_colloidvault` get read-only access), invoked only by the operator via `colloid-vault run <project> -- <test-cmd>`.
+- For any additional local held-out directory a repository uses, list it in `.agents/policy.json` under `tests.heldout_paths` (tamper-protected by `tests_policy.py` and enforced as an agent-facing nudge by `heldout-data-guard.sh`). Agents never probe or request the contents of held-out paths.
+
 ## 3. Waiting and time
 
 3.1 **Inside a test, wait on the condition, with a bounded deadline and a named failure.** Poll every 0.05 to 0.1 s with a generous limit, so the wait costs what the work costs and the limit trips only on real failure. A bare sleep is right only when the timing itself is under test, and then it starts after waiting for the trigger and carries a comment saying why.
