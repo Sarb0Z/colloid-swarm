@@ -17,5 +17,11 @@ Repository modifications (2026-12-03):
 - Added companion reference files under `.agents/skills/frontend-design/references/`:
   `product-ui-patterns.md` and `visual-verification.md`.
 
+Repository modifications (2027-01-01):
+
+- Added an upfront art direction brief step (`DESIGN.md` / `docs/design-system.md`)
+  for new apps and multi-screen UI work, plus copy-density benchmarking and an
+  advisory `copyDensity` (`wordsPerElement`) readout in `visual-verification.md`.
+
 The Apache License 2.0 continues to govern the skill. See
 `.agents/skills/frontend-design/LICENSE.txt`.

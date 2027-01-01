@@ -10,7 +10,7 @@ description: >
 license: Complete terms in LICENSE.txt
 ---
 
-> **Notice of modification (Apache 2.0 §4(b)):** This file was modified on 2026-12-03 from the original Apache-2.0 `frontend-design` skill to add product/tool UI craft, interactive reference auditing, control selection, and pre-ship DOM/visual verification. See `LICENSE.txt` and `.agents/licenses/frontend-design-NOTICE.md`.
+> **Notice of modification (Apache 2.0 §4(b)):** This file was modified on 2026-12-03 and 2027-01-01 from the original Apache-2.0 `frontend-design` skill to add product/tool UI craft, interactive reference auditing, upfront art direction briefs, copy-density benchmarking, control selection, and pre-ship DOM/visual verification. See `LICENSE.txt` and `.agents/licenses/frontend-design-NOTICE.md`.
 
 # Frontend Design
 
@@ -29,19 +29,20 @@ Never apply poster gimmicks (diagonal grids, noise overlays, glowing orbs, float
 
 ## 2. Intent & Reference Audit Before Coding
 
-Before editing markup or CSS, pin down four specifics:
+Before editing markup or CSS, pin down five specifics:
 
 1. **Human and verb:** Who opens this screen, and what one job must they finish in the fewest clicks? That job owns the primary focal area.
 2. **Surface and density:** Pick an explicit spacing base (`4px` or `8px`) and density (`compact workbench` vs `airy review`), and hold it consistently.
 3. **Interactive reference click-through (mandatory when a reference or competitor is given):** Open it in Playwright MCP and **click through every interactive surface** — topbar menus, table overflow (`≡` / `⋯`) menus, per-row action (`⋮`) menus, settings popovers/modals, mobile drawer/tabs, and a live active result state. Never rely on a static landing screenshot alone. Record what makes the reference fast to operate repeatedly, not just how it looks at rest.
 4. **Reuse what exists:** Inspect the repository's existing tokens, component primitives, and CSS conventions first. Prefer native HTML (`<button>`, `<a>`, `<dialog>`) and installed headless primitives over hand-rolled `<div>` controls.
+5. **Art direction brief (mandatory for new apps or multi-screen UI):** Reuse an existing Figma, design tokens, or style guide if the repository already has one; otherwise write a short repo brief (`DESIGN.md` or `docs/design-system.md`) before building screens — defining color palette tokens, typography scale, spacing base, radius/elevation rules, 2–3 named reference apps, visual mood/tone, and concrete do/don't rules so every screen and subagent ships one consistent visual language.
 
 ## 3. Product UI Craft & Scannability
 
 For Product / Tool UI, every pixel must earn its place:
 
 - **One focal area per screen:** The primary workspace (canvas, editor, table, or chart) dominates. Secondary panels (summary, history, inspector, detail lists) live in collapsible side drawers or dedicated tabs — never stacked beneath the main view leaving a huge empty half-page beside them.
-- **Cut explanatory prose:** Remove taglines, helper paragraphs, and labels that merely narrate what a control already communicates. Replace prose with icons, compact badges, status dots, and clear layout structure. Keep field labels, accessible names, error/empty states, and required money or legal disclosures.
+- **Cut explanatory prose & check word-to-element ratio:** Remove taglines, helper paragraphs, and labels that merely narrate what a control already communicates. Replace prose with icons, compact badges, status dots, and clear layout structure. Compare the Playwright audit's advisory `copyDensity` readout (`wordsPerElement`) against well-loved reference apps in the same category and trim copy wherever prose outweighs controls. Keep field labels, accessible names, error/empty states, and required money or legal disclosures.
 - **Self-explanatory top-level triggers:** Group controls into clear, labeled menus with meaningful icons — and show the active value on the trigger when it matters (e.g., `[Ruler] mm ▾` rather than an opaque gear icon hiding units, solver settings, and project actions together). Never ship awkward nested `"Options"` → `"More options"` drawers buried at the bottom of a sidebar.
 - **Control selection ladder:**
   - **2–4 mutually exclusive choices** → segmented control or toggle chips, not a native `<select>` inside a popover (OS `<select>` menus break visual cohesion and cover neighboring controls).
@@ -81,7 +82,7 @@ A default-state screenshot alone misses the bugs users hit in minute two. Before
    - Toggle **all optional columns, feature chips, and filters ON at once**.
    - Open **every dropdown, popover, modal, and side drawer**.
    - Test **worst-case realistic data** (long names/labels, 4–5 digit numbers, 0 items, 1 item, many rows) and verify every interactive state (active, selected, error).
-3. **Run the automated DOM + contrast audit** in [references/visual-verification.md](./references/visual-verification.md) via Playwright MCP `browser_evaluate` (checks horizontal overflow, clipped text, crushed narrow columns / mid-word breaks, select padding, and computed text-to-background contrast ≥ 4.5:1), then capture and inspect screenshots with `browser_take_screenshot`.
+3. **Run the automated DOM + contrast audit** in [references/visual-verification.md](./references/visual-verification.md) via Playwright MCP `browser_evaluate` (checks horizontal overflow, clipped text, crushed narrow columns / mid-word breaks, select padding, computed text-to-background contrast ≥ 4.5:1, and reports the advisory `copyDensity` visible-word-to-element ratio), then capture and inspect screenshots with `browser_take_screenshot`.
 4. **Fix every failure before showing the user** — zero console errors, zero white-on-white or low-contrast controls, zero crushed/clipped labels, zero dead controls.
 
 ## Resources

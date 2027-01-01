@@ -266,6 +266,16 @@ Pass this function to Playwright MCP `browser_evaluate`. Change `const fixedShel
     return out;
   };
 
+  const measureCopyDensity = (nodes) => {
+    const CONTROLS = 'button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="switch"], [role="combobox"], [role="radio"], [role="slider"], [role="textbox"]';
+    const visibleWords = nodes
+      .filter((n) => root.contains(n))
+      .reduce((sum, n) => sum + n.textContent.trim().split(/\s+/).filter(Boolean).length, 0);
+    const interactiveElements = [...root.querySelectorAll(CONTROLS)].filter((el) => visible(el) && !inClosedDetails(el)).length;
+    const wordsPerElement = interactiveElements > 0 ? Number((visibleWords / interactiveElements).toFixed(1)) : null;
+    return { visibleWords, interactiveElements, wordsPerElement };
+  };
+
   const nodes = collectTextNodes();
   const failures = [
     ...checkScroll(),
@@ -274,7 +284,7 @@ Pass this function to Playwright MCP `browser_evaluate`. Change `const fixedShel
     ...checkInputsAndSelects(),
     ...checkContrast(nodes),
   ];
-  return { ok: failures.length === 0, count: failures.length, failures: failures.slice(0, 40) };
+  return { ok: failures.length === 0, count: failures.length, failures: failures.slice(0, 40), copyDensity: measureCopyDensity(nodes) };
 }
 ```
 
@@ -290,6 +300,7 @@ Pass this function to Playwright MCP `browser_evaluate`. Change `const fixedShel
 | `word` / `input-clip` | Narrow table column crushing numbers/words to 1–2 chars | Set strict per-column `min-width`, collapse 4-checkbox edge controls into a visual popover, allow pane resize or table scroll |
 | `select-padding` | Dropdown arrow colliding with `<select>` or combobox edge | Add right padding for the arrow (`>= 24px` native, `>= 8px` edge gap on custom triggers), or replace 2–4 option selects with segmented controls |
 | `contrast` | White-on-white active buttons, washed-out muted labels, CSS Color 4 (`oklch`) and opacity slips | Pair explicit foreground and background tokens on every state (`:hover`, `.active`, `[aria-pressed="true"]`) |
+| `copyDensity` *(advisory)* | Wordy product UI where explanatory prose outweighs controls (`visibleWords / interactiveElements`, `null` when zero controls) | Compare against well-loved reference apps in the same category; trim filler subtitles, card intros, and redundant helper text while keeping required labels, errors, and disclosures |
 
 ---
 
