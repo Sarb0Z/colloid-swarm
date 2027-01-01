@@ -1410,7 +1410,10 @@ def push_summary(push):
         return ""
     push_refs, _ = push_modules()
     try:
-        loc = push_refs.where(push["globals"], here)
+        try:
+            loc = push_refs.where(push["globals"], here)
+        except push_refs.Uncomputable:
+            return ""
         if loc is None:
             return ""
         try:
@@ -1442,9 +1445,8 @@ def push_summary(push):
 
 def push_pass(reason, ctx, payload):
     """The judgment once the command's pushes are computed: the push-alone
-    deny, or the reason with the push summary and protected-test lines after
-    the push sentence (in front of any other reason) and `Computed in` when the
-    directory came from the session rather than the call."""
+    deny, or the reason with any protected-test lines first (fitting the
+    dialog's 8-line budget) followed by `Computed in` and the push summary."""
     if not ctx.pushes:
         return "ask", reason, []
     _, protected = push_modules()
@@ -1453,13 +1455,13 @@ def push_pass(reason, ctx, payload):
         return "deny", protected.ALONE, []
     summary = push_summary(ctx.pushes[0]) if len(ctx.pushes) == 1 else ""
     parts_after = []
-    if summary:
-        parts_after.append(summary)
     if assessment.lines:
         text = " ".join(assessment.lines)
         if payload.get("cwd_source") == "session" or not payload.get("cwd"):
             text += " " + protected.COMPUTED.format(assessment.dir)
         parts_after.append(text)
+    if summary:
+        parts_after.append(summary)
     if not parts_after:
         return "ask", reason, []
     joined = " ".join(parts_after)

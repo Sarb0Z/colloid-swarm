@@ -4170,7 +4170,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1534 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1536 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -5582,7 +5582,10 @@ def push_summary(push):
         return &quot;&quot;
     push_refs, _ = push_modules()
     try:
-        loc = push_refs.where(push[&quot;globals&quot;], here)
+        try:
+            loc = push_refs.where(push[&quot;globals&quot;], here)
+        except push_refs.Uncomputable:
+            return &quot;&quot;
         if loc is None:
             return &quot;&quot;
         try:
@@ -5614,9 +5617,8 @@ def push_summary(push):
 
 def push_pass(reason, ctx, payload):
     &quot;&quot;&quot;The judgment once the command&#x27;s pushes are computed: the push-alone
-    deny, or the reason with the push summary and protected-test lines after
-    the push sentence (in front of any other reason) and `Computed in` when the
-    directory came from the session rather than the call.&quot;&quot;&quot;
+    deny, or the reason with any protected-test lines first (fitting the
+    dialog&#x27;s 8-line budget) followed by `Computed in` and the push summary.&quot;&quot;&quot;
     if not ctx.pushes:
         return &quot;ask&quot;, reason, []
     _, protected = push_modules()
@@ -5625,13 +5627,13 @@ def push_pass(reason, ctx, payload):
         return &quot;deny&quot;, protected.ALONE, []
     summary = push_summary(ctx.pushes[0]) if len(ctx.pushes) == 1 else &quot;&quot;
     parts_after = []
-    if summary:
-        parts_after.append(summary)
     if assessment.lines:
         text = &quot; &quot;.join(assessment.lines)
         if payload.get(&quot;cwd_source&quot;) == &quot;session&quot; or not payload.get(&quot;cwd&quot;):
             text += &quot; &quot; + protected.COMPUTED.format(assessment.dir)
         parts_after.append(text)
+    if summary:
+        parts_after.append(summary)
     if not parts_after:
         return &quot;ask&quot;, reason, []
     joined = &quot; &quot;.join(parts_after)
