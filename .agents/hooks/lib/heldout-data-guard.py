@@ -27,18 +27,19 @@ sys.path.insert(0, HERE)
 import config  # noqa: E402
 
 DEFAULT_ROOTS = ("/var/colloid-vault", "/private/var/colloid-vault")
-WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "nice"}
-WRAPPER_VALUE_FLAGS = {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U", "-n"}
-SHELL_INTERPRETERS = {"bash", "sh", "zsh", "dash", "ksh"}
-SEARCH_VALUE_FLAGS = {
-    "-e", "--regexp", "-f", "--file", "-g", "--glob", "--iglob", "-t", "--type",
-    "-T", "--type-not", "--type-add", "--type-clear", "-A", "-B", "-C", "--context",
-    "-m", "--max-count", "--include", "--exclude", "-j", "--threads", "-d",
-    "--max-depth", "--color", "--colors", "--sort", "--sortr", "-E", "--encoding",
-    "-M", "--max-columns", "--max-filesize", "--engine", "--pre", "--pre-glob",
-    "-r", "--replace", "--label",
+_WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "nice"}
+_WRAPPER_VALUE_FLAGS = {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U", "-n"}
+_SHELL_INTERPRETERS = {"bash", "sh", "zsh", "dash", "ksh"}
+_COMMON_SEARCH_VALUE_FLAGS = {
+    "-e", "--regexp", "-f", "--file", "-A", "-B", "-C", "--context",
+    "-m", "--max-count", "-d", "--directories", "--devices", "--include",
+    "--exclude", "--exclude-dir", "--label", "--color", "--colour",
+    "--glob", "--iglob", "--type", "--type-not", "--type-add", "--type-clear",
+    "--threads", "--max-depth", "--colors", "--sort", "--sortr", "--encoding",
+    "--max-columns", "--max-filesize", "--engine", "--pre", "--pre-glob", "--replace",
 }
-GLOB_META = re.compile(r"[*?\[\]{]")
+_RG_ONLY_VALUE_FLAGS = {"-r", "-E", "-T", "-g", "-t", "-j", "-M"}
+_GLOB_META = re.compile(r"[*?\[\]{]")
 
 
 class GuardCtx(NamedTuple):
@@ -50,19 +51,19 @@ class GuardCtx(NamedTuple):
     paths: Any
 
 
-def load_paths():
+def _load_paths():
     spec = importlib.util.spec_from_file_location("proxy_file_guard", os.path.join(HERE, "proxy-file-guard.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def expand_in(value, base, paths):
+def _expand_in(value, base, paths):
     text = paths.expand(value)
     return text if os.path.isabs(text) else os.path.normpath(os.path.join(base, text))
 
 
-def tree_of(base, fallback):
+def _tree_of(base, fallback):
     """Find the active git checkout/worktree root containing `base` without spawning git."""
     cur = os.path.abspath(base)
     while cur and cur != os.path.dirname(cur):
@@ -99,7 +100,7 @@ def load_configured_roots(repo, tree, paths):
             stripped = entry.strip()
             exp_bases = [pdir] if os.path.isabs(paths.expand(stripped)) else policy_dirs
             for eb in exp_bases:
-                norm = expand_in(stripped, eb, paths)
+                norm = _expand_in(stripped, eb, paths)
                 if norm in too_broad or os.path.realpath(norm) in too_broad:
                     print(f"heldout-data-guard: tests.heldout_paths entry {entry!r} is too broad; ignoring it", file=sys.stderr)
                     continue
@@ -108,7 +109,7 @@ def load_configured_roots(repo, tree, paths):
     return roots
 
 
-def is_under(path, roots):
+def _is_under(path, roots):
     cands = {path, os.path.realpath(path)}
     for root in roots:
         for r in (root, os.path.realpath(root)):
@@ -117,7 +118,7 @@ def is_under(path, roots):
     return False
 
 
-def is_ancestor_of(path, ctx):
+def _is_ancestor_of(path, ctx):
     if not ctx.configured_roots:
         return False
     home = os.path.expanduser("~").rstrip("/")
@@ -133,12 +134,12 @@ def is_ancestor_of(path, ctx):
     return False
 
 
-def glob_prefix(pattern):
-    m = GLOB_META.search(pattern)
+def _glob_prefix(pattern):
+    m = _GLOB_META.search(pattern)
     return (pattern[:m.start()] if m else pattern).rstrip("/")
 
 
-def invokes_vault_cli(segment):
+def _invokes_vault_cli(segment):
     """True when `colloid-vault` appears in command or wrapper position."""
     i = 0
     while i < len(segment):
@@ -149,12 +150,12 @@ def invokes_vault_cli(segment):
         base = os.path.basename(word)
         if base == "colloid-vault":
             return True
-        if base in WRAPPERS:
+        if base in _WRAPPERS:
             i += 1
             while i < len(segment) and segment[i].startswith("-"):
-                i += 2 if segment[i] in WRAPPER_VALUE_FLAGS else 1
+                i += 2 if segment[i] in _WRAPPER_VALUE_FLAGS else 1
             continue
-        if base in SHELL_INTERPRETERS:
+        if base in _SHELL_INTERPRETERS:
             i += 1
             while i < len(segment) and segment[i].startswith("-"):
                 if segment[i] == "-c":
@@ -165,8 +166,9 @@ def invokes_vault_cli(segment):
     return False
 
 
-def parse_search_args(segment):
+def _parse_search_args(segment, cmd):
     """Return (file_flag_args, path_position_args) for a search tool segment."""
+    value_flags = _COMMON_SEARCH_VALUE_FLAGS | (_RG_ONLY_VALUE_FLAGS if cmd == "rg" else set())
     i = 0
     while i < len(segment) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", segment[i]):
         i += 1
@@ -198,31 +200,30 @@ def parse_search_args(segment):
                 continue
             if word in ("-e", "--regexp", "--files") or word.startswith(("--regexp=", "-e")):
                 no_positional_pattern = True
-            i += 2 if word in SEARCH_VALUE_FLAGS else 1
+            i += 2 if word in value_flags else 1
             continue
         positional.append(word)
         i += 1
     return file_args, (positional if no_positional_pattern else positional[1:])
 
 
-def command_touches_vault(command, ctx):
+def _command_touches_vault(command, ctx):
     for segment in ctx.paths.words_of(command):
-        if invokes_vault_cli(segment):
+        if _invokes_vault_cli(segment):
             return True
         cmd = ctx.paths.search_tool(segment)
         if cmd in ctx.paths.SEARCH_TOOLS:
-            file_args, path_args = parse_search_args(segment)
-            if any(is_under(expand_in(a, ctx.base, ctx.paths), ctx.all_roots) for a in file_args):
+            file_args, path_args = _parse_search_args(segment, cmd)
+            if any(_is_under(_expand_in(a, ctx.base, ctx.paths), ctx.all_roots) for a in file_args):
                 return True
-            targets = path_args or ["."]
-            for arg in targets:
-                expanded = expand_in(arg, ctx.base, ctx.paths)
-                if is_under(expanded, ctx.all_roots) or is_ancestor_of(expanded, ctx):
+            for arg in (path_args or ["."]):
+                expanded = _expand_in(arg, ctx.base, ctx.paths)
+                if _is_under(expanded, ctx.all_roots) or _is_ancestor_of(expanded, ctx):
                     return True
             continue
         for word in segment:
             for cand in ctx.paths.candidates(word):
-                if cand and not cand.startswith("-") and is_under(expand_in(cand, ctx.base, ctx.paths), ctx.all_roots):
+                if cand and not cand.startswith("-") and _is_under(_expand_in(cand, ctx.base, ctx.paths), ctx.all_roots):
                     return True
     return False
 
@@ -230,27 +231,27 @@ def command_touches_vault(command, ctx):
 def touches_heldout(payload, ctx):
     tool = payload.get("tool_name") or ""
     file_path = payload.get("file_path")
-    if isinstance(file_path, str) and file_path and is_under(expand_in(file_path, ctx.base, ctx.paths), ctx.all_roots):
+    if isinstance(file_path, str) and file_path and _is_under(_expand_in(file_path, ctx.base, ctx.paths), ctx.all_roots):
         return True
 
     raw_path = payload.get("path")
-    path_expanded = expand_in(raw_path, ctx.base, ctx.paths) if isinstance(raw_path, str) and raw_path else ""
-    if not path_expanded and tool == "Grep":
-        path_expanded = expand_in(".", ctx.base, ctx.paths)
-    if path_expanded and (is_under(path_expanded, ctx.all_roots) or (
-        (tool == "Glob" or payload.get("output_mode") == "content") and is_ancestor_of(path_expanded, ctx)
+    path_expanded = _expand_in(raw_path, ctx.base, ctx.paths) if isinstance(raw_path, str) and raw_path else ""
+    if not path_expanded and tool in ("Grep", "Glob"):
+        path_expanded = _expand_in(".", ctx.base, ctx.paths)
+    if path_expanded and (_is_under(path_expanded, ctx.all_roots) or (
+        (tool == "Glob" or payload.get("output_mode") == "content") and _is_ancestor_of(path_expanded, ctx)
     )):
         return True
 
     if tool == "Glob":
         pattern = payload.get("pattern")
-        prefix = glob_prefix(pattern) if isinstance(pattern, str) and pattern else ""
-        if prefix and is_under(expand_in(prefix, path_expanded or ctx.base, ctx.paths), ctx.all_roots):
+        prefix = _glob_prefix(pattern) if isinstance(pattern, str) and pattern else ""
+        if prefix and _is_under(_expand_in(prefix, path_expanded or ctx.base, ctx.paths), ctx.all_roots):
             return True
 
     command = payload.get("command")
     if isinstance(command, str) and command:
-        return command_touches_vault(command, ctx)
+        return _command_touches_vault(command, ctx)
     return False
 
 
@@ -268,10 +269,10 @@ def main():
         return 0
     if not isinstance(payload, dict):
         return 0
-    paths = load_paths()
+    paths = _load_paths()
     cwd = payload.get("cwd")
     base = cwd if isinstance(cwd, str) and cwd else repo
-    tree = tree_of(base, repo)
+    tree = _tree_of(base, repo)
     configured = load_configured_roots(repo, tree, paths)
     ctx = GuardCtx(repo, tree, base, list(DEFAULT_ROOTS) + configured, configured, paths)
     if not touches_heldout(payload, ctx):
