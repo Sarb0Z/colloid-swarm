@@ -452,7 +452,7 @@ HOMES = ("${HOME}", "$HOME")
 BARE = {"/", "~", ".", "..", "*", "**", "./*", "../*", "~/*", ".*", "./.*", "../.*"}
 # Scratch roots. A path under one of these is throwaway by construction, which
 # is the whole reason a session writes there.
-SCRATCH = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders")
+SCRATCH = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp", "/var/folders")
 
 
 def under(path, root):
@@ -1633,10 +1633,6 @@ def _is_session_history_path(operand, recursive=False):
     rel = path[len(home) + 1:] if path.startswith(home + "/") else ""
     exact_or_under = (
         ".gemini/antigravity-cli",
-        ".gemini/antigravity-cli/brain",
-        ".gemini/antigravity-cli/conversations",
-        ".gemini/antigravity-cli/history.jsonl",
-        ".gemini/antigravity-cli/conversation_summaries.db",
         ".codex/sessions",
         ".kimi-code/sessions",
     )

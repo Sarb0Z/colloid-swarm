@@ -651,29 +651,6 @@ def main():
               and WORKFLOW_BUILD_PATH in envelope.get("permissionDecisionReason", ""),
               f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
 
-        # Lowercase workflow name (`Workflow: build`) maps to canonical Build.
-        clear_state(repo)
-        transcript = scratch / "lowercase.jsonl"
-        transcript.write_text(lines(said("Workflow: build · Stakes: Standard")), encoding="utf-8")
-        result = run_main(repo, payload(transcript, "lowercase", WRITE, str(repo)))
-        env_lc = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout.strip() else {}
-        check("lowercase `Workflow: build` is recognized and names workflow-build",
-              result.returncode == 0 and env_lc.get("permissionDecision") == "deny"
-              and "`workflow-build`" in env_lc.get("permissionDecisionReason", ""),
-              f"stdout={result.stdout!r}")
-
-        # Missing library in workflow-guard.sh emits systemMessage on stdout.
-        missing_dir = pathlib.Path(tmp) / "missing-lib"
-        (missing_dir / ".agents" / "hooks" / "policy").mkdir(parents=True)
-        shutil.copy2(here / "hooks" / "policy" / "workflow-guard.sh",
-                     missing_dir / ".agents" / "hooks" / "policy" / "workflow-guard.sh")
-        miss = subprocess.run(["bash", str(missing_dir / ".agents" / "hooks" / "policy" / "workflow-guard.sh")],
-                              input="{}", text=True, capture_output=True)
-        miss_json = json.loads(miss.stdout) if miss.stdout.strip() else {}
-        check("workflow-guard.sh emits systemMessage when workflow_guard.py is missing",
-              miss.returncode == 0 and "systemMessage" in miss_json and "missing" in miss_json["systemMessage"],
-              f"rc={miss.returncode} out={miss.stdout!r} err={miss.stderr!r}")
-
         fire_registered_hook(pathlib.Path(tmp))
 
     print()

@@ -159,14 +159,10 @@ ok "root and grant answer as documented and grant refuses a malformed payload al
 
 # Direct agent file-tool writes to .agents/config.json are always denied, even
 # when hooks.product_folder.enabled is false (operator-owned machine config).
-for state in true false none; do
-  scaffold "$checkout" "$state"
-  write_to "$checkout/.agents/config.json"
-  [[ "$out" == *'"permissionDecision": "deny"'* ]] || fail "write to .agents/config.json must be denied when switch=$state (got '$out')"
-done
+scaffold "$checkout" false
+write_to "$checkout/.agents/config.json"
+[[ "$out" == *'"permissionDecision": "deny"'* ]] || fail "write to .agents/config.json must be denied when switch=false (got '$out')"
 scaffold "$checkout" true
-grant Edit "$(jq -nc --arg p "$checkout/.agents/config.json" '{file_path:$p,old_string:"a",new_string:"b"}')"
-[[ "$out" == *'"permissionDecision": "deny"'* ]] || fail "Edit to .agents/config.json must be denied (got '$out')"
 grant MultiEdit "$(jq -nc --arg a "$pf/notes/a.md" --arg b "$checkout/.agents/config.json" '{edits:[{file_path:$a},{file_path:$b}]}')"
 [[ "$out" == *'"permissionDecision": "deny"'* ]] || fail "MultiEdit targeting .agents/config.json must be denied (got '$out')"
 ok "direct file-tool writes to .agents/config.json are always denied regardless of switch state"

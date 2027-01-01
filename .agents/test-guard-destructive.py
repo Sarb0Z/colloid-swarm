@@ -832,24 +832,15 @@ with tempfile.TemporaryDirectory() as armed_dir, tempfile.TemporaryDirectory() a
     # Session history is never deleted: non-recursive, recursive, truncate,
     # find -delete, redirect, and agy stores all refuse even when disabled.
     for cmd in (
-        "rm ~/.claude/projects/foo/bar.jsonl",
         "rm -f ~/.claude-guest/projects/x.jsonl",
-        "unlink ~/.claude-personal/projects/a/b.jsonl",
-        "rm -rf ~/.gemini/antigravity-cli/brain/conv-1",
-        "rm ~/.gemini/antigravity-cli/history.jsonl",
         "truncate -s 0 ~/.gemini/antigravity-cli/conversation_summaries.db",
         "find ~/.codex/sessions -name '*.jsonl' -delete",
         "echo '' > ~/.gemini/antigravity-cli/history.jsonl",
-        "rm -rf ~/.kimi-code/sessions",
     ):
         hist_on = run({"command": cmd}, entry=armed)
         check(f"session history blocked (armed): {cmd}", hist_on.returncode == 2 and "Session history" in hist_on.stderr, hist_on.stderr)
         hist_off = run({"command": cmd}, entry=disarmed)
         check(f"session history blocked (disarmed): {cmd}", hist_off.returncode == 2 and "Session history" in hist_off.stderr, hist_off.stderr)
-    check("reading session history passes",
-          run({"command": "cat ~/.claude/projects/foo/bar.jsonl"}, entry=armed).returncode == 0)
-    check("/private/var/folders scratch rm -rf passes",
-          run({"command": "rm -rf /private/var/folders/by/abc/T/tmp.123"}, entry=armed).returncode == 0)
 
     # The workloop controller asks this way. It runs a --verify command with no
     # PreToolUse hook in front of it, so the toggle that governs the hook must

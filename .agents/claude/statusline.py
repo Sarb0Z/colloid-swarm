@@ -131,8 +131,6 @@ GIT_CACHE_TTL_SECONDS = 15
 
 def _git_dir_of(cwd):
     """Locate `.git` directory (or linked worktree gitdir) by walking up from `cwd`."""
-    if not cwd:
-        return None
     cur = Path(cwd).resolve()
     for folder in (cur, *cur.parents):
         dot_git = folder / ".git"
@@ -217,7 +215,7 @@ def git_state(cwd, environ, run):
     if head == "(detached)":
         head = run(["git", "rev-parse", "--short", "HEAD"], cwd=cwd, env=env, capture_output=True, text=True).stdout.strip()
     result = (head, changed, ahead, behind)
-    if cache_path is not None and fp is not None:
+    if cache_path is not None:
         try:
             tmp = cache_path.with_suffix(f".{os.getpid()}.tmp")
             tmp.write_text(json.dumps({"ts": time.time(), "fp": [list(x) for x in fp], "state": list(result)}),

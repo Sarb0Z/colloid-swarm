@@ -707,34 +707,6 @@ def push_call(words, shell, here):
     return globals, after
 
 
-def push_context(here):
-    """Best-effort commit count and suite status for a `git push` prompt.
-    Informs only; returns empty outside a git checkout or on any error."""
-    if not here:
-        return ""
-    try:
-        push_refs, _ = push_modules()
-        branch = (push_refs.read(["symbolic-ref", "--short", "HEAD"], here) or "HEAD").strip()
-        upstream = push_refs.read(["rev-parse", "-q", "--verify", "@{u}"], here)
-        rev_range = "@{u}..HEAD" if upstream is not None else "HEAD --not --remotes"
-        count_raw = push_refs.read(["rev-list", "--count", *rev_range.split()], here)
-        bits = []
-        if count_raw and count_raw.strip().isdigit():
-            n = int(count_raw.strip())
-            bits.append(f"{n} commit{'s' if n != 1 else ''} on {branch}")
-        top = (push_refs.read(["rev-parse", "--show-toplevel"], here) or "").strip()
-        if top:
-            spec = importlib.util.spec_from_file_location("owed", os.path.join(HERE, "owed.py"))
-            owed = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(owed)
-            if owed.policy(top).get("suite"):
-                passed = owed.recorded_pass(top, owed.tree(top))
-                bits.append("suite: passed" if passed else "suite: not recorded for current tree")
-        return f"({'; '.join(bits)})" if bits else ""
-    except Exception:
-        return ""
-
-
 def rule_push(words, shell, place):
     """The push's reason, recording the push in `place["pushes"]`; None for
     a dry run or a git verb that does not push."""
@@ -743,15 +715,8 @@ def rule_push(words, shell, place):
         return None
     place["pushes"].append({"dir": place["here"], "remote": place["remote"], "globals": call[0],
                             "args": call[1], "nested": place["nested"]})
-    extras = []
-    if place["review"]:
-        ctx = push_context(place["here"])
-        if ctx:
-            extras.append(ctx)
-        line = review_state(place["here"])
-        if line:
-            extras.append(line)
-    return PUSH_REASON + (f" {' '.join(extras)}" if extras else "")
+    line = review_state(place["here"]) if place["review"] else ""
+    return PUSH_REASON + (f" {line}" if line else "")
 
 
 def rule_bash(command, shell, place=None):

@@ -1978,7 +1978,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-destructive</span><span class="badge gate">gate</span></div>
               <p class="what">The floor under destructive shell commands. Blocks broad <code>rm&nbsp;-rf</code>, force-push, <code>git&nbsp;clean&nbsp;-f</code>, <code>reset&nbsp;--hard</code>, <code>--no-verify</code>, production SSH mutations, <code>rsync</code> or <code>scp</code> to a remote, <code>terraform destroy</code>, recursive <code>aws s3 rm</code>, <code>aws s3 rb --force</code>, <code>kubectl delete</code> of a namespace or <code>--all</code>, and destructive SQL via <code>psql</code>, <code>mysql</code> or <code>mariadb</code> (DROP / TRUNCATE, WHERE-less DELETE/UPDATE). It fails open: a missing library or a payload that does not parse exits 0. It also guards <code>browser-sync.py</code>, which copies cookies out of the user&#x27;s Chrome, so only the user runs it.</p>
               <div class="io"><b>in</b> {command} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1772 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1768 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a shell command is destructive or the user&#x27;s alone to run,
 and say why.
 
@@ -2432,7 +2432,7 @@ HOMES = (&quot;${HOME}&quot;, &quot;$HOME&quot;)
 BARE = {&quot;/&quot;, &quot;~&quot;, &quot;.&quot;, &quot;..&quot;, &quot;*&quot;, &quot;**&quot;, &quot;./*&quot;, &quot;../*&quot;, &quot;~/*&quot;, &quot;.*&quot;, &quot;./.*&quot;, &quot;../.*&quot;}
 # Scratch roots. A path under one of these is throwaway by construction, which
 # is the whole reason a session writes there.
-SCRATCH = (&quot;/tmp&quot;, &quot;/var/tmp&quot;, &quot;/private/tmp&quot;, &quot;/private/var/tmp&quot;, &quot;/var/folders&quot;, &quot;/private/var/folders&quot;)
+SCRATCH = (&quot;/tmp&quot;, &quot;/var/tmp&quot;, &quot;/private/tmp&quot;, &quot;/private/var/tmp&quot;, &quot;/var/folders&quot;)
 
 
 def under(path, root):
@@ -3613,10 +3613,6 @@ def _is_session_history_path(operand, recursive=False):
     rel = path[len(home) + 1:] if path.startswith(home + &quot;/&quot;) else &quot;&quot;
     exact_or_under = (
         &quot;.gemini/antigravity-cli&quot;,
-        &quot;.gemini/antigravity-cli/brain&quot;,
-        &quot;.gemini/antigravity-cli/conversations&quot;,
-        &quot;.gemini/antigravity-cli/history.jsonl&quot;,
-        &quot;.gemini/antigravity-cli/conversation_summaries.db&quot;,
         &quot;.codex/sessions&quot;,
         &quot;.kimi-code/sessions&quot;,
     )
@@ -4155,7 +4151,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1503 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1468 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -4864,34 +4860,6 @@ def push_call(words, shell, here):
     return globals, after
 
 
-def push_context(here):
-    &quot;&quot;&quot;Best-effort commit count and suite status for a `git push` prompt.
-    Informs only; returns empty outside a git checkout or on any error.&quot;&quot;&quot;
-    if not here:
-        return &quot;&quot;
-    try:
-        push_refs, _ = push_modules()
-        branch = (push_refs.read([&quot;symbolic-ref&quot;, &quot;--short&quot;, &quot;HEAD&quot;], here) or &quot;HEAD&quot;).strip()
-        upstream = push_refs.read([&quot;rev-parse&quot;, &quot;-q&quot;, &quot;--verify&quot;, &quot;@{u}&quot;], here)
-        rev_range = &quot;@{u}..HEAD&quot; if upstream is not None else &quot;HEAD --not --remotes&quot;
-        count_raw = push_refs.read([&quot;rev-list&quot;, &quot;--count&quot;, *rev_range.split()], here)
-        bits = []
-        if count_raw and count_raw.strip().isdigit():
-            n = int(count_raw.strip())
-            bits.append(f&quot;{n} commit{&#x27;s&#x27; if n != 1 else &#x27;&#x27;} on {branch}&quot;)
-        top = (push_refs.read([&quot;rev-parse&quot;, &quot;--show-toplevel&quot;], here) or &quot;&quot;).strip()
-        if top:
-            spec = importlib.util.spec_from_file_location(&quot;owed&quot;, os.path.join(HERE, &quot;owed.py&quot;))
-            owed = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(owed)
-            if owed.policy(top).get(&quot;suite&quot;):
-                passed = owed.recorded_pass(top, owed.tree(top))
-                bits.append(&quot;suite: passed&quot; if passed else &quot;suite: not recorded for current tree&quot;)
-        return f&quot;({&#x27;; &#x27;.join(bits)})&quot; if bits else &quot;&quot;
-    except Exception:
-        return &quot;&quot;
-
-
 def rule_push(words, shell, place):
     &quot;&quot;&quot;The push&#x27;s reason, recording the push in `place[&quot;pushes&quot;]`; None for
     a dry run or a git verb that does not push.&quot;&quot;&quot;
@@ -4900,15 +4868,8 @@ def rule_push(words, shell, place):
         return None
     place[&quot;pushes&quot;].append({&quot;dir&quot;: place[&quot;here&quot;], &quot;remote&quot;: place[&quot;remote&quot;], &quot;globals&quot;: call[0],
                             &quot;args&quot;: call[1], &quot;nested&quot;: place[&quot;nested&quot;]})
-    extras = []
-    if place[&quot;review&quot;]:
-        ctx = push_context(place[&quot;here&quot;])
-        if ctx:
-            extras.append(ctx)
-        line = review_state(place[&quot;here&quot;])
-        if line:
-            extras.append(line)
-    return PUSH_REASON + (f&quot; {&#x27; &#x27;.join(extras)}&quot; if extras else &quot;&quot;)
+    line = review_state(place[&quot;here&quot;]) if place[&quot;review&quot;] else &quot;&quot;
+    return PUSH_REASON + (f&quot; {line}&quot; if line else &quot;&quot;)
 
 
 def rule_bash(command, shell, place=None):
@@ -17016,7 +16977,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>statusline.py</h3><p>The status strip under the prompt, one process per refresh: the account, repository, branch and diff, then the model, context use and usage limits, on one row where the terminal is wide enough and two where it is not. Under them, a row only while a unit has written a readout (the owed flags, this task&#x27;s tests and callers open), and a row of each running agent&#x27;s tokens per second. It shows no cost. With <code>hooks.status_strip.enabled</code> off, the line goes back to the user&#x27;s own.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 400 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 398 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Claude Code status line: the strip under the prompt, one process per refresh.
 
 Usage: statusline.py &lt;repo&gt;   (the status JSON on stdin; statusline.sh calls it)
@@ -17149,8 +17110,6 @@ GIT_CACHE_TTL_SECONDS = 15
 
 def _git_dir_of(cwd):
     &quot;&quot;&quot;Locate `.git` directory (or linked worktree gitdir) by walking up from `cwd`.&quot;&quot;&quot;
-    if not cwd:
-        return None
     cur = Path(cwd).resolve()
     for folder in (cur, *cur.parents):
         dot_git = folder / &quot;.git&quot;
@@ -17235,7 +17194,7 @@ def git_state(cwd, environ, run):
     if head == &quot;(detached)&quot;:
         head = run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;], cwd=cwd, env=env, capture_output=True, text=True).stdout.strip()
     result = (head, changed, ahead, behind)
-    if cache_path is not None and fp is not None:
+    if cache_path is not None:
         try:
             tmp = cache_path.with_suffix(f&quot;.{os.getpid()}.tmp&quot;)
             tmp.write_text(json.dumps({&quot;ts&quot;: time.time(), &quot;fp&quot;: [list(x) for x in fp], &quot;state&quot;: list(result)}),
