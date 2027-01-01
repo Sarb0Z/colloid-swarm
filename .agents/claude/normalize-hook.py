@@ -17,6 +17,7 @@ The selector reads `agent_id`, the one field a spawned subagent carries and a
     <Type>    -> spawned subagents of the named type(s), '|'-separated
 """
 
+import difflib
 import json
 import os
 import sys
@@ -185,6 +186,28 @@ def normalize(payload, policy, repo):
     elif policy == "post-edit-check.sh":
         out["files"] = write_targets.named(tool_input)
         out["session_id"] = payload.get("session_id", "")
+        added = {}
+        fp = tool_input.get("file_path")
+        if isinstance(fp, str) and fp:
+            if isinstance(tool_input.get("new_string"), str):
+                old_lines = (tool_input.get("old_string") or "").splitlines()
+                new_lines = tool_input["new_string"].splitlines()
+                added[fp] = [ln[2:] for ln in difflib.ndiff(old_lines, new_lines) if ln.startswith("+ ")]
+            elif isinstance(tool_input.get("content"), str):
+                added[fp] = tool_input["content"].splitlines()
+        elif isinstance(tool_input.get("edits"), list):
+            for edit in tool_input["edits"]:
+                if not isinstance(edit, dict):
+                    continue
+                efp = edit.get("file_path") or fp
+                if isinstance(efp, str) and efp and isinstance(edit.get("new_string"), str):
+                    old_lines = (edit.get("old_string") or "").splitlines()
+                    new_lines = edit["new_string"].splitlines()
+                    added.setdefault(efp, []).extend(
+                        ln[2:] for ln in difflib.ndiff(old_lines, new_lines) if ln.startswith("+ ")
+                    )
+        if added:
+            out["added_text"] = added
     elif policy == "edit-record.sh":
         # Identity keys the record session-wrap.sh reads. The event and call id
         # pair a shell call's HEAD snapshot with its result; the tool output

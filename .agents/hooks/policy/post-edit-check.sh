@@ -632,27 +632,43 @@ if [[ "$mode" == "write" ]]; then
   reformatted="${reformatted%$'\n'}"
 fi
 
+added_file=""
+added_args=()
+if [[ "$mode" == "write" ]]; then
+  added_file="$(mktemp)"
+  trap 'rm -f "$added_file"' EXIT
+  if printf '%s' "$input" | python3 -c '
+import json, sys
+p = json.loads(sys.stdin.read() or "{}")
+a = p.get("added_text")
+if isinstance(a, dict) and a:
+    open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(a))
+    sys.exit(0)
+sys.exit(1)
+' "$added_file" 2>/dev/null; then
+    added_args=(--added-file "$added_file")
+  fi
+fi
+
 # Tombstones: diary/changelog narration added in this edit. Advisory only —
-# the standing rationale belongs in .agents/debt-log.md, not inline. Scans the
-# additions vs HEAD (no mid-session commits, by policy) so pre-existing history
-# comments aren't re-flagged.
+# the standing rationale belongs in .agents/debt-log.md, not inline. Scoped to
+# this edit's added lines when present, else additions vs HEAD.
 tombstones=""
 if [[ "$mode" == "write" && "$tombstone_check" == "yes" ]]; then
-  tombstones="$(printf '%s' "$files" | python3 "$lib/added-scan.py" tombstones "$proj" || true)"
+  tombstones="$(printf '%s' "$files" | python3 "$lib/added-scan.py" ${added_args[@]+"${added_args[@]}"} tombstones "$proj" || true)"
 fi
 
 # Null-safety: high-signal patterns tsc is blind to by construction — a cast
 # silences strictNullChecks, and parsed JSON is typed `any`. Advisory, scoped to
-# the lines this edit added (like tombstones), so legit pre-existing casts don't
-# nag. Deliberately narrow: false misses beat crying wolf on every `!`.
+# the lines this edit added, so legit pre-existing casts don't nag.
 nullsafety=""
 if [[ "$mode" == "write" && "$nullsafety_check" == "yes" && -n "$js_ts_edited" ]]; then
-  nullsafety="$(printf '%s' "$js_ts_edited" | python3 "$lib/added-scan.py" nullsafety "$proj" || true)"
+  nullsafety="$(printf '%s' "$js_ts_edited" | python3 "$lib/added-scan.py" ${added_args[@]+"${added_args[@]}"} nullsafety "$proj" || true)"
 fi
 
 suppressions=""
 if [[ "$mode" == "write" && "$suppression_check" == "yes" ]]; then
-  suppressions="$(printf '%s' "$files" | python3 "$lib/added-scan.py" suppressions "$proj" || true)"
+  suppressions="$(printf '%s' "$files" | python3 "$lib/added-scan.py" ${added_args[@]+"${added_args[@]}"} suppressions "$proj" || true)"
 fi
 
 if [[ "$mode" == "check" ]]; then

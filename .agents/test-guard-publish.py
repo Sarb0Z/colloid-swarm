@@ -1918,6 +1918,9 @@ for command, mode, expected in SERVER_WRITES:
 for command in (
     "firebase appdistribution:distribute app.apk --app 1:2:android:3",
     "npx firebase-tools deploy --only hosting",
+    "gsutil cp build.apk gs://my-bucket/releases/",
+    "gsutil cp -I gs://my-bucket/",
+    "gsutil cp build.apk gs://my-bucket/ -a public-read",
     "gsutil -m rsync -r dist/ gs://my-bucket/site",
     "gsutil rm gs://my-bucket/old.apk",
     "xcrun altool --upload-app -f app.ipa -t ios",
@@ -1927,11 +1930,47 @@ for command in (
 ):
     reason = guard.verdict("Bash", {"command": command}, ())
     check(f"asks on outward command: {command}", reason is not None, "quiet")
+for command in (
+    "gsutil cp gs://my-bucket/f.txt ./local.txt",
+    "xcrun simctl list devices",
+    "railway mysql credentials",
+):
+    reason = guard.verdict("Bash", {"command": command}, ())
+    check(f"quiet on local/read command: {command}", reason is None, reason or "")
 check("cleaned_entries preserves leading dot-folder",
       guard.cleaned_entries(["./.agents/iterm/server/apply", ".agents/x.sh"]) == [".agents/iterm/server/apply", ".agents/x.sh"])
 check("rule_outward matches .agents/x.sh without colliding with agents/x.sh",
       guard.verdict("Bash", {"command": "bash .agents/x.sh"}, (".agents/x.sh",)) is not None
       and guard.verdict("Bash", {"command": "bash agents/x.sh"}, (".agents/x.sh",)) is None)
+
+# push_refs-backed push summary names target refspecs, commit count, and suite status
+# in both prompting ("ask") and auto-mode ("deny") push prompts.
+with tempfile.TemporaryDirectory() as push_tmp:
+    bare = pathlib.Path(push_tmp) / "origin.git"
+    work = pathlib.Path(push_tmp) / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True)
+    git_cfg = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    (work / "a.txt").write_text("1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(work), "add", "a.txt"], check=True)
+    subprocess.run(["git", "-C", str(work), *git_cfg, "commit", "-qm", "init"], check=True)
+    subprocess.run(["git", "-C", str(work), "push", "-q", "-u", "origin", "main"], check=True)
+    (work / ".agents").mkdir()
+    (work / ".agents" / "policy.json").write_text('{"owed":{"suite":"true"}}\n', encoding="utf-8")
+    (work / "a.txt").write_text("2\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(work), "add", "a.txt", ".agents/policy.json"], check=True)
+    subprocess.run(["git", "-C", str(work), *git_cfg, "commit", "-qm", "change"], check=True)
+    for mode, want_dec in (("default", "ask"), ("auto", "deny")):
+        res = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"},
+                              "permission_mode": mode, "cwd": str(work)}))
+        env_out = json.loads(res.stdout)["hookSpecificOutput"] if res.stdout.strip() else {}
+        reason_text = env_out.get("permissionDecisionReason", "")
+        check(f"push_refs prompt ({mode}) carries refs, commit count, and suite status",
+              env_out.get("permissionDecision") == want_dec
+              and "refs: origin:refs/heads/main" in reason_text
+              and "1 commit" in reason_text
+              and "suite: not recorded" in reason_text,
+              reason_text)
 
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")

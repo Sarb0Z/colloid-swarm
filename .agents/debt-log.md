@@ -127,7 +127,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### status-strip-refresh
 
-- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash and `python3` every 5 s, idle or not (`statusline.py` now caches `git status` for up to 15 s keyed by `.git/{HEAD,index,ref}` + `cwd` stat fingerprints, cutting idle refreshes to a stat check). Without the interval Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
+- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash and `python3` every 5 s (17,280 statusline runs/day per open session; uncached ~0.13 s each). `statusline.py` caches `git status` for up to 15 s keyed by `.git/{HEAD,index,ref}` + `cwd` stat fingerprints (at most 5,760 uncached `git status` runs/day per open session, ~1 ms on cache hit). Without the interval Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
 - **Trigger** — several open sessions show in the machine's load, or Claude Code offers an event when a readout changes.
 - **Rework** — subscribe to readout-change events once Claude Code exposes them, or raise `refreshInterval`.
 

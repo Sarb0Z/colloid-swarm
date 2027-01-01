@@ -277,13 +277,16 @@ if context["hookEventName"] != "SubagentStart":
     raise SystemExit(f"Claude genome adapter emitted wrong hookEventName: {context}")
 if context["additionalContext"].count("⊰ COLLOID GENOME ·") != 1:
     raise SystemExit("Claude genome adapter did not inject exactly one stamp")
+if "register: none" not in context["additionalContext"]:
+    raise SystemExit("Claude genome adapter must inject --register none")
 
-exempt = subprocess.run(
-    [claude_adapter, "genome-inject.sh"], text=True, capture_output=True, env=env, cwd=repo,
-    input=json.dumps({"hook_event_name": "SubagentStart", "cwd": str(repo), "agent_type": "explorer"}),
-)
-if exempt.returncode or exempt.stdout:
-    raise SystemExit(f"Claude explorer persona must be exempt from genome injection: rc={exempt.returncode} out={exempt.stdout!r}")
+for exempt_type in ("explorer", "pruner"):
+    exempt = subprocess.run(
+        [claude_adapter, "genome-inject.sh"], text=True, capture_output=True, env=env, cwd=repo,
+        input=json.dumps({"hook_event_name": "SubagentStart", "cwd": str(repo), "agent_type": exempt_type}),
+    )
+    if exempt.returncode or exempt.stdout:
+        raise SystemExit(f"Claude {exempt_type} role must be exempt from genome injection: rc={exempt.returncode} out={exempt.stdout!r}")
 # /colloid-only
 
 print("Sources ledger and persona tests passed.")

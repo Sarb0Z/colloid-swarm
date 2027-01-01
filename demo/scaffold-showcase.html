@@ -1978,7 +1978,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-destructive</span><span class="badge gate">gate</span></div>
               <p class="what">The floor under destructive shell commands. Blocks broad <code>rm&nbsp;-rf</code>, force-push, <code>git&nbsp;clean&nbsp;-f</code>, <code>reset&nbsp;--hard</code>, <code>--no-verify</code>, production SSH mutations, <code>rsync</code> or <code>scp</code> to a remote, <code>terraform destroy</code>, recursive <code>aws s3 rm</code>, <code>aws s3 rb --force</code>, <code>kubectl delete</code> of a namespace or <code>--all</code>, and destructive SQL via <code>psql</code>, <code>mysql</code> or <code>mariadb</code> (DROP / TRUNCATE, WHERE-less DELETE/UPDATE). It fails open: a missing library or a payload that does not parse exits 0. It also guards <code>browser-sync.py</code>, which copies cookies out of the user&#x27;s Chrome, so only the user runs it.</p>
               <div class="io"><b>in</b> {command} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1768 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1787 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a shell command is destructive or the user&#x27;s alone to run,
 and say why.
 
@@ -2432,7 +2432,7 @@ HOMES = (&quot;${HOME}&quot;, &quot;$HOME&quot;)
 BARE = {&quot;/&quot;, &quot;~&quot;, &quot;.&quot;, &quot;..&quot;, &quot;*&quot;, &quot;**&quot;, &quot;./*&quot;, &quot;../*&quot;, &quot;~/*&quot;, &quot;.*&quot;, &quot;./.*&quot;, &quot;../.*&quot;}
 # Scratch roots. A path under one of these is throwaway by construction, which
 # is the whole reason a session writes there.
-SCRATCH = (&quot;/tmp&quot;, &quot;/var/tmp&quot;, &quot;/private/tmp&quot;, &quot;/private/var/tmp&quot;, &quot;/var/folders&quot;)
+SCRATCH = (&quot;/tmp&quot;, &quot;/var/tmp&quot;, &quot;/private/tmp&quot;, &quot;/private/var/tmp&quot;, &quot;/var/folders&quot;, &quot;/private/var/folders&quot;)
 
 
 def under(path, root):
@@ -2462,7 +2462,14 @@ def broad(operand, project=&quot;&quot;):
         return name.startswith(&quot;.&quot;) and any(char in name for char in GLOB)
     if path.startswith(&quot;~/&quot;):
         path = os.path.expanduser(path)
-    if under(path, project) or any(under(path, root) for root in SCRATCH):
+    if under(path, project):
+        return False
+    # Never let a temp HOME (e.g. under /private/var/folders in test harnesses)
+    # make `rm -rf ~/Documents` look like a scratch delete.
+    home = os.path.normpath(os.path.expanduser(&quot;~&quot;))
+    if path == home or under(path, home):
+        return True
+    if any(under(path, root) for root in SCRATCH):
         return False
     return True
 
@@ -3627,45 +3634,57 @@ def _is_session_history_path(operand, recursive=False):
     return False
 
 
+FIND_LEAD_FLAGS = {&quot;-H&quot;, &quot;-L&quot;, &quot;-P&quot;, &quot;-E&quot;, &quot;-s&quot;, &quot;-X&quot;, &quot;-x&quot;}
+
+
+def _find_session_deletes(args):
+    &quot;&quot;&quot;True when `find` deletes (or execs a delete tool) over a session-history path.&quot;&quot;&quot;
+    deletes = &quot;-delete&quot; in args or any(
+        args[idx] in (&quot;-exec&quot;, &quot;-execdir&quot;, &quot;-ok&quot;, &quot;-okdir&quot;)
+        and idx + 1 &lt; len(args) and base(args[idx + 1]) in SESSION_DELETE_CMDS
+        for idx in range(len(args))
+    )
+    if not deletes:
+        return False
+    paths, index = [], 0
+    while index &lt; len(args):
+        word = args[index]
+        if word == &quot;-f&quot; and index + 1 &lt; len(args):
+            paths.append(args[index + 1])
+            index += 2
+            continue
+        if word in FIND_LEAD_FLAGS and not paths:
+            index += 1
+            continue
+        if word.startswith(&quot;-&quot;) or word in (&quot;(&quot;, &quot;)&quot;, &quot;!&quot;, &quot;,&quot;):
+            break
+        paths.append(word)
+        index += 1
+    return any(_is_session_history_path(op, recursive=True) for op in paths)
+
+
 def rule_session_history(command, project=&quot;&quot;):
     &quot;&quot;&quot;Standing rule: session history is never deleted, truncated, or purged,
     whether recursively or file-by-file, even when guard_destructive is off.&quot;&quot;&quot;
-    for target in command.targets:
-        if _is_session_history_path(target, recursive=False):
-            return SESSION_HISTORY_REASON
+    if any(_is_session_history_path(target, recursive=False) for target in command.targets):
+        return SESSION_HISTORY_REASON
     words = lead(command.words)
     if not words:
         return None
-    prog = base(words[0])
+    prog, args = base(words[0]), words[1:]
     if prog in SESSION_DELETE_CMDS:
-        args = words[1:]
         if prog == &quot;truncate&quot;:
-            operands = operands_past(args, {&quot;-s&quot;, &quot;--size&quot;, &quot;-r&quot;, &quot;--reference&quot;})
-            recursive = False
+            operands, recursive = operands_past(args, {&quot;-s&quot;, &quot;--size&quot;, &quot;-r&quot;, &quot;--reference&quot;}), False
         else:
             letters, longs, operands = parts(args)
-            recursive = prog == &quot;rm&quot; and bool({&quot;r&quot;, &quot;R&quot;} &amp; letters or &quot;--recursive&quot; in longs)
-        if any(_is_session_history_path(op, recursive=recursive) for op in operands):
-            return SESSION_HISTORY_REASON
-    elif prog == &quot;find&quot;:
-        args = words[1:]
-        deletes = &quot;-delete&quot; in args
-        if not deletes:
-            for idx, word in enumerate(args):
-                if word in (&quot;-exec&quot;, &quot;-execdir&quot;, &quot;-ok&quot;, &quot;-okdir&quot;) and idx + 1 &lt; len(args):
-                    if base(args[idx + 1]) in SESSION_DELETE_CMDS:
-                        deletes = True
-                        break
-        if deletes:
-            paths = []
-            for word in args:
-                if word.startswith(&quot;-&quot;) or word in (&quot;(&quot;, &quot;)&quot;, &quot;!&quot;, &quot;,&quot;):
-                    break
-                paths.append(word)
-            if any(_is_session_history_path(op, recursive=True) for op in paths):
-                return SESSION_HISTORY_REASON
-    elif prog == &quot;mv&quot;:
-        _, _, operands = parts(words[1:])
+            recursive = prog == &quot;trash&quot; or (
+                prog in (&quot;rm&quot;, &quot;srm&quot;) and bool({&quot;r&quot;, &quot;R&quot;} &amp; letters or &quot;--recursive&quot; in longs)
+            )
+        return SESSION_HISTORY_REASON if any(_is_session_history_path(op, recursive=recursive) for op in operands) else None
+    if prog == &quot;find&quot;:
+        return SESSION_HISTORY_REASON if _find_session_deletes(args) else None
+    if prog == &quot;mv&quot;:
+        _, _, operands = parts(args)
         if len(operands) &gt;= 2:
             dest = _expand_home_operand(operands[-1])
             disposing = (dest == &quot;/dev/null&quot; or &quot;/.Trash&quot; in dest
@@ -4151,7 +4170,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1468 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1526 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -4671,7 +4690,7 @@ def table_reason(name, rest, positional):
     return None
 
 
-GSUTIL_VALUE_FLAGS = {&quot;-u&quot;, &quot;-o&quot;, &quot;-h&quot;, &quot;-i&quot;}
+GSUTIL_VALUE_FLAGS = {&quot;-u&quot;, &quot;-o&quot;, &quot;-h&quot;, &quot;-i&quot;, &quot;-a&quot;, &quot;-c&quot;, &quot;-L&quot;, &quot;-s&quot;, &quot;-Z&quot;, &quot;-z&quot;, &quot;-j&quot;}
 GSUTIL_WRITES = {&quot;rm&quot;, &quot;rb&quot;, &quot;mb&quot;, &quot;mv&quot;, &quot;setmeta&quot;, &quot;acl&quot;, &quot;iam&quot;, &quot;defacl&quot;,
                  &quot;lifecycle&quot;, &quot;cors&quot;, &quot;web&quot;, &quot;versioning&quot;, &quot;retention&quot;,
                  &quot;kms&quot;, &quot;logging&quot;, &quot;notification&quot;, &quot;rewrite&quot;, &quot;label&quot;}
@@ -4679,15 +4698,21 @@ GSUTIL_WRITES = {&quot;rm&quot;, &quot;rb&quot;, &quot;mb&quot;, &quot;mv&quot;,
 
 def gsutil_reason(rest):
     &quot;&quot;&quot;gsutil writes when running a bucket/object mutation verb or copying/syncing
-    toward a gs:// destination; downloading from gs:// to local stays quiet.&quot;&quot;&quot;
+    toward a gs:// destination (including `-I` stdin-list uploads and trailing
+    flags like `-a public-read`); downloading from gs:// to local stays quiet.&quot;&quot;&quot;
     path = positionals(rest, GSUTIL_VALUE_FLAGS)
     if not path:
         return None
     verb = path[0]
     if verb in GSUTIL_WRITES:
         return f&quot;gsutil {verb} mutates hosted Cloud Storage.&quot;
-    if verb in (&quot;cp&quot;, &quot;rsync&quot;) and len(path) &gt;= 3 and path[-1].startswith(&quot;gs://&quot;):
-        return f&quot;gsutil {verb} uploads to a hosted bucket.&quot;
+    if verb in (&quot;cp&quot;, &quot;rsync&quot;):
+        stdin_list = any(w == &quot;-I&quot; or (w.startswith(&quot;-&quot;) and not w.startswith(&quot;--&quot;) and &quot;I&quot; in w[1:])
+                         for w in rest)
+        if stdin_list and len(path) &gt;= 2 and path[-1].startswith(&quot;gs://&quot;):
+            return f&quot;gsutil {verb} uploads to a hosted bucket.&quot;
+        if len(path) &gt;= 3 and path[-1].startswith(&quot;gs://&quot;):
+            return f&quot;gsutil {verb} uploads to a hosted bucket.&quot;
     return None
 
 
@@ -5534,10 +5559,55 @@ def judgment(payload, repo):
     return push_pass(reason, ctx, payload)
 
 
+def push_summary(push):
+    &quot;&quot;&quot;Concise `push_refs`-backed summary (refspecs, commit count, suite status)
+    for push approval dialogs and auto-mode denials. Best-effort; empty outside
+    a git checkout or when refs cannot be resolved offline.&quot;&quot;&quot;
+    here = push.get(&quot;dir&quot;)
+    if not here:
+        return &quot;&quot;
+    try:
+        push_refs, _ = push_modules()
+        loc = push_refs.where(push[&quot;globals&quot;], here)
+        if loc is None:
+            return &quot;&quot;
+        try:
+            moved = push_refs.pairs(push[&quot;globals&quot;], push[&quot;args&quot;], here)
+        except push_refs.Rejected as exc:
+            moved = exc.pairs
+        except push_refs.Uncomputable:
+            moved = []
+        bits = []
+        if moved:
+            refs = [f&quot;{p.remote + &#x27;:&#x27; if p.remote else &#x27;&#x27;}{p.ref}&quot; for p in moved[:4]]
+            if len(moved) &gt; 4:
+                refs.append(f&quot;+{len(moved) - 4} more&quot;)
+            bits.append(f&quot;refs: {&#x27;, &#x27;.join(refs)}&quot;)
+            total_commits = 0
+            empty = set(push_refs._EMPTY_TREES.values())
+            for p in moved:
+                if p.new not in empty:
+                    rng = p.new if p.old in empty else f&quot;{p.old}..{p.new}&quot;
+                    cnt = push_refs.read([&quot;rev-list&quot;, &quot;--count&quot;, rng], here)
+                    if cnt and cnt.strip().isdigit():
+                        total_commits += int(cnt.strip())
+            bits.append(f&quot;{total_commits} commit{&#x27;s&#x27; if total_commits != 1 else &#x27;&#x27;}&quot;)
+        if loc.top:
+            spec = importlib.util.spec_from_file_location(&quot;owed&quot;, os.path.join(HERE, &quot;owed.py&quot;))
+            owed = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(owed)
+            if owed.policy(loc.top).get(&quot;suite&quot;):
+                passed = owed.recorded_pass(loc.top, owed.tree(loc.top))
+                bits.append(&quot;suite: passed&quot; if passed else &quot;suite: not recorded&quot;)
+        return f&quot;({&#x27;; &#x27;.join(bits)})&quot; if bits else &quot;&quot;
+    except Exception:
+        return &quot;&quot;
+
+
 def push_pass(reason, ctx, payload):
     &quot;&quot;&quot;The judgment once the command&#x27;s pushes are computed: the push-alone
-    deny, or the reason with the protected-test lines after the push
-    sentence (in front of any other reason) and `Computed in` when the
+    deny, or the reason with the push summary and protected-test lines after
+    the push sentence (in front of any other reason) and `Computed in` when the
     directory came from the session rather than the call.&quot;&quot;&quot;
     if not ctx.pushes:
         return &quot;ask&quot;, reason, []
@@ -5545,14 +5615,21 @@ def push_pass(reason, ctx, payload):
     assessment = protected.assess(ctx.pushes, ctx.top, load_shell_parser())
     if assessment.deny:
         return &quot;deny&quot;, protected.ALONE, []
-    if not assessment.lines:
+    summary = push_summary(ctx.pushes[0]) if len(ctx.pushes) == 1 else &quot;&quot;
+    parts_after = []
+    if summary:
+        parts_after.append(summary)
+    if assessment.lines:
+        text = &quot; &quot;.join(assessment.lines)
+        if payload.get(&quot;cwd_source&quot;) == &quot;session&quot; or not payload.get(&quot;cwd&quot;):
+            text += &quot; &quot; + protected.COMPUTED.format(assessment.dir)
+        parts_after.append(text)
+    if not parts_after:
         return &quot;ask&quot;, reason, []
-    text = &quot; &quot;.join(assessment.lines)
-    if payload.get(&quot;cwd_source&quot;) == &quot;session&quot; or not payload.get(&quot;cwd&quot;):
-        text += &quot; &quot; + protected.COMPUTED.format(assessment.dir)
+    joined = &quot; &quot;.join(parts_after)
     if reason.startswith(PUSH_REASON):
-        return &quot;ask&quot;, f&quot;{PUSH_REASON} {text}{reason[len(PUSH_REASON):]}&quot;, assessment.lines
-    return &quot;ask&quot;, f&quot;{text} {reason}&quot;, assessment.lines
+        return &quot;ask&quot;, f&quot;{PUSH_REASON} {joined}{reason[len(PUSH_REASON):]}&quot;, assessment.lines
+    return &quot;ask&quot;, f&quot;{joined} {reason}&quot;, assessment.lines
 
 
 def decide(payload, repo):
@@ -5703,7 +5780,7 @@ HOST_WRITTEN = (&quot;&lt;task-notification&gt;&quot;, &quot;&lt;system-reminder
 # assistant, system or attachment (api-request blobs, queue operations,
 # titles; an attachment carries a prompt typed while the session is busy): together
 # they keep a cold parse of a 390 MB transcript to a scan for these bytes.
-MARKERS = (b&quot;Workflow:&quot;, b&#x27;&quot;Skill&quot;&#x27;, b&quot;SKILL.md&quot;, b&quot;compact_boundary&quot;, b&quot;&lt;command-name&gt;&quot;)
+MARKERS = (b&quot;orkflow:&quot;, b&quot;ORKFLOW:&quot;, b&#x27;&quot;Skill&quot;&#x27;, b&quot;SKILL.md&quot;, b&quot;compact_boundary&quot;, b&quot;&lt;command-name&gt;&quot;)
 TYPED_LEAD = b&#x27;{&quot;type&quot;:&quot;&#x27;
 KEPT_TYPES = (b&#x27;{&quot;type&quot;:&quot;user&quot;&#x27;, b&#x27;{&quot;type&quot;:&quot;assistant&quot;&#x27;, b&#x27;{&quot;type&quot;:&quot;system&quot;&#x27;, b&#x27;{&quot;type&quot;:&quot;attachment&quot;&#x27;)
 
@@ -6927,7 +7004,7 @@ exit 0
               <div class="top"><span class="id">product-folder</span><span class="badge gate">gate</span></div>
               <p class="what">Lets agents edit the product folder, the folder that holds one product&#x27;s repositories beside its notes, without a permission prompt, where the operator&#x27;s ignored <code>config.json</code> turns it on. The grant is the whole folder minus its risky parts: never a checkout, a hidden path, an <code>AGENTS.md</code> or <code>CLAUDE.md</code>, a <code>tools</code>, <code>backups</code>, <code>node_modules</code> or <code>__pycache__</code> folder, or a <code>.py</code>, <code>.sh</code>, <code>.js</code> or <code>.mjs</code> file. Plan mode is never granted, and deny rules still win. A cell dispatched <code>NOTES-ONLY</code> writes here and nowhere else.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, cwd, permission_mode} &nbsp;→&nbsp; <b>out</b> allow | silence &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 159 lines</span></summary><div class="srcpath">.agents/hooks/lib/product_folder.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 161 lines</span></summary><div class="srcpath">.agents/hooks/lib/product_folder.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;The product folder: the one folder outside a checkout whose notes agents may edit.
 
 Usage: product_folder.py root &lt;checkout&gt;
@@ -6935,9 +7012,11 @@ Usage: product_folder.py root &lt;checkout&gt;
          switch is off, with one stderr line saying why when it is refused.
        product_folder.py grant &lt;checkout&gt;
          Reads a PreToolUse payload on stdin ({&quot;tool_input&quot;, &quot;cwd&quot;,
-         &quot;permission_mode&quot;}); prints an &quot;allow&quot; decision when the payload names
-         at least one file, the product folder holds every one, and the
-         session is not in plan mode.
+         &quot;permission_mode&quot;}); prints a &quot;deny&quot; decision when any target is
+         `.agents/config.json` (regardless of switch state), prints an &quot;allow&quot;
+         decision when the payload names at least one file, the product folder
+         holds every one, and the session is not in plan mode, and prints
+         nothing otherwise.
 
 A product folder is the directory that holds one product&#x27;s repositories side
 by side with that product&#x27;s notes. It is the checkout&#x27;s parent directory minus
@@ -7470,7 +7549,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">post-edit-check</span><span class="badge gate">gate</span></div>
               <p class="what">Runs on only the files just edited — scoped strictly to the tool's file list, never a repo-wide sweep — as two entries. <code>write</code> runs the fixers and formatters, then the advisory scans, including tombstone comments (see <a href="#tracking">Tracking</a>), and exits 0 with context. <code>check</code> runs the linters and typecheckers in the background and exits 2 with findings. A configured tool that is missing is reported once per session.</p>
               <div class="io"><b>in</b> {files[]} &nbsp;→&nbsp; <b>out</b> additionalContext (write) | exit 2 + findings (check)</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 725 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 741 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: lint / format / typecheck edited files.
 #
 # Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;files&quot;: [&quot;...&quot;, ...]}
@@ -8104,27 +8183,43 @@ if [[ &quot;$mode&quot; == &quot;write&quot; ]]; then
   reformatted=&quot;${reformatted%$&#x27;\n&#x27;}&quot;
 fi
 
+added_file=&quot;&quot;
+added_args=()
+if [[ &quot;$mode&quot; == &quot;write&quot; ]]; then
+  added_file=&quot;$(mktemp)&quot;
+  trap &#x27;rm -f &quot;$added_file&quot;&#x27; EXIT
+  if printf &#x27;%s&#x27; &quot;$input&quot; | python3 -c &#x27;
+import json, sys
+p = json.loads(sys.stdin.read() or &quot;{}&quot;)
+a = p.get(&quot;added_text&quot;)
+if isinstance(a, dict) and a:
+    open(sys.argv[1], &quot;w&quot;, encoding=&quot;utf-8&quot;).write(json.dumps(a))
+    sys.exit(0)
+sys.exit(1)
+&#x27; &quot;$added_file&quot; 2&gt;/dev/null; then
+    added_args=(--added-file &quot;$added_file&quot;)
+  fi
+fi
+
 # Tombstones: diary/changelog narration added in this edit. Advisory only —
-# the standing rationale belongs in .agents/debt-log.md, not inline. Scans the
-# additions vs HEAD (no mid-session commits, by policy) so pre-existing history
-# comments aren&#x27;t re-flagged.
+# the standing rationale belongs in .agents/debt-log.md, not inline. Scoped to
+# this edit&#x27;s added lines when present, else additions vs HEAD.
 tombstones=&quot;&quot;
 if [[ &quot;$mode&quot; == &quot;write&quot; &amp;&amp; &quot;$tombstone_check&quot; == &quot;yes&quot; ]]; then
-  tombstones=&quot;$(printf &#x27;%s&#x27; &quot;$files&quot; | python3 &quot;$lib/added-scan.py&quot; tombstones &quot;$proj&quot; || true)&quot;
+  tombstones=&quot;$(printf &#x27;%s&#x27; &quot;$files&quot; | python3 &quot;$lib/added-scan.py&quot; ${added_args[@]+&quot;${added_args[@]}&quot;} tombstones &quot;$proj&quot; || true)&quot;
 fi
 
 # Null-safety: high-signal patterns tsc is blind to by construction — a cast
 # silences strictNullChecks, and parsed JSON is typed `any`. Advisory, scoped to
-# the lines this edit added (like tombstones), so legit pre-existing casts don&#x27;t
-# nag. Deliberately narrow: false misses beat crying wolf on every `!`.
+# the lines this edit added, so legit pre-existing casts don&#x27;t nag.
 nullsafety=&quot;&quot;
 if [[ &quot;$mode&quot; == &quot;write&quot; &amp;&amp; &quot;$nullsafety_check&quot; == &quot;yes&quot; &amp;&amp; -n &quot;$js_ts_edited&quot; ]]; then
-  nullsafety=&quot;$(printf &#x27;%s&#x27; &quot;$js_ts_edited&quot; | python3 &quot;$lib/added-scan.py&quot; nullsafety &quot;$proj&quot; || true)&quot;
+  nullsafety=&quot;$(printf &#x27;%s&#x27; &quot;$js_ts_edited&quot; | python3 &quot;$lib/added-scan.py&quot; ${added_args[@]+&quot;${added_args[@]}&quot;} nullsafety &quot;$proj&quot; || true)&quot;
 fi
 
 suppressions=&quot;&quot;
 if [[ &quot;$mode&quot; == &quot;write&quot; &amp;&amp; &quot;$suppression_check&quot; == &quot;yes&quot; ]]; then
-  suppressions=&quot;$(printf &#x27;%s&#x27; &quot;$files&quot; | python3 &quot;$lib/added-scan.py&quot; suppressions &quot;$proj&quot; || true)&quot;
+  suppressions=&quot;$(printf &#x27;%s&#x27; &quot;$files&quot; | python3 &quot;$lib/added-scan.py&quot; ${added_args[@]+&quot;${added_args[@]}&quot;} suppressions &quot;$proj&quot; || true)&quot;
 fi
 
 if [[ &quot;$mode&quot; == &quot;check&quot; ]]; then
@@ -11821,7 +11916,7 @@ metadata:
 
 - **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator&#x27;s pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
 - **Primary ask first.** The user&#x27;s original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
-- **Trivial reversible Standard edits.** A small, easily reversed Standard edit (`&lt;= 2` files and `&lt;= 30` changed lines, aligned with `session_wrap`&#x27;s trivial tier, touching no money, auth, customer data, external contract, or guard/gate hook) skips plan review, `pruner`, `reviewer`, and `qa-verifier`; verify it directly and commit.
+- **Trivial reversible Standard edits.** A small, easily reversed Standard edit (`&lt;= 2` files and `&lt;= 30` changed lines, aligned with `session_wrap`&#x27;s trivial tier, touching no money, auth, customer data, external contract, or guard/gate hook) skips the formal research table, plan/`Lenses:`/`Build vs. adopt:` block, plan review, `pruner`, `reviewer`, and `qa-verifier`: read the target file, make the edit, verify it directly, and commit.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes
@@ -16977,7 +17072,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>statusline.py</h3><p>The status strip under the prompt, one process per refresh: the account, repository, branch and diff, then the model, context use and usage limits, on one row where the terminal is wide enough and two where it is not. Under them, a row only while a unit has written a readout (the owed flags, this task&#x27;s tests and callers open), and a row of each running agent&#x27;s tokens per second. It shows no cost. With <code>hooks.status_strip.enabled</code> off, the line goes back to the user&#x27;s own.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 398 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 404 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Claude Code status line: the strip under the prompt, one process per refresh.
 
 Usage: statusline.py &lt;repo&gt;   (the status JSON on stdin; statusline.sh calls it)
@@ -17151,6 +17246,26 @@ def _git_fingerprint(cwd, git_dir):
     return stamp
 
 
+def _read_git_cache(cwd):
+    &quot;&quot;&quot;Return (cache_path, fp, cached_state_or_miss) where miss is False.&quot;&quot;&quot;
+    git_dir = _git_dir_of(cwd)
+    if git_dir is None:
+        return None, None, False
+    fp = [list(x) for x in _git_fingerprint(cwd, git_dir)]
+    key = hashlib.sha256(str(Path(cwd).resolve()).encode(&quot;utf-8&quot;)).hexdigest()[:16]
+    cache_path = Path(tempfile.gettempdir()) / f&quot;colloid-statusline-git-{key}.json&quot;
+    try:
+        cached = json.loads(cache_path.read_text(encoding=&quot;utf-8&quot;))
+        if (isinstance(cached, dict)
+                and time.time() - float(cached.get(&quot;ts&quot;, 0)) &lt; GIT_CACHE_TTL_SECONDS
+                and cached.get(&quot;fp&quot;) == fp):
+            val = cached.get(&quot;state&quot;)
+            return cache_path, fp, (tuple(val) if isinstance(val, list) and len(val) == 4 else None)
+    except (OSError, ValueError, TypeError):
+        pass
+    return cache_path, fp, False
+
+
 def git_state(cwd, environ, run):
     &quot;&quot;&quot;(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one.
 
@@ -17159,24 +17274,11 @@ def git_state(cwd, environ, run):
     avoid repeated full-tree `git status` walks; bypassed when tests pin
     `COLLOID_STATUSLINE_NOW` or pass a custom runner.
     &quot;&quot;&quot;
-    use_cache = (cwd and run is subprocess.run and not environ.get(&quot;COLLOID_STATUSLINE_NOW&quot;))
-    cache_path = None
-    fp = None
-    if use_cache:
-        git_dir = _git_dir_of(cwd)
-        if git_dir is not None:
-            fp = _git_fingerprint(cwd, git_dir)
-            key = hashlib.sha256(str(Path(cwd).resolve()).encode(&quot;utf-8&quot;)).hexdigest()[:16]
-            cache_path = Path(tempfile.gettempdir()) / f&quot;colloid-statusline-git-{key}.json&quot;
-            try:
-                cached = json.loads(cache_path.read_text(encoding=&quot;utf-8&quot;))
-                if (isinstance(cached, dict)
-                        and time.time() - float(cached.get(&quot;ts&quot;, 0)) &lt; GIT_CACHE_TTL_SECONDS
-                        and cached.get(&quot;fp&quot;) == [list(x) for x in fp]):
-                    val = cached.get(&quot;state&quot;)
-                    return tuple(val) if isinstance(val, list) and len(val) == 4 else None
-            except (OSError, ValueError, TypeError):
-                pass
+    cache_path, fp = None, None
+    if cwd and run is subprocess.run and not environ.get(&quot;COLLOID_STATUSLINE_NOW&quot;):
+        cache_path, fp, hit = _read_git_cache(cwd)
+        if hit is not False:
+            return hit
 
     env = {**environ, &quot;GIT_OPTIONAL_LOCKS&quot;: &quot;0&quot;, &quot;LC_ALL&quot;: &quot;C&quot;}
     done = run([&quot;git&quot;, &quot;status&quot;, &quot;--porcelain=v2&quot;, &quot;--branch&quot;], cwd=cwd, env=env, capture_output=True, text=True)
@@ -17197,8 +17299,7 @@ def git_state(cwd, environ, run):
     if cache_path is not None:
         try:
             tmp = cache_path.with_suffix(f&quot;.{os.getpid()}.tmp&quot;)
-            tmp.write_text(json.dumps({&quot;ts&quot;: time.time(), &quot;fp&quot;: [list(x) for x in fp], &quot;state&quot;: list(result)}),
-                           encoding=&quot;utf-8&quot;)
+            tmp.write_text(json.dumps({&quot;ts&quot;: time.time(), &quot;fp&quot;: fp, &quot;state&quot;: list(result)}), encoding=&quot;utf-8&quot;)
             os.replace(tmp, cache_path)
         except OSError:
             pass
@@ -18887,7 +18988,7 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 
 ### status-strip-refresh
 
-- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash and `python3` every 5 s, idle or not (`statusline.py` now caches `git status` for up to 15 s keyed by `.git/{HEAD,index,ref}` + `cwd` stat fingerprints, cutting idle refreshes to a stat check). Without the interval Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
+- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash and `python3` every 5 s (17,280 statusline runs/day per open session; uncached ~0.13 s each). `statusline.py` caches `git status` for up to 15 s keyed by `.git/{HEAD,index,ref}` + `cwd` stat fingerprints (at most 5,760 uncached `git status` runs/day per open session, ~1 ms on cache hit). Without the interval Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
 - **Trigger** — several open sessions show in the machine&#x27;s load, or Claude Code offers an event when a readout changes.
 - **Rework** — subscribe to readout-change events once Claude Code exposes them, or raise `refreshInterval`.
 

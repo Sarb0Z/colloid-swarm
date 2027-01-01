@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print every assistant message of the current turn in a JSONL transcript.
 
-Usage: turn-text.py [--turn-id] <transcript-path>
+Usage: turn-text.py [--turn-id | --handback-done] <transcript-path>
 
 Messages are separated by a line holding only the record separator (U+001E),
 so a reader can judge each message on its own. With --turn-id the first line
@@ -128,6 +128,24 @@ def read_turn(path, newest_only=False, skip_prompt=None):
     return turn_id, texts, prompt
 
 
+def _row_blocks(raw):
+    """Return (role, content_blocks, is_typed_user) for a user/assistant transcript line, or None."""
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        row = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(row, dict) or row.get("type") not in TURN_ROWS or row.get("isMeta"):
+        return None
+    message = row.get("message")
+    if not isinstance(message, dict):
+        return None
+    role = message.get("role")
+    return role, message.get("content"), (role == "user" and typed_by_user(message))
+
+
 def handback_done(path):
     """Return True when the current turn in a cell's transcript already ended
     in a SubagentHandback call whose tool_result was not an error.
@@ -136,38 +154,28 @@ def handback_done(path):
     """
     errored = set()
     for raw in lines_reversed(path):
-        raw = raw.strip()
-        if not raw:
+        parsed = _row_blocks(raw)
+        if parsed is None:
             continue
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get("type") not in TURN_ROWS:
-            continue
-        if row.get("isMeta"):
-            continue
-        message = row.get("message") or {}
-        if not isinstance(message, dict):
-            continue
-        role = message.get("role")
-        if role == "user" and typed_by_user(message):
+        role, content, is_typed = parsed
+        if is_typed:
             break
-        content = message.get("content")
         if not isinstance(content, list):
             continue
         if role == "user":
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error") is True:
-                    tid = block.get("tool_use_id")
-                    if isinstance(tid, str):
-                        errored.add(tid)
+            errored.update(
+                b["tool_use_id"] for b in content
+                if isinstance(b, dict) and b.get("type") == "tool_result"
+                and b.get("is_error") is True and isinstance(b.get("tool_use_id"), str)
+            )
         elif role == "assistant":
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "SubagentHandback":
-                    tid = block.get("id")
-                    if not (isinstance(tid, str) and tid in errored):
-                        return True
+            if any(
+                isinstance(b, dict) and b.get("type") == "tool_use"
+                and b.get("name") == "SubagentHandback"
+                and not (isinstance(b.get("id"), str) and b["id"] in errored)
+                for b in content
+            ):
+                return True
     return False
 
 

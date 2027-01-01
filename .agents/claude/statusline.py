@@ -172,6 +172,26 @@ def _git_fingerprint(cwd, git_dir):
     return stamp
 
 
+def _read_git_cache(cwd):
+    """Return (cache_path, fp, cached_state_or_miss) where miss is False."""
+    git_dir = _git_dir_of(cwd)
+    if git_dir is None:
+        return None, None, False
+    fp = [list(x) for x in _git_fingerprint(cwd, git_dir)]
+    key = hashlib.sha256(str(Path(cwd).resolve()).encode("utf-8")).hexdigest()[:16]
+    cache_path = Path(tempfile.gettempdir()) / f"colloid-statusline-git-{key}.json"
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        if (isinstance(cached, dict)
+                and time.time() - float(cached.get("ts", 0)) < GIT_CACHE_TTL_SECONDS
+                and cached.get("fp") == fp):
+            val = cached.get("state")
+            return cache_path, fp, (tuple(val) if isinstance(val, list) and len(val) == 4 else None)
+    except (OSError, ValueError, TypeError):
+        pass
+    return cache_path, fp, False
+
+
 def git_state(cwd, environ, run):
     """(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one.
 
@@ -180,24 +200,11 @@ def git_state(cwd, environ, run):
     avoid repeated full-tree `git status` walks; bypassed when tests pin
     `COLLOID_STATUSLINE_NOW` or pass a custom runner.
     """
-    use_cache = (cwd and run is subprocess.run and not environ.get("COLLOID_STATUSLINE_NOW"))
-    cache_path = None
-    fp = None
-    if use_cache:
-        git_dir = _git_dir_of(cwd)
-        if git_dir is not None:
-            fp = _git_fingerprint(cwd, git_dir)
-            key = hashlib.sha256(str(Path(cwd).resolve()).encode("utf-8")).hexdigest()[:16]
-            cache_path = Path(tempfile.gettempdir()) / f"colloid-statusline-git-{key}.json"
-            try:
-                cached = json.loads(cache_path.read_text(encoding="utf-8"))
-                if (isinstance(cached, dict)
-                        and time.time() - float(cached.get("ts", 0)) < GIT_CACHE_TTL_SECONDS
-                        and cached.get("fp") == [list(x) for x in fp]):
-                    val = cached.get("state")
-                    return tuple(val) if isinstance(val, list) and len(val) == 4 else None
-            except (OSError, ValueError, TypeError):
-                pass
+    cache_path, fp = None, None
+    if cwd and run is subprocess.run and not environ.get("COLLOID_STATUSLINE_NOW"):
+        cache_path, fp, hit = _read_git_cache(cwd)
+        if hit is not False:
+            return hit
 
     env = {**environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
     done = run(["git", "status", "--porcelain=v2", "--branch"], cwd=cwd, env=env, capture_output=True, text=True)
@@ -218,8 +225,7 @@ def git_state(cwd, environ, run):
     if cache_path is not None:
         try:
             tmp = cache_path.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps({"ts": time.time(), "fp": [list(x) for x in fp], "state": list(result)}),
-                           encoding="utf-8")
+            tmp.write_text(json.dumps({"ts": time.time(), "fp": fp, "state": list(result)}), encoding="utf-8")
             os.replace(tmp, cache_path)
         except OSError:
             pass

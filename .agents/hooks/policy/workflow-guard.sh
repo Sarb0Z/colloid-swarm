@@ -27,7 +27,24 @@ decide="$repo/.agents/hooks/lib/workflow_guard.py"
 if [[ ! -f "$decide" ]]; then
   msg="workflow-guard: $decide is missing; the guard cannot run, and the call is allowed."
   echo "$msg" >&2
-  python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.argv[1]}))' "$msg"
+  python3 -c '
+import json, os, re, sys
+repo, msg = sys.argv[1], sys.argv[2]
+try:
+    p = json.loads(sys.stdin.read() or "{}")
+except ValueError:
+    p = {}
+sid = re.sub(r"[^A-Za-z0-9_-]", "", str(p.get("session_id") or "")) or "unknown"
+folder = os.path.join(repo, ".agents", ".workflow-guard")
+os.makedirs(folder, exist_ok=True)
+marker = os.path.join(folder, f"{sid}.missing.told")
+try:
+    fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    os.close(fd)
+    print(json.dumps({"systemMessage": msg}))
+except FileExistsError:
+    pass
+' "$repo" "$msg"
   exit 0
 fi
 

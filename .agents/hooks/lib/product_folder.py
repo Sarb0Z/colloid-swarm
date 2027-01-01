@@ -6,9 +6,11 @@ Usage: product_folder.py root <checkout>
          switch is off, with one stderr line saying why when it is refused.
        product_folder.py grant <checkout>
          Reads a PreToolUse payload on stdin ({"tool_input", "cwd",
-         "permission_mode"}); prints an "allow" decision when the payload names
-         at least one file, the product folder holds every one, and the
-         session is not in plan mode.
+         "permission_mode"}); prints a "deny" decision when any target is
+         `.agents/config.json` (regardless of switch state), prints an "allow"
+         decision when the payload names at least one file, the product folder
+         holds every one, and the session is not in plan mode, and prints
+         nothing otherwise.
 
 A product folder is the directory that holds one product's repositories side
 by side with that product's notes. It is the checkout's parent directory minus

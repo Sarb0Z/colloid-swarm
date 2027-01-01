@@ -651,6 +651,38 @@ def main():
               and WORKFLOW_BUILD_PATH in envelope.get("permissionDecisionReason", ""),
               f"exit={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}")
 
+        # Case-insensitive workflow lines (`Workflow: build` and `workflow: build`)
+        # both pass the byte pre-filter and map to canonical Build.
+        for label, line_text in (("Workflow: build", "Workflow: build · Stakes: Standard"),
+                                 ("workflow: build", "workflow: build · Stakes: Standard")):
+            clear_state(repo)
+            transcript = scratch / f"lc-{label.split(':')[0]}.jsonl"
+            transcript.write_text(lines(said(line_text)), encoding="utf-8")
+            result = run_main(repo, payload(transcript, f"lc-{label.split(':')[0]}", WRITE, str(repo)))
+            env_lc = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout.strip() else {}
+            check(f"case-insensitive `{label}` is recognized and names workflow-build",
+                  result.returncode == 0 and env_lc.get("permissionDecision") == "deny"
+                  and "`workflow-build`" in env_lc.get("permissionDecisionReason", ""),
+                  f"stdout={result.stdout!r}")
+
+        # Missing library in workflow-guard.sh emits systemMessage once per session
+        # and stderr on every call.
+        missing_dir = pathlib.Path(tmp) / "missing-lib"
+        (missing_dir / ".agents" / "hooks" / "policy").mkdir(parents=True)
+        shutil.copy2(here / "hooks" / "policy" / "workflow-guard.sh",
+                     missing_dir / ".agents" / "hooks" / "policy" / "workflow-guard.sh")
+        miss_in = json.dumps({"session_id": "miss-sess"})
+        miss1 = subprocess.run(["bash", str(missing_dir / ".agents" / "hooks" / "policy" / "workflow-guard.sh")],
+                               input=miss_in, text=True, capture_output=True)
+        miss2 = subprocess.run(["bash", str(missing_dir / ".agents" / "hooks" / "policy" / "workflow-guard.sh")],
+                               input=miss_in, text=True, capture_output=True)
+        m1_json = json.loads(miss1.stdout) if miss1.stdout.strip() else {}
+        check("workflow-guard.sh emits systemMessage once per session when workflow_guard.py is missing",
+              miss1.returncode == 0 and "systemMessage" in m1_json and "missing" in m1_json["systemMessage"]
+              and "missing" in miss1.stderr and miss2.returncode == 0 and miss2.stdout == ""
+              and "missing" in miss2.stderr,
+              f"first=({miss1.returncode},{miss1.stdout!r},{miss1.stderr!r}) second=({miss2.returncode},{miss2.stdout!r},{miss2.stderr!r})")
+
         fire_registered_hook(pathlib.Path(tmp))
 
     print()

@@ -76,7 +76,7 @@ HOST_WRITTEN = ("<task-notification>", "<system-reminder>", "<bash-stdout>", "<l
 # assistant, system or attachment (api-request blobs, queue operations,
 # titles; an attachment carries a prompt typed while the session is busy): together
 # they keep a cold parse of a 390 MB transcript to a scan for these bytes.
-MARKERS = (b"Workflow:", b'"Skill"', b"SKILL.md", b"compact_boundary", b"<command-name>")
+MARKERS = (b"orkflow:", b"ORKFLOW:", b'"Skill"', b"SKILL.md", b"compact_boundary", b"<command-name>")
 TYPED_LEAD = b'{"type":"'
 KEPT_TYPES = (b'{"type":"user"', b'{"type":"assistant"', b'{"type":"system"', b'{"type":"attachment"')
 

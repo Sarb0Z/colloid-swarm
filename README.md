@@ -59,7 +59,7 @@ task needs.
 
 Security scanning is a first-class native capability of this harness — always
 discoverable through the `pentesting`, `dynamic-security-scan` (Nuclei + Katana
-+ 38 custom templates + 46 attack classes), `security-audit`, and `security-scan`
++ 40 custom templates + 46 attack classes), `security-audit`, and `security-scan`
 skills with no MCP server toggle required.
 
 For external MCP servers, the tracked registry directly owns state. Defaults

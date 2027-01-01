@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Scan the lines this edit added for one advisory rule.
 
-Usage: added-scan.py <tombstones|nullsafety|suppressions> <project-dir>
+Usage: added-scan.py [--added-file <json>] <tombstones|nullsafety|suppressions> <project-dir>
        # file list on stdin, one absolute path per line
 
-Both rules read the additions against HEAD rather than the whole file, because
-no session commits mid-work by policy: what the diff shows is what this edit
-introduced, so pre-existing prose and pre-existing casts do not nag.
+When `--added-file` supplies the edit payload's newly added lines per file
+(`{path: [lines]}`), only those edit-touched lines are scanned so earlier
+uncommitted lines in the same file do not nag on unrelated edits (#233).
+Without `--added-file`, each file is diffed against HEAD (or read whole if new).
 
 Advisory, never a gate. Both rules are deliberately narrow — a false miss beats
 crying wolf on every line.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -106,13 +108,22 @@ def added_lines(path):
     return []
 
 
-def tombstones(files, project):
+def lines_for(path, added_map=None):
+    """Lines to scan for `path`: the edit's own added lines when supplied, else `added_lines(path)`."""
+    if added_map:
+        for key in (path, os.path.normpath(path), os.path.realpath(path)):
+            if key in added_map:
+                return added_map[key]
+    return added_lines(path)
+
+
+def tombstones(files, project, added_map=None):
     seen = []
     for path in files:
         if SKIP_NAMES.match(os.path.basename(path)) or SKIP_PATHS.search(relative(path, project)):
             continue
         is_doc = path.lower().endswith(DOC_EXT)
-        for line in added_lines(path):
+        for line in lines_for(path, added_map):
             if not (is_doc or CODE_COMMENT.search(line)):
                 continue
             if not TOMBSTONE_PHRASES.search(TOMBSTONE_QUOTED.sub(" ", line)):
@@ -123,11 +134,11 @@ def tombstones(files, project):
     return seen[:12]
 
 
-def nullsafety(files, project):
+def nullsafety(files, project, added_map=None):
     seen, hits = set(), []
     for path in files:
         rel = relative(path, project)
-        for line in added_lines(path):
+        for line in lines_for(path, added_map):
             stripped = line.strip()
             if stripped.startswith(("//", "*", "/*")):
                 continue
@@ -159,14 +170,14 @@ SUPPRESSION_PATTERNS = [
 ]
 
 
-def suppressions(files, project):
+def suppressions(files, project, added_map=None):
     seen, hits = set(), []
     for path in files:
         if path.lower().endswith(DOC_EXT):
             continue
         rel = relative(path, project)
-        for line in added_lines(path):
-            probe = TOMBSTONE_QUOTED.sub(" ", line)
+        for line in lines_for(path, added_map):
+            probe = NULLSAFETY_QUOTED.sub(" ", line)
             for pattern, message in SUPPRESSION_PATTERNS:
                 if not pattern.search(probe):
                     continue
@@ -181,13 +192,37 @@ def suppressions(files, project):
 RULES = {"tombstones": tombstones, "nullsafety": nullsafety, "suppressions": suppressions}
 
 
+def _load_added_map(path, project):
+    try:
+        raw = json.loads(open(path, encoding="utf-8").read())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    resolved = {}
+    for key, lines in raw.items():
+        if not isinstance(key, str) or not isinstance(lines, list):
+            continue
+        full = key if os.path.isabs(key) else os.path.join(project, key)
+        vals = [str(line) for line in lines]
+        resolved[full] = vals
+        resolved[os.path.normpath(full)] = vals
+        resolved[os.path.realpath(full)] = vals
+    return resolved
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in RULES:
-        raise SystemExit("added-scan.py: usage: added-scan.py <tombstones|nullsafety|suppressions> <project-dir>")
-    project = sys.argv[2]
+    args = sys.argv[1:]
+    added_file = None
+    if len(args) >= 2 and args[0] == "--added-file":
+        added_file, args = args[1], args[2:]
+    if len(args) != 2 or args[0] not in RULES:
+        raise SystemExit("added-scan.py: usage: added-scan.py [--added-file <json>] <tombstones|nullsafety|suppressions> <project-dir>")
+    project = args[1]
+    added_map = _load_added_map(added_file, project) if added_file else None
     files = [path for path in sys.stdin.read().splitlines()
              if path.strip() and os.path.isfile(path)]
-    for line in RULES[sys.argv[1]](files, project):
+    for line in RULES[args[0]](files, project, added_map):
         print(line)
     return 0
 

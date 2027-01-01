@@ -955,17 +955,30 @@ out="$(scan "$nestproj/notes.local.md")"
 ok "the added-line advisories read a nested worktree's file against its own HEAD, a new file whole, and no ignored file"
 
 # Blanket suppression-comment advisory: flags bare `# noqa`, bare `eslint-disable`,
-# `@ts-ignore`/`@ts-nocheck`, and bare `//nolint`, while allowing scoped directives.
-printf 'x = 1  # noqa\ny = 2  # noqa: E402\n' > "$nest/sup.py"
+# `@ts-ignore`/`@ts-nocheck`, and bare `//nolint`, while allowing scoped directives
+# and single-quoted string literals.
+printf 'x = 1  # noqa\ny = 2  # noqa: E402\nz = '\''@ts-ignore'\''\n' > "$nest/sup.py"
 printf '// @ts-ignore\n/* eslint-disable */\n// eslint-disable-next-line no-console\n' > "$nest/sup.ts"
 printf 'x := 1 //nolint\ny := 2 //nolint:errcheck\n' > "$nest/sup.go"
 sup_out="$(printf '%s\n%s\n%s\n' "$nestproj/sup.py" "$nestproj/sup.ts" "$nestproj/sup.go" \
   | python3 "$dir/.agents/hooks/lib/added-scan.py" suppressions "$nestproj")"
 [[ "$sup_out" == *"blanket \`# noqa\`"* && "$sup_out" == *"@ts-ignore"* && "$sup_out" == *"blanket \`eslint-disable\`"* && "$sup_out" == *"blanket \`//nolint\`"* ]] \
   || fail "suppressions check missed blanket suppression(s): $sup_out"
-[[ "$sup_out" != *"E402"* && "$sup_out" != *"no-console"* && "$sup_out" != *"errcheck"* ]] \
-  || fail "suppressions check false-fired on scoped directive: $sup_out"
-ok "suppressions check flags blanket suppressions and exempts scoped directives"
+[[ "$sup_out" != *"E402"* && "$sup_out" != *"no-console"* && "$sup_out" != *"errcheck"* && "$sup_out" != *"sup.py: \`@ts-ignore\`"* ]] \
+  || fail "suppressions check false-fired on scoped directive or single-quoted literal: $sup_out"
+ok "suppressions check flags blanket suppressions and exempts scoped directives and string literals"
+
+# Edit-touched-line scoping (#233): when an Edit payload touches only a clean
+# line in a file that already has an earlier uncommitted suppression/tombstone,
+# write-mode advisories stay quiet instead of re-flagging untouched lines.
+printf 'x = 1  # noqa\nclean = 2\n' > "$nest/dirty.py"
+edit_payload="$(jq -nc --arg p "$nestproj/dirty.py" \
+  '{hook_event_name:"PostToolUse",tool_name:"Edit",tool_input:{file_path:$p,old_string:"clean = 2",new_string:"clean = 3"}}')"
+norm_edit="$(printf '%s' "$edit_payload" | python3 "$repo/.agents/claude/normalize-hook.py" post-edit-check.sh "$nestproj")"
+dirty_out="$(printf '%s' "$norm_edit" | POST_EDIT_MODE=write bash "$dir/.agents/hooks/policy/post-edit-check.sh" 2>/dev/null)"
+[[ "$dirty_out" != *"blanket \`# noqa\`"* ]] \
+  || fail "edit-touched scoping (#233) re-flagged an untouched uncommitted line: $dirty_out"
+ok "edit-touched-line scoping (#233) scans only this edit's added lines"
 
 # Breadcrumbs linter runs in check mode when .agents/breadcrumbs.md is edited.
 bc_fix="$scratch/bc-check"

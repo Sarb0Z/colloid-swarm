@@ -518,7 +518,7 @@ def table_reason(name, rest, positional):
     return None
 
 
-GSUTIL_VALUE_FLAGS = {"-u", "-o", "-h", "-i"}
+GSUTIL_VALUE_FLAGS = {"-u", "-o", "-h", "-i", "-a", "-c", "-L", "-s", "-Z", "-z", "-j"}
 GSUTIL_WRITES = {"rm", "rb", "mb", "mv", "setmeta", "acl", "iam", "defacl",
                  "lifecycle", "cors", "web", "versioning", "retention",
                  "kms", "logging", "notification", "rewrite", "label"}
@@ -526,15 +526,21 @@ GSUTIL_WRITES = {"rm", "rb", "mb", "mv", "setmeta", "acl", "iam", "defacl",
 
 def gsutil_reason(rest):
     """gsutil writes when running a bucket/object mutation verb or copying/syncing
-    toward a gs:// destination; downloading from gs:// to local stays quiet."""
+    toward a gs:// destination (including `-I` stdin-list uploads and trailing
+    flags like `-a public-read`); downloading from gs:// to local stays quiet."""
     path = positionals(rest, GSUTIL_VALUE_FLAGS)
     if not path:
         return None
     verb = path[0]
     if verb in GSUTIL_WRITES:
         return f"gsutil {verb} mutates hosted Cloud Storage."
-    if verb in ("cp", "rsync") and len(path) >= 3 and path[-1].startswith("gs://"):
-        return f"gsutil {verb} uploads to a hosted bucket."
+    if verb in ("cp", "rsync"):
+        stdin_list = any(w == "-I" or (w.startswith("-") and not w.startswith("--") and "I" in w[1:])
+                         for w in rest)
+        if stdin_list and len(path) >= 2 and path[-1].startswith("gs://"):
+            return f"gsutil {verb} uploads to a hosted bucket."
+        if len(path) >= 3 and path[-1].startswith("gs://"):
+            return f"gsutil {verb} uploads to a hosted bucket."
     return None
 
 
@@ -1381,10 +1387,55 @@ def judgment(payload, repo):
     return push_pass(reason, ctx, payload)
 
 
+def push_summary(push):
+    """Concise `push_refs`-backed summary (refspecs, commit count, suite status)
+    for push approval dialogs and auto-mode denials. Best-effort; empty outside
+    a git checkout or when refs cannot be resolved offline."""
+    here = push.get("dir")
+    if not here:
+        return ""
+    try:
+        push_refs, _ = push_modules()
+        loc = push_refs.where(push["globals"], here)
+        if loc is None:
+            return ""
+        try:
+            moved = push_refs.pairs(push["globals"], push["args"], here)
+        except push_refs.Rejected as exc:
+            moved = exc.pairs
+        except push_refs.Uncomputable:
+            moved = []
+        bits = []
+        if moved:
+            refs = [f"{p.remote + ':' if p.remote else ''}{p.ref}" for p in moved[:4]]
+            if len(moved) > 4:
+                refs.append(f"+{len(moved) - 4} more")
+            bits.append(f"refs: {', '.join(refs)}")
+            total_commits = 0
+            empty = set(push_refs._EMPTY_TREES.values())
+            for p in moved:
+                if p.new not in empty:
+                    rng = p.new if p.old in empty else f"{p.old}..{p.new}"
+                    cnt = push_refs.read(["rev-list", "--count", rng], here)
+                    if cnt and cnt.strip().isdigit():
+                        total_commits += int(cnt.strip())
+            bits.append(f"{total_commits} commit{'s' if total_commits != 1 else ''}")
+        if loc.top:
+            spec = importlib.util.spec_from_file_location("owed", os.path.join(HERE, "owed.py"))
+            owed = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(owed)
+            if owed.policy(loc.top).get("suite"):
+                passed = owed.recorded_pass(loc.top, owed.tree(loc.top))
+                bits.append("suite: passed" if passed else "suite: not recorded")
+        return f"({'; '.join(bits)})" if bits else ""
+    except Exception:
+        return ""
+
+
 def push_pass(reason, ctx, payload):
     """The judgment once the command's pushes are computed: the push-alone
-    deny, or the reason with the protected-test lines after the push
-    sentence (in front of any other reason) and `Computed in` when the
+    deny, or the reason with the push summary and protected-test lines after
+    the push sentence (in front of any other reason) and `Computed in` when the
     directory came from the session rather than the call."""
     if not ctx.pushes:
         return "ask", reason, []
@@ -1392,14 +1443,21 @@ def push_pass(reason, ctx, payload):
     assessment = protected.assess(ctx.pushes, ctx.top, load_shell_parser())
     if assessment.deny:
         return "deny", protected.ALONE, []
-    if not assessment.lines:
+    summary = push_summary(ctx.pushes[0]) if len(ctx.pushes) == 1 else ""
+    parts_after = []
+    if summary:
+        parts_after.append(summary)
+    if assessment.lines:
+        text = " ".join(assessment.lines)
+        if payload.get("cwd_source") == "session" or not payload.get("cwd"):
+            text += " " + protected.COMPUTED.format(assessment.dir)
+        parts_after.append(text)
+    if not parts_after:
         return "ask", reason, []
-    text = " ".join(assessment.lines)
-    if payload.get("cwd_source") == "session" or not payload.get("cwd"):
-        text += " " + protected.COMPUTED.format(assessment.dir)
+    joined = " ".join(parts_after)
     if reason.startswith(PUSH_REASON):
-        return "ask", f"{PUSH_REASON} {text}{reason[len(PUSH_REASON):]}", assessment.lines
-    return "ask", f"{text} {reason}", assessment.lines
+        return "ask", f"{PUSH_REASON} {joined}{reason[len(PUSH_REASON):]}", assessment.lines
+    return "ask", f"{joined} {reason}", assessment.lines
 
 
 def decide(payload, repo):

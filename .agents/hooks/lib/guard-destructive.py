@@ -452,7 +452,7 @@ HOMES = ("${HOME}", "$HOME")
 BARE = {"/", "~", ".", "..", "*", "**", "./*", "../*", "~/*", ".*", "./.*", "../.*"}
 # Scratch roots. A path under one of these is throwaway by construction, which
 # is the whole reason a session writes there.
-SCRATCH = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp", "/var/folders")
+SCRATCH = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders")
 
 
 def under(path, root):
@@ -482,7 +482,14 @@ def broad(operand, project=""):
         return name.startswith(".") and any(char in name for char in GLOB)
     if path.startswith("~/"):
         path = os.path.expanduser(path)
-    if under(path, project) or any(under(path, root) for root in SCRATCH):
+    if under(path, project):
+        return False
+    # Never let a temp HOME (e.g. under /private/var/folders in test harnesses)
+    # make `rm -rf ~/Documents` look like a scratch delete.
+    home = os.path.normpath(os.path.expanduser("~"))
+    if path == home or under(path, home):
+        return True
+    if any(under(path, root) for root in SCRATCH):
         return False
     return True
 
@@ -1647,45 +1654,57 @@ def _is_session_history_path(operand, recursive=False):
     return False
 
 
+FIND_LEAD_FLAGS = {"-H", "-L", "-P", "-E", "-s", "-X", "-x"}
+
+
+def _find_session_deletes(args):
+    """True when `find` deletes (or execs a delete tool) over a session-history path."""
+    deletes = "-delete" in args or any(
+        args[idx] in ("-exec", "-execdir", "-ok", "-okdir")
+        and idx + 1 < len(args) and base(args[idx + 1]) in SESSION_DELETE_CMDS
+        for idx in range(len(args))
+    )
+    if not deletes:
+        return False
+    paths, index = [], 0
+    while index < len(args):
+        word = args[index]
+        if word == "-f" and index + 1 < len(args):
+            paths.append(args[index + 1])
+            index += 2
+            continue
+        if word in FIND_LEAD_FLAGS and not paths:
+            index += 1
+            continue
+        if word.startswith("-") or word in ("(", ")", "!", ","):
+            break
+        paths.append(word)
+        index += 1
+    return any(_is_session_history_path(op, recursive=True) for op in paths)
+
+
 def rule_session_history(command, project=""):
     """Standing rule: session history is never deleted, truncated, or purged,
     whether recursively or file-by-file, even when guard_destructive is off."""
-    for target in command.targets:
-        if _is_session_history_path(target, recursive=False):
-            return SESSION_HISTORY_REASON
+    if any(_is_session_history_path(target, recursive=False) for target in command.targets):
+        return SESSION_HISTORY_REASON
     words = lead(command.words)
     if not words:
         return None
-    prog = base(words[0])
+    prog, args = base(words[0]), words[1:]
     if prog in SESSION_DELETE_CMDS:
-        args = words[1:]
         if prog == "truncate":
-            operands = operands_past(args, {"-s", "--size", "-r", "--reference"})
-            recursive = False
+            operands, recursive = operands_past(args, {"-s", "--size", "-r", "--reference"}), False
         else:
             letters, longs, operands = parts(args)
-            recursive = prog == "rm" and bool({"r", "R"} & letters or "--recursive" in longs)
-        if any(_is_session_history_path(op, recursive=recursive) for op in operands):
-            return SESSION_HISTORY_REASON
-    elif prog == "find":
-        args = words[1:]
-        deletes = "-delete" in args
-        if not deletes:
-            for idx, word in enumerate(args):
-                if word in ("-exec", "-execdir", "-ok", "-okdir") and idx + 1 < len(args):
-                    if base(args[idx + 1]) in SESSION_DELETE_CMDS:
-                        deletes = True
-                        break
-        if deletes:
-            paths = []
-            for word in args:
-                if word.startswith("-") or word in ("(", ")", "!", ","):
-                    break
-                paths.append(word)
-            if any(_is_session_history_path(op, recursive=True) for op in paths):
-                return SESSION_HISTORY_REASON
-    elif prog == "mv":
-        _, _, operands = parts(words[1:])
+            recursive = prog == "trash" or (
+                prog in ("rm", "srm") and bool({"r", "R"} & letters or "--recursive" in longs)
+            )
+        return SESSION_HISTORY_REASON if any(_is_session_history_path(op, recursive=recursive) for op in operands) else None
+    if prog == "find":
+        return SESSION_HISTORY_REASON if _find_session_deletes(args) else None
+    if prog == "mv":
+        _, _, operands = parts(args)
         if len(operands) >= 2:
             dest = _expand_home_operand(operands[-1])
             disposing = (dest == "/dev/null" or "/.Trash" in dest

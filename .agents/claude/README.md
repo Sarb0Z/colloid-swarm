@@ -71,7 +71,7 @@ A server can mark its tools to load up front all the same, as `context7` does. `
 
 ## Skills by name, and tools switched off
 
-`skillOverrides` in `settings.json` lists most skills to Claude by name only (`"name-only"`): every repository skill but the workflow skills, `implement-and-test` and `workloop`, and the built-in ones. Their descriptions cost about 8,000 tokens in every opening. In 40 fresh sessions on 20 everyday requests, one run each, Claude loaded a fitting skill 17 of 20 times with descriptions and 16 of 20 with names (2026-12-28).
+`skillOverrides` in `settings.json` lists most non-core skills to Claude by name only (`"name-only"`): every repository skill except the workflow skills, `implement-and-test`, `workloop`, and the four native security skills (`pentesting`, `dynamic-security-scan`, `security-audit`, `security-scan`), plus built-in skills. Their descriptions cost about 8,000 tokens in every opening. In 40 fresh sessions on 20 everyday requests, one run each, Claude loaded a fitting skill 17 of 20 times with descriptions and 16 of 20 with names (2026-12-28).
 
 - A skill in no `skillOverrides` shows its description, so a new one does until someone adds it.
 - To show a description again, delete the line, or set the skill to `"on"` in `.claude/settings.local.json`. The `/skills` menu writes that file. Do it when a session misses a skill because the name alone does not tell what it is for.
