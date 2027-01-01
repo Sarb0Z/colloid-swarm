@@ -570,6 +570,384 @@
     },
     {
       "type": "library",
+      "name": "@typescript/typescript-aix-ppc64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-aix-ppc64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-android-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-android-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-darwin-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-darwin-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-darwin-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-darwin-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-freebsd-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-freebsd-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-freebsd-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-freebsd-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-arm",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-arm"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-loong64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-loong64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-mips64el",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-mips64el"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-ppc64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-ppc64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-riscv64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-riscv64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-s390x",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-s390x"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-linux-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-linux-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-netbsd-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-netbsd-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-netbsd-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-netbsd-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-openbsd-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-openbsd-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-openbsd-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-openbsd-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-sunos-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-sunos-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-win32-arm64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-win32-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@typescript/typescript-win32-x64",
+      "version": "7.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "npm:path",
+          "value": "node_modules/@typescript/typescript-win32-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "boolbase",
       "version": "2.0.0",
       "licenses": [
@@ -643,7 +1021,7 @@
     {
       "type": "library",
       "name": "dom-serializer",
-      "version": "3.1.1",
+      "version": "3.2.0",
       "licenses": [
         {
           "license": {
@@ -697,7 +1075,7 @@
     {
       "type": "library",
       "name": "domutils",
-      "version": "4.0.2",
+      "version": "4.2.0",
       "licenses": [
         {
           "license": {
@@ -715,7 +1093,7 @@
     {
       "type": "library",
       "name": "entities",
-      "version": "8.1.0",
+      "version": "9.0.1",
       "licenses": [
         {
           "license": {
@@ -786,42 +1164,6 @@
     },
     {
       "type": "library",
-      "name": "htmlparser2/node_modules/dom-serializer",
-      "version": "2.0.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "npm:path",
-          "value": "node_modules/htmlparser2/node_modules/dom-serializer"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "htmlparser2/node_modules/dom-serializer/node_modules/entities",
-      "version": "4.5.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-2-Clause"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "npm:path",
-          "value": "node_modules/htmlparser2/node_modules/dom-serializer/node_modules/entities"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "htmlparser2/node_modules/domelementtype",
       "version": "2.3.0",
       "licenses": [
@@ -853,24 +1195,6 @@
         {
           "name": "npm:path",
           "value": "node_modules/htmlparser2/node_modules/domhandler"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "htmlparser2/node_modules/domutils",
-      "version": "3.2.2",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-2-Clause"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "npm:path",
-          "value": "node_modules/htmlparser2/node_modules/domutils"
         }
       ]
     },
@@ -931,7 +1255,7 @@
     {
       "type": "library",
       "name": "typescript",
-      "version": "5.9.3",
+      "version": "7.1.2",
       "licenses": [
         {
           "license": {
