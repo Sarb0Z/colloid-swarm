@@ -7336,29 +7336,34 @@ printf &#x27;%s&#x27; &quot;$payload&quot; | python3 &quot;$decide&quot; &quot;$
             </article>
             <article class="hook" data-t="gate">
               <div class="top"><span class="id">heldout-data-guard</span><span class="badge gate">gate</span></div>
-              <p class="what">Keeps model-unreadable held-out test data and the local OS vault (<code>/var/colloid-vault</code>) out of agent tool calls. Denies Read, Grep path, and shell calls naming the vault, invoking <code>colloid-vault</code>, or reading repo-declared <code>tests.heldout_paths</code> in <code>.agents/policy.json</code>, while letting repo searches and commits referencing the name pass. Fast-exits in bash when unconfigured; kernel <code>EACCES</code> on <code>root:_colloidvault</code> enforces the hard wall.</p>
-              <div class="io"><b>in</b> {tool_name, cwd, file_path, path, command, output_mode} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/hooks/policy/heldout-data-guard.sh</div><pre><code>#!/usr/bin/env bash
+              <p class="what">Keeps model-unreadable held-out test data and the local OS vault (<code>/var/colloid-vault</code>) out of agent tool calls. Denies Read, Grep path, Glob path/pattern, and shell calls naming the vault, invoking <code>colloid-vault</code>, or reading repo-declared <code>tests.heldout_paths</code> in <code>.agents/policy.json</code>, while letting repo searches and commits referencing the name pass. Fast-exits in bash when unconfigured; kernel <code>EACCES</code> on <code>root:_colloidvault</code> enforces the hard wall.</p>
+              <div class="io"><b>in</b> {tool_name, cwd, file_path, path, pattern, command, output_mode} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 34 lines</span></summary><div class="srcpath">.agents/hooks/policy/heldout-data-guard.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: a session never reads the operator&#x27;s model-unreadable
 # vault (`/var/colloid-vault`) or repo-declared `tests.heldout_paths` in
 # `.agents/policy.json`.
 #
-# Input  (stdin JSON): {&quot;tool_name&quot;, &quot;cwd&quot;, &quot;file_path&quot;, &quot;path&quot;, &quot;command&quot;, &quot;output_mode&quot;}
+# Input  (stdin JSON): {&quot;tool_name&quot;, &quot;cwd&quot;, &quot;file_path&quot;, &quot;path&quot;, &quot;pattern&quot;, &quot;command&quot;, &quot;output_mode&quot;}
 # Output: exit 2 + stderr reason on block; exit 0 otherwise.
 #
 # The fast path stays cheap: if the payload does not mention `colloid-vault` and
-# `.agents/policy.json` does not declare `heldout_paths`, exit 0 before Python.
-# Full decision logic and documented misses live in ../lib/heldout-data-guard.py.
+# neither the checkout nor launch worktree&#x27;s `.agents/policy.json` declares
+# `heldout_paths`, exit 0 before Python. Full logic and misses live in
+# ../lib/heldout-data-guard.py.
 
 set -euo pipefail
 
 repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
 policy=&quot;$repo/.agents/policy.json&quot;
+launch_policy=&quot;${COLLOID_HOOK_LAUNCH:-}/.agents/policy.json&quot;
 decide=&quot;$repo/.agents/hooks/lib/heldout-data-guard.py&quot;
 
 payload=&quot;$(cat)&quot;
 if [[ &quot;$payload&quot; != *colloid-vault* ]]; then
-  [[ -f &quot;$policy&quot; ]] &amp;&amp; grep -q &#x27;&quot;heldout_paths&quot;&#x27; &quot;$policy&quot; || exit 0
+  has_cfg=0
+  [[ -f &quot;$policy&quot; ]] &amp;&amp; grep -q &#x27;&quot;heldout_paths&quot;&#x27; &quot;$policy&quot; &amp;&amp; has_cfg=1
+  [[ $has_cfg -eq 0 &amp;&amp; -n &quot;${COLLOID_HOOK_LAUNCH:-}&quot; &amp;&amp; -f &quot;$launch_policy&quot; ]] &amp;&amp; grep -q &#x27;&quot;heldout_paths&quot;&#x27; &quot;$launch_policy&quot; &amp;&amp; has_cfg=1
+  [[ $has_cfg -eq 1 ]] || exit 0
 fi
 
 if [[ ! -f &quot;$decide&quot; ]]; then
@@ -14611,7 +14616,7 @@ Before changing a harness, write the audit table in your reply, one row per numb
 2.7 **Held-out test data stays unreadable to the model.** When a suite validates parsers, billing, ML, or business rules against operator-only fixtures the agent must never see or overfit to:
 
 - Point held-out tests at `HELDOUT_TEST_DATA_DIR`. When the variable is unset (ordinary agent runs and public CI), skip only the held-out tests, printing and counting each skip by name (1.4) without weakening visible tests. When `HELDOUT_TEST_DATA_DIR` is set but missing or unreadable, fail loudly so a broken vault path never passes silently.
-- Keep held-out fixtures outside agent read scope — on macOS, inside the kernel-isolated vault `/private/var/colloid-vault/&lt;project&gt;` (owned `root:_colloidvault`, `0750`/`0640`, so `mac`-owned agent processes receive kernel `EACCES` and untrusted test runs executed as `_colloidvault` get read-only access), invoked only by the operator via `colloid-vault run &lt;project&gt; -- &lt;test-cmd&gt;`.
+- Keep held-out fixtures outside agent read scope — on macOS, inside the kernel-isolated vault `/private/var/colloid-vault/&lt;project&gt;` (owned `root:_colloidvault`, `0750`/`0640`, so operator-owned agent processes receive kernel `EACCES` and untrusted test runs executed as `_colloidvault` get read-only access), invoked only by the operator via `colloid-vault run &lt;project&gt; -- &lt;test-cmd&gt;`.
 - For any additional local held-out directory a repository uses, list it in `.agents/policy.json` under `tests.heldout_paths` (tamper-protected by `tests_policy.py` and enforced as an agent-facing nudge by `heldout-data-guard.sh`). Agents never probe or request the contents of held-out paths.
 
 ## 3. Waiting and time

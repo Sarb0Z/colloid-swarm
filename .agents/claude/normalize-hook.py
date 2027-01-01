@@ -360,7 +360,7 @@ def normalize(payload, policy, repo):
     elif policy in ("proxy-file-guard.sh", "audit-keys-guard.sh", "heldout-data-guard.sh"):
         out["tool_name"] = payload.get("tool_name") or ""
         out["cwd"] = payload.get("cwd") if isinstance(payload.get("cwd"), str) else ""
-        for key in ("file_path", "path", "command", "output_mode"):
+        for key in ("file_path", "path", "pattern", "command", "output_mode"):
             out[key] = tool_input.get(key) if isinstance(tool_input.get(key), str) else ""
     elif policy == "pre-compact.sh":
         out["trigger"] = payload.get("trigger", "")

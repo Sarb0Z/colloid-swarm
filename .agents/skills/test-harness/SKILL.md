@@ -58,7 +58,7 @@ Before changing a harness, write the audit table in your reply, one row per numb
 2.7 **Held-out test data stays unreadable to the model.** When a suite validates parsers, billing, ML, or business rules against operator-only fixtures the agent must never see or overfit to:
 
 - Point held-out tests at `HELDOUT_TEST_DATA_DIR`. When the variable is unset (ordinary agent runs and public CI), skip only the held-out tests, printing and counting each skip by name (1.4) without weakening visible tests. When `HELDOUT_TEST_DATA_DIR` is set but missing or unreadable, fail loudly so a broken vault path never passes silently.
-- Keep held-out fixtures outside agent read scope — on macOS, inside the kernel-isolated vault `/private/var/colloid-vault/<project>` (owned `root:_colloidvault`, `0750`/`0640`, so `mac`-owned agent processes receive kernel `EACCES` and untrusted test runs executed as `_colloidvault` get read-only access), invoked only by the operator via `colloid-vault run <project> -- <test-cmd>`.
+- Keep held-out fixtures outside agent read scope — on macOS, inside the kernel-isolated vault `/private/var/colloid-vault/<project>` (owned `root:_colloidvault`, `0750`/`0640`, so operator-owned agent processes receive kernel `EACCES` and untrusted test runs executed as `_colloidvault` get read-only access), invoked only by the operator via `colloid-vault run <project> -- <test-cmd>`.
 - For any additional local held-out directory a repository uses, list it in `.agents/policy.json` under `tests.heldout_paths` (tamper-protected by `tests_policy.py` and enforced as an agent-facing nudge by `heldout-data-guard.sh`). Agents never probe or request the contents of held-out paths.
 
 ## 3. Waiting and time
