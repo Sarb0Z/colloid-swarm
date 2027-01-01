@@ -39,7 +39,7 @@
     ".agents/test-scrapling-launcher.sh": [".agents/test-scrapling-launcher.sh", ".agents/scrapling-mcp.py", ".agents/lib/**", ".agents/mcp.py", ".agents/mcp_*.py", ".agents/mcp.json", ".agents/config.json.example"],
     ".agents/test-parallel-writers.sh": [".agents/test-parallel-writers.sh", ".agents/hooks/policy/parallel-writers-gate.sh", ".agents/hooks/lib/**"],
     ".agents/test-session-wrap.sh": [".agents/test-session-wrap.sh", ".agents/hooks/policy/**", ".agents/hooks/lib/**", ".agents/playbooks/worklog.md", "@claude-adapter"],
-    ".agents/test-post-edit-check.sh": [".agents/test-post-edit-check.sh", ".agents/hooks/policy/post-edit-check.sh", ".agents/hooks/lib/**", ".agents/claude/normalize-hook.py", ".agents/lint-skills.sh"],
+    ".agents/test-post-edit-check.sh": [".agents/test-post-edit-check.sh", ".agents/hooks/policy/post-edit-check.sh", ".agents/hooks/lib/**", ".agents/claude/normalize-hook.py", ".agents/lint-skills.sh", ".agents/lint-breadcrumbs.py"],
     ".agents/test-provision.sh": [".agents/test-provision.sh", ".agents/provision.sh"],
     ".agents/test-teardown-gate.sh": ["@scaffold"],
     ".agents/test-task-readouts.sh": ["@scaffold"],
