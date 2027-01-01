@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: '**/*.py, **/*.pyi, **/*.ts, **/*.tsx, **/*.js, **/*.jsx, **/*.mjs, **/*.cjs, **/*.go, **/*.rs, **/*.rb, **/*.java, **/*.kt, **/*.swift, **/*.dart, **/*.c, **/*.cc, **/*.cpp, **/*.h, **/*.cs, **/*.php, **/*.sh, **/*.sql, **/*.vue, **/*.svelte'
+globs: '**/*.py, **/*.pyi, **/*.ts, **/*.tsx, **/*.js, **/*.jsx, **/*.mjs, **/*.cjs, **/*.go, **/*.rs, **/*.lua, **/*.rb, **/*.java, **/*.kt, **/*.swift, **/*.dart, **/*.c, **/*.cc, **/*.cpp, **/*.h, **/*.cs, **/*.php, **/*.sh, **/*.sql, **/*.vue, **/*.svelte'
 paths:
   - '**/*.py'
   - '**/*.pyi'
@@ -12,6 +12,7 @@ paths:
   - '**/*.cjs'
   - '**/*.go'
   - '**/*.rs'
+  - '**/*.lua'
   - '**/*.rb'
   - '**/*.java'
   - '**/*.kt'
@@ -55,3 +56,4 @@ No error is swallowed in code you write or change: it is logged through the proj
 - **Gates over prose.** When a defect that did real and quiet damage comes back, encode it as a lint rule, test, or merge-gating CI check rather than an instruction. Delete rules that police only style; keep the ones that catch such defects and the ones that hold Shape. Prefer strongly typed, explicit, convention-heavy, well-documented frameworks and generators over hand-written glue.
 - **No backwards compatibility.** Delete stubs, dead code, and replaced paths outright.
 - **Latest stable.** Use the latest stable version existing constraints allow, name the constraint that forces an older one, and verify versions rather than recall them.
+- **Scripting.** Prefer Python (default for automation/CLIs), Rust (when <2 ms startup, CPU throughput, or a zero-runtime binary matters), or Lua (when scripting a Lua-embedded host) over Bash/sh once a script parses flags or structured data, uses arrays/maps, needs signal/error cleanup, needs unit tests, or grows past ~50 lines. Keep Bash/sh for thin fast-exit wrappers, straight-line native CLI checklists, bare no-runtime environments, and sourced shell functions that mutate the caller's `cwd` or env.
