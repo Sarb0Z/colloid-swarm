@@ -286,15 +286,15 @@
     <div class="eyebrow">Portable · engine-agnostic · production-bound</div>
     <h1>An operating system for <em>coding agents</em>.</h1>
     <p class="lede">
-      A hostile-review workflow, thirty-six enforcement hooks, thirty-seven skills, and an evidence trail —
+      A hostile-review workflow, thirty-seven enforcement hooks, thirty-eight skills, and an evidence trail —
       wrapped around every model turn, enforced on Claude Code, projected into Antigravity (<code>agy</code>), and pointed to via <code>AGENTS.md</code> and <code>.agents/HOSTS.md</code> on other hosts.
     </p>
 
     <div class="map">
       <a href="#contract"><span class="m-name">operating contract</span><span class="m-desc">[Contract menu line — one line]</span><span class="m-n">AGENTS.md</span></a>
-      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">17 gates · 9 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">36 policies</span></a>
+      <a href="#hooks"><span class="m-name">enforcement hooks</span><span class="m-desc">18 gates · 9 context injectors · 6 evidence trails · 4 checkpoints, on the session lifecycle.</span><span class="m-n">37 policies</span></a>
       <a href="#model"><span class="m-name">hooks × model</span><span class="m-desc">Hooks stay dumb regex; judgment routes to the model. Five deliberate designs.</span><span class="m-n">5 designs</span></a>
-      <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">37 skills</span></a>
+      <a href="#skills"><span class="m-name">skills</span><span class="m-desc">Parallel workloops, citations, market research, security and performance gates, test harnesses, code quality, SEO, web and native UI.</span><span class="m-n">38 skills</span></a>
       <a href="#prompts"><span class="m-name">prompts &amp; cells</span><span class="m-desc">Cell contracts, wrap checklists, the hostile-review dispatch and the axes it works.</span><span class="m-n">27 files</span></a>
       <a href="#tracking"><span class="m-name">tracking</span><span class="m-desc">No tombstone comments — deferred work and standing tradeoffs get typed ledgers.</span><span class="m-n">3 ledgers</span></a>
       <a href="#config"><span class="m-name">config</span><span class="m-desc">Every hook, threshold, and behavior is a switch: committed defaults, a tracked policy, one ignored override.</span><span class="m-n">config.json</span></a>
@@ -477,7 +477,7 @@ Scoped instructions load on demand. Read `.agents/AGENTS.md` before editing the 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Loads on demand</div><h3>frontend.md</h3><p>Rules the contract does not carry, because most sessions never touch a screen. Globbed to <code>*.tsx</code>, <code>*.jsx</code>, <code>*.vue</code>, <code>*.svelte</code>, <code>*.css</code>, <code>*.scss</code>, <code>*.html</code> — they arrive when an agent opens one of those and cost nothing when it does not.</p><div class="foot">Claude reads <code>paths:</code> · <code>agy</code> reads <code>globs:</code></div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 31 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 32 lines</span></summary><div class="srcpath">.agents/rules/frontend.md</div><pre class="prose"><code>---
 trigger: glob
 globs: &#x27;**/*.tsx, **/*.jsx, **/*.vue, **/*.svelte, **/*.css, **/*.scss, **/*.html&#x27;
 paths:
@@ -494,7 +494,8 @@ paths:
 
 ## Business Invariants
 - Design like Steve Jobs: scannable, visually harmonious, frictionless. Typography, spacing, hierarchy, and micro-interactions carry usability and structure.
-- Prioritize visual affordances and layout structure over explanatory text. Cut taglines, helper prose, and secondary labels that repeat what a visual element already communicates; if a screen needs prose to make sense, fix the layout. Field labels, accessible names, error and empty-state messages, and required money or legal disclosures stay.
+- Art direction before multi-screen UI: before building a new app or multi-screen surface, establish or reuse one visual direction source (`DESIGN.md`, `docs/design-system.md`, or existing design tokens/Figma) defining palette, typography scale, spacing base, elevation, and component states so screens stay cohesive across sessions.
+- Prioritize visual affordances and layout structure over explanatory text. Cut taglines, helper prose, and secondary labels that repeat what a visual element already communicates, keeping the visible word-to-interactive-element ratio lean against well-loved reference apps in the same category; if a screen needs prose to make sense, fix the layout. Field labels, accessible names, error and empty-state messages, and required money or legal disclosures stay.
 - Do not make a page bland: pages, cards, tables, and views must not read as plain white boxes only. Use icons and purposeful complementing color to carry hierarchy, status, or focus; color never decorates alone.
 - Every rendered text element and interactive button state (default, hover, active, selected, toggled) must meet a contrast ratio of at least 4.5:1 for normal text (3:1 for large text). Never ship light text on a light fill or dark text on a dark fill.
 - No dead or silently inert controls: if a control is visible and enabled, clicking it must produce a visible effect (or auto-enable the mode/overlay it depends on) rather than appearing broken.
@@ -7333,6 +7334,41 @@ fi
 printf &#x27;%s&#x27; &quot;$payload&quot; | python3 &quot;$decide&quot; &quot;$repo&quot;
 </code></pre></details>
             </article>
+            <article class="hook" data-t="gate">
+              <div class="top"><span class="id">heldout-data-guard</span><span class="badge gate">gate</span></div>
+              <p class="what">Keeps model-unreadable held-out test data and the local OS vault (<code>/var/colloid-vault</code>) out of agent tool calls. Denies Read, Grep path, and shell calls naming the vault, invoking <code>colloid-vault</code>, or reading repo-declared <code>tests.heldout_paths</code> in <code>.agents/policy.json</code>, while letting repo searches and commits referencing the name pass. Fast-exits in bash when unconfigured; kernel <code>EACCES</code> on <code>root:_colloidvault</code> enforces the hard wall.</p>
+              <div class="io"><b>in</b> {tool_name, cwd, file_path, path, command, output_mode} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 29 lines</span></summary><div class="srcpath">.agents/hooks/policy/heldout-data-guard.sh</div><pre><code>#!/usr/bin/env bash
+# Engine-agnostic policy: a session never reads the operator&#x27;s model-unreadable
+# vault (`/var/colloid-vault`) or repo-declared `tests.heldout_paths` in
+# `.agents/policy.json`.
+#
+# Input  (stdin JSON): {&quot;tool_name&quot;, &quot;cwd&quot;, &quot;file_path&quot;, &quot;path&quot;, &quot;command&quot;, &quot;output_mode&quot;}
+# Output: exit 2 + stderr reason on block; exit 0 otherwise.
+#
+# The fast path stays cheap: if the payload does not mention `colloid-vault` and
+# `.agents/policy.json` does not declare `heldout_paths`, exit 0 before Python.
+# Full decision logic and documented misses live in ../lib/heldout-data-guard.py.
+
+set -euo pipefail
+
+repo=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/../../..&quot; &amp;&amp; pwd)&quot;
+policy=&quot;$repo/.agents/policy.json&quot;
+decide=&quot;$repo/.agents/hooks/lib/heldout-data-guard.py&quot;
+
+payload=&quot;$(cat)&quot;
+if [[ &quot;$payload&quot; != *colloid-vault* ]]; then
+  [[ -f &quot;$policy&quot; ]] &amp;&amp; grep -q &#x27;&quot;heldout_paths&quot;&#x27; &quot;$policy&quot; || exit 0
+fi
+
+if [[ ! -f &quot;$decide&quot; ]]; then
+  echo &quot;heldout-data-guard: $decide is missing; the guard cannot run.&quot; &gt;&amp;2
+  exit 0
+fi
+
+printf &#x27;%s&#x27; &quot;$payload&quot; | python3 &quot;$decide&quot; &quot;$repo&quot;
+</code></pre></details>
+            </article>
           </div>
         </div>
         <div class="event">
@@ -12046,7 +12082,7 @@ Answer has no stakes; its steps hold at every level.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-ship</h3><p>Commits, pushes, syncs, deploys and releases: a dry run where the tool has one, one approval per outward action, the full suite on the exact tree about to be pushed, the result verified where it runs, and a rollback plan first at Critical.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 25 lines</span></summary><div class="srcpath">.agents/skills/workflow-ship/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 27 lines</span></summary><div class="srcpath">.agents/skills/workflow-ship/SKILL.md</div><pre class="prose"><code>---
 name: workflow-ship
 description: &quot;Ship workflow: commit, push, sync, merge to a branch, deploy, release. Load before its first step.&quot;
 ---
@@ -12067,6 +12103,8 @@ description: &quot;Ship workflow: commit, push, sync, merge to a branch, deploy,
 | Verify the result where it runs | Yes | Yes |
 | Before a push, run the full suite once on the tree about to be pushed, with `.agents/suite.sh`, and report its result, or say the repository declares none | Yes | Yes |
 | Commits follow `.agents/playbooks/commits.md` | Yes | Yes |
+
+**First launches and major releases only:** offer a one-line opt-in to run `/release-hardening` before releasing, and run it only if the user explicitly says yes; omit this offer on routine commits, pushes, PRs, and incremental deploys.
 
 ## Done when
 
@@ -12997,6 +13035,87 @@ Treat these as presumptive blockers unless the author can justify them clearly:
 If those conditions are not met, leave explicit, actionable feedback and push for a cleaner decomposition.
 </code></pre></details>
             </article>
+        <article class="card"><div class="kicker">Assurance</div><h3>release-hardening</h3><p>Hardens a working draft into a production release with a strict no-new-features lock: property/fuzz tests, flame graphs, native security scans, nonfunctional polish, and synced docs.</p><div class="foot">Manual only · <code>disable-model-invocation</code></div>
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 78 lines</span></summary><div class="srcpath">.agents/skills/release-hardening/SKILL.md</div><pre class="prose"><code>---
+name: release-hardening
+description: Hardens an already-built project into a production-grade release without adding new features. Covers property-based and fuzz testing, performance profiling and flame graphs, native security scanning, edge-case and nonfunctional polish, and synced docs. Run only when the user explicitly requests or approves a pre-release hardening pass.
+disable-model-invocation: true
+---
+
+# Release Hardening
+
+## Hard Boundaries
+
+- **Explicit opt-in only.** Run this skill only when the user explicitly invokes `/release-hardening` or explicitly replies yes to a first-launch / major-release offer. Never start or push a hardening pass unasked on routine commits, PRs, or drafts.
+- **No new features.** Adding new user-facing capabilities during hardening breaks expectations and reopens design. File any feature idea discovered along the way as one line in `.agents/breadcrumbs.md` and keep moving.
+
+## Five Hardening Tracks
+
+Work the tracks that apply to the project&#x27;s stack and architecture; skip inapplicable tracks with a one-line reason (for example, no network server to DAST-scan).
+
+### 1. Property-Based &amp; Fuzz Testing
+
+Target the surfaces where handcrafted example tests miss edge cases: parsers, serializers, validators, state transitions, pricing/money math, and boundary inputs.
+
+- Use the stack&#x27;s standard property/fuzz tool:
+  - Python: `hypothesis` (plus `atheris` for native/parser fuzzing)
+  - TypeScript / JavaScript: `fast-check`
+  - Rust: `proptest` / `cargo-fuzz`
+  - Go: `go test -fuzz`
+  - Dart / Ruby: `kiri_check` / `pbt`
+- Derive expected invariants from something simpler than the implementation (round-trips, conservation laws, idempotency, monotonicity, crash/panic freedom). Keep each property only after a planted defect makes it fail.
+- Keep normal-suite property runs within the suite&#x27;s time budget; place long fuzz corpora in a non-blocking job or manual command.
+
+### 2. Performance Profiling &amp; Flame Graphs
+
+Measure real hot paths under realistic data sizes and concurrency before optimizing anything.
+
+- Capture an actual profile or flame graph with the stack&#x27;s native profiler:
+  - Python: `py-spy record -o flame.svg -- &lt;cmd&gt;` or `cProfile` + `snakeviz`
+  - Node / TypeScript: `node --cpu-prof`, `clinic flame`, or Playwright/Chrome DevTools Performance trace for web UIs
+  - Go: `go test -cpuprofile` / `go tool pprof`
+  - Rust: `cargo flamegraph`
+- Pair hot-path profiling with the `perf-budget` skill (bundle size, cold start, API p95) and `scalability-audit` when load or data growth (`N`) drives latency or memory.
+- Fix measured bottlenecks and record before/after numbers from commands; revert any optimization that does not measurably improve the bottleneck.
+
+### 3. Security Hardening
+
+Route directly into the harness&#x27;s native security capabilities rather than inventing a checklist:
+
+- Run **`security-scan`** (secrets and vulnerable dependencies) and the package manager&#x27;s native audit (`npm audit`, `pip-audit`, `cargo audit`, `govulncheck`).
+- Run **`security-audit`** (systematic OWASP source review: auth, authz, sessions, validation, rate limits, SSRF, injection).
+- Run **`pentesting`** (adversarial red-team static recon + exploit chains) on high-value surfaces.
+- When a live localhost or authorized staging target runs, escalate leads into **`dynamic-security-scan`** (Nuclei + Katana active checks).
+
+### 4. Edge Cases &amp; Nonfunctional Polish (&quot;Round the Corners&quot;)
+
+Audit the operational failure modes first drafts leave rough:
+
+- **Timeouts &amp; bounded retries:** every outbound HTTP, DB, queue, and subprocess call carries an explicit timeout and capped backoff; no unbounded waits or silent hangs.
+- **Idempotency &amp; graceful shutdown:** retried webhooks/jobs do not double-charge or corrupt state; servers drain in-flight requests on `SIGTERM` and close pools cleanly.
+- **UI &amp; API failure states:** loading, empty, partial, offline, and error states render clearly with zero internal IDs, raw stack traces, or dead controls.
+- **Observability &amp; rollback:** structured logs redact secrets/tokens, health/readiness endpoints check real dependencies, and rollback/backup steps are verified.
+
+### 5. Documentation Sync
+
+Align every operator- and user-facing document with the shipped code:
+
+- Check `README.md`, runbooks, environment-variable tables, CLI flags, API examples, and setup commands against actual behavior; run documented commands where safe and fix or remove stale instructions.
+- Verify no internal codenames, dead scripts, or outdated defaults remain.
+
+## Exit Report
+
+Close the hardening pass with one summary table covering all five tracks, followed by open risks and `not obtained:` items:
+
+| Track | Tool / Command Run | Findings Fixed | Skipped / Not Obtained |
+| --- | --- | --- | --- |
+| 1. Property &amp; fuzz testing | `&lt;command&gt;` | `&lt;count + summary&gt;` | `&lt;reason or none&gt;` |
+| 2. Profiling &amp; flame graphs | `&lt;command&gt;` | `&lt;before -&gt; after&gt;` | `&lt;reason or none&gt;` |
+| 3. Security hardening | `&lt;skills / commands&gt;` | `&lt;count + summary&gt;` | `&lt;reason or none&gt;` |
+| 4. Edge cases &amp; nonfunctionals | `&lt;checks&gt;` | `&lt;count + summary&gt;` | `&lt;reason or none&gt;` |
+| 5. Documentation sync | `&lt;docs checked&gt;` | `&lt;count + summary&gt;` | `&lt;reason or none&gt;` |
+</code></pre></details>
+            </article>
         <article class="card"><div class="kicker">Growth</div><h3>seo-geo-growth-audit</h3><p>Discoverability audit of the deployed site: technical SEO, structured data, GEO/AI-search, Core Web Vitals, attribution — scored, with fixes ranked blocking, serious, worth doing and marginal.</p>
               <details class="src" data-gen="1"><summary>View source <span class="lines">· 226 lines</span></summary><div class="srcpath">.agents/skills/seo-geo-growth-audit/SKILL.md</div><pre class="prose"><code>---
 name: seo-geo-growth-audit
@@ -13496,7 +13615,7 @@ This skill decides fit and checks the joins. It does not audit a website&#x27;s 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Craft</div><h3>frontend-design</h3><p>Production-grade web UI across product tools and editorial pages: scannability, control selection, worst-case layout resilience, and Playwright DOM/contrast verification.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 90 lines</span></summary><div class="srcpath">.agents/skills/frontend-design/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 91 lines</span></summary><div class="srcpath">.agents/skills/frontend-design/SKILL.md</div><pre class="prose"><code>---
 name: frontend-design
 description: &gt;
   Designs, builds, and refines production-grade web interfaces — both repeat-use
@@ -13508,7 +13627,7 @@ description: &gt;
 license: Complete terms in LICENSE.txt
 ---
 
-&gt; **Notice of modification (Apache 2.0 §4(b)):** This file was modified on 2026-12-03 from the original Apache-2.0 `frontend-design` skill to add product/tool UI craft, interactive reference auditing, control selection, and pre-ship DOM/visual verification. See `LICENSE.txt` and `.agents/licenses/frontend-design-NOTICE.md`.
+&gt; **Notice of modification (Apache 2.0 §4(b)):** This file was modified on 2026-12-03 and 2027-01-01 from the original Apache-2.0 `frontend-design` skill to add product/tool UI craft, interactive reference auditing, upfront art direction briefs, copy-density benchmarking, control selection, and pre-ship DOM/visual verification. See `LICENSE.txt` and `.agents/licenses/frontend-design-NOTICE.md`.
 
 # Frontend Design
 
@@ -13527,19 +13646,20 @@ Never apply poster gimmicks (diagonal grids, noise overlays, glowing orbs, float
 
 ## 2. Intent &amp; Reference Audit Before Coding
 
-Before editing markup or CSS, pin down four specifics:
+Before editing markup or CSS, pin down five specifics:
 
 1. **Human and verb:** Who opens this screen, and what one job must they finish in the fewest clicks? That job owns the primary focal area.
 2. **Surface and density:** Pick an explicit spacing base (`4px` or `8px`) and density (`compact workbench` vs `airy review`), and hold it consistently.
 3. **Interactive reference click-through (mandatory when a reference or competitor is given):** Open it in Playwright MCP and **click through every interactive surface** — topbar menus, table overflow (`≡` / `⋯`) menus, per-row action (`⋮`) menus, settings popovers/modals, mobile drawer/tabs, and a live active result state. Never rely on a static landing screenshot alone. Record what makes the reference fast to operate repeatedly, not just how it looks at rest.
 4. **Reuse what exists:** Inspect the repository&#x27;s existing tokens, component primitives, and CSS conventions first. Prefer native HTML (`&lt;button&gt;`, `&lt;a&gt;`, `&lt;dialog&gt;`) and installed headless primitives over hand-rolled `&lt;div&gt;` controls.
+5. **Art direction brief (mandatory for new apps or multi-screen UI):** Reuse an existing Figma, design tokens, or style guide if the repository already has one; otherwise write a short repo brief (`DESIGN.md` or `docs/design-system.md`) before building screens — defining color palette tokens, typography scale, spacing base, radius/elevation rules, 2–3 named reference apps, visual mood/tone, and concrete do/don&#x27;t rules so every screen and subagent ships one consistent visual language.
 
 ## 3. Product UI Craft &amp; Scannability
 
 For Product / Tool UI, every pixel must earn its place:
 
 - **One focal area per screen:** The primary workspace (canvas, editor, table, or chart) dominates. Secondary panels (summary, history, inspector, detail lists) live in collapsible side drawers or dedicated tabs — never stacked beneath the main view leaving a huge empty half-page beside them.
-- **Cut explanatory prose:** Remove taglines, helper paragraphs, and labels that merely narrate what a control already communicates. Replace prose with icons, compact badges, status dots, and clear layout structure. Keep field labels, accessible names, error/empty states, and required money or legal disclosures.
+- **Cut explanatory prose &amp; check word-to-element ratio:** Remove taglines, helper paragraphs, and labels that merely narrate what a control already communicates. Replace prose with icons, compact badges, status dots, and clear layout structure. Compare the Playwright audit&#x27;s advisory `copyDensity` readout (`wordsPerElement`) against well-loved reference apps in the same category and trim copy wherever prose outweighs controls. Keep field labels, accessible names, error/empty states, and required money or legal disclosures.
 - **Self-explanatory top-level triggers:** Group controls into clear, labeled menus with meaningful icons — and show the active value on the trigger when it matters (e.g., `[Ruler] mm ▾` rather than an opaque gear icon hiding units, solver settings, and project actions together). Never ship awkward nested `&quot;Options&quot;` → `&quot;More options&quot;` drawers buried at the bottom of a sidebar.
 - **Control selection ladder:**
   - **2–4 mutually exclusive choices** → segmented control or toggle chips, not a native `&lt;select&gt;` inside a popover (OS `&lt;select&gt;` menus break visual cohesion and cover neighboring controls).
@@ -13579,7 +13699,7 @@ A default-state screenshot alone misses the bugs users hit in minute two. Before
    - Toggle **all optional columns, feature chips, and filters ON at once**.
    - Open **every dropdown, popover, modal, and side drawer**.
    - Test **worst-case realistic data** (long names/labels, 4–5 digit numbers, 0 items, 1 item, many rows) and verify every interactive state (active, selected, error).
-3. **Run the automated DOM + contrast audit** in [references/visual-verification.md](./references/visual-verification.md) via Playwright MCP `browser_evaluate` (checks horizontal overflow, clipped text, crushed narrow columns / mid-word breaks, select padding, and computed text-to-background contrast ≥ 4.5:1), then capture and inspect screenshots with `browser_take_screenshot`.
+3. **Run the automated DOM + contrast audit** in [references/visual-verification.md](./references/visual-verification.md) via Playwright MCP `browser_evaluate` (checks horizontal overflow, clipped text, crushed narrow columns / mid-word breaks, select padding, computed text-to-background contrast ≥ 4.5:1, and reports the advisory `copyDensity` visible-word-to-element ratio), then capture and inspect screenshots with `browser_take_screenshot`.
 4. **Fix every failure before showing the user** — zero console errors, zero white-on-white or low-contrast controls, zero crushed/clipped labels, zero dead controls.
 
 ## Resources
@@ -14431,7 +14551,7 @@ Update the baseline only when the user approves a regression as expected (a new 
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>test-harness</h3><p>Makes a test suite's verdict trustworthy, then fast enough to gate every push &mdash; one command every gate runs, a skip that is counted, isolation per check, waits on conditions, a runner that stops every check on any exit, and cuts measured from a timing record.</p><div class="foot">Audit table · verdict before speed</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 142 lines</span></summary><div class="srcpath">.agents/skills/test-harness/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 148 lines</span></summary><div class="srcpath">.agents/skills/test-harness/SKILL.md</div><pre class="prose"><code>---
 name: test-harness
 description: Builds, audits and repairs the machinery around a test suite so its verdict can be trusted and it runs fast enough to gate every push. Covers the one command that is the suite, isolation, waiting and clocks, the parallel runner and how it stops, measuring and cutting suite time, CI parity, flaky tests, and the gate before a push. Use when setting up tests for a project, when a suite is slow, flaky, hangs, passes alone but fails in the full run, fails only in CI, or skips silently, when adding a test runner, CI test job, pre-push gate or test seam, and when asked to audit or speed up a test suite.
 ---
@@ -14487,6 +14607,12 @@ Before changing a harness, write the audit table in your reply, one row per numb
 2.5 **State that grows per worker overflows.** A shared test login gained a membership per test until one worker passed a limit; a test that raised the root logger&#x27;s level made a later test capture nothing. Reset process-wide state in a fixture, and give each writing test its own records.
 
 2.6 **A teardown that fails makes a loud failure**, or the test passes and poisons the next one. Track the processes a test starts by pid file, never by `pgrep -f &lt;pattern&gt;`: two copies of a test running at once killed each other&#x27;s children that way.
+
+2.7 **Held-out test data stays unreadable to the model.** When a suite validates parsers, billing, ML, or business rules against operator-only fixtures the agent must never see or overfit to:
+
+- Point held-out tests at `HELDOUT_TEST_DATA_DIR`. When the variable is unset (ordinary agent runs and public CI), skip only the held-out tests, printing and counting each skip by name (1.4) without weakening visible tests. When `HELDOUT_TEST_DATA_DIR` is set but missing or unreadable, fail loudly so a broken vault path never passes silently.
+- Keep held-out fixtures outside agent read scope — on macOS, inside the kernel-isolated vault `/private/var/colloid-vault/&lt;project&gt;` (owned `root:_colloidvault`, `0750`/`0640`, so `mac`-owned agent processes receive kernel `EACCES` and untrusted test runs executed as `_colloidvault` get read-only access), invoked only by the operator via `colloid-vault run &lt;project&gt; -- &lt;test-cmd&gt;`.
+- For any additional local held-out directory a repository uses, list it in `.agents/policy.json` under `tests.heldout_paths` (tamper-protected by `tests_policy.py` and enforced as an agent-facing nudge by `heldout-data-guard.sh`). Agents never probe or request the contents of held-out paths.
 
 ## 3. Waiting and time
 
@@ -16273,7 +16399,7 @@ exit 0
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>check-all.sh</h3><p>The whole check list, one command per line; every check runs even after one fails, so one run names every failure. <code>suite.sh</code> runs it as the repository&#x27;s suite and records the tree it passed on, and <code>lint-suite.py</code> fails when CI does not run this list through the runner or a test file is reached by neither.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 133 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 134 lines</span></summary><div class="srcpath">.agents/check-all.sh</div><pre><code>#!/usr/bin/env bash
 # The scaffold&#x27;s whole check list, run from the repository root. `suite.sh`
 # runs this as the repository&#x27;s `owed.suite`. To run one surface, copy its line
 # out of the list.
@@ -16347,6 +16473,7 @@ python3 .agents/lint-contract.py
 .agents/test-provenance-gate.sh
 .agents/test-proxy-file-guard.sh
 .agents/test-audit-keys-guard.sh
+.agents/test-heldout-data-guard.sh
 .agents/test-worktree-provision.sh
 .agents/test-product-folder.sh
 .agents/test-statusline.sh
@@ -20074,7 +20201,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 165 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 168 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;exempt_subagent_types&quot;: [
       &quot;explore&quot;,
@@ -20235,6 +20362,9 @@ if __name__ == &quot;__main__&quot;:
       &quot;enabled&quot;: true
     },
     &quot;audit_keys_guard&quot;: {
+      &quot;enabled&quot;: true
+    },
+    &quot;heldout_data_guard&quot;: {
       &quot;enabled&quot;: true
     }
   }
