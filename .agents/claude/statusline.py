@@ -25,11 +25,13 @@ status-strip-refresh.
 The environment variable COLLOID_STATUSLINE_NOW (epoch seconds) replaces the
 clock, so a test can pin the time the rate-limit reset counts down from.
 """
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -124,8 +126,81 @@ def badge(transcript, environ):
     return f"{MAG if folder else YEL}{B}● {shown}{R}"
 
 
+GIT_CACHE_TTL_SECONDS = 15
+
+
+def _git_dir_of(cwd):
+    """Locate `.git` directory (or linked worktree gitdir) by walking up from `cwd`."""
+    if not cwd:
+        return None
+    cur = Path(cwd).resolve()
+    for folder in (cur, *cur.parents):
+        dot_git = folder / ".git"
+        if dot_git.is_dir():
+            return dot_git
+        if dot_git.is_file():
+            try:
+                line = dot_git.read_text(encoding="utf-8", errors="replace").splitlines()[0]
+                if line.startswith("gitdir:"):
+                    target = Path(line.split(":", 1)[1].strip())
+                    return target if target.is_absolute() else (folder / target).resolve()
+            except (OSError, IndexError):
+                return None
+    return None
+
+
+def _git_fingerprint(cwd, git_dir):
+    """Cheap stat fingerprint of git index/HEAD/refs + cwd mtime."""
+    paths = [Path(cwd), git_dir / "HEAD", git_dir / "index", git_dir / "packed-refs"]
+    try:
+        head_text = (git_dir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        if head_text.startswith("ref: "):
+            ref = head_text[5:].strip()
+            paths.append(git_dir / ref)
+            commondir = git_dir / "commondir"
+            if commondir.is_file():
+                common = (git_dir / commondir.read_text(encoding="utf-8").strip()).resolve()
+                paths.append(common / ref)
+                paths.append(common / "packed-refs")
+    except OSError:
+        pass
+    stamp = []
+    for p in paths:
+        try:
+            st = p.stat()
+            stamp.append((str(p), st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append((str(p), 0, 0))
+    return stamp
+
+
 def git_state(cwd, environ, run):
-    """(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one."""
+    """(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one.
+
+    Caches the result in `$TMPDIR` keyed by `.git/{HEAD,index,ref}` and `cwd`
+    stat fingerprints (expiring after 15 s) so idle 5 s status-line refreshes
+    avoid repeated full-tree `git status` walks; bypassed when tests pin
+    `COLLOID_STATUSLINE_NOW` or pass a custom runner.
+    """
+    use_cache = (cwd and run is subprocess.run and not environ.get("COLLOID_STATUSLINE_NOW"))
+    cache_path = None
+    fp = None
+    if use_cache:
+        git_dir = _git_dir_of(cwd)
+        if git_dir is not None:
+            fp = _git_fingerprint(cwd, git_dir)
+            key = hashlib.sha256(str(Path(cwd).resolve()).encode("utf-8")).hexdigest()[:16]
+            cache_path = Path(tempfile.gettempdir()) / f"colloid-statusline-git-{key}.json"
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if (isinstance(cached, dict)
+                        and time.time() - float(cached.get("ts", 0)) < GIT_CACHE_TTL_SECONDS
+                        and cached.get("fp") == [list(x) for x in fp]):
+                    val = cached.get("state")
+                    return tuple(val) if isinstance(val, list) and len(val) == 4 else None
+            except (OSError, ValueError, TypeError):
+                pass
+
     env = {**environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
     done = run(["git", "status", "--porcelain=v2", "--branch"], cwd=cwd, env=env, capture_output=True, text=True)
     if done.returncode != 0:
@@ -141,7 +216,16 @@ def git_state(cwd, environ, run):
             changed += 1
     if head == "(detached)":
         head = run(["git", "rev-parse", "--short", "HEAD"], cwd=cwd, env=env, capture_output=True, text=True).stdout.strip()
-    return head, changed, ahead, behind
+    result = (head, changed, ahead, behind)
+    if cache_path is not None and fp is not None:
+        try:
+            tmp = cache_path.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps({"ts": time.time(), "fp": [list(x) for x in fp], "state": list(result)}),
+                           encoding="utf-8")
+            os.replace(tmp, cache_path)
+        except OSError:
+            pass
+    return result
 
 
 def identity_row(status, environ, run):

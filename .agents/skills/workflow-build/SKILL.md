@@ -11,6 +11,7 @@ metadata:
 
 - **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator's pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
 - **Primary ask first.** The user's original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
+- **Trivial reversible Standard edits.** A small, easily reversed Standard edit (`<= 2` files and `<= 30` changed lines, aligned with `session_wrap`'s trivial tier, touching no money, auth, customer data, external contract, or guard/gate hook) skips plan review, `pruner`, `reviewer`, and `qa-verifier`; verify it directly and commit.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes

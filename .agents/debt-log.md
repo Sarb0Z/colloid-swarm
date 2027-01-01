@@ -127,9 +127,9 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### status-strip-refresh
 
-- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash, `python3` (with the readout and agent-death modules) and one `git status` every 5 s, idle or not, and so does a person's own status line when `hooks.status_strip.enabled` is off. One run took about 0.13 s on this repository (ten runs, 1.26 s); 17,280 runs per open session a day. Without it Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
-- **Trigger** — `git status` in a satellite takes over 1 s, several open sessions show in the machine's load, or Claude Code offers an event when a readout changes.
-- **Rework** — raise the interval, pass `--untracked-files=no` to the strip's `git status`, or cache the git segment for a few seconds keyed by the index's modification time; a few lines in `statusline.py`.
+- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash and `python3` every 5 s, idle or not (`statusline.py` now caches `git status` for up to 15 s keyed by `.git/{HEAD,index,ref}` + `cwd` stat fingerprints, cutting idle refreshes to a stat check). Without the interval Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
+- **Trigger** — several open sessions show in the machine's load, or Claude Code offers an event when a readout changes.
+- **Rework** — subscribe to readout-change events once Claude Code exposes them, or raise `refreshInterval`.
 
 ### audit-skills-duplicate-detection
 

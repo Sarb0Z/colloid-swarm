@@ -18,7 +18,7 @@ Answer six questions about the work. The answers pick a shape; shapes combine, a
 5. **Does the choice between approaches justify paying for several attempts?** Only then a **bake-off**: every attempt costs its full tokens and time. Prefer read-only cells that return competing designs to writers that each build one, keep it to two or three, and decide the selection rule before dispatch.
 6. **Which tier does each cell need?** The tier follows how hard the cell's own task is, by the root contract's tiers, not the stakes of the whole job.
 
-Each lane carries one behaviour, at most one migration, and merges within about a day. A part riskier than its neighbours is its own lane, built after the parts it rests on are reviewed. The lead's digest names a lane past 800 changed lines in its paths, one owning more than 15 paths, one widened a second time, and a run open over a day while its default branch moved; it refuses nothing, and its remedy is to split what remains into a new lane once this one is reviewed.
+Each lane carries one behaviour, at most one migration, and merges within about a day; batch related small items into one coherent writer unit rather than spawning one cell or lane per micro-item. A part riskier than its neighbours is its own lane, built after the parts it rests on are reviewed. The lead's digest names a lane past 800 changed lines in its paths, one owning more than 15 paths, one widened a second time, and a run open over a day while its default branch moved; it refuses nothing, and its remedy is to split what remains into a new lane once this one is reviewed.
 
 Weigh each shape's cost:
 

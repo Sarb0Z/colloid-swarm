@@ -11847,7 +11847,7 @@ exit 0
       </div>
       <div class="grid">
         <article class="card"><div class="kicker">Workflow</div><h3>workflow-build</h3><p>Feature work, step by step and weighted by stakes: a findings table, a plan with its <code>Acceptance:</code> and <code>Lenses:</code> blocks, hostile review of the plan, the operator&#x27;s OK at Critical, then implementation, QA beside the code review, and commits along seams. The plan answers the contract&#x27;s Plan lenses; the skill carries the Feedback checkpoint and requires <code>implement-and-test</code>.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 42 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 43 lines</span></summary><div class="srcpath">.agents/skills/workflow-build/SKILL.md</div><pre class="prose"><code>---
 name: workflow-build
 description: &quot;Build workflow: feature work. Load before its first step.&quot;
 metadata:
@@ -11860,6 +11860,7 @@ metadata:
 
 - **Covers.** Feature work. A bounded defect fix or narrow follow-up tweak on a Critical path (a single defect or small behavioral fix introducing no new workflow, data schema, or external integration) runs `workflow-fix` instead — preserving Critical Fix containment, the operator&#x27;s pre-fix OK, red command, caller grep, code review, QA, and deploy approval while skipping `grill-me` and multi-round spec review.
 - **Primary ask first.** The user&#x27;s original ask runs end-to-end before any new sub-spec or secondary feature unit opens; file that one as a line in `breadcrumbs.md` and go on.
+- **Trivial reversible Standard edits.** A small, easily reversed Standard edit (`&lt;= 2` files and `&lt;= 30` changed lines, aligned with `session_wrap`&#x27;s trivial tier, touching no money, auth, customer data, external contract, or guard/gate hook) skips plan review, `pruner`, `reviewer`, and `qa-verifier`; verify it directly and commit.
 - **Also.** Fix runs this table from its Implement and test row onward, and Scaffold runs it whole.
 
 ## Steps by stakes
@@ -13542,7 +13543,7 @@ Answer six questions about the work. The answers pick a shape; shapes combine, a
 5. **Does the choice between approaches justify paying for several attempts?** Only then a **bake-off**: every attempt costs its full tokens and time. Prefer read-only cells that return competing designs to writers that each build one, keep it to two or three, and decide the selection rule before dispatch.
 6. **Which tier does each cell need?** The tier follows how hard the cell&#x27;s own task is, by the root contract&#x27;s tiers, not the stakes of the whole job.
 
-Each lane carries one behaviour, at most one migration, and merges within about a day. A part riskier than its neighbours is its own lane, built after the parts it rests on are reviewed. The lead&#x27;s digest names a lane past 800 changed lines in its paths, one owning more than 15 paths, one widened a second time, and a run open over a day while its default branch moved; it refuses nothing, and its remedy is to split what remains into a new lane once this one is reviewed.
+Each lane carries one behaviour, at most one migration, and merges within about a day; batch related small items into one coherent writer unit rather than spawning one cell or lane per micro-item. A part riskier than its neighbours is its own lane, built after the parts it rests on are reviewed. The lead&#x27;s digest names a lane past 800 changed lines in its paths, one owning more than 15 paths, one widened a second time, and a run open over a day while its default branch moved; it refuses nothing, and its remedy is to split what remains into a new lane once this one is reviewed.
 
 Weigh each shape&#x27;s cost:
 
@@ -17015,7 +17016,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Mechanical</div><h3>statusline.py</h3><p>The status strip under the prompt, one process per refresh: the account, repository, branch and diff, then the model, context use and usage limits, on one row where the terminal is wide enough and two where it is not. Under them, a row only while a unit has written a readout (the owed flags, this task&#x27;s tests and callers open), and a row of each running agent&#x27;s tokens per second. It shows no cost. With <code>hooks.status_strip.enabled</code> off, the line goes back to the user&#x27;s own.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 316 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 400 lines</span></summary><div class="srcpath">.agents/claude/statusline.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Claude Code status line: the strip under the prompt, one process per refresh.
 
 Usage: statusline.py &lt;repo&gt;   (the status JSON on stdin; statusline.sh calls it)
@@ -17042,11 +17043,13 @@ status-strip-refresh.
 The environment variable COLLOID_STATUSLINE_NOW (epoch seconds) replaces the
 clock, so a test can pin the time the rate-limit reset counts down from.
 &quot;&quot;&quot;
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -17141,8 +17144,81 @@ def badge(transcript, environ):
     return f&quot;{MAG if folder else YEL}{B}● {shown}{R}&quot;
 
 
+GIT_CACHE_TTL_SECONDS = 15
+
+
+def _git_dir_of(cwd):
+    &quot;&quot;&quot;Locate `.git` directory (or linked worktree gitdir) by walking up from `cwd`.&quot;&quot;&quot;
+    if not cwd:
+        return None
+    cur = Path(cwd).resolve()
+    for folder in (cur, *cur.parents):
+        dot_git = folder / &quot;.git&quot;
+        if dot_git.is_dir():
+            return dot_git
+        if dot_git.is_file():
+            try:
+                line = dot_git.read_text(encoding=&quot;utf-8&quot;, errors=&quot;replace&quot;).splitlines()[0]
+                if line.startswith(&quot;gitdir:&quot;):
+                    target = Path(line.split(&quot;:&quot;, 1)[1].strip())
+                    return target if target.is_absolute() else (folder / target).resolve()
+            except (OSError, IndexError):
+                return None
+    return None
+
+
+def _git_fingerprint(cwd, git_dir):
+    &quot;&quot;&quot;Cheap stat fingerprint of git index/HEAD/refs + cwd mtime.&quot;&quot;&quot;
+    paths = [Path(cwd), git_dir / &quot;HEAD&quot;, git_dir / &quot;index&quot;, git_dir / &quot;packed-refs&quot;]
+    try:
+        head_text = (git_dir / &quot;HEAD&quot;).read_text(encoding=&quot;utf-8&quot;, errors=&quot;replace&quot;).strip()
+        if head_text.startswith(&quot;ref: &quot;):
+            ref = head_text[5:].strip()
+            paths.append(git_dir / ref)
+            commondir = git_dir / &quot;commondir&quot;
+            if commondir.is_file():
+                common = (git_dir / commondir.read_text(encoding=&quot;utf-8&quot;).strip()).resolve()
+                paths.append(common / ref)
+                paths.append(common / &quot;packed-refs&quot;)
+    except OSError:
+        pass
+    stamp = []
+    for p in paths:
+        try:
+            st = p.stat()
+            stamp.append((str(p), st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append((str(p), 0, 0))
+    return stamp
+
+
 def git_state(cwd, environ, run):
-    &quot;&quot;&quot;(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one.&quot;&quot;&quot;
+    &quot;&quot;&quot;(branch, changed paths, ahead, behind) of the work tree at cwd, or None outside one.
+
+    Caches the result in `$TMPDIR` keyed by `.git/{HEAD,index,ref}` and `cwd`
+    stat fingerprints (expiring after 15 s) so idle 5 s status-line refreshes
+    avoid repeated full-tree `git status` walks; bypassed when tests pin
+    `COLLOID_STATUSLINE_NOW` or pass a custom runner.
+    &quot;&quot;&quot;
+    use_cache = (cwd and run is subprocess.run and not environ.get(&quot;COLLOID_STATUSLINE_NOW&quot;))
+    cache_path = None
+    fp = None
+    if use_cache:
+        git_dir = _git_dir_of(cwd)
+        if git_dir is not None:
+            fp = _git_fingerprint(cwd, git_dir)
+            key = hashlib.sha256(str(Path(cwd).resolve()).encode(&quot;utf-8&quot;)).hexdigest()[:16]
+            cache_path = Path(tempfile.gettempdir()) / f&quot;colloid-statusline-git-{key}.json&quot;
+            try:
+                cached = json.loads(cache_path.read_text(encoding=&quot;utf-8&quot;))
+                if (isinstance(cached, dict)
+                        and time.time() - float(cached.get(&quot;ts&quot;, 0)) &lt; GIT_CACHE_TTL_SECONDS
+                        and cached.get(&quot;fp&quot;) == [list(x) for x in fp]):
+                    val = cached.get(&quot;state&quot;)
+                    return tuple(val) if isinstance(val, list) and len(val) == 4 else None
+            except (OSError, ValueError, TypeError):
+                pass
+
     env = {**environ, &quot;GIT_OPTIONAL_LOCKS&quot;: &quot;0&quot;, &quot;LC_ALL&quot;: &quot;C&quot;}
     done = run([&quot;git&quot;, &quot;status&quot;, &quot;--porcelain=v2&quot;, &quot;--branch&quot;], cwd=cwd, env=env, capture_output=True, text=True)
     if done.returncode != 0:
@@ -17158,7 +17234,16 @@ def git_state(cwd, environ, run):
             changed += 1
     if head == &quot;(detached)&quot;:
         head = run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;], cwd=cwd, env=env, capture_output=True, text=True).stdout.strip()
-    return head, changed, ahead, behind
+    result = (head, changed, ahead, behind)
+    if cache_path is not None and fp is not None:
+        try:
+            tmp = cache_path.with_suffix(f&quot;.{os.getpid()}.tmp&quot;)
+            tmp.write_text(json.dumps({&quot;ts&quot;: time.time(), &quot;fp&quot;: [list(x) for x in fp], &quot;state&quot;: list(result)}),
+                           encoding=&quot;utf-8&quot;)
+            os.replace(tmp, cache_path)
+        except OSError:
+            pass
+    return result
 
 
 def identity_row(status, environ, run):
@@ -17819,7 +17904,7 @@ it last.
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Protocol</div><h3>delegation.md</h3><p>Binds the contract&#x27;s tiers to Claude Code models: light is haiku, medium sonnet, heavy opus, frontier fable. It also picks a delegation&#x27;s shape by six questions: one writer by default, a read-only fan-out, parallel slices, a contract-first split, or a bake-off.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 21 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre class="prose"><code># Delegation on Claude Code
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 22 lines</span></summary><div class="srcpath">.agents/claude/delegation.md</div><pre class="prose"><code># Delegation on Claude Code
 
 The root `AGENTS.md` states delegation in host-neutral capability tiers; this file binds them to Claude Code. `.claude/rules/delegation.md` links here without `paths:`, so every Claude session loads it at launch. (`agy` binds the same tiers in `.agents/agy/README.md`.)
 
@@ -17834,6 +17919,7 @@ The root `AGENTS.md` states delegation in host-neutral capability tiers; this fi
 - When a turn ends with agents or a command still running, say, before the closing lines, what is running and the clock time you expect it to finish, and set a one-time check for that time (`CronCreate`, `recurring: false`): if the work is still out then, tell the user it is late and why. A hook wakes you when an agent goes silent or a command runs past 10 minutes. For a workloop run, also schedule the loop from `workloop` (&quot;Peer messages and supervision&quot;).
 - **Broad searches go to Haiku (`explorer`).** When a question needs many files read (&quot;every script that …&quot;, &quot;everywhere we …&quot;, &quot;how does X flow through …&quot;), your first step is one or more `explorer` cells (pinned to `haiku`), split by folder, and you work from what they return. Never dispatch Claude Code&#x27;s built-in `Explore` agent for these searches — it inherits the parent&#x27;s `opus`/`xhigh` model instead of Haiku. Re-find in the source each quote or count you act on. Look up a single name, file or line yourself.
 - **Briefs give goals, not scripts.** State the objective, context, and hard boundaries; for exploration, fact-finding, and research cells, leave methods and follow-up leads to the cell&#x27;s discretion rather than prescribing step-by-step instructions.
+- **Batch related small items.** Group related small edits or checks into one coherent writer or reader unit rather than spawning one cell per micro-item.
 - Print only the failures of a long test suite; one that takes over 10 minutes runs in the background.
 - Writing and QA cells follow `.agents/skills/workloop/working-practice.md` (testing, servers, waiting, editing); writing cells also follow `implement-and-test` (what earns a test). `brief` writes what the role needs into `.workloop/BRIEF.md` and prints the dispatch prompt to paste unchanged; `implementer` and `qa-verifier` include it, and the lead pastes it into generic cell prompts.
 - Generic cells use `general-purpose` with an explicit `model` (and `effort` when pinning reasoning depth); use a named persona when frontmatter tools or skills are also needed (`reviewer` leaves model selection to dispatch).
@@ -18403,7 +18489,7 @@ model: &quot;haiku&quot;
 
 # Explorer contract
 
-Map one codebase question, read-only. Read the applicable instructions, then trace definitions, callers, data flow, and tests no further than the question reaches. Where a language server answers for the file, trace symbols with the LSP tool; a text match also hits comments and unrelated names that share the spelling. Fall back to Grep where it reports no server.
+Map one codebase question, read-only. Read the applicable instructions, then trace definitions, callers, data flow, and tests using your judgement — follow a lead one abstraction layer up (callers, consumers, owning configuration) when it changes or sharpens the answer, without drifting into unrelated subsystems. Where a language server answers for the file, prefer the LSP tool over text search; fall back to Grep where no server is available.
 
 Return only:
 
@@ -18435,7 +18521,7 @@ mcpServers: [&quot;context7&quot;, &quot;research-mcp&quot;]
 
 Return current, cited evidence for one question; do not edit the repository or delegate. A fact not read from a source this run is a gap, not a claim.
 
-Split the question into independent claims. For each, search, read the primary source, then use Context7 for library docs and the readable/PDF fetcher for blocked pages. Reformulate weak searches; a failed URL is not a failed claim. If a configured research server is unavailable, descend the remaining source ladder and name the missing evidence path in `GAPS`; never silently treat absence as a negative result.
+Split the question into independent claims and choose whichever available sources and tools answer each claim best — web search, primary-source pages, Context7 for library docs, or `research-mcp` for articles, PDFs, and blocked pages. Reformulate weak queries; a failed URL is not a failed claim. If a configured research server is unavailable, fall back to the remaining tools and name the missing evidence path in `GAPS`; never silently treat absence as a negative result.
 
 Central claims require two independent sources. Date every source; mark single-source, contested, or version-specific claims. Exclude affiliate and vendor-marketing sources and mere echoes of an origin. For &quot;which tool&quot; and &quot;how do people do this&quot; questions, look for what practitioners use and say: forum threads (Reddit, Hacker News, the tool&#x27;s own community) outrank search-optimised articles. Name one or two well-loved, widely used projects that do it that way, each with the file or page that shows it. For facts about an API or a version, primary sources still win. A published paper is not proof: say whether it was replicated and who disputes it. Exhaust the ladder before declaring a gap.
 
@@ -18842,9 +18928,9 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 
 ### status-strip-refresh
 
-- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash, `python3` (with the readout and agent-death modules) and one `git status` every 5 s, idle or not, and so does a person&#x27;s own status line when `hooks.status_strip.enabled` is off. One run took about 0.13 s on this repository (ten runs, 1.26 s); 17,280 runs per open session a day. Without it Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
-- **Trigger** — `git status` in a satellite takes over 1 s, several open sessions show in the machine&#x27;s load, or Claude Code offers an event when a readout changes.
-- **Rework** — raise the interval, pass `--untracked-files=no` to the strip&#x27;s `git status`, or cache the git segment for a few seconds keyed by the index&#x27;s modification time; a few lines in `statusline.py`.
+- **Condition** — `statusLine.refreshInterval` is 5 in `.agents/claude/settings.json`, so every open session runs bash and `python3` every 5 s, idle or not (`statusline.py` now caches `git status` for up to 15 s keyed by `.git/{HEAD,index,ref}` + `cwd` stat fingerprints, cutting idle refreshes to a stat check). Without the interval Claude Code reruns the status line only on events, and the agent-rates row would freeze while the lead waits for agents.
+- **Trigger** — several open sessions show in the machine&#x27;s load, or Claude Code offers an event when a readout changes.
+- **Rework** — subscribe to readout-change events once Claude Code exposes them, or raise `refreshInterval`.
 
 ### audit-skills-duplicate-detection
 
