@@ -978,7 +978,13 @@ norm_edit="$(printf '%s' "$edit_payload" | python3 "$repo/.agents/claude/normali
 dirty_out="$(printf '%s' "$norm_edit" | POST_EDIT_MODE=write bash "$dir/.agents/hooks/policy/post-edit-check.sh" 2>/dev/null)"
 [[ "$dirty_out" != *"blanket \`# noqa\`"* ]] \
   || fail "edit-touched scoping (#233) re-flagged an untouched uncommitted line: $dirty_out"
-ok "edit-touched-line scoping (#233) scans only this edit's added lines"
+multi_payload="$(jq -nc --arg p "$nestproj/dirty.py" \
+  '{hook_event_name:"PostToolUse",tool_name:"MultiEdit",tool_input:{file_path:$p,edits:[{old_string:"clean = 2",new_string:"clean = 4"}]}}')"
+norm_multi="$(printf '%s' "$multi_payload" | python3 "$repo/.agents/claude/normalize-hook.py" post-edit-check.sh "$nestproj")"
+multi_out="$(printf '%s' "$norm_multi" | POST_EDIT_MODE=write bash "$dir/.agents/hooks/policy/post-edit-check.sh" 2>/dev/null)"
+[[ "$multi_out" != *"blanket \`# noqa\`"* ]] \
+  || fail "MultiEdit with top-level file_path (#233) re-flagged an untouched line: $multi_out"
+ok "edit-touched-line scoping (#233) scans only this edit's added lines for Edit and MultiEdit"
 
 # Breadcrumbs linter runs in check mode when .agents/breadcrumbs.md is edited.
 bc_fix="$scratch/bc-check"

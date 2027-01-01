@@ -36,14 +36,16 @@ except ValueError:
     p = {}
 sid = re.sub(r"[^A-Za-z0-9_-]", "", str(p.get("session_id") or "")) or "unknown"
 folder = os.path.join(repo, ".agents", ".workflow-guard")
-os.makedirs(folder, exist_ok=True)
-marker = os.path.join(folder, f"{sid}.missing.told")
 try:
+    os.makedirs(folder, exist_ok=True)
+    marker = os.path.join(folder, f"{sid}.missing.told")
     fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     os.close(fd)
     print(json.dumps({"systemMessage": msg}))
 except FileExistsError:
     pass
+except OSError as error:
+    print(f"workflow-guard: could not record missing-library notice ({error})", file=sys.stderr)
 ' "$repo" "$msg"
   exit 0
 fi

@@ -188,14 +188,7 @@ def normalize(payload, policy, repo):
         out["session_id"] = payload.get("session_id", "")
         added = {}
         fp = tool_input.get("file_path")
-        if isinstance(fp, str) and fp:
-            if isinstance(tool_input.get("new_string"), str):
-                old_lines = (tool_input.get("old_string") or "").splitlines()
-                new_lines = tool_input["new_string"].splitlines()
-                added[fp] = [ln[2:] for ln in difflib.ndiff(old_lines, new_lines) if ln.startswith("+ ")]
-            elif isinstance(tool_input.get("content"), str):
-                added[fp] = tool_input["content"].splitlines()
-        elif isinstance(tool_input.get("edits"), list):
+        if isinstance(tool_input.get("edits"), list):
             for edit in tool_input["edits"]:
                 if not isinstance(edit, dict):
                     continue
@@ -206,6 +199,13 @@ def normalize(payload, policy, repo):
                     added.setdefault(efp, []).extend(
                         ln[2:] for ln in difflib.ndiff(old_lines, new_lines) if ln.startswith("+ ")
                     )
+        elif isinstance(fp, str) and fp:
+            if isinstance(tool_input.get("new_string"), str):
+                old_lines = (tool_input.get("old_string") or "").splitlines()
+                new_lines = tool_input["new_string"].splitlines()
+                added[fp] = [ln[2:] for ln in difflib.ndiff(old_lines, new_lines) if ln.startswith("+ ")]
+            elif isinstance(tool_input.get("content"), str):
+                added[fp] = tool_input["content"].splitlines()
         if added:
             out["added_text"] = added
     elif policy == "edit-record.sh":

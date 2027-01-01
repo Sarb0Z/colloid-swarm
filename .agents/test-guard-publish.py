@@ -1920,7 +1920,9 @@ for command in (
     "npx firebase-tools deploy --only hosting",
     "gsutil cp build.apk gs://my-bucket/releases/",
     "gsutil cp -I gs://my-bucket/",
+    "gsutil cp -Z build.apk gs://my-bucket/",
     "gsutil cp build.apk gs://my-bucket/ -a public-read",
+    "gsutil rsync -c dist/ gs://my-bucket/",
     "gsutil -m rsync -r dist/ gs://my-bucket/site",
     "gsutil rm gs://my-bucket/old.apk",
     "xcrun altool --upload-app -f app.ipa -t ios",
@@ -1971,6 +1973,11 @@ with tempfile.TemporaryDirectory() as push_tmp:
               and "1 commit" in reason_text
               and "suite: not recorded" in reason_text,
               reason_text)
+    res_c = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": f"git -C {work} push"},
+                            "permission_mode": "default", "cwd": push_tmp}))
+    reason_c = json.loads(res_c.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if res_c.stdout.strip() else ""
+    check("push_refs prompt resolves commit count under `git -C <other-repo> push`",
+          "refs: origin:refs/heads/main" in reason_c and "1 commit" in reason_c, reason_c)
 
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")

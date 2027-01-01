@@ -518,7 +518,7 @@ def table_reason(name, rest, positional):
     return None
 
 
-GSUTIL_VALUE_FLAGS = {"-u", "-o", "-h", "-i", "-a", "-c", "-L", "-s", "-Z", "-z", "-j"}
+GSUTIL_VALUE_FLAGS = {"-u", "-o", "-h", "-i", "-a", "-L", "-s", "-z", "-j"}
 GSUTIL_WRITES = {"rm", "rb", "mb", "mv", "setmeta", "acl", "iam", "defacl",
                  "lifecycle", "cors", "web", "versioning", "retention",
                  "kms", "logging", "notification", "rewrite", "label"}
@@ -1387,6 +1387,20 @@ def judgment(payload, repo):
     return push_pass(reason, ctx, payload)
 
 
+def _push_commit_count(push_refs, moved, git_dir):
+    """Total commits across `moved` refs, counted in `git_dir`."""
+    total = 0
+    empty = set(push_refs._EMPTY_TREES.values())
+    for pair in moved:
+        if pair.new in empty:
+            continue
+        rng = pair.new if pair.old in empty else f"{pair.old}..{pair.new}"
+        cnt = push_refs.read(["--git-dir", git_dir, "rev-list", "--count", rng], git_dir)
+        if cnt and cnt.strip().isdigit():
+            total += int(cnt.strip())
+    return total
+
+
 def push_summary(push):
     """Concise `push_refs`-backed summary (refspecs, commit count, suite status)
     for push approval dialogs and auto-mode denials. Best-effort; empty outside
@@ -1394,8 +1408,8 @@ def push_summary(push):
     here = push.get("dir")
     if not here:
         return ""
+    push_refs, _ = push_modules()
     try:
-        push_refs, _ = push_modules()
         loc = push_refs.where(push["globals"], here)
         if loc is None:
             return ""
@@ -1411,15 +1425,8 @@ def push_summary(push):
             if len(moved) > 4:
                 refs.append(f"+{len(moved) - 4} more")
             bits.append(f"refs: {', '.join(refs)}")
-            total_commits = 0
-            empty = set(push_refs._EMPTY_TREES.values())
-            for p in moved:
-                if p.new not in empty:
-                    rng = p.new if p.old in empty else f"{p.old}..{p.new}"
-                    cnt = push_refs.read(["rev-list", "--count", rng], here)
-                    if cnt and cnt.strip().isdigit():
-                        total_commits += int(cnt.strip())
-            bits.append(f"{total_commits} commit{'s' if total_commits != 1 else ''}")
+            total = _push_commit_count(push_refs, moved, loc.git_dir)
+            bits.append(f"{total} commit{'s' if total != 1 else ''}")
         if loc.top:
             spec = importlib.util.spec_from_file_location("owed", os.path.join(HERE, "owed.py"))
             owed = importlib.util.module_from_spec(spec)
@@ -1428,7 +1435,8 @@ def push_summary(push):
                 passed = owed.recorded_pass(loc.top, owed.tree(loc.top))
                 bits.append("suite: passed" if passed else "suite: not recorded")
         return f"({'; '.join(bits)})" if bits else ""
-    except Exception:
+    except (push_refs.GitError, OSError, RuntimeError) as error:
+        print(f"guard-publish: push_summary skipped ({error})", file=sys.stderr)
         return ""
 
 

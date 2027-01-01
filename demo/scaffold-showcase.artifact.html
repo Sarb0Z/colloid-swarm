@@ -4162,7 +4162,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1526 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1534 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -4682,7 +4682,7 @@ def table_reason(name, rest, positional):
     return None
 
 
-GSUTIL_VALUE_FLAGS = {&quot;-u&quot;, &quot;-o&quot;, &quot;-h&quot;, &quot;-i&quot;, &quot;-a&quot;, &quot;-c&quot;, &quot;-L&quot;, &quot;-s&quot;, &quot;-Z&quot;, &quot;-z&quot;, &quot;-j&quot;}
+GSUTIL_VALUE_FLAGS = {&quot;-u&quot;, &quot;-o&quot;, &quot;-h&quot;, &quot;-i&quot;, &quot;-a&quot;, &quot;-L&quot;, &quot;-s&quot;, &quot;-z&quot;, &quot;-j&quot;}
 GSUTIL_WRITES = {&quot;rm&quot;, &quot;rb&quot;, &quot;mb&quot;, &quot;mv&quot;, &quot;setmeta&quot;, &quot;acl&quot;, &quot;iam&quot;, &quot;defacl&quot;,
                  &quot;lifecycle&quot;, &quot;cors&quot;, &quot;web&quot;, &quot;versioning&quot;, &quot;retention&quot;,
                  &quot;kms&quot;, &quot;logging&quot;, &quot;notification&quot;, &quot;rewrite&quot;, &quot;label&quot;}
@@ -5551,6 +5551,20 @@ def judgment(payload, repo):
     return push_pass(reason, ctx, payload)
 
 
+def _push_commit_count(push_refs, moved, git_dir):
+    &quot;&quot;&quot;Total commits across `moved` refs, counted in `git_dir`.&quot;&quot;&quot;
+    total = 0
+    empty = set(push_refs._EMPTY_TREES.values())
+    for pair in moved:
+        if pair.new in empty:
+            continue
+        rng = pair.new if pair.old in empty else f&quot;{pair.old}..{pair.new}&quot;
+        cnt = push_refs.read([&quot;--git-dir&quot;, git_dir, &quot;rev-list&quot;, &quot;--count&quot;, rng], git_dir)
+        if cnt and cnt.strip().isdigit():
+            total += int(cnt.strip())
+    return total
+
+
 def push_summary(push):
     &quot;&quot;&quot;Concise `push_refs`-backed summary (refspecs, commit count, suite status)
     for push approval dialogs and auto-mode denials. Best-effort; empty outside
@@ -5558,8 +5572,8 @@ def push_summary(push):
     here = push.get(&quot;dir&quot;)
     if not here:
         return &quot;&quot;
+    push_refs, _ = push_modules()
     try:
-        push_refs, _ = push_modules()
         loc = push_refs.where(push[&quot;globals&quot;], here)
         if loc is None:
             return &quot;&quot;
@@ -5575,15 +5589,8 @@ def push_summary(push):
             if len(moved) &gt; 4:
                 refs.append(f&quot;+{len(moved) - 4} more&quot;)
             bits.append(f&quot;refs: {&#x27;, &#x27;.join(refs)}&quot;)
-            total_commits = 0
-            empty = set(push_refs._EMPTY_TREES.values())
-            for p in moved:
-                if p.new not in empty:
-                    rng = p.new if p.old in empty else f&quot;{p.old}..{p.new}&quot;
-                    cnt = push_refs.read([&quot;rev-list&quot;, &quot;--count&quot;, rng], here)
-                    if cnt and cnt.strip().isdigit():
-                        total_commits += int(cnt.strip())
-            bits.append(f&quot;{total_commits} commit{&#x27;s&#x27; if total_commits != 1 else &#x27;&#x27;}&quot;)
+            total = _push_commit_count(push_refs, moved, loc.git_dir)
+            bits.append(f&quot;{total} commit{&#x27;s&#x27; if total != 1 else &#x27;&#x27;}&quot;)
         if loc.top:
             spec = importlib.util.spec_from_file_location(&quot;owed&quot;, os.path.join(HERE, &quot;owed.py&quot;))
             owed = importlib.util.module_from_spec(spec)
@@ -5592,7 +5599,8 @@ def push_summary(push):
                 passed = owed.recorded_pass(loc.top, owed.tree(loc.top))
                 bits.append(&quot;suite: passed&quot; if passed else &quot;suite: not recorded&quot;)
         return f&quot;({&#x27;; &#x27;.join(bits)})&quot; if bits else &quot;&quot;
-    except Exception:
+    except (push_refs.GitError, OSError, RuntimeError) as error:
+        print(f&quot;guard-publish: push_summary skipped ({error})&quot;, file=sys.stderr)
         return &quot;&quot;
 
 
