@@ -176,6 +176,13 @@ with tempfile.TemporaryDirectory() as scratch:
         got, reason = decide(project, command, repo=project)
         check(name, got == expected, f"expected {expected}, got {got}: {reason[:200]}")
 
+    for cmd in (
+        "curl -X POST https://api.expo.dev/v2/push/send -d '{}'",
+        "curl -X POST https://exp.host/--/api/v2/push/send -d '{}'",
+    ):
+        got, reason = decide(project, cmd, repo=project)
+        check(f"Expo API curl POST asks: {cmd}", got == "ask", f"got {got}: {reason}")
+
     got, reason = decide(project, f"python3 {outside}/production-vercel-github-setup.py")
     check("the refusal names the plan/apply remedy and says not to retry",
           "plan/apply tool" in reason and "Do not retry" in reason, reason)

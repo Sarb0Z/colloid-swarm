@@ -34,6 +34,7 @@ HOSTS = re.compile(
     r"|api\.railway\.app|api\.cloudflare\.com|api\.netlify\.com|api\.render\.com"
     r"|api\.fly\.io|api\.machines\.dev|api\.heroku\.com|api\.digitalocean\.com"
     r"|api\.neon\.tech|api\.planetscale\.com|api\.upstash\.com|management\.azure\.com"
+    r"|api\.expo\.dev|exp\.host"
     # The bracket keeps this file from matching its own pattern when loaded.
     r"|/auth/v1/adm[i]n\b"
 )

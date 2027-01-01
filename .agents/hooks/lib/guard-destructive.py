@@ -452,7 +452,7 @@ HOMES = ("${HOME}", "$HOME")
 BARE = {"/", "~", ".", "..", "*", "**", "./*", "../*", "~/*", ".*", "./.*", "../.*"}
 # Scratch roots. A path under one of these is throwaway by construction, which
 # is the whole reason a session writes there.
-SCRATCH = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp", "/var/folders")
+SCRATCH = ("/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders")
 
 
 def under(path, root):
@@ -1602,7 +1602,104 @@ def rule_browser_sync(command, project=""):
             "with --source pointing at a synthetic profile under a temp directory.")
 
 
-RULES = (rule_rm, rule_git, rule_ssh, rule_remote_copy, rule_sql, rule_cloud,
+SESSION_DELETE_CMDS = {"rm", "unlink", "rmdir", "truncate", "trash", "srm", "shred"}
+SESSION_HISTORY_REASON = (
+    "Session history is never deleted (standing rule): refusing to delete, "
+    "truncate, or purge Claude Code, Antigravity (agy), Codex, or Kimi session history."
+)
+
+
+def _expand_home_operand(operand):
+    path = operand.strip()
+    if not path:
+        return ""
+    for prefix in HOMES:
+        if path == prefix or path.startswith(prefix + "/"):
+            path = "~" + path[len(prefix):]
+            break
+    if path == "~" or path.startswith("~/"):
+        path = os.path.expanduser(path)
+    return os.path.normpath(path) if path.startswith("/") else path
+
+
+def _is_session_history_path(operand, recursive=False):
+    """True when operand targets (or, if recursive, encloses) a session-history store."""
+    path = _expand_home_operand(operand)
+    if not path.startswith("/"):
+        return False
+    home = os.path.normpath(os.path.expanduser("~"))
+    if not (path == home or path.startswith(home + "/")):
+        return False
+    rel = path[len(home) + 1:] if path.startswith(home + "/") else ""
+    exact_or_under = (
+        ".gemini/antigravity-cli",
+        ".gemini/antigravity-cli/brain",
+        ".gemini/antigravity-cli/conversations",
+        ".gemini/antigravity-cli/history.jsonl",
+        ".gemini/antigravity-cli/conversation_summaries.db",
+        ".codex/sessions",
+        ".kimi-code/sessions",
+    )
+    if re.match(r"^\.claude[^/]*/projects(?:/|$)", rel):
+        return True
+    for root in exact_or_under:
+        if rel == root or rel.startswith(root + "/"):
+            return True
+    if recursive:
+        if re.match(r"^\.claude[^/]*$", rel) or rel in ("", ".gemini", ".codex", ".kimi-code"):
+            return True
+    return False
+
+
+def rule_session_history(command, project=""):
+    """Standing rule: session history is never deleted, truncated, or purged,
+    whether recursively or file-by-file, even when guard_destructive is off."""
+    for target in command.targets:
+        if _is_session_history_path(target, recursive=False):
+            return SESSION_HISTORY_REASON
+    words = lead(command.words)
+    if not words:
+        return None
+    prog = base(words[0])
+    if prog in SESSION_DELETE_CMDS:
+        args = words[1:]
+        if prog == "truncate":
+            operands = operands_past(args, {"-s", "--size", "-r", "--reference"})
+            recursive = False
+        else:
+            letters, longs, operands = parts(args)
+            recursive = prog == "rm" and bool({"r", "R"} & letters or "--recursive" in longs)
+        if any(_is_session_history_path(op, recursive=recursive) for op in operands):
+            return SESSION_HISTORY_REASON
+    elif prog == "find":
+        args = words[1:]
+        deletes = "-delete" in args
+        if not deletes:
+            for idx, word in enumerate(args):
+                if word in ("-exec", "-execdir", "-ok", "-okdir") and idx + 1 < len(args):
+                    if base(args[idx + 1]) in SESSION_DELETE_CMDS:
+                        deletes = True
+                        break
+        if deletes:
+            paths = []
+            for word in args:
+                if word.startswith("-") or word in ("(", ")", "!", ","):
+                    break
+                paths.append(word)
+            if any(_is_session_history_path(op, recursive=True) for op in paths):
+                return SESSION_HISTORY_REASON
+    elif prog == "mv":
+        _, _, operands = parts(words[1:])
+        if len(operands) >= 2:
+            dest = _expand_home_operand(operands[-1])
+            disposing = (dest == "/dev/null" or "/.Trash" in dest
+                         or any(dest == r or under(dest, r) for r in SCRATCH))
+            if disposing and any(_is_session_history_path(op, recursive=True) for op in operands[:-1]):
+                return SESSION_HISTORY_REASON
+    return None
+
+
+RULES = (rule_session_history, rule_rm, rule_git, rule_ssh, rule_remote_copy, rule_sql, rule_cloud,
          rule_browser_sync)
 
 
@@ -1648,9 +1745,9 @@ def main():
     force = len(argv) != len(sys.argv) - 1
     repo = argv[0] if argv else os.path.dirname(os.path.dirname(os.path.dirname(here)))
     # The toggle switches off the destructive rules only. Running browser-sync
-    # is the user's consent to share their cookies, which no operator setting
-    # gives on the user's behalf.
-    rules = RULES if force or enabled(repo) else (rule_browser_sync,)
+    # requires user consent to share cookies, and session history is never
+    # deleted; neither is disabled by an operator toggle.
+    rules = RULES if force or enabled(repo) else (rule_browser_sync, rule_session_history)
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except json.JSONDecodeError:

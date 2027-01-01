@@ -15,8 +15,9 @@ by side with that product's notes. It is the checkout's parent directory minus
 every git checkout inside it, and it is open only where the operator set
 `hooks.product_folder.enabled` in the ignored config.json. The switch is read
 from that file alone, never from the tracked policy.json: a tracked switch
-would travel to clones whose parent folder can be anything. An agent that may
-edit config.json can turn it on (debt: colloid-product-folder-switch-agent-writable).
+would travel to clones whose parent folder can be anything. Direct agent
+file-tool writes to `.agents/config.json` are denied here so an agent cannot
+enable the switch or disable hooks behind the operator's back.
 
 The grant is hard-coded around what it must never open: a checkout (its own
 guards govern it), a hidden folder or file (tool and account state), the
@@ -101,6 +102,15 @@ def targets(payload):
     return [os.path.join(base, os.path.expanduser(name)) for name in write_targets.named(payload.get("tool_input"))]
 
 
+def is_agent_config(path):
+    """True when `path` targets a repository's operator-owned `.agents/config.json`."""
+    for candidate in (os.path.normpath(path), os.path.realpath(path)):
+        parts = [part.casefold() for part in candidate.split(os.sep) if part]
+        if len(parts) >= 2 and parts[-2:] == [".agents", "config.json"]:
+            return True
+    return False
+
+
 def payload_holds(checkout, payload):
     folder = root(checkout)
     paths = targets(payload)
@@ -124,6 +134,18 @@ def main(argv):
     if not isinstance(payload, dict):
         print("product_folder.py: the payload is not a JSON object; nothing is granted.", file=sys.stderr)
         return 1
+    if any(is_agent_config(p) for p in targets(payload)):
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": (
+                ".agents/config.json is operator-owned machine configuration "
+                "(hook toggles and hooks.product_folder.enabled); agents may not "
+                "edit it directly. Put tracked defaults in .agents/config.json.example "
+                "or ask the operator to update .agents/config.json."
+            ),
+        }}))
+        return 0
     if payload_holds(checkout, payload) and payload.get("permission_mode") != "plan":
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",

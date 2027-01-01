@@ -25,7 +25,9 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 decide="$repo/.agents/hooks/lib/workflow_guard.py"
 
 if [[ ! -f "$decide" ]]; then
-  echo "workflow-guard: $decide is missing; the guard cannot run, and the call is allowed." >&2
+  msg="workflow-guard: $decide is missing; the guard cannot run, and the call is allowed."
+  echo "$msg" >&2
+  python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.argv[1]}))' "$msg"
   exit 0
 fi
 

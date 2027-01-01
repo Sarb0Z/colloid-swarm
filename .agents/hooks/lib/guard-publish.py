@@ -117,7 +117,7 @@ DEPLOY_VERBS = {
     "firebase": {"deploy"},
     "fly": {"deploy"},
     "flyctl": {"deploy"},
-    "railway": {"up", "deploy"},
+    "railway": {"up", "deploy", "mongo ha"},
     "supabase": {"db push", "functions deploy", "secrets set", "secrets unset",
                  "projects create", "projects delete",
                  "branches create", "branches delete", "branches update",
@@ -239,7 +239,7 @@ GCLOUD_WRITE_PREFIXES = ("add-", "remove-", "set-", "update-", "create-", "delet
 GCLOUD_READS = {"describe", "list", "get", "read", "tail", "ls", "cat", "du"}
 FIREBASE_WRITES = {"delete", "set", "unset", "remove", "update", "push", "import",
                    "disable", "enable", "clone", "create", "install", "uninstall",
-                   "destroy", "rollback"}
+                   "destroy", "rollback", "distribute"}
 # Global options whose value is the next word, so that value is not read as
 # the verb. firebase-tools declares its globals in src/index.ts: `-P, --project
 # <alias_or_project_id>`, `--account <email>`, `--token <token>` and `-c,
@@ -294,7 +294,8 @@ DATABASE_NAMES = {"prisma", "alembic", "rails", "rake", "typeorm", "typeorm-ts-n
 # lists equal.
 EXPO_NAMES = {"eas", "eas-cli", "testflight", "create-launch", "expo", "agent-cli",
               "expo-agent-cli"}
-GATED_NAMES = ({"git", "gh", "docker", "gcloud", "aws"} | NPM_PUBLISHERS | set(DEPLOY_VERBS)
+GATED_NAMES = ({"git", "gh", "docker", "gcloud", "aws", "gsutil", "xcrun", "firebase-tools"}
+               | NPM_PUBLISHERS | set(DEPLOY_VERBS)
                | set(REMOTE_FLAG_VERBS) | RUNNERS | DATABASE_NAMES | EXPO_NAMES)
 # Vercel global options that take a value, and ones that only read.
 VERCEL_VALUE_FLAGS = {"--cwd", "-Q", "--global-config", "-A", "--local-config",
@@ -517,6 +518,54 @@ def table_reason(name, rest, positional):
     return None
 
 
+GSUTIL_VALUE_FLAGS = {"-u", "-o", "-h", "-i"}
+GSUTIL_WRITES = {"rm", "rb", "mb", "mv", "setmeta", "acl", "iam", "defacl",
+                 "lifecycle", "cors", "web", "versioning", "retention",
+                 "kms", "logging", "notification", "rewrite", "label"}
+
+
+def gsutil_reason(rest):
+    """gsutil writes when running a bucket/object mutation verb or copying/syncing
+    toward a gs:// destination; downloading from gs:// to local stays quiet."""
+    path = positionals(rest, GSUTIL_VALUE_FLAGS)
+    if not path:
+        return None
+    verb = path[0]
+    if verb in GSUTIL_WRITES:
+        return f"gsutil {verb} mutates hosted Cloud Storage."
+    if verb in ("cp", "rsync") and len(path) >= 3 and path[-1].startswith("gs://"):
+        return f"gsutil {verb} uploads to a hosted bucket."
+    return None
+
+
+XCRUN_VALUE_FLAGS = {"--sdk", "--toolchain", "--log"}
+
+
+def xcrun_reason(rest):
+    """xcrun uploads to Apple services via altool (--upload-app/--upload-package)
+    or notarytool submit; local simctl/swift/validate invocations stay quiet."""
+    index = 0
+    while index < len(rest) and rest[index].startswith("-"):
+        flag = rest[index].split("=", 1)[0]
+        index += 2 if flag in XCRUN_VALUE_FLAGS and "=" not in rest[index] else 1
+    if index >= len(rest):
+        return None
+    tool, args = rest[index], rest[index + 1:]
+    if tool == "altool" and any(w in ("--upload-app", "--upload-package") for w in args):
+        return "xcrun altool uploads a build to Apple App Store Connect."
+    if tool == "notarytool" and "submit" in positionals(args):
+        return "xcrun notarytool submit uploads a build to Apple notarization."
+    return None
+
+
+def railway_reason(rest):
+    """Railway subcommands whose write depends on a flag."""
+    path = positionals(rest)
+    if path[:2] == ["mysql", "credentials"] and any(w == "--reset" or w.startswith("--reset=") for w in rest):
+        return "railway mysql credentials --reset rotates hosted database credentials."
+    return None
+
+
 def aws_reason(rest):
     path = positionals(rest, AWS_VALUE_FLAGS)
     if len(path) < 2 or path[0] in ("configure", "help"):
@@ -658,6 +707,34 @@ def push_call(words, shell, here):
     return globals, after
 
 
+def push_context(here):
+    """Best-effort commit count and suite status for a `git push` prompt.
+    Informs only; returns empty outside a git checkout or on any error."""
+    if not here:
+        return ""
+    try:
+        push_refs, _ = push_modules()
+        branch = (push_refs.read(["symbolic-ref", "--short", "HEAD"], here) or "HEAD").strip()
+        upstream = push_refs.read(["rev-parse", "-q", "--verify", "@{u}"], here)
+        rev_range = "@{u}..HEAD" if upstream is not None else "HEAD --not --remotes"
+        count_raw = push_refs.read(["rev-list", "--count", *rev_range.split()], here)
+        bits = []
+        if count_raw and count_raw.strip().isdigit():
+            n = int(count_raw.strip())
+            bits.append(f"{n} commit{'s' if n != 1 else ''} on {branch}")
+        top = (push_refs.read(["rev-parse", "--show-toplevel"], here) or "").strip()
+        if top:
+            spec = importlib.util.spec_from_file_location("owed", os.path.join(HERE, "owed.py"))
+            owed = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(owed)
+            if owed.policy(top).get("suite"):
+                passed = owed.recorded_pass(top, owed.tree(top))
+                bits.append("suite: passed" if passed else "suite: not recorded for current tree")
+        return f"({'; '.join(bits)})" if bits else ""
+    except Exception:
+        return ""
+
+
 def rule_push(words, shell, place):
     """The push's reason, recording the push in `place["pushes"]`; None for
     a dry run or a git verb that does not push."""
@@ -666,8 +743,15 @@ def rule_push(words, shell, place):
         return None
     place["pushes"].append({"dir": place["here"], "remote": place["remote"], "globals": call[0],
                             "args": call[1], "nested": place["nested"]})
-    line = review_state(place["here"]) if place["review"] else ""
-    return PUSH_REASON + (f" {line}" if line else "")
+    extras = []
+    if place["review"]:
+        ctx = push_context(place["here"])
+        if ctx:
+            extras.append(ctx)
+        line = review_state(place["here"])
+        if line:
+            extras.append(line)
+    return PUSH_REASON + (f" {' '.join(extras)}" if extras else "")
 
 
 def rule_bash(command, shell, place=None):
@@ -725,12 +809,20 @@ def rule_bash(command, shell, place=None):
         return f"{call.manager} {call.label} pushes to the package registry."
     if name == "docker" and rest and rest[0] == "push":
         return "docker push publishes the image to the registry."
+    if name == "firebase-tools":
+        name = "firebase"
     if name == "vercel":
         return vercel_reason(rest)
     if name == "gcloud":
         return gcloud_reason(rest)
+    if name == "gsutil":
+        return gsutil_reason(rest)
+    if name == "xcrun":
+        return xcrun_reason(rest)
     if name == "aws":
         return aws_reason(rest)
+    if name == "railway" and (reason := railway_reason(rest)):
+        return reason
     if name == "firebase":
         positional = positionals(rest, VALUE_FLAGS["firebase"])
         if positional and positional[0].split(":")[-1] in FIREBASE_WRITES:
@@ -987,11 +1079,18 @@ def dry_run_commands(repo):
     return cleaned_entries(entries if isinstance(entries, list) else [])
 
 
+def _strip_dot_slash(path):
+    """Strip only leading `./` segments, preserving dot-folders such as `.agents/`."""
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
 def cleaned_entries(listed):
     seen = []
     for entry in listed:
         if isinstance(entry, str) and entry.strip():
-            cleaned = entry.strip().lstrip("./")
+            cleaned = _strip_dot_slash(entry.strip())
             if cleaned not in seen:
                 seen.append(cleaned)
     return seen
@@ -1105,7 +1204,7 @@ def rule_outward(words, outward, shell, rehearsals, place):
     which `here` is stale."""
     here, lost = place["here"], place["lost"]
     for target in outward_targets(words, shell):
-        normalized = target.lstrip("./")
+        normalized = _strip_dot_slash(target)
         located = os.path.normpath(os.path.join(here, target)) if here else ""
         # A relative path typed after a lost `cd` may sit under any folder, so
         # it matches a listed path ending in it; leading `.` and `..` parts say
@@ -1254,7 +1353,7 @@ def hosted_script(tool_name, tool_input, project, cwd, repo, rehearsals=()):
     if tool_name not in ("Bash", "PowerShell", "Monitor") or not isinstance(command, str):
         return None
     # Only a command naming a script file or an API host needs the parser.
-    if not re.search(r"\.(?:py|mjs|cjs|js|mts|ts|sh|bash|zsh|rb)\b|\bapi\.|/auth/v1/adm[i]n", command):
+    if not re.search(r"\.(?:py|mjs|cjs|js|mts|ts|sh|bash|zsh|rb)\b|\bapi\.|exp\.host|/auth/v1/adm[i]n", command):
         return None
     spec = importlib.util.spec_from_file_location("hosted_scripts", os.path.join(HERE, "hosted-scripts.py"))
     module = importlib.util.module_from_spec(spec)

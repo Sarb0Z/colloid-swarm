@@ -1970,7 +1970,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-destructive</span><span class="badge gate">gate</span></div>
               <p class="what">The floor under destructive shell commands. Blocks broad <code>rm&nbsp;-rf</code>, force-push, <code>git&nbsp;clean&nbsp;-f</code>, <code>reset&nbsp;--hard</code>, <code>--no-verify</code>, production SSH mutations, <code>rsync</code> or <code>scp</code> to a remote, <code>terraform destroy</code>, recursive <code>aws s3 rm</code>, <code>aws s3 rb --force</code>, <code>kubectl delete</code> of a namespace or <code>--all</code>, and destructive SQL via <code>psql</code>, <code>mysql</code> or <code>mariadb</code> (DROP / TRUNCATE, WHERE-less DELETE/UPDATE). It fails open: a missing library or a payload that does not parse exits 0. It also guards <code>browser-sync.py</code>, which copies cookies out of the user&#x27;s Chrome, so only the user runs it.</p>
               <div class="io"><b>in</b> {command} &nbsp;→&nbsp; <b>out</b> exit 2 + reason | exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1675 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1772 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-destructive.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a shell command is destructive or the user&#x27;s alone to run,
 and say why.
 
@@ -2424,7 +2424,7 @@ HOMES = (&quot;${HOME}&quot;, &quot;$HOME&quot;)
 BARE = {&quot;/&quot;, &quot;~&quot;, &quot;.&quot;, &quot;..&quot;, &quot;*&quot;, &quot;**&quot;, &quot;./*&quot;, &quot;../*&quot;, &quot;~/*&quot;, &quot;.*&quot;, &quot;./.*&quot;, &quot;../.*&quot;}
 # Scratch roots. A path under one of these is throwaway by construction, which
 # is the whole reason a session writes there.
-SCRATCH = (&quot;/tmp&quot;, &quot;/var/tmp&quot;, &quot;/private/tmp&quot;, &quot;/private/var/tmp&quot;, &quot;/var/folders&quot;)
+SCRATCH = (&quot;/tmp&quot;, &quot;/var/tmp&quot;, &quot;/private/tmp&quot;, &quot;/private/var/tmp&quot;, &quot;/var/folders&quot;, &quot;/private/var/folders&quot;)
 
 
 def under(path, root):
@@ -3574,7 +3574,104 @@ def rule_browser_sync(command, project=&quot;&quot;):
             &quot;with --source pointing at a synthetic profile under a temp directory.&quot;)
 
 
-RULES = (rule_rm, rule_git, rule_ssh, rule_remote_copy, rule_sql, rule_cloud,
+SESSION_DELETE_CMDS = {&quot;rm&quot;, &quot;unlink&quot;, &quot;rmdir&quot;, &quot;truncate&quot;, &quot;trash&quot;, &quot;srm&quot;, &quot;shred&quot;}
+SESSION_HISTORY_REASON = (
+    &quot;Session history is never deleted (standing rule): refusing to delete, &quot;
+    &quot;truncate, or purge Claude Code, Antigravity (agy), Codex, or Kimi session history.&quot;
+)
+
+
+def _expand_home_operand(operand):
+    path = operand.strip()
+    if not path:
+        return &quot;&quot;
+    for prefix in HOMES:
+        if path == prefix or path.startswith(prefix + &quot;/&quot;):
+            path = &quot;~&quot; + path[len(prefix):]
+            break
+    if path == &quot;~&quot; or path.startswith(&quot;~/&quot;):
+        path = os.path.expanduser(path)
+    return os.path.normpath(path) if path.startswith(&quot;/&quot;) else path
+
+
+def _is_session_history_path(operand, recursive=False):
+    &quot;&quot;&quot;True when operand targets (or, if recursive, encloses) a session-history store.&quot;&quot;&quot;
+    path = _expand_home_operand(operand)
+    if not path.startswith(&quot;/&quot;):
+        return False
+    home = os.path.normpath(os.path.expanduser(&quot;~&quot;))
+    if not (path == home or path.startswith(home + &quot;/&quot;)):
+        return False
+    rel = path[len(home) + 1:] if path.startswith(home + &quot;/&quot;) else &quot;&quot;
+    exact_or_under = (
+        &quot;.gemini/antigravity-cli&quot;,
+        &quot;.gemini/antigravity-cli/brain&quot;,
+        &quot;.gemini/antigravity-cli/conversations&quot;,
+        &quot;.gemini/antigravity-cli/history.jsonl&quot;,
+        &quot;.gemini/antigravity-cli/conversation_summaries.db&quot;,
+        &quot;.codex/sessions&quot;,
+        &quot;.kimi-code/sessions&quot;,
+    )
+    if re.match(r&quot;^\.claude[^/]*/projects(?:/|$)&quot;, rel):
+        return True
+    for root in exact_or_under:
+        if rel == root or rel.startswith(root + &quot;/&quot;):
+            return True
+    if recursive:
+        if re.match(r&quot;^\.claude[^/]*$&quot;, rel) or rel in (&quot;&quot;, &quot;.gemini&quot;, &quot;.codex&quot;, &quot;.kimi-code&quot;):
+            return True
+    return False
+
+
+def rule_session_history(command, project=&quot;&quot;):
+    &quot;&quot;&quot;Standing rule: session history is never deleted, truncated, or purged,
+    whether recursively or file-by-file, even when guard_destructive is off.&quot;&quot;&quot;
+    for target in command.targets:
+        if _is_session_history_path(target, recursive=False):
+            return SESSION_HISTORY_REASON
+    words = lead(command.words)
+    if not words:
+        return None
+    prog = base(words[0])
+    if prog in SESSION_DELETE_CMDS:
+        args = words[1:]
+        if prog == &quot;truncate&quot;:
+            operands = operands_past(args, {&quot;-s&quot;, &quot;--size&quot;, &quot;-r&quot;, &quot;--reference&quot;})
+            recursive = False
+        else:
+            letters, longs, operands = parts(args)
+            recursive = prog == &quot;rm&quot; and bool({&quot;r&quot;, &quot;R&quot;} &amp; letters or &quot;--recursive&quot; in longs)
+        if any(_is_session_history_path(op, recursive=recursive) for op in operands):
+            return SESSION_HISTORY_REASON
+    elif prog == &quot;find&quot;:
+        args = words[1:]
+        deletes = &quot;-delete&quot; in args
+        if not deletes:
+            for idx, word in enumerate(args):
+                if word in (&quot;-exec&quot;, &quot;-execdir&quot;, &quot;-ok&quot;, &quot;-okdir&quot;) and idx + 1 &lt; len(args):
+                    if base(args[idx + 1]) in SESSION_DELETE_CMDS:
+                        deletes = True
+                        break
+        if deletes:
+            paths = []
+            for word in args:
+                if word.startswith(&quot;-&quot;) or word in (&quot;(&quot;, &quot;)&quot;, &quot;!&quot;, &quot;,&quot;):
+                    break
+                paths.append(word)
+            if any(_is_session_history_path(op, recursive=True) for op in paths):
+                return SESSION_HISTORY_REASON
+    elif prog == &quot;mv&quot;:
+        _, _, operands = parts(words[1:])
+        if len(operands) &gt;= 2:
+            dest = _expand_home_operand(operands[-1])
+            disposing = (dest == &quot;/dev/null&quot; or &quot;/.Trash&quot; in dest
+                         or any(dest == r or under(dest, r) for r in SCRATCH))
+            if disposing and any(_is_session_history_path(op, recursive=True) for op in operands[:-1]):
+                return SESSION_HISTORY_REASON
+    return None
+
+
+RULES = (rule_session_history, rule_rm, rule_git, rule_ssh, rule_remote_copy, rule_sql, rule_cloud,
          rule_browser_sync)
 
 
@@ -3620,9 +3717,9 @@ def main():
     force = len(argv) != len(sys.argv) - 1
     repo = argv[0] if argv else os.path.dirname(os.path.dirname(os.path.dirname(here)))
     # The toggle switches off the destructive rules only. Running browser-sync
-    # is the user&#x27;s consent to share their cookies, which no operator setting
-    # gives on the user&#x27;s behalf.
-    rules = RULES if force or enabled(repo) else (rule_browser_sync,)
+    # requires user consent to share cookies, and session history is never
+    # deleted; neither is disabled by an operator toggle.
+    rules = RULES if force or enabled(repo) else (rule_browser_sync, rule_session_history)
     try:
         payload = json.loads(sys.stdin.read() or &quot;{}&quot;)
     except json.JSONDecodeError:
@@ -4050,7 +4147,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">guard-publish</span><span class="badge gate">gate</span></div>
               <p class="what">Forces the permission prompt on an outward mutation &mdash; publish, deploy, push, package release, a hosted migration, an Artifact action, many <code>gh</code> writes. It asks in the modes that prompt (default, acceptEdits, plan) and denies in the rest, since a prompt nobody saw is no approval; the push prompt names critical-path files the push carries without a review record. Wired for Claude only. Two pieces beside it: the publish-approval mod asks in Claude&#x27;s own question dialog in every mode, and its &ldquo;Run it&rdquo; leaves a token that turns the ask or deny into allow for that one call; the device policy (<code>.agents/claude/device/</code>) installs the same outward-mutation rules for every session on the machine, and the operator runs it once with <code>sudo</code>.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, permission_mode} &nbsp;→&nbsp; <b>out</b> permissionDecision "ask" | "deny" | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1404 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 1503 lines</span></summary><div class="srcpath">.agents/hooks/lib/guard-publish.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Decide whether a tool call is an outward mutation that needs user approval.
 
 Input  (stdin JSON): {&quot;tool_name&quot;: &quot;...&quot;, &quot;tool_input&quot;: {...},
@@ -4169,7 +4266,7 @@ DEPLOY_VERBS = {
     &quot;firebase&quot;: {&quot;deploy&quot;},
     &quot;fly&quot;: {&quot;deploy&quot;},
     &quot;flyctl&quot;: {&quot;deploy&quot;},
-    &quot;railway&quot;: {&quot;up&quot;, &quot;deploy&quot;},
+    &quot;railway&quot;: {&quot;up&quot;, &quot;deploy&quot;, &quot;mongo ha&quot;},
     &quot;supabase&quot;: {&quot;db push&quot;, &quot;functions deploy&quot;, &quot;secrets set&quot;, &quot;secrets unset&quot;,
                  &quot;projects create&quot;, &quot;projects delete&quot;,
                  &quot;branches create&quot;, &quot;branches delete&quot;, &quot;branches update&quot;,
@@ -4291,7 +4388,7 @@ GCLOUD_WRITE_PREFIXES = (&quot;add-&quot;, &quot;remove-&quot;, &quot;set-&quot;
 GCLOUD_READS = {&quot;describe&quot;, &quot;list&quot;, &quot;get&quot;, &quot;read&quot;, &quot;tail&quot;, &quot;ls&quot;, &quot;cat&quot;, &quot;du&quot;}
 FIREBASE_WRITES = {&quot;delete&quot;, &quot;set&quot;, &quot;unset&quot;, &quot;remove&quot;, &quot;update&quot;, &quot;push&quot;, &quot;import&quot;,
                    &quot;disable&quot;, &quot;enable&quot;, &quot;clone&quot;, &quot;create&quot;, &quot;install&quot;, &quot;uninstall&quot;,
-                   &quot;destroy&quot;, &quot;rollback&quot;}
+                   &quot;destroy&quot;, &quot;rollback&quot;, &quot;distribute&quot;}
 # Global options whose value is the next word, so that value is not read as
 # the verb. firebase-tools declares its globals in src/index.ts: `-P, --project
 # &lt;alias_or_project_id&gt;`, `--account &lt;email&gt;`, `--token &lt;token&gt;` and `-c,
@@ -4346,7 +4443,8 @@ DATABASE_NAMES = {&quot;prisma&quot;, &quot;alembic&quot;, &quot;rails&quot;, &q
 # lists equal.
 EXPO_NAMES = {&quot;eas&quot;, &quot;eas-cli&quot;, &quot;testflight&quot;, &quot;create-launch&quot;, &quot;expo&quot;, &quot;agent-cli&quot;,
               &quot;expo-agent-cli&quot;}
-GATED_NAMES = ({&quot;git&quot;, &quot;gh&quot;, &quot;docker&quot;, &quot;gcloud&quot;, &quot;aws&quot;} | NPM_PUBLISHERS | set(DEPLOY_VERBS)
+GATED_NAMES = ({&quot;git&quot;, &quot;gh&quot;, &quot;docker&quot;, &quot;gcloud&quot;, &quot;aws&quot;, &quot;gsutil&quot;, &quot;xcrun&quot;, &quot;firebase-tools&quot;}
+               | NPM_PUBLISHERS | set(DEPLOY_VERBS)
                | set(REMOTE_FLAG_VERBS) | RUNNERS | DATABASE_NAMES | EXPO_NAMES)
 # Vercel global options that take a value, and ones that only read.
 VERCEL_VALUE_FLAGS = {&quot;--cwd&quot;, &quot;-Q&quot;, &quot;--global-config&quot;, &quot;-A&quot;, &quot;--local-config&quot;,
@@ -4569,6 +4667,54 @@ def table_reason(name, rest, positional):
     return None
 
 
+GSUTIL_VALUE_FLAGS = {&quot;-u&quot;, &quot;-o&quot;, &quot;-h&quot;, &quot;-i&quot;}
+GSUTIL_WRITES = {&quot;rm&quot;, &quot;rb&quot;, &quot;mb&quot;, &quot;mv&quot;, &quot;setmeta&quot;, &quot;acl&quot;, &quot;iam&quot;, &quot;defacl&quot;,
+                 &quot;lifecycle&quot;, &quot;cors&quot;, &quot;web&quot;, &quot;versioning&quot;, &quot;retention&quot;,
+                 &quot;kms&quot;, &quot;logging&quot;, &quot;notification&quot;, &quot;rewrite&quot;, &quot;label&quot;}
+
+
+def gsutil_reason(rest):
+    &quot;&quot;&quot;gsutil writes when running a bucket/object mutation verb or copying/syncing
+    toward a gs:// destination; downloading from gs:// to local stays quiet.&quot;&quot;&quot;
+    path = positionals(rest, GSUTIL_VALUE_FLAGS)
+    if not path:
+        return None
+    verb = path[0]
+    if verb in GSUTIL_WRITES:
+        return f&quot;gsutil {verb} mutates hosted Cloud Storage.&quot;
+    if verb in (&quot;cp&quot;, &quot;rsync&quot;) and len(path) &gt;= 3 and path[-1].startswith(&quot;gs://&quot;):
+        return f&quot;gsutil {verb} uploads to a hosted bucket.&quot;
+    return None
+
+
+XCRUN_VALUE_FLAGS = {&quot;--sdk&quot;, &quot;--toolchain&quot;, &quot;--log&quot;}
+
+
+def xcrun_reason(rest):
+    &quot;&quot;&quot;xcrun uploads to Apple services via altool (--upload-app/--upload-package)
+    or notarytool submit; local simctl/swift/validate invocations stay quiet.&quot;&quot;&quot;
+    index = 0
+    while index &lt; len(rest) and rest[index].startswith(&quot;-&quot;):
+        flag = rest[index].split(&quot;=&quot;, 1)[0]
+        index += 2 if flag in XCRUN_VALUE_FLAGS and &quot;=&quot; not in rest[index] else 1
+    if index &gt;= len(rest):
+        return None
+    tool, args = rest[index], rest[index + 1:]
+    if tool == &quot;altool&quot; and any(w in (&quot;--upload-app&quot;, &quot;--upload-package&quot;) for w in args):
+        return &quot;xcrun altool uploads a build to Apple App Store Connect.&quot;
+    if tool == &quot;notarytool&quot; and &quot;submit&quot; in positionals(args):
+        return &quot;xcrun notarytool submit uploads a build to Apple notarization.&quot;
+    return None
+
+
+def railway_reason(rest):
+    &quot;&quot;&quot;Railway subcommands whose write depends on a flag.&quot;&quot;&quot;
+    path = positionals(rest)
+    if path[:2] == [&quot;mysql&quot;, &quot;credentials&quot;] and any(w == &quot;--reset&quot; or w.startswith(&quot;--reset=&quot;) for w in rest):
+        return &quot;railway mysql credentials --reset rotates hosted database credentials.&quot;
+    return None
+
+
 def aws_reason(rest):
     path = positionals(rest, AWS_VALUE_FLAGS)
     if len(path) &lt; 2 or path[0] in (&quot;configure&quot;, &quot;help&quot;):
@@ -4710,6 +4856,34 @@ def push_call(words, shell, here):
     return globals, after
 
 
+def push_context(here):
+    &quot;&quot;&quot;Best-effort commit count and suite status for a `git push` prompt.
+    Informs only; returns empty outside a git checkout or on any error.&quot;&quot;&quot;
+    if not here:
+        return &quot;&quot;
+    try:
+        push_refs, _ = push_modules()
+        branch = (push_refs.read([&quot;symbolic-ref&quot;, &quot;--short&quot;, &quot;HEAD&quot;], here) or &quot;HEAD&quot;).strip()
+        upstream = push_refs.read([&quot;rev-parse&quot;, &quot;-q&quot;, &quot;--verify&quot;, &quot;@{u}&quot;], here)
+        rev_range = &quot;@{u}..HEAD&quot; if upstream is not None else &quot;HEAD --not --remotes&quot;
+        count_raw = push_refs.read([&quot;rev-list&quot;, &quot;--count&quot;, *rev_range.split()], here)
+        bits = []
+        if count_raw and count_raw.strip().isdigit():
+            n = int(count_raw.strip())
+            bits.append(f&quot;{n} commit{&#x27;s&#x27; if n != 1 else &#x27;&#x27;} on {branch}&quot;)
+        top = (push_refs.read([&quot;rev-parse&quot;, &quot;--show-toplevel&quot;], here) or &quot;&quot;).strip()
+        if top:
+            spec = importlib.util.spec_from_file_location(&quot;owed&quot;, os.path.join(HERE, &quot;owed.py&quot;))
+            owed = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(owed)
+            if owed.policy(top).get(&quot;suite&quot;):
+                passed = owed.recorded_pass(top, owed.tree(top))
+                bits.append(&quot;suite: passed&quot; if passed else &quot;suite: not recorded for current tree&quot;)
+        return f&quot;({&#x27;; &#x27;.join(bits)})&quot; if bits else &quot;&quot;
+    except Exception:
+        return &quot;&quot;
+
+
 def rule_push(words, shell, place):
     &quot;&quot;&quot;The push&#x27;s reason, recording the push in `place[&quot;pushes&quot;]`; None for
     a dry run or a git verb that does not push.&quot;&quot;&quot;
@@ -4718,8 +4892,15 @@ def rule_push(words, shell, place):
         return None
     place[&quot;pushes&quot;].append({&quot;dir&quot;: place[&quot;here&quot;], &quot;remote&quot;: place[&quot;remote&quot;], &quot;globals&quot;: call[0],
                             &quot;args&quot;: call[1], &quot;nested&quot;: place[&quot;nested&quot;]})
-    line = review_state(place[&quot;here&quot;]) if place[&quot;review&quot;] else &quot;&quot;
-    return PUSH_REASON + (f&quot; {line}&quot; if line else &quot;&quot;)
+    extras = []
+    if place[&quot;review&quot;]:
+        ctx = push_context(place[&quot;here&quot;])
+        if ctx:
+            extras.append(ctx)
+        line = review_state(place[&quot;here&quot;])
+        if line:
+            extras.append(line)
+    return PUSH_REASON + (f&quot; {&#x27; &#x27;.join(extras)}&quot; if extras else &quot;&quot;)
 
 
 def rule_bash(command, shell, place=None):
@@ -4777,12 +4958,20 @@ def rule_bash(command, shell, place=None):
         return f&quot;{call.manager} {call.label} pushes to the package registry.&quot;
     if name == &quot;docker&quot; and rest and rest[0] == &quot;push&quot;:
         return &quot;docker push publishes the image to the registry.&quot;
+    if name == &quot;firebase-tools&quot;:
+        name = &quot;firebase&quot;
     if name == &quot;vercel&quot;:
         return vercel_reason(rest)
     if name == &quot;gcloud&quot;:
         return gcloud_reason(rest)
+    if name == &quot;gsutil&quot;:
+        return gsutil_reason(rest)
+    if name == &quot;xcrun&quot;:
+        return xcrun_reason(rest)
     if name == &quot;aws&quot;:
         return aws_reason(rest)
+    if name == &quot;railway&quot; and (reason := railway_reason(rest)):
+        return reason
     if name == &quot;firebase&quot;:
         positional = positionals(rest, VALUE_FLAGS[&quot;firebase&quot;])
         if positional and positional[0].split(&quot;:&quot;)[-1] in FIREBASE_WRITES:
@@ -5039,11 +5228,18 @@ def dry_run_commands(repo):
     return cleaned_entries(entries if isinstance(entries, list) else [])
 
 
+def _strip_dot_slash(path):
+    &quot;&quot;&quot;Strip only leading `./` segments, preserving dot-folders such as `.agents/`.&quot;&quot;&quot;
+    while path.startswith(&quot;./&quot;):
+        path = path[2:]
+    return path
+
+
 def cleaned_entries(listed):
     seen = []
     for entry in listed:
         if isinstance(entry, str) and entry.strip():
-            cleaned = entry.strip().lstrip(&quot;./&quot;)
+            cleaned = _strip_dot_slash(entry.strip())
             if cleaned not in seen:
                 seen.append(cleaned)
     return seen
@@ -5157,7 +5353,7 @@ def rule_outward(words, outward, shell, rehearsals, place):
     which `here` is stale.&quot;&quot;&quot;
     here, lost = place[&quot;here&quot;], place[&quot;lost&quot;]
     for target in outward_targets(words, shell):
-        normalized = target.lstrip(&quot;./&quot;)
+        normalized = _strip_dot_slash(target)
         located = os.path.normpath(os.path.join(here, target)) if here else &quot;&quot;
         # A relative path typed after a lost `cd` may sit under any folder, so
         # it matches a listed path ending in it; leading `.` and `..` parts say
@@ -5306,7 +5502,7 @@ def hosted_script(tool_name, tool_input, project, cwd, repo, rehearsals=()):
     if tool_name not in (&quot;Bash&quot;, &quot;PowerShell&quot;, &quot;Monitor&quot;) or not isinstance(command, str):
         return None
     # Only a command naming a script file or an API host needs the parser.
-    if not re.search(r&quot;\.(?:py|mjs|cjs|js|mts|ts|sh|bash|zsh|rb)\b|\bapi\.|/auth/v1/adm[i]n&quot;, command):
+    if not re.search(r&quot;\.(?:py|mjs|cjs|js|mts|ts|sh|bash|zsh|rb)\b|\bapi\.|exp\.host|/auth/v1/adm[i]n&quot;, command):
         return None
     spec = importlib.util.spec_from_file_location(&quot;hosted_scripts&quot;, os.path.join(HERE, &quot;hosted-scripts.py&quot;))
     module = importlib.util.module_from_spec(spec)
@@ -5460,7 +5656,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">workflow-guard</span><span class="badge gate">gate</span></div>
               <p class="what">Holds a main session to the routing load rule. Its first file write, and its first push, publish or destructive command, is denied until the session has stated <code>Workflow: &lt;name&gt;</code> and loaded that workflow's skill and every skill it requires: <code>workflow-build</code> needs <code>implement-and-test</code>, and Fix and Scaffold need Build. The statement and the loads are read from the session's transcript, with a byte offset cached per session so each call parses only the new rows; a load by <code>Read</code> is forgotten at a compaction, a <code>Skill</code> invocation is not. Read-only calls, subagents and a satellite's own skill-less workflow pass. A reminder, not a safety gate: a call it cannot judge is allowed, and the first such failure in a session is shown to the operator. Wired for Claude only.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, transcript_path, agent_id} &nbsp;→&nbsp; <b>out</b> "deny" | systemMessage | ∅ &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 562 lines</span></summary><div class="srcpath">.agents/hooks/lib/workflow_guard.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 565 lines</span></summary><div class="srcpath">.agents/hooks/lib/workflow_guard.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;Refuse a session&#x27;s first file write, and its first outward or destructive
 command, until the skill of the workflow it stated is loaded.
 
@@ -5525,7 +5721,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 WRITE_TOOLS = frozenset({&quot;Edit&quot;, &quot;Write&quot;, &quot;MultiEdit&quot;, &quot;NotebookEdit&quot;})
 SHELL_TOOLS = frozenset({&quot;Bash&quot;, &quot;PowerShell&quot;, &quot;Monitor&quot;})
-STATED = re.compile(r&quot;^[*`]*Workflow:[*`]*\s+([A-Z][a-z]+)&quot;, re.MULTILINE)
+STATED = re.compile(r&quot;^[*`]*Workflow:[*`]*\s+([A-Za-z]+)&quot;, re.MULTILINE | re.IGNORECASE)
 WORKFLOW_NAME = re.compile(r&quot;[A-Z][a-z]+&quot;)
 SKILL_READ = re.compile(r&quot;(?:^|/)(?:\.agents|\.claude)/skills/([^/]+)/SKILL\.md$&quot;)
 SLASH_COMMAND = re.compile(r&quot;&lt;command-name&gt;/([^&lt;\s]+)&lt;/command-name&gt;&quot;)
@@ -5686,11 +5882,14 @@ def required_skills(repo, skill):
 
 
 def stated_in(text, names):
-    &quot;&quot;&quot;The last listed workflow a text states, or None.&quot;&quot;&quot;
+    &quot;&quot;&quot;The last listed workflow a text states (case-insensitive, mapped to its
+    canonical Title-Case name), or None.&quot;&quot;&quot;
+    by_lower = {name.lower(): name for name in names}
     found = None
     for match in STATED.finditer(text):
-        if match.group(1) in names:
-            found = match.group(1)
+        canonical = by_lower.get(match.group(1).lower())
+        if canonical is not None:
+            found = canonical
     return found
 
 
@@ -6759,7 +6958,7 @@ exit 0
               <div class="top"><span class="id">product-folder</span><span class="badge gate">gate</span></div>
               <p class="what">Lets agents edit the product folder, the folder that holds one product&#x27;s repositories beside its notes, without a permission prompt, where the operator&#x27;s ignored <code>config.json</code> turns it on. The grant is the whole folder minus its risky parts: never a checkout, a hidden path, an <code>AGENTS.md</code> or <code>CLAUDE.md</code>, a <code>tools</code>, <code>backups</code>, <code>node_modules</code> or <code>__pycache__</code> folder, or a <code>.py</code>, <code>.sh</code>, <code>.js</code> or <code>.mjs</code> file. Plan mode is never granted, and deny rules still win. A cell dispatched <code>NOTES-ONLY</code> writes here and nowhere else.</p>
               <div class="io"><b>in</b> {tool_name, tool_input, cwd, permission_mode} &nbsp;→&nbsp; <b>out</b> allow | silence &nbsp;·&nbsp; exit 0</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 137 lines</span></summary><div class="srcpath">.agents/hooks/lib/product_folder.py</div><pre><code>#!/usr/bin/env python3
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 159 lines</span></summary><div class="srcpath">.agents/hooks/lib/product_folder.py</div><pre><code>#!/usr/bin/env python3
 &quot;&quot;&quot;The product folder: the one folder outside a checkout whose notes agents may edit.
 
 Usage: product_folder.py root &lt;checkout&gt;
@@ -6776,8 +6975,9 @@ by side with that product&#x27;s notes. It is the checkout&#x27;s parent directo
 every git checkout inside it, and it is open only where the operator set
 `hooks.product_folder.enabled` in the ignored config.json. The switch is read
 from that file alone, never from the tracked policy.json: a tracked switch
-would travel to clones whose parent folder can be anything. An agent that may
-edit config.json can turn it on (debt: colloid-product-folder-switch-agent-writable).
+would travel to clones whose parent folder can be anything. Direct agent
+file-tool writes to `.agents/config.json` are denied here so an agent cannot
+enable the switch or disable hooks behind the operator&#x27;s back.
 
 The grant is hard-coded around what it must never open: a checkout (its own
 guards govern it), a hidden folder or file (tool and account state), the
@@ -6862,6 +7062,15 @@ def targets(payload):
     return [os.path.join(base, os.path.expanduser(name)) for name in write_targets.named(payload.get(&quot;tool_input&quot;))]
 
 
+def is_agent_config(path):
+    &quot;&quot;&quot;True when `path` targets a repository&#x27;s operator-owned `.agents/config.json`.&quot;&quot;&quot;
+    for candidate in (os.path.normpath(path), os.path.realpath(path)):
+        parts = [part.casefold() for part in candidate.split(os.sep) if part]
+        if len(parts) &gt;= 2 and parts[-2:] == [&quot;.agents&quot;, &quot;config.json&quot;]:
+            return True
+    return False
+
+
 def payload_holds(checkout, payload):
     folder = root(checkout)
     paths = targets(payload)
@@ -6885,6 +7094,18 @@ def main(argv):
     if not isinstance(payload, dict):
         print(&quot;product_folder.py: the payload is not a JSON object; nothing is granted.&quot;, file=sys.stderr)
         return 1
+    if any(is_agent_config(p) for p in targets(payload)):
+        print(json.dumps({&quot;hookSpecificOutput&quot;: {
+            &quot;hookEventName&quot;: &quot;PreToolUse&quot;,
+            &quot;permissionDecision&quot;: &quot;deny&quot;,
+            &quot;permissionDecisionReason&quot;: (
+                &quot;.agents/config.json is operator-owned machine configuration &quot;
+                &quot;(hook toggles and hooks.product_folder.enabled); agents may not &quot;
+                &quot;edit it directly. Put tracked defaults in .agents/config.json.example &quot;
+                &quot;or ask the operator to update .agents/config.json.&quot;
+            ),
+        }}))
+        return 0
     if payload_holds(checkout, payload) and payload.get(&quot;permission_mode&quot;) != &quot;plan&quot;:
         print(json.dumps({&quot;hookSpecificOutput&quot;: {
             &quot;hookEventName&quot;: &quot;PreToolUse&quot;,
@@ -7280,7 +7501,7 @@ if __name__ == &quot;__main__&quot;:
               <div class="top"><span class="id">post-edit-check</span><span class="badge gate">gate</span></div>
               <p class="what">Runs on only the files just edited — scoped strictly to the tool's file list, never a repo-wide sweep — as two entries. <code>write</code> runs the fixers and formatters, then the advisory scans, including tombstone comments (see <a href="#tracking">Tracking</a>), and exits 0 with context. <code>check</code> runs the linters and typecheckers in the background and exits 2 with findings. A configured tool that is missing is reported once per session.</p>
               <div class="io"><b>in</b> {files[]} &nbsp;→&nbsp; <b>out</b> additionalContext (write) | exit 2 + findings (check)</div>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 700 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 725 lines</span></summary><div class="srcpath">.agents/hooks/policy/post-edit-check.sh</div><pre><code>#!/usr/bin/env bash
 # Engine-agnostic policy: lint / format / typecheck edited files.
 #
 # Input  (stdin JSON): {&quot;project_dir&quot;: &quot;...&quot;, &quot;files&quot;: [&quot;...&quot;, ...]}
@@ -7330,10 +7551,12 @@ lib=&quot;$repo/.agents/hooks/lib&quot;
 cfg=&quot;$(python3 &quot;$lib/config.py&quot; &quot;$repo/.agents/config.json&quot; \
   hooks.post_edit_check.enabled=true \
   hooks.post_edit_check.tombstone_check=true \
-  hooks.post_edit_check.nullsafety_check=true)&quot;
+  hooks.post_edit_check.nullsafety_check=true \
+  hooks.post_edit_check.suppression_check=true)&quot;
 enabled=&quot;$(printf &#x27;%s\n&#x27; &quot;$cfg&quot; | sed -n &#x27;1p&#x27;)&quot;
 tombstone_check=&quot;$(printf &#x27;%s\n&#x27; &quot;$cfg&quot; | sed -n &#x27;2p&#x27;)&quot;
 nullsafety_check=&quot;$(printf &#x27;%s\n&#x27; &quot;$cfg&quot; | sed -n &#x27;3p&#x27;)&quot;
+suppression_check=&quot;$(printf &#x27;%s\n&#x27; &quot;$cfg&quot; | sed -n &#x27;4p&#x27;)&quot;
 [[ &quot;$enabled&quot; == &quot;no&quot; ]] &amp;&amp; exit 0
 
 # The payload is read once and piped onward. A single edit can carry hundreds of
@@ -7534,6 +7757,7 @@ ruff_absent=&quot;&quot;
 py_edited=&quot;&quot;      # .py — type-checked by pyright (ruff runs inline below)
 dart_edited=&quot;&quot;    # .dart — formatted by dart format, analyzed per package
 skills_edited=&quot;&quot;  # skills/&lt;name&gt;/*.md — frontmatter and layout, per skill
+breadcrumbs_edited=&quot;&quot;  # .agents/breadcrumbs.md — entry shape and word cap
 
 # Every fixer rewrites files, and the agent&#x27;s next Edit carries an old_string
 # that predates the rewrite. Checksum around the whole pass rather than asking
@@ -7606,6 +7830,9 @@ while IFS= read -r f; do
       # resolves each path to its owning SKILL.md, so no derivation here.
       skills_edited+=$&#x27;\n&#x27;&quot;$f&quot;
       ;;
+    */.agents/breadcrumbs.md)
+      breadcrumbs_edited=&quot;$f&quot;
+      ;;
   esac
 done &lt;&lt;&lt; &quot;$files&quot;
 
@@ -7623,6 +7850,13 @@ if [[ &quot;$mode&quot; == &quot;check&quot; &amp;&amp; -n &quot;$skills_edited&
     issues+=$&#x27;\n&#x27;&quot;[lint-skills] cannot run: $linter is missing or not executable.&quot;$&#x27;\n&#x27;&quot;Skill format went unchecked; restore the linter (chmod +x) before proceeding.&quot;$&#x27;\n&#x27;
   elif ! lint_out=&quot;$(LINT_SKILLS_PATHS=&quot;$skills_edited&quot; &quot;$linter&quot; 2&gt;&amp;1)&quot;; then
     issues+=$&#x27;\n&#x27;&quot;[lint-skills]&quot;$&#x27;\n&#x27;&quot;$lint_out&quot;$&#x27;\n&#x27;
+  fi
+fi
+
+# Breadcrumbs queue shape: one-line `- **subject** — ...` entries under the word cap.
+if [[ &quot;$mode&quot; == &quot;check&quot; &amp;&amp; -n &quot;$breadcrumbs_edited&quot; &amp;&amp; -f &quot;$proj/.agents/lint-breadcrumbs.py&quot; ]]; then
+  if ! bc_out=&quot;$(python3 &quot;$proj/.agents/lint-breadcrumbs.py&quot; &quot;$breadcrumbs_edited&quot; 2&gt;&amp;1)&quot;; then
+    issues+=$&#x27;\n&#x27;&quot;[lint-breadcrumbs]&quot;$&#x27;\n&#x27;&quot;$bc_out&quot;$&#x27;\n&#x27;
   fi
 fi
 
@@ -7919,6 +8153,11 @@ if [[ &quot;$mode&quot; == &quot;write&quot; &amp;&amp; &quot;$nullsafety_check&
   nullsafety=&quot;$(printf &#x27;%s&#x27; &quot;$js_ts_edited&quot; | python3 &quot;$lib/added-scan.py&quot; nullsafety &quot;$proj&quot; || true)&quot;
 fi
 
+suppressions=&quot;&quot;
+if [[ &quot;$mode&quot; == &quot;write&quot; &amp;&amp; &quot;$suppression_check&quot; == &quot;yes&quot; ]]; then
+  suppressions=&quot;$(printf &#x27;%s&#x27; &quot;$files&quot; | python3 &quot;$lib/added-scan.py&quot; suppressions &quot;$proj&quot; || true)&quot;
+fi
+
 if [[ &quot;$mode&quot; == &quot;check&quot; ]]; then
   checker_flush
   [[ -z &quot;$issues&quot; ]] &amp;&amp; exit 0
@@ -7944,6 +8183,13 @@ if [[ -n &quot;$nullsafety&quot; ]]; then
   advisories+=&quot;
 Advisory — possible null-safety gaps in your additions, invisible to tsc (a cast silences it; parsed JSON is \`any\`). Prefer validating the shape or narrowing the type to asserting it. If a flagged line is a deliberate, proven-safe assertion, leave it and continue.
 $nullsafety
+&quot;
+fi
+
+if [[ -n &quot;$suppressions&quot; ]]; then
+  advisories+=&quot;
+Advisory — blanket suppression comments in your additions (AGENTS.md production bar forbids silencing lint/type rules instead of fixing them). Fix the underlying issue, or if a specific rule genuinely does not apply, scope the directive to that rule code with a reason.
+$suppressions
 &quot;
 fi
 
@@ -13557,7 +13803,7 @@ A failure returns to the implementer, and QA reruns the failed scenario. If a su
 </code></pre></details>
             </article>
         <article class="card"><div class="kicker">Assurance</div><h3>pentesting</h3><p>The adversarial complement to <code>security-audit</code>: assumes the codebase is hostile and asks what an attacker tries first. Fans out recon on distinct surfaces, hand-verifies the load-bearing finding, then chains them.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 157 lines</span></summary><div class="srcpath">.agents/skills/pentesting/SKILL.md</div><pre class="prose"><code>---
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 164 lines</span></summary><div class="srcpath">.agents/skills/pentesting/SKILL.md</div><pre class="prose"><code>---
 name: pentesting
 description: &gt;
   Adversarial red-team method. Open-ended attack-surface analysis that complements the
@@ -13586,7 +13832,7 @@ Pick one from what the user typed.
 
 ### 1. Full round (default) — `/pentest`, &quot;red team&quot;, &quot;find breaches&quot;
 
-1. **Recon.** Dispatch **2–3 parallel Explore agents** in a single message, each on a distinct surface. A typical split:
+1. **Recon.** Dispatch **2–3 parallel `READ-ONLY` `general-purpose` recon cells** (`model: &quot;sonnet&quot;`, or `&quot;opus&quot;` for subtle auth/crypto/state-machine surfaces — never Claude Code&#x27;s built-in `Explore` agent and never Haiku `explorer`, which lacks adversarial depth) in a single message, each on a distinct surface. A typical split:
    - Agent A — authentication, authorization, IDOR, role and privilege escalation, session handling
    - Agent B — application controls (CORS, security headers, rate-limit, error handling), input validation, cryptographic surface (JWT, password reset, token generation)
    - Agent C — business logic and integrations (payment, file upload, headless browser, queues, sockets, LLM and model call sites and their prompt-injection surface)
@@ -13608,21 +13854,28 @@ Pick one from what the user typed.
 
 6. **Apply fixes.** Patch in order. Run the project&#x27;s typecheck and tests after each fix and again after the batch; every check green before declaring the batch done.
 
-7. **Stop signal.** If a round finds 0 HIGH or CRITICAL and ≤ 2 MEDIUM, declare diminishing returns: the branch is at its strongest defensible static state, and the next tier of assurance is dynamic testing (DAST, fuzzing, browser-based payloads). Name every open `needs_validation` lead in that message: each is a question for the dynamic tier, not a closed one.
+7. **Stop signal and dynamic handoff.** If a round finds 0 HIGH or CRITICAL and ≤ 2 MEDIUM, declare diminishing returns for static recon: the branch is at its strongest defensible code-side state, and the next tier of assurance is live dynamic testing via the native `dynamic-security-scan` skill (Nuclei + Katana + `.agents/skills/dynamic-security-scan/templates` + `references/attack-classes.md`, plus targeted curl/Playwright PoC checks). Name every open `needs_validation` lead and discovered route in that handoff: each is an input for `dynamic-security-scan`, not a closed item.
 
 ### 2. Targeted surface — `/pentest auth`, `/pentest upload`, `/pentest admin`
 
-When the user names one surface, dispatch **one** Explore agent on it, with the same downstream pipeline: verification, report, fix gate, apply. Reach for it right after a feature ships, when prior rounds closed everything else, or after an incident on that surface.
+When the user names one surface, dispatch **one** `READ-ONLY` `general-purpose` recon cell (`sonnet` or `opus`) on it, with the same downstream pipeline: verification, report, fix gate, apply. Reach for it right after a feature ships, when prior rounds closed everything else, or after an incident on that surface.
 
 ### 3. Regression check — `/pentest regression`, &quot;did my last fix break anything&quot;
 
-Read the most recent remediation notes, list every fix they claim to have applied, and dispatch **one** Explore agent whose entire job is: *&quot;Read each fix as it now exists in the code. Find bugs, edge cases, or regressions in the fix itself.&quot;*
+Read the most recent remediation notes, list every fix they claim to have applied, and dispatch **one** `READ-ONLY` `general-purpose` recon cell (`sonnet` or `opus`) whose entire job is: *&quot;Read each fix as it now exists in the code. Find bugs, edge cases, or regressions in the fix itself.&quot;*
 
 This is among the highest-yield modes: patch passes routinely introduce subtle defects — wrong handler ordering, missing null checks, async race windows, an auth check that now short-circuits. Run it after every multi-fix batch. Its candidates go through the same verification, report, fix gate and apply steps; the title marks the report a regression sweep.
 
 ### 4. Report only — `/pentest report`
 
 The findings already exist in the conversation (a recon cell ran earlier, for instance). Skip recon and chaining, run verification on every finding that has no verdict yet, and write them up in the standard report shape.
+
+### 5. Live / dynamic escalation — `/pentest live &lt;url&gt;` or authorized running target
+
+When the operator authorizes a running target (`localhost`, staging, or an approved URL) — either directly or right after static recon produces `needs_validation` leads — load `dynamic-security-scan` and feed it the static inventory:
+- Pass routes discovered in source (including unlinked/admin endpoints) as `$run/added.txt` alongside Katana&#x27;s crawl.
+- Run Nuclei official checks, `.agents/skills/dynamic-security-scan/templates`, and active `-dast` scans against every parameterized route and form, plus targeted curl/Playwright PoCs for each `needs_validation` lead and cross-account IDOR check from `references/attack-classes.md`.
+- Merge live-confirmed exploits and refuted leads back into the same Red-Team Assessment table so static and dynamic evidence live in one report.
 
 ## Recon prompt template
 
@@ -13709,7 +13962,7 @@ If the verifier rates a finding CRITICAL but your hand-check reads the code fine
 
 ## When to stop
 
-After two consecutive rounds yield zero HIGH or CRITICAL and ≤ 2 MEDIUM, recon has dropped below its cost. Tell the user the branch is at its strongest defensible code-side state, and that dynamic testing (DAST, browser-based payloads, fuzzing) is the next tier beyond static recon&#x27;s reach, and hand every open `needs_validation` lead to that tier by name. Then stop.
+After two consecutive rounds yield zero HIGH or CRITICAL and ≤ 2 MEDIUM, static recon has dropped below its cost. Tell the user the branch is at its strongest defensible code-side state, point to `dynamic-security-scan` (Nuclei, Katana, custom templates, and browser/API PoCs) as the native live tier beyond static recon&#x27;s reach, and hand every open `needs_validation` lead and route list to that tier by name. Then stop.
 
 ## Why this workflow
 
@@ -18452,7 +18705,7 @@ Draining the queue is its own unit of work — `playbooks/breadcrumb-burndown.md
           <div class="kicker">Ledger · pulled on demand</div>
           <h3>debt-log.md</h3>
           <p>Standing <b>tradeoffs</b>: each entry records the condition, the trigger that would justify paying it off, and the rework cost. Code carries only the pointer — <code>debt: &lt;id&gt;</code> — never the reasoning.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 224 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre class="prose"><code># Debt log
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 222 lines</span></summary><div class="srcpath">.agents/debt-log.md</div><pre class="prose"><code># Debt log
 
 Standing tradeoffs and deferred *decisions* — the &quot;naive O(n³) here, fine until
 N&gt;10k, rework needs a spatial index&quot; record. Committed, and pulled on demand when
@@ -18523,9 +18776,7 @@ reasoning. One `### &lt;id&gt;` heading per entry (a kebab slug, e.g.
 
 ### colloid-product-folder-switch-agent-writable
 
-- **Condition** — an agent in acceptEdits or auto mode can write the ignored `.agents/config.json` and set `hooks.product_folder.enabled` itself, switching the product-folder grant on with no prompt. The file&#x27;s other toggles only switch off guards inside the checkout; this one widens access outside it. Acceptable: the grant keeps its boundary, so a self-granted switch opens notes and never a checkout, a hidden path, an instruction file or a risky part, and no agent has been observed setting it.
-- **Trigger** — an observed agent edit to that key.
-- **Rework** — a PreToolUse deny on agent file-tool writes to `.agents/config.json`; ~10 lines plus a test row.
+- **Resolved (2027-01-01)** — `product_folder.py` (`grant`) now denies direct agent file-tool writes (`Edit`/`Write`/`MultiEdit`/`NotebookEdit`) to `.agents/config.json` regardless of switch state (`test-product-folder.sh`).
 
 ### fanout-rule-copies
 
@@ -19659,7 +19910,7 @@ if __name__ == &quot;__main__&quot;:
           <div class="kicker">The whole switchboard</div>
           <h3>config.json</h3>
           <p>The committed defaults for every toggle and threshold above. <code>policy.json</code> is the tracked per-repository policy, and an ignored <code>config.json</code> overrides both for one operator. Only the <code>session_wrap</code> thresholds also read <code>WRAP_*</code> environment variables.</p>
-              <details class="src" data-gen="1"><summary>View source <span class="lines">· 164 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
+              <details class="src" data-gen="1"><summary>View source <span class="lines">· 165 lines</span></summary><div class="srcpath">.agents/config.json.example</div><pre><code>{
   &quot;swarm&quot;: {
     &quot;exempt_subagent_types&quot;: [
       &quot;explore&quot;,
@@ -19771,6 +20022,7 @@ if __name__ == &quot;__main__&quot;:
       &quot;enabled&quot;: true,
       &quot;tombstone_check&quot;: true,
       &quot;nullsafety_check&quot;: true,
+      &quot;suppression_check&quot;: true,
       &quot;callers_check&quot;: true
     },
     &quot;session_wrap&quot;: {

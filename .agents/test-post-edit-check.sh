@@ -954,4 +954,40 @@ out="$(scan "$nestproj/notes.local.md")"
 [[ -z "$out" ]] || fail "an ignored file must stay quiet, got: $out"
 ok "the added-line advisories read a nested worktree's file against its own HEAD, a new file whole, and no ignored file"
 
+# Blanket suppression-comment advisory: flags bare `# noqa`, bare `eslint-disable`,
+# `@ts-ignore`/`@ts-nocheck`, and bare `//nolint`, while allowing scoped directives.
+printf 'x = 1  # noqa\ny = 2  # noqa: E402\n' > "$nest/sup.py"
+printf '// @ts-ignore\n/* eslint-disable */\n// eslint-disable-next-line no-console\n' > "$nest/sup.ts"
+printf 'x := 1 //nolint\ny := 2 //nolint:errcheck\n' > "$nest/sup.go"
+sup_out="$(printf '%s\n%s\n%s\n' "$nestproj/sup.py" "$nestproj/sup.ts" "$nestproj/sup.go" \
+  | python3 "$dir/.agents/hooks/lib/added-scan.py" suppressions "$nestproj")"
+[[ "$sup_out" == *"blanket \`# noqa\`"* && "$sup_out" == *"@ts-ignore"* && "$sup_out" == *"blanket \`eslint-disable\`"* && "$sup_out" == *"blanket \`//nolint\`"* ]] \
+  || fail "suppressions check missed blanket suppression(s): $sup_out"
+[[ "$sup_out" != *"E402"* && "$sup_out" != *"no-console"* && "$sup_out" != *"errcheck"* ]] \
+  || fail "suppressions check false-fired on scoped directive: $sup_out"
+ok "suppressions check flags blanket suppressions and exempts scoped directives"
+
+# Breadcrumbs linter runs in check mode when .agents/breadcrumbs.md is edited.
+bc_fix="$scratch/bc-check"
+mkdir -p "$bc_fix/.agents/hooks/policy" "$bc_fix/.agents/hooks/lib"
+cp "$dir/.agents/hooks/policy/post-edit-check.sh" "$bc_fix/.agents/hooks/policy/"
+cp "$dir"/.agents/hooks/lib/*.py "$bc_fix/.agents/hooks/lib/"
+cp "$repo/.agents/lint-breadcrumbs.py" "$bc_fix/.agents/"
+printf '# Breadcrumbs\n\n- bad entry without bold subject\n' > "$bc_fix/.agents/breadcrumbs.md"
+set +e
+bc_err="$(printf '{"project_dir":"%s","files":["%s/.agents/breadcrumbs.md"]}' "$bc_fix" "$bc_fix" \
+  | POST_EDIT_MODE=check bash "$bc_fix/.agents/hooks/policy/post-edit-check.sh" 2>&1 >/dev/null)"
+bc_rc=$?
+set -e
+[[ $bc_rc -eq 2 && "$bc_err" == *"[lint-breadcrumbs]"* ]] \
+  || fail "post-edit-check must fail on malformed .agents/breadcrumbs.md (rc=$bc_rc): $bc_err"
+printf '# Breadcrumbs\n\n- **Good entry** — short valid breadcrumb.\n' > "$bc_fix/.agents/breadcrumbs.md"
+set +e
+bc_err="$(printf '{"project_dir":"%s","files":["%s/.agents/breadcrumbs.md"]}' "$bc_fix" "$bc_fix" \
+  | POST_EDIT_MODE=check bash "$bc_fix/.agents/hooks/policy/post-edit-check.sh" 2>&1 >/dev/null)"
+bc_rc=$?
+set -e
+[[ $bc_rc -eq 0 ]] || fail "post-edit-check must pass on valid .agents/breadcrumbs.md (rc=$bc_rc): $bc_err"
+ok "post-edit-check validates .agents/breadcrumbs.md with lint-breadcrumbs.py"
+
 printf '\nALL PASS\n'

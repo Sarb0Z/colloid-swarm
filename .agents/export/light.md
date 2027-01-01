@@ -30,7 +30,7 @@ elsewhere.
 | The guards for what cannot be undone here: publish and push, destructive commands, secrets, and the repository's own (a message sent, a record lost) | the few mistakes that git does not undo |
 | `wait-gate`, `command-time`, `stop-investigate`, the untrusted-content note | hanging commands, unfinished work, instructions hidden in a page |
 | The tools the work uses, through `mcp.json` and its generator | hand-kept settings that drift |
-| `rules/code.md` and one linter that reads new code only | unreadable new code, without touching the old |
+| `rules/code.md` and one linter that reads new code only (enabling native blanket-suppression rules: Ruff `PGH004`/`RUF100`, ESLint `eslint-comments`, `golangci-lint` `nolintlint`) | unreadable new code and silent suppressions, without touching the old |
 | Five short helpers, and `pruner` | - |
 | The parallel-run controller, its skill and its hooks, only when the operator runs several writers at once | two writers overwriting each other |
 

@@ -110,6 +110,7 @@
       "enabled": true,
       "tombstone_check": true,
       "nullsafety_check": true,
+      "suppression_check": true,
       "callers_check": true
     },
     "session_wrap": {

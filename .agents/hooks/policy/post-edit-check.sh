@@ -48,10 +48,12 @@ lib="$repo/.agents/hooks/lib"
 cfg="$(python3 "$lib/config.py" "$repo/.agents/config.json" \
   hooks.post_edit_check.enabled=true \
   hooks.post_edit_check.tombstone_check=true \
-  hooks.post_edit_check.nullsafety_check=true)"
+  hooks.post_edit_check.nullsafety_check=true \
+  hooks.post_edit_check.suppression_check=true)"
 enabled="$(printf '%s\n' "$cfg" | sed -n '1p')"
 tombstone_check="$(printf '%s\n' "$cfg" | sed -n '2p')"
 nullsafety_check="$(printf '%s\n' "$cfg" | sed -n '3p')"
+suppression_check="$(printf '%s\n' "$cfg" | sed -n '4p')"
 [[ "$enabled" == "no" ]] && exit 0
 
 # The payload is read once and piped onward. A single edit can carry hundreds of
@@ -252,6 +254,7 @@ ruff_absent=""
 py_edited=""      # .py — type-checked by pyright (ruff runs inline below)
 dart_edited=""    # .dart — formatted by dart format, analyzed per package
 skills_edited=""  # skills/<name>/*.md — frontmatter and layout, per skill
+breadcrumbs_edited=""  # .agents/breadcrumbs.md — entry shape and word cap
 
 # Every fixer rewrites files, and the agent's next Edit carries an old_string
 # that predates the rewrite. Checksum around the whole pass rather than asking
@@ -324,6 +327,9 @@ while IFS= read -r f; do
       # resolves each path to its owning SKILL.md, so no derivation here.
       skills_edited+=$'\n'"$f"
       ;;
+    */.agents/breadcrumbs.md)
+      breadcrumbs_edited="$f"
+      ;;
   esac
 done <<< "$files"
 
@@ -341,6 +347,13 @@ if [[ "$mode" == "check" && -n "$skills_edited" ]]; then
     issues+=$'\n'"[lint-skills] cannot run: $linter is missing or not executable."$'\n'"Skill format went unchecked; restore the linter (chmod +x) before proceeding."$'\n'
   elif ! lint_out="$(LINT_SKILLS_PATHS="$skills_edited" "$linter" 2>&1)"; then
     issues+=$'\n'"[lint-skills]"$'\n'"$lint_out"$'\n'
+  fi
+fi
+
+# Breadcrumbs queue shape: one-line `- **subject** — ...` entries under the word cap.
+if [[ "$mode" == "check" && -n "$breadcrumbs_edited" && -f "$proj/.agents/lint-breadcrumbs.py" ]]; then
+  if ! bc_out="$(python3 "$proj/.agents/lint-breadcrumbs.py" "$breadcrumbs_edited" 2>&1)"; then
+    issues+=$'\n'"[lint-breadcrumbs]"$'\n'"$bc_out"$'\n'
   fi
 fi
 
@@ -637,6 +650,11 @@ if [[ "$mode" == "write" && "$nullsafety_check" == "yes" && -n "$js_ts_edited" ]
   nullsafety="$(printf '%s' "$js_ts_edited" | python3 "$lib/added-scan.py" nullsafety "$proj" || true)"
 fi
 
+suppressions=""
+if [[ "$mode" == "write" && "$suppression_check" == "yes" ]]; then
+  suppressions="$(printf '%s' "$files" | python3 "$lib/added-scan.py" suppressions "$proj" || true)"
+fi
+
 if [[ "$mode" == "check" ]]; then
   checker_flush
   [[ -z "$issues" ]] && exit 0
@@ -662,6 +680,13 @@ if [[ -n "$nullsafety" ]]; then
   advisories+="
 Advisory — possible null-safety gaps in your additions, invisible to tsc (a cast silences it; parsed JSON is \`any\`). Prefer validating the shape or narrowing the type to asserting it. If a flagged line is a deliberate, proven-safe assertion, leave it and continue.
 $nullsafety
+"
+fi
+
+if [[ -n "$suppressions" ]]; then
+  advisories+="
+Advisory — blanket suppression comments in your additions (AGENTS.md production bar forbids silencing lint/type rules instead of fixing them). Fix the underlying issue, or if a specific rule genuinely does not apply, scope the directive to that rule code with a reason.
+$suppressions
 "
 fi
 

@@ -55,11 +55,17 @@ The Opus lead sends well-specified work to the cheapest tier that can solve and
 verify it and complex work up to Fable, and grants only the capabilities that
 task needs.
 
-## MCP capabilities
+## Native security scanning & MCP capabilities
 
-The tracked registry directly owns state. Defaults are Context7, Playwright,
-and the repository-owned research server; mobile automation, live security
-scanning, issue trackers, and keyed search services remain off until requested.
+Security scanning is a first-class native capability of this harness — always
+discoverable through the `pentesting`, `dynamic-security-scan` (Nuclei + Katana
++ 38 custom templates + 46 attack classes), `security-audit`, and `security-scan`
+skills with no MCP server toggle required.
+
+For external MCP servers, the tracked registry directly owns state. Defaults
+are Context7, Playwright, and the repository-owned research server; mobile
+automation, issue trackers, and keyed search services remain off until
+requested.
 
 ```sh
 python3 .agents/mcp.py

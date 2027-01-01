@@ -69,9 +69,7 @@ reasoning. One `### <id>` heading per entry (a kebab slug, e.g.
 
 ### colloid-product-folder-switch-agent-writable
 
-- **Condition** — an agent in acceptEdits or auto mode can write the ignored `.agents/config.json` and set `hooks.product_folder.enabled` itself, switching the product-folder grant on with no prompt. The file's other toggles only switch off guards inside the checkout; this one widens access outside it. Acceptable: the grant keeps its boundary, so a self-granted switch opens notes and never a checkout, a hidden path, an instruction file or a risky part, and no agent has been observed setting it.
-- **Trigger** — an observed agent edit to that key.
-- **Rework** — a PreToolUse deny on agent file-tool writes to `.agents/config.json`; ~10 lines plus a test row.
+- **Resolved (2027-01-01)** — `product_folder.py` (`grant`) now denies direct agent file-tool writes (`Edit`/`Write`/`MultiEdit`/`NotebookEdit`) to `.agents/config.json` regardless of switch state (`test-product-folder.sh`).
 
 ### fanout-rule-copies
 

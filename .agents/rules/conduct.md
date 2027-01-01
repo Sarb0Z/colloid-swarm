@@ -47,6 +47,7 @@ description: "Operator conduct rules: verify with user, external actions, reposi
 
 ## Durable state, not session lore
 
+- **Session history is never deleted.** Never delete, truncate, or purge session transcripts or chat archives (`~/.claude*/projects`, `~/.gemini/antigravity-cli/`, `~/.codex/sessions`, `~/.kimi-code/sessions`), whatever the disk needs.
 - **The present.** Describe the present, not change history. Repository state and executable tests own completed behavior and reproducible evidence.
 - **Ledgers.** Unresolved work goes to `breadcrumbs.md`; standing trade-offs and evidenced recurring architecture classes to `debt-log.md` (`### <id>`, condition, trigger, rework cost; code says `debt: <id>`); settled decisions to `decisions.md`, when they pass the test at its top; external observations to `knowledge/`.
 - **Operator facts and records.** Standing operator and machine facts go in gitignored `CLAUDE.local.md`, never committed; write records (deploys, data changes, backup/undo) and how-tos go in on-demand files listed by path and moment in the product folder's `CLAUDE.md` (or an ignored repo folder listed in `CLAUDE.local.md`). Unstorable evidence goes in the reply.

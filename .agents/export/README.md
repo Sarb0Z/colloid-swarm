@@ -109,7 +109,10 @@ and copies the kit's `export/base` to `.agents/scaffold-base`.
    repository root (an ESLint flat config's `ignores`, `.prettierignore`,
    ruff's `extend-exclude`). The committed server bundles under
    `.agents/mcp-servers/*/dist/` are not the target's code, and a root
-   `eslint .` reports them as errors and turns CI red.
+   `eslint .` reports them as errors and turns CI red. In the target's own
+   linter config, prefer native suppression-comment rules over ad-hoc prose
+   (ESLint `@eslint-community/eslint-plugin-eslint-comments` for blanket/unused
+   disables, Ruff `PGH004` + `RUF100`, `golangci-lint` `nolintlint`).
 3. Resolve the root `AGENTS.md` by section. The target owns its sections and
    their position and depth; the kit owns the sections it ships. Resolve each
    conflict the merge marked with that split: a target paragraph inside a

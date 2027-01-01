@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scan the lines this edit added for one advisory rule.
 
-Usage: added-scan.py <tombstones|nullsafety> <project-dir>
+Usage: added-scan.py <tombstones|nullsafety|suppressions> <project-dir>
        # file list on stdin, one absolute path per line
 
 Both rules read the additions against HEAD rather than the whole file, because
@@ -143,12 +143,47 @@ def nullsafety(files, project):
     return hits[:10]
 
 
-RULES = {"tombstones": tombstones, "nullsafety": nullsafety}
+# Blanket linter/typechecker suppressions: silencing the whole line or file
+# without naming a rule hides real defects. Scoped directives (e.g. `# noqa: E402`,
+# `eslint-disable-next-line no-console`, `//nolint:errcheck`) are intentionally
+# excluded.
+SUPPRESSION_PATTERNS = [
+    (re.compile(r'#\s*noqa\s*(?:$|#)', re.I),
+     "blanket `# noqa` suppresses every rule; fix the issue or name a specific rule code"),
+    (re.compile(r'\beslint-disable(?:-(?:next-)?line)?\s*(?:\*/|\s*$)'),
+     "blanket `eslint-disable` suppresses every rule; fix the issue or name a specific rule"),
+    (re.compile(r'@ts-(?:ignore|nocheck)\b'),
+     "`@ts-ignore`/`@ts-nocheck` silences TypeScript blindly; fix the type or narrow safely"),
+    (re.compile(r'//\s*nolint\s*(?:$|//)'),
+     "blanket `//nolint` suppresses every linter; fix the issue or name a specific linter"),
+]
+
+
+def suppressions(files, project):
+    seen, hits = set(), []
+    for path in files:
+        if path.lower().endswith(DOC_EXT):
+            continue
+        rel = relative(path, project)
+        for line in added_lines(path):
+            probe = TOMBSTONE_QUOTED.sub(" ", line)
+            for pattern, message in SUPPRESSION_PATTERNS:
+                if not pattern.search(probe):
+                    continue
+                key = f"{rel}: {message}"
+                if key not in seen:
+                    seen.add(key)
+                    hits.append(f"{key}\n    {line.strip()[:100]}")
+                break
+    return hits[:10]
+
+
+RULES = {"tombstones": tombstones, "nullsafety": nullsafety, "suppressions": suppressions}
 
 
 def main():
     if len(sys.argv) != 3 or sys.argv[1] not in RULES:
-        raise SystemExit("added-scan.py: usage: added-scan.py <tombstones|nullsafety> <project-dir>")
+        raise SystemExit("added-scan.py: usage: added-scan.py <tombstones|nullsafety|suppressions> <project-dir>")
     project = sys.argv[2]
     files = [path for path in sys.stdin.read().splitlines()
              if path.strip() and os.path.isfile(path)]

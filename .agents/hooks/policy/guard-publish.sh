@@ -3,8 +3,9 @@
 #
 # Input  (stdin JSON): {"tool_name": "...", "tool_input": {...}}
 # Output: exit 0 always. Stdout carries Claude's PreToolUse envelope with
-# permissionDecision "ask" on a publish-shaped call, and also whenever the
-# evaluator cannot run or decide (fail closed); silence otherwise.
+# permissionDecision "ask" (in prompting modes) or "deny" (in non-prompting
+# modes or on hosted-script/push-alone refusals), and fails closed whenever the
+# evaluator cannot run or decide; silence otherwise.
 #
 # This enforces `AGENTS.md` §External actions. It asks rather than denies:
 # a publish is legitimate exactly when the user approves it in this session,

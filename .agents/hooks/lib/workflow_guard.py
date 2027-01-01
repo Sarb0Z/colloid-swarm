@@ -63,7 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS = frozenset({"Bash", "PowerShell", "Monitor"})
-STATED = re.compile(r"^[*`]*Workflow:[*`]*\s+([A-Z][a-z]+)", re.MULTILINE)
+STATED = re.compile(r"^[*`]*Workflow:[*`]*\s+([A-Za-z]+)", re.MULTILINE | re.IGNORECASE)
 WORKFLOW_NAME = re.compile(r"[A-Z][a-z]+")
 SKILL_READ = re.compile(r"(?:^|/)(?:\.agents|\.claude)/skills/([^/]+)/SKILL\.md$")
 SLASH_COMMAND = re.compile(r"<command-name>/([^<\s]+)</command-name>")
@@ -224,11 +224,14 @@ def required_skills(repo, skill):
 
 
 def stated_in(text, names):
-    """The last listed workflow a text states, or None."""
+    """The last listed workflow a text states (case-insensitive, mapped to its
+    canonical Title-Case name), or None."""
+    by_lower = {name.lower(): name for name in names}
     found = None
     for match in STATED.finditer(text):
-        if match.group(1) in names:
-            found = match.group(1)
+        canonical = by_lower.get(match.group(1).lower())
+        if canonical is not None:
+            found = canonical
     return found
 
 

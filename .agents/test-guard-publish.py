@@ -1915,6 +1915,37 @@ for command, mode, expected in SERVER_WRITES:
           result.stdout + result.stderr)
 # /colloid-only
 
+# Wave 2: newly covered outward commands + dot-folder outward entry preservation.
+for command in (
+    "firebase appdistribution:distribute app.apk --app 1:2:android:3",
+    "npx firebase-tools deploy --only hosting",
+    "npx firebase-tools appdistribution:distribute app.ipa",
+    "gsutil cp build.apk gs://my-bucket/releases/",
+    "gsutil -m rsync -r dist/ gs://my-bucket/site",
+    "gsutil rm gs://my-bucket/old.apk",
+    "xcrun altool --upload-app -f app.ipa -t ios",
+    "xcrun notarytool submit app.zip --wait",
+    "railway mysql credentials --reset",
+    "railway mongo ha",
+):
+    reason = guard.verdict("Bash", {"command": command}, ())
+    check(f"asks on Wave 2 outward command: {command}", reason is not None, "quiet")
+for command in (
+    "gsutil cp gs://my-bucket/f.txt ./local.txt",
+    "gsutil ls gs://my-bucket/",
+    "xcrun simctl list devices",
+    "xcrun altool --validate-app -f app.ipa",
+    "railway mysql credentials",
+):
+    reason = guard.verdict("Bash", {"command": command}, ())
+    check(f"quiet on local/read variant: {command}", reason is None, reason or "")
+# Dot-folder entries (.agents/x) keep their leading dot; `./` alone is stripped.
+check("cleaned_entries preserves leading dot-folder",
+      guard.cleaned_entries(["./.agents/iterm/server/apply", ".agents/x.sh"]) == [".agents/iterm/server/apply", ".agents/x.sh"])
+check("rule_outward matches .agents/x.sh without colliding with agents/x.sh",
+      guard.verdict("Bash", {"command": "bash .agents/x.sh"}, (".agents/x.sh",)) is not None
+      and guard.verdict("Bash", {"command": "bash agents/x.sh"}, (".agents/x.sh",)) is None)
+
 print()
 print("ALL PASS" if fails == 0 else f"{fails} FAILURE(S)")
 sys.exit(1 if fails else 0)
