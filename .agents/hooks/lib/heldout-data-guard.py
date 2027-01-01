@@ -33,12 +33,12 @@ _SHELL_INTERPRETERS = {"bash", "sh", "zsh", "dash", "ksh"}
 _COMMON_SEARCH_VALUE_FLAGS = {
     "-e", "--regexp", "-f", "--file", "-A", "-B", "-C", "--context",
     "-m", "--max-count", "-d", "--directories", "--devices", "--include",
-    "--exclude", "--exclude-dir", "--label", "--color", "--colour",
+    "--exclude", "--exclude-dir", "--label",
     "--glob", "--iglob", "--type", "--type-not", "--type-add", "--type-clear",
     "--threads", "--max-depth", "--colors", "--sort", "--sortr", "--encoding",
     "--max-columns", "--max-filesize", "--engine", "--pre", "--pre-glob", "--replace",
 }
-_RG_ONLY_VALUE_FLAGS = {"-r", "-E", "-T", "-g", "-t", "-j", "-M"}
+_RG_ONLY_VALUE_FLAGS = {"-r", "-E", "-T", "-g", "-t", "-j", "-M", "--color", "--colour"}
 _GLOB_META = re.compile(r"[*?\[\]{]")
 
 
