@@ -1309,7 +1309,7 @@
     {
       "type": "library",
       "name": "unpdf",
-      "version": "1.8.0",
+      "version": "3.1.1",
       "licenses": [
         {
           "license": {
